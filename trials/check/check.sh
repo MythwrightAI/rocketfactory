@@ -16,6 +16,6 @@ for k in "$@"; do
   f=$out/$k-$size$( [ "${WASM:-0}" = 1 ] && echo -wasm ).raw; rm -f "$f"
   line=$("$runner" $k --size $size --threads ${THREADS:-8} --out "$f" --scene $R/target/golden/scene-$size.bin 2>&1 | tail -1)
   verdict=$($R/target/bin/compare "$f" $R/target/golden/$k-$size.raw $tol) || failed=1
-  echo "{\"lang\":\"$lang\",\"kernel\":\"$k\",\"size\":$size,\"wasm\":${WASM:-0},\"compare\":$verdict,\"run\":$( echo "$line" | grep -q '^{' && echo "$line" || echo "\"$(echo "$line" | tr -d '"\\' | cut -c1-200)\"" )}"
+  echo "{\"lang\":\"$lang\",\"kernel\":\"$k\",\"size\":$size,\"wasm\":${WASM:-0},\"target\":\"${TARGET:-$( [ "${WASM:-0}" = 1 ] && echo wasm || echo linux)}\",\"commit\":\"$(git -C $R rev-parse --short HEAD)\",\"when\":\"$(date +%Y%m%d-%H%M%S)\",\"compare\":$verdict,\"run\":$( echo "$line" | grep -q '^{' && echo "$line" || echo "\"$(echo "$line" | tr -d '"\\' | cut -c1-200)\"" )}"
 done
 exit $failed

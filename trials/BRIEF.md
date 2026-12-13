@@ -32,7 +32,8 @@ run <composite|blur|colour|colour-lut|path> --size S --threads N [--reps R] [--o
 - `--scene FILE`: the path kernel's scene (below).
 
 Only the kernel is timed (a monotonic clock around it): making the inputs, building tables that do not depend on the
-image (blur weights, the LUT), untiling the output and writing the file are not.
+image (blur weights, the LUT), untiling the output and writing the file are not. The output buffer and per-thread
+scratch may be allocated and first touched before the clock. The figure reported is the median of five runs.
 
 ## Numbers every kernel shares
 
@@ -50,7 +51,8 @@ image (blur weights, the LUT), untiling the output and writing the file are not.
 
 A document of S × S in tiles of 256 × 256, each tile's pixels contiguous (tile-major storage), 16-bit premultiplied
 RGBA. Twenty layers, 0 at the bottom, composited onto transparent, tile by tile, layer by layer, in f32 kept for the
-whole tile until the last layer, then rounded once. Layers are stored as tiles too, and only where they are (a layer
+whole tile until the last layer, then rounded once (working a tile in strips of rows through every layer is the
+same arithmetic and allowed). Layers are stored as tiles too, and only where they are (a layer
 holds the tiles of its rectangle and no others); each layer above 0 has a 16-bit mask, also tiled.
 
 Layer parameters, with `G = S / 256`:
