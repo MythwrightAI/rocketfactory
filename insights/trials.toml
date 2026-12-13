@@ -65,7 +65,7 @@ kind = "number"
 [[fields]]
 from = "correct"
 to = "correct"
-kind = "checkbox"
+kind = "flag"
 
 [[fields]]
 from = "faults"
