@@ -1,7 +1,7 @@
 {
   "lang": "rust",
   "toolchain": "rustc 1.98.0 stable, edition 2024, cargo --offline --locked",
-  "phase": "A (composite, blur native) and B (composite, blur as WebAssembly with and without threads, Windows)",
+  "phase": "A (composite, blur native), B (composite, blur on WebAssembly and Windows), C (colour, colour-lut, path everywhere; macOS check; joining demos)",
   "started": "2026-12-13T10:58:16-07:00",
   "crates": {
     "used": [
@@ -42,6 +42,39 @@
       ],
       "lines_of_code": 110,
       "notes": "Its design was thought out alongside the composite's before 11:02, so its 1.1 minutes and 3 calls undercount; the shared crate is counted under composite. The intermediate image is never written whole: each band of rows (32-256, at least four a thread) is worked in blocks of 64 columns, whose horizontal pass with the 20 rows above and below goes into a cache-sized f32 buffer, rounded to 16 bits as the brief says, and the vertical pass reads from there. The cost is the horizontal pass done again for 40 rows a band (16% at 256-row bands). Horizontal: symmetric taps added before one FMA. Vertical: strips 32 values wide down the block, two output rows a load."
+    },
+    "colour": {
+      "started": "11:26:56 (with colour-lut; reading the reference and brief)",
+      "first_passing_check": "11:29:47 (1024), 11:30:02 (8192)",
+      "wall_minutes_to_first_pass": 2.9,
+      "tool_calls_to_first_pass": 5,
+      "first_check_of_first_build_passed": true,
+      "failures": [
+        "after the first pass: batching 16 pixels so the arithmetic between table lookups vectorises was slower (560 against 478 ms at 8192, one thread): the batch arrays cost more than the vectors saved; reverted",
+        "after the first pass: AVX2 gathers for both tables (one small unsafe block behind cfg(target_feature = \"avx2\")) were slower still (~650 against ~490 ms; this Zen 4 gathers slowly, and the indices had to be checked and deinterleaved first); reverted, so the kernels keep 0 unsafe"
+      ],
+      "lines_of_code": 153,
+      "notes": "Shared with colour-lut in colour.rs (153 lines for both). The input curve is a table of 65,536 f32 (exact); the output curve 4,096 intervals with linear interpolation, stored as (start, rise) pairs so one load serves it. Per pixel, not vectorised: three table reads, nine FMAs, then three interpolated reads. max_diff 2 of 4. The table index goes through i32, not usize: a saturating f32 to u64 conversion is a long instruction sequence."
+    },
+    "colour-lut": {
+      "started": "11:26:56",
+      "first_passing_check": "11:29:47 (1024), 11:30:02 (8192)",
+      "wall_minutes_to_first_pass": 2.9,
+      "tool_calls_to_first_pass": 5,
+      "first_check_of_first_build_passed": true,
+      "failures": [],
+      "lines_of_code": "in colour.rs (153 with colour)",
+      "notes": "Built in f64 per the brief, kept in f32. After the first pass, two changes took one thread at 8192 from ~980 to ~600 ms: the tetrahedron is chosen by a 32-entry table indexed by the five comparisons as bits (the reference's six cases and ties, worked out at compile time), not branches, which a hashed channel mispredicts; and the cell index is integer arithmetic (v * 32 / 65535), not a float-to-usize conversion. max_diff 1."
+    },
+    "path": {
+      "started": "11:29:05",
+      "first_passing_check": "11:29:47 (1024), 11:30:02 (8192)",
+      "wall_minutes_to_first_pass": 0.7,
+      "tool_calls_to_first_pass": 1,
+      "first_check_of_first_build_passed": true,
+      "failures": [],
+      "lines_of_code": 173,
+      "notes": "Undercounted: designed while colour was written, and the reading is counted under colour. The reference's signed-area rasteriser ported to f32 in tile-local coordinates (exact, as an integer is taken from an f32), each row's ends found from the line's start rather than by stepping. Paths are binned to 256x256 tiles by their bounds; the tiles run in parallel, each with an f32 canvas and a row of cells with one for everything left of the tile (its sum carries in) and one for what falls right of it. Output tiled, untiled on writing. max_diff 4 at 8192 against a tolerance of 64."
     }
   },
   "shared_lines_of_code": {
@@ -254,6 +287,224 @@
       "miri": "not run: Miri needs a nightly toolchain, which is not installed, and nothing was fetched",
       "unsafe_blocks": 0,
       "note": "the wasm crate keeps unsafe_code = forbid too; wasm-bindgen's exports come from its macros"
+    }
+  },
+  "phase_c": {
+    "started": "11:26:56",
+    "ended": "11:40",
+    "checks": {
+      "native_8192": "colour, colour-lut, path pass (max_diff 2, 1, 4)",
+      "wasm_4096": "pass at THREADS=1 and THREADS=8 (max_diff 2, 1, 2)",
+      "windows_1024": "pass on 1 and 4 threads (max_diff 2, 1, 1); run-windows now copies --scene to the Windows folder",
+      "debug_1024": "colour, colour-lut, path on 1 and 8 threads: no panic, within tolerance",
+      "macos": "cargo check --offline --locked --target aarch64-apple-darwin --workspace compiles with no warnings; nothing can run it here (the fused multiply-add there is plain multiply and add, as no target-cpu is given)"
+    },
+    "composite_and_blur": "unchanged: composite.rs, blur.rs, exec.rs and numbers.rs are as committed",
+    "measured": {
+      "note": "ms, 5 reps, load average 15-22",
+      "colour": {
+        "native8192_t1": [
+          715,
+          405,
+          407,
+          436,
+          403
+        ],
+        "native8192_t8": [
+          122,
+          67,
+          63,
+          62,
+          60
+        ],
+        "wasm4096_t1": [
+          245,
+          205,
+          190,
+          189,
+          187
+        ],
+        "wasm4096_t8": [
+          39,
+          26,
+          26,
+          27,
+          27
+        ],
+        "native4096_t1": [
+          160,
+          117,
+          119,
+          120,
+          131
+        ],
+        "native4096_t8": [
+          25,
+          20,
+          17,
+          19,
+          18
+        ]
+      },
+      "colour-lut": {
+        "native8192_t1": [
+          814,
+          569,
+          579,
+          560,
+          554
+        ],
+        "native8192_t8": [
+          105,
+          80,
+          77,
+          73,
+          84
+        ],
+        "wasm4096_t1": [
+          406,
+          233,
+          232,
+          266,
+          231
+        ],
+        "wasm4096_t8": [
+          49,
+          36,
+          33,
+          34,
+          33
+        ],
+        "native4096_t1": [
+          191,
+          154,
+          154,
+          151,
+          153
+        ],
+        "native4096_t8": [
+          31,
+          22,
+          21,
+          22,
+          22
+        ]
+      },
+      "path": {
+        "native8192_t1": [
+          1028,
+          833,
+          826,
+          829,
+          833
+        ],
+        "native8192_t8": [
+          143,
+          110,
+          111,
+          108,
+          110
+        ],
+        "wasm4096_t1": [
+          777,
+          334,
+          342,
+          337,
+          348
+        ],
+        "wasm4096_t8": [
+          71,
+          47,
+          50,
+          49,
+          45
+        ],
+        "native4096_t1": [
+          275,
+          221,
+          226,
+          228,
+          230
+        ],
+        "native4096_t8": [
+          40,
+          31,
+          34,
+          32,
+          31
+        ]
+      },
+      "windows1024": {
+        "colour": {
+          "t1": 6.1,
+          "t4": 1.6
+        },
+        "colour-lut": {
+          "t1": 9.1,
+          "t4": 3.1
+        },
+        "path": {
+          "t1": 37,
+          "t4": 10.6
+        }
+      }
+    },
+    "wasm_sizes_now": {
+      "single_thread_bytes": 77084,
+      "threads_bytes": 183599,
+      "note": "after wasm-opt, all five kernels"
+    },
+    "joining": {
+      "web": {
+        "started": "11:37:09",
+        "passed": "11:37:13",
+        "tool_calls": 1,
+        "first_check_passed": true,
+        "result": {
+          "threads_1": {
+            "ms": 55.5,
+            "max_diff": 1
+          },
+          "threads_8": {
+            "ms": 42.5,
+            "max_diff": 1
+          },
+          "isolated": true
+        },
+        "lines": {
+          "index.html": 18,
+          "worker.js": 26,
+          "helper.js": 6,
+          "total": 50
+        },
+        "how": "The page starts a module Worker. The worker loads the same wasm-bindgen module run-wasm uses (pkg and pkg-threads are links to target/wasm*/pkg) and runs blur once. With threads, it makes the shared memory, starts a helper Worker for each thread, and waits for each to report it is running the module before it builds the pool. It then blocks in Atomics.wait inside run, which a worker may do. The output is transferred to the page, which PUTs it to /out.",
+        "note": "one run each, timed in the worker; the first run is partly in V8's baseline tier, so these are slower than run-wasm's later reps. Needs build-wasm and THREADS=1 build-wasm run first."
+      },
+      "desktop": {
+        "started": "11:37:27",
+        "passed": "11:37:37",
+        "tool_calls": 2,
+        "first_check_passed": false,
+        "result": {
+          "threads_1": {
+            "ms": 15.9,
+            "max_diff": 1
+          },
+          "threads_8": {
+            "ms": 2.9,
+            "max_diff": 1
+          }
+        },
+        "lines": {
+          "src/main.rs": 15,
+          "Cargo.toml": 11,
+          "total": 26
+        },
+        "how": "A workspace member depending on the kernels crate by path; it calls test_image::make and Blur::run as any Rust code does. No FFI, no copies.",
+        "failures": [
+          "the first build was given --locked, and the new member needed a line in Cargo.lock; built once without it"
+        ]
+      }
     }
   }
 }
