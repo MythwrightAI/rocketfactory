@@ -3,12 +3,15 @@
 
 use std::sync::Mutex;
 
-use rf_kernels::{Exec, blur, composite, test_image};
+use rf_kernels::{Exec, blur, colour, composite, path, test_image};
 use wasm_bindgen::prelude::*;
 
 enum Input {
     Composite(composite::Document),
     Blur(Vec<u16>, blur::Blur),
+    Colour(Vec<u16>, colour::Colour),
+    ColourLut(Vec<u16>, colour::ColourLut),
+    Path(path::Scene),
 }
 
 struct Prepared {
@@ -20,16 +23,26 @@ struct Prepared {
 
 static PREPARED: Mutex<Option<Prepared>> = Mutex::new(None);
 
-/// Makes `kernel`'s inputs at `size` and its output, on `threads` threads.
+/// Makes `kernel`'s inputs at `size` and its output, on `threads` threads. `scene` is the path kernel's file.
 #[wasm_bindgen]
-pub fn prepare(kernel: &str, size: usize, threads: usize) -> Result<(), String> {
+pub fn prepare(kernel: &str, size: usize, threads: usize, scene: &[u8]) -> Result<(), String> {
     let exec = pool::exec(threads)?;
+    let image = || {
+        let mut src = vec![0u16; size * size * 4];
+        test_image::make(&exec, size, &mut src);
+        src
+    };
     let input = match kernel {
         "composite" => Input::Composite(composite::Document::brief(&exec, size)),
-        "blur" => {
-            let mut src = vec![0u16; size * size * 4];
-            test_image::make(&exec, size, &mut src);
-            Input::Blur(src, blur::Blur::new())
+        "blur" => Input::Blur(image(), blur::Blur::new()),
+        "colour" => Input::Colour(image(), colour::Colour::new()),
+        "colour-lut" => Input::ColourLut(image(), colour::ColourLut::new()),
+        "path" => {
+            let scene = path::Scene::parse(scene)?;
+            if scene.size != size {
+                return Err(format!("the scene was made for {}, not {size}", scene.size));
+            }
+            Input::Path(scene)
         }
         other => return Err(format!("{other} is not in this module")),
     };
@@ -47,6 +60,9 @@ pub fn run() {
     match &p.input {
         Input::Composite(doc) => composite::composite(&p.exec, doc, &mut p.out),
         Input::Blur(src, b) => b.run(&p.exec, p.size, src, &mut p.out),
+        Input::Colour(src, c) => c.run(&p.exec, p.size, src, &mut p.out),
+        Input::ColourLut(src, c) => c.run(&p.exec, p.size, src, &mut p.out),
+        Input::Path(scene) => path::fill(&p.exec, scene, &mut p.out),
     }
 }
 
@@ -56,8 +72,9 @@ pub fn output() -> Vec<u16> {
     let guard = PREPARED.lock().unwrap();
     let p = guard.as_ref().expect("prepare comes before output");
     match p.input {
-        Input::Blur(..) => p.out.clone(),
-        Input::Composite(_) => {
+        Input::Blur(..) | Input::Colour(..) | Input::ColourLut(..) => p.out.clone(),
+        // Tiled, as the kernels write them.
+        Input::Composite(_) | Input::Path(_) => {
             let mut rows = vec![0u16; p.out.len()];
             for (y, row) in rows.chunks_exact_mut(p.size * 4).enumerate() {
                 composite::untile_row(p.size, &p.out, y, row);

@@ -1,0 +1,11 @@
+[package]
+name = "rocket-mojo-desktop"
+version = "0.1.0"
+edition = "2021"
+description = "A desktop host calling the Mojo blur through librocket.so"
+publish = false
+
+# A package of its own, in no workspace.
+[workspace]
+
+[dependencies]

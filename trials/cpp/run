@@ -1,6 +1,7 @@
 #!/bin/sh
 # Runs the trial's native program: run <kernel> --size S --threads N [--reps R] [--out FILE] [--scene FILE]
-# CPU=native runs the build made for this machine's processor.
+# CPU=native runs the build made for this machine's processor; RF_BUILD=<folder> another build folder here.
 here=$(cd "$(dirname "$0")" && pwd)
 case ${CPU:-x86-64-v3} in x86-64-v3) dir=$here/build-v3 ;; *) dir=$here/build-$CPU ;; esac
+[ -n "${RF_BUILD:-}" ] && dir=$here/$RF_BUILD
 exec "$dir/rf-trial" "$@"

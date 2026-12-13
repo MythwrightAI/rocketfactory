@@ -88,6 +88,39 @@ RF_API rf_status rf_gaussian_weights(uint32_t radius, double sigma, float *weigh
 RF_API rf_status rf_blur(rf_pool *pool, uint32_t width, uint32_t height, const uint16_t *in, uint16_t *out,
                          const float *weights, uint32_t radius);
 
+/* ---- kernel 3: colour ---- */
+
+typedef struct rf_colour rf_colour;
+
+/* A transform from sRGB-encoded RGB to sRGB-encoded RGB through `matrix` (3 x 3, row-major) between the linear
+ * values: its curves made into tables once, here (65,536 entries in, 4,096 steps out, linearly interpolated). */
+RF_API rf_colour *rf_colour_create(const double matrix[9]);
+RF_API void rf_colour_destroy(rf_colour *colour);
+
+/* Transforms a row-major RGBA16 image's RGB; alpha passes through. */
+RF_API rf_status rf_colour_apply(rf_pool *pool, const rf_colour *colour, uint32_t width, uint32_t height,
+                                 const uint16_t *in, uint16_t *out);
+
+/* Maps a row-major RGBA16 image's RGB through a 3D LUT of n x n x n RGB f32 entries, entry (r, g, b) at
+ * ((r * n + g) * n + b) * 3, by tetrahedral interpolation; alpha passes through. */
+RF_API rf_status rf_lut3d_apply(rf_pool *pool, const float *lut, uint32_t n, uint32_t width, uint32_t height,
+                                const uint16_t *in, uint16_t *out);
+
+/* ---- kernel 4: anti-aliased path fill ---- */
+
+/* A closed polygon (the last point joins the first) of `count` points, x then y in pixels, and its premultiplied
+ * RGBA16 colour. */
+typedef struct rf_path {
+    uint16_t colour[4];
+    uint32_t count;
+    const float *points;
+} rf_path;
+
+/* Fills `count` paths in order onto a canvas of `background` (premultiplied RGBA16), each src-over with the exact
+ * area of each pixel it covers, into a row-major RGBA16 image. Works in 256 x 256 tiles kept in f32. */
+RF_API rf_status rf_fill_paths(rf_pool *pool, uint32_t width, uint32_t height, const rf_path *paths, size_t count,
+                               const uint16_t background[4], uint16_t *out);
+
 #ifdef __cplusplus
 }
 #endif

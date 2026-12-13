@@ -8,6 +8,10 @@
 #include <cstdint>
 #include <cstring>
 
+#if defined(__AVX2__)
+#include <immintrin.h>
+#endif
+
 namespace rf::simd {
 
 inline constexpr int lanes = 8;
@@ -27,6 +31,7 @@ template <class V> inline void store(void *p, V v) { std::memcpy(p, &v, sizeof v
 inline f32x8 splat(float x) { return f32x8{} + x; }
 inline f32x8 min(f32x8 a, f32x8 b) { return a < b ? a : b; }
 inline f32x8 max(f32x8 a, f32x8 b) { return a > b ? a : b; }
+inline i32x8 min(i32x8 a, i32x8 b) { return a < b ? a : b; }
 inline f32x8 clamp01(f32x8 v) { return min(max(v, splat(0.f)), splat(1.f)); }
 
 inline f32x8 to_f32(i32x8 v) { return __builtin_convertvector(v, f32x8); }
@@ -47,6 +52,28 @@ inline Rgba load_rgba16(const std::uint16_t *p) {
     auto low = [](u32x8 v) { return to_f32(i32x8(v & 0xFFFFu)); };
     auto high = [](u32x8 v) { return to_f32(i32x8(v >> 16)); };
     return {low(rg), high(rg), low(ba), high(ba)};
+}
+
+// The same as integers, for indexing tables.
+struct Rgba32 {
+    i32x8 r, g, b, a;
+};
+
+inline Rgba32 load_rgba16_i32(const std::uint16_t *p) {
+    u32x8 lo = load<u32x8>(p), hi = load<u32x8>(p + 16);
+    u32x8 rg = __builtin_shufflevector(lo, hi, 0, 2, 4, 6, 8, 10, 12, 14);
+    u32x8 ba = __builtin_shufflevector(lo, hi, 1, 3, 5, 7, 9, 11, 13, 15);
+    return {i32x8(rg & 0xFFFFu), i32x8(rg >> 16), i32x8(ba & 0xFFFFu), i32x8(ba >> 16)};
+}
+
+// table[i] for each lane: one instruction where the target has a gather (AVX2), lane by lane where it has none
+// (wasm simd128).
+inline f32x8 gather(const float *table, i32x8 i) {
+#if defined(__AVX2__)
+    return f32x8(_mm256_i32gather_ps(table, __m256i(i), 4));
+#else
+    return f32x8{table[i[0]], table[i[1]], table[i[2]], table[i[3]], table[i[4]], table[i[5]], table[i[6]], table[i[7]]};
+#endif
 }
 
 // Stores four channel vectors already rounded to integers in [0, 65535].

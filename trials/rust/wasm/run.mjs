@@ -31,7 +31,7 @@ if (threaded) {
 }
 
 try {
-  glue.prepare(kernel, size, threads);
+  glue.prepare(kernel, size, threads, opt.scene ? readFileSync(opt.scene) : new Uint8Array(0));
 } catch (e) {
   console.error(`run-wasm: ${e}`);
   process.exit(2);

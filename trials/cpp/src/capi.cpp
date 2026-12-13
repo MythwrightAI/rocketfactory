@@ -1,5 +1,7 @@
 // The C surface: argument checks, and every C++ exception made a status at the border.
 #include "blur.hpp"
+#include "colour.hpp"
+#include "path.hpp"
 #include "composite.hpp"
 #include "pool.hpp"
 #include "rocketfactory/rf.h"
@@ -7,6 +9,11 @@
 #include <cmath>
 #include <new>
 #include <stdexcept>
+
+struct rf_colour {
+    rf::Colour colour;
+    explicit rf_colour(const double matrix[9]) : colour(matrix) {}
+};
 
 struct rf_pool {
     rf::Pool pool;
@@ -73,6 +80,35 @@ rf_status rf_blur(rf_pool *pool, uint32_t width, uint32_t height, const uint16_t
                   const float *weights, uint32_t radius) {
     if (!pool || !in || !out || !weights || width == 0 || height == 0) return RF_INVALID_ARGUMENT;
     return guarded([&] { rf::blur(pool->pool, width, height, in, out, {weights, 2 * std::size_t(radius) + 1}); });
+}
+
+rf_colour *rf_colour_create(const double matrix[9]) {
+    if (!matrix) return nullptr;
+    try {
+        return new rf_colour(matrix);
+    } catch (...) {
+        return nullptr;
+    }
+}
+
+void rf_colour_destroy(rf_colour *colour) { delete colour; }
+
+rf_status rf_colour_apply(rf_pool *pool, const rf_colour *colour, uint32_t width, uint32_t height, const uint16_t *in,
+                          uint16_t *out) {
+    if (!pool || !colour || !in || !out || width == 0 || height == 0) return RF_INVALID_ARGUMENT;
+    return guarded([&] { rf::colour(pool->pool, colour->colour, width, height, in, out); });
+}
+
+rf_status rf_lut3d_apply(rf_pool *pool, const float *lut, uint32_t n, uint32_t width, uint32_t height,
+                         const uint16_t *in, uint16_t *out) {
+    if (!pool || !lut || n < 2 || n > 256 || !in || !out || width == 0 || height == 0) return RF_INVALID_ARGUMENT;
+    return guarded([&] { rf::lut3d(pool->pool, lut, n, width, height, in, out); });
+}
+
+rf_status rf_fill_paths(rf_pool *pool, uint32_t width, uint32_t height, const rf_path *paths, size_t count,
+                        const uint16_t background[4], uint16_t *out) {
+    if (!pool || !out || !background || (count && !paths) || width == 0 || height == 0) return RF_INVALID_ARGUMENT;
+    return guarded([&] { rf::fill_paths(pool->pool, width, height, {paths, count}, background, out); });
 }
 
 } // extern "C"

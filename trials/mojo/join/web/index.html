@@ -1,0 +1,17 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>rocketfactory: the Mojo blur through a loopback host</title>
+<p id="state">Starting…</p>
+<script type="module">
+// The page starts a worker, as moonglass would, and reports what it did. The kernel runs in the native loopback host
+// (Mojo has no WebAssembly) at the address given in ?host=.
+const q = new URLSearchParams(location.search);
+const host = q.get('host') ?? 'http://127.0.0.1:7801';
+const threads = Number(q.get('threads') ?? 1);
+const worker = new Worker('worker.js', { type: 'module' });
+worker.onmessage = ({ data }) => {
+  document.getElementById('state').textContent = data.error ?? data.note;
+  window.rfDone = data.error ? { ms: -1, threads, note: data.error } : { ms: data.ms, threads, note: data.note };
+};
+worker.postMessage({ host, threads, size: 1024 });
+</script>

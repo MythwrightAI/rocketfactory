@@ -1,6 +1,7 @@
 #!/bin/sh
 # Runs the Windows build on the Windows host through WSL's interop, with run's arguments. The .exe is copied to a
-# Windows folder and run from there; --out is written there and copied back to the path asked for.
+# Windows folder and run from there; --out is written there and copied back to the path asked for, and --scene is
+# copied there first.
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 win=/mnt/c/Users/you/AppData/Local/mw-scratch/rocketfactory-trials/rust
@@ -9,6 +10,7 @@ cp "$here/target/windows/x86_64-pc-windows-gnu/release/rf-trial.exe" "$win/rf-tr
 out="" prev=""
 for a in "$@"; do
   if [ "$prev" = --out ]; then out=$(realpath -m -- "$a"); a=$(wslpath -w "$win/out.raw"); fi
+  if [ "$prev" = --scene ]; then cp "$a" "$win/scene.bin"; a=$(wslpath -w "$win/scene.bin"); fi
   set -- "$@" "$a"; shift; prev=$a
 done
 cd "$win"

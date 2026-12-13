@@ -1,0 +1,7 @@
+#!/bin/sh
+# Builds the loopback host (release, x86-64-v3) into trials/mojo/build-join/host.
+here=$(cd "$(dirname "$0")" && pwd)
+mojo=${MOJO:-$here/../../../../target/toolchains/mojo-venv/bin/mojo}
+out=$here/../../build-join; mkdir -p "$out"
+"$mojo" build -O3 --target-cpu x86-64-v3 -I "$here/../../src" "$here/host.mojo" -o "$out/host" >"$out/host-build.log" 2>&1
+rc=$?; grep -v 'Failed to initialize Crashpad' "$out/host-build.log" >&2; exit $rc

@@ -5,7 +5,7 @@ set -e
 here=$(cd "$(dirname "$0")" && pwd)
 win=/mnt/c/Users/you/AppData/Local/mw-scratch/rocketfactory-trials/cpp
 mkdir -p "$win"
-cp "$here/build-windows64/rf-trial.exe" "$win/rf-trial.exe"
+cp "$here/${RF_BUILD:-build-windows64}/rf-trial.exe" "$win/rf-trial.exe"
 out=""
 kernel=$1
 shift

@@ -6,9 +6,11 @@
 //! into an output the caller owns, so a caller that runs a kernel again reuses its memory.
 
 pub mod blur;
+pub mod colour;
 pub mod composite;
 mod exec;
 pub mod numbers;
+pub mod path;
 pub mod test_image;
 
 pub use exec::Exec;

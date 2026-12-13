@@ -1,0 +1,14 @@
+#!/bin/sh
+# Builds the desktop host and gathers what shipping it takes into trials/mojo/build-join/ship/: the program, librocket.so
+# (linked with $ORIGIN in its rpath) and the three Mojo runtime libraries it needs, found beside it by $ORIGIN.
+set -e
+here=$(cd "$(dirname "$0")" && pwd); mojo_dir=$here/../..; root=$mojo_dir/../..
+lib=$root/target/toolchains/mojo-venv/lib/python3.12/site-packages/modular/lib
+out=$mojo_dir/build-join/ship; mkdir -p "$out"
+MODE=lib "$mojo_dir/build"
+CARGO_TARGET_DIR=$mojo_dir/build-join/desktop cargo build --offline --release --manifest-path "$here/Cargo.toml"
+"$root/target/toolchains/mojo-venv/bin/mojo" build -O3 --target-cpu x86-64-v3 -I "$mojo_dir/src" --emit shared-lib \
+  -Xlinker -rpath -Xlinker '$ORIGIN' "$mojo_dir/src/capi.mojo" -o "$out/librocket.so" 2>&1 | grep -v 'Failed to initialize Crashpad' >&2 || true
+cp "$mojo_dir/build-join/desktop/release/rocket-mojo-desktop" "$lib/libKGENCompilerRTShared.so" \
+  "$lib/libAsyncRTRuntimeGlobals.so" "$lib/libMSupportGlobals.so" "$out/"
+du -sh "$out"

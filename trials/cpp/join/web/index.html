@@ -1,0 +1,18 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>rocketfactory (C++) in a Worker</title>
+<pre id="log">running…</pre>
+<script type="module">
+// As moonglass would: the page stays free, a Worker runs the kernel, the result comes back as a transferred buffer.
+const threads = Number(new URLSearchParams(location.search).get('threads') ?? 1);
+const log = (s) => (document.getElementById('log').textContent = s);
+const worker = new Worker(new URL('./worker.mjs', import.meta.url), { type: 'module' });
+worker.onerror = (e) => { log('worker error: ' + e.message); window.rfDone = { ms: -1, threads, note: 'worker error: ' + e.message }; };
+worker.onmessage = async ({ data: { ms, times, out } }) => {
+  await fetch('/out', { method: 'PUT', body: out });
+  const note = `C++ (Emscripten, simd128, pthreads) blur 1024 in a Worker, median of 5: ${times.map((t) => t.toFixed(1)).join(' ')} ms; crossOriginIsolated=${self.crossOriginIsolated}`;
+  log(note);
+  window.rfDone = { ms, threads, note };
+};
+worker.postMessage({ size: 1024, threads });
+</script>

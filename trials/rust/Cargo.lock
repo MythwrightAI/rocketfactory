@@ -90,6 +90,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rf-desktop-join"
+version = "0.1.0"
+dependencies = [
+ "rf-kernels",
+]
+
+[[package]]
 name = "rf-kernels"
 version = "0.1.0"
 dependencies = [

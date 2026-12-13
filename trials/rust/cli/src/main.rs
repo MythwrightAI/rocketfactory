@@ -8,7 +8,7 @@ use std::io::{BufWriter, Write};
 use std::process::ExitCode;
 use std::time::Instant;
 
-use rf_kernels::{Exec, TILE, blur, composite, test_image};
+use rf_kernels::{Exec, TILE, blur, colour, composite, path, test_image};
 
 struct Args {
     kernel: String,
@@ -16,12 +16,13 @@ struct Args {
     threads: usize,
     reps: usize,
     out: Option<String>,
+    scene: Option<String>,
 }
 
 fn parse() -> Result<Args, String> {
     let mut it = std::env::args().skip(1);
     let kernel = it.next().ok_or("usage: run <kernel> --size S --threads N [--reps R] [--out FILE] [--scene FILE]")?;
-    let (mut size, mut threads, mut reps, mut out) = (None, None, 1, None);
+    let (mut size, mut threads, mut reps, mut out, mut scene) = (None, None, 1, None, None);
     while let Some(flag) = it.next() {
         let value = it.next().ok_or_else(|| format!("{flag} needs a value"))?;
         let number = || value.parse::<usize>().map_err(|_| format!("{flag} takes a whole number, not {value}"));
@@ -30,7 +31,7 @@ fn parse() -> Result<Args, String> {
             "--threads" => threads = Some(number()?),
             "--reps" => reps = number()?,
             "--out" => out = Some(value),
-            "--scene" => {} // the path kernel's; not in this phase
+            "--scene" => scene = Some(value),
             _ => return Err(format!("unknown option {flag}")),
         }
     }
@@ -38,7 +39,7 @@ fn parse() -> Result<Args, String> {
     if size < TILE || size % TILE != 0 {
         return Err(format!("the size must be a multiple of {TILE}, not {size}"));
     }
-    Ok(Args { kernel, size, threads: threads.ok_or("--threads is needed")?, reps: reps.max(1), out })
+    Ok(Args { kernel, size, threads: threads.ok_or("--threads is needed")?, reps: reps.max(1), out, scene })
 }
 
 /// Runs `kernel` `reps` times, printing each run's time.
@@ -85,7 +86,28 @@ fn run(args: &Args) -> Result<(), String> {
             timed(args, || blur.run(&exec, size, &src, &mut out));
             true
         }
-        "colour" | "colour-lut" | "path" => return Err(format!("{} is not written yet", args.kernel)),
+        "colour" | "colour-lut" => {
+            let mut src = vec![0u16; size * size * 4];
+            test_image::make(&exec, size, &mut src);
+            if args.kernel == "colour" {
+                let colour = colour::Colour::new();
+                timed(args, || colour.run(&exec, size, &src, &mut out));
+            } else {
+                let lut = colour::ColourLut::new();
+                timed(args, || lut.run(&exec, size, &src, &mut out));
+            }
+            true
+        }
+        "path" => {
+            let file = args.scene.as_deref().ok_or("the path kernel needs --scene")?;
+            let bytes = std::fs::read(file).map_err(|e| format!("could not read {file}: {e}"))?;
+            let scene = path::Scene::parse(&bytes)?;
+            if scene.size != size {
+                return Err(format!("the scene was made for {}, not {size}", scene.size));
+            }
+            timed(args, || path::fill(&exec, &scene, &mut out));
+            false
+        }
         other => return Err(format!("unknown kernel {other}")),
     };
     if let Some(path) = &args.out {

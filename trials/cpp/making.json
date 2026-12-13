@@ -40,6 +40,45 @@
         "tried and dropped: software prefetch of input rows, two output rows per vertical pass (no clear gain on the loaded machine)",
         "odd sizes (1x1 to 1001x300) checked against a scalar double version under ASan+UBSan in scratch: max diff 1, clean"
       ]
+    },
+    "colour": {
+      "started": "2026-12-13T11:27:05-07:00",
+      "first_pass": "2026-12-13T11:31:21-07:00",
+      "wall_minutes_to_first_pass": 4.3,
+      "tool_calls_to_first_pass": 11,
+      "first_check_passed": true,
+      "failures": [],
+      "lines_of_code": 64,
+      "lines_note": "the transform's half of src/colour.cpp + colour.hpp (116 + 18 lines for both kernels), plus its C ABI (about 20) and the gather in simd.hpp (about 15)",
+      "design": "Input curve: a table of all 65,536 values; output curve: 4,096 steps, linearly interpolated; both made with the transform, outside the clock. Eight pixels a step, tables read with a gather (AVX2 vgatherdps; lane by lane on wasm).",
+      "notes": "colour, colour-lut and path were written together (one read of the brief and reference, one build), so they share their start, first pass and tool calls"
+    },
+    "colour-lut": {
+      "started": "2026-12-13T11:27:05-07:00",
+      "first_pass": "2026-12-13T11:31:21-07:00",
+      "wall_minutes_to_first_pass": 4.3,
+      "tool_calls_to_first_pass": 11,
+      "first_check_passed": true,
+      "failures": [],
+      "lines_of_code": 70,
+      "lines_note": "the LUT's half of src/colour.cpp (vector body and scalar tail), plus the LUT builder in cli/inputs.cpp (about 20)",
+      "design": "The tetrahedron chosen per lane by selects reproducing the reference's six branches and ties; 12 gathers per 8 pixels. The LUT is any n^3, given by the caller.",
+      "notes": "colour, colour-lut and path were written together (one read of the brief and reference, one build), so they share their start, first pass and tool calls"
+    },
+    "path": {
+      "started": "2026-12-13T11:27:05-07:00",
+      "first_pass": "2026-12-13T11:31:21-07:00",
+      "wall_minutes_to_first_pass": 4.3,
+      "tool_calls_to_first_pass": 11,
+      "tool_calls_total": 14,
+      "first_check_passed": true,
+      "failures": [
+        "first check passed but with max_diff 23 of 64: x stepped row by row in f32 drifted along long steep edges; x is now computed from the edge's start for each row (max_diff 1 at 1024, 4 at 8192)"
+      ],
+      "lines_of_code": 183,
+      "lines_note": "src/path.cpp + path.hpp, plus the scene reader in cli/inputs.cpp (about 25)",
+      "design": "Paths binned to tiles by bounds, in order; tiles in parallel with a planar f32 canvas each. Edges cut to the tile: parts left of it moved onto x = 0 (exact for the running sum), parts right dropped, so coverage is exact in every tile. Accumulation buffer kept zero between paths by clearing it in the running sum; the blend is vectorised.",
+      "notes": "colour, colour-lut and path were written together (one read of the brief and reference, one build), so they share their start, first pass and tool calls; odd canvas sizes (1x1 to 513x257, paths past every edge) checked against the reference's own draw_line in double under ASan+UBSan: max diff 1"
     }
   },
   "phase_b": {
@@ -79,5 +118,45 @@
       "run-windows: a relative --out path broke after changing to the Windows folder; it is made absolute first",
       "sanitizer builds: my zsh loop did not split words, so the first builds went to the wrong folder (a slip in the command, not in the code)"
     ]
+  },
+  "phase_c": {
+    "started": "2026-12-13T11:27:05-07:00",
+    "finished": "2026-12-13T11:37:00-07:00",
+    "tool_calls": 32,
+    "composite_and_blur_unchanged": "their object code in build-dev is identical to build-v3's (objdump compared); build-v3, build-wasm32 and build-windows64 were not rebuilt, so the binaries under measurement are untouched. Phase C's builds are build-dev, build-wasm-dev and build-windows-dev (RF_BUILD=<folder> for the build and run scripts).",
+    "macos": {
+      "command": "build-macos: zig c++ -target aarch64-macos -std=c++20 -O3",
+      "compiles": true,
+      "result": "Mach-O 64-bit arm64 executable, 404 KB; no warnings from our sources (the f32x8 vectors become pairs of NEON registers, the gather a lane-by-lane read); not run"
+    },
+    "join_web": {
+      "started": "2026-12-13T11:34:33-07:00",
+      "first_pass": "2026-12-13T11:35:20-07:00",
+      "wall_minutes": 0.8,
+      "tool_calls": 3,
+      "first_check_passed": true,
+      "glue_lines": {
+        "build": 22,
+        "worker.mjs": 34,
+        "index.html": 17
+      },
+      "build": "a second Emscripten build: ES module (MODULARIZE, EXPORT_ES6), ENVIRONMENT=web,worker, no main, PTHREAD_POOL_SIZE=8, fixed 128 MB shared memory; rf-web.wasm 37,767 bytes (17,465 gzip), rf-web.mjs 19,985 (6,147 gzip)",
+      "pthreads_in_a_worker": "worked first time: the page's Worker is the module's runtime thread and may block, so rf_blur waits on its pool as natively; Emscripten's eight pthread workers are nested workers made as the module loads, so no thread starts while a kernel waits",
+      "result": "threads 1: median 21.5 ms, threads 8: median 3.6 ms; crossOriginIsolated true; compare ok, max_diff 1"
+    },
+    "join_desktop": {
+      "started": "2026-12-13T11:35:11-07:00",
+      "first_pass": "2026-12-13T11:35:40-07:00",
+      "wall_minutes": 0.5,
+      "tool_calls": 3,
+      "first_check_passed": true,
+      "glue_lines": {
+        "Cargo.toml": 10,
+        "build.rs": 24,
+        "src/main.rs": 94
+      },
+      "linking": "build.rs compiles the six C++ sources with the cc crate (1.11.1 from the registry, built offline with shlex and find-msvc-tools) into a static librocketfactory.a; cc's cpp(true) links libstdc++ (dynamically, as Rust links libc); the pool's std::threads needed nothing more (glibc 2.34+ has pthreads in libc). Hand-written extern \"C\" declarations and a Pool type that destroys the pool on Drop.",
+      "result": "blur 1024: threads 1 median 14.1 ms, threads 8 median 6.1 ms; compare ok, max_diff 1"
+    }
   }
 }

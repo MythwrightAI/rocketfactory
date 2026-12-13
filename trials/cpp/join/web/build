@@ -1,0 +1,22 @@
+#!/bin/sh
+# Builds rocketfactory for a web page's Worker: an ES module (rf-web.mjs + rf-web.wasm) here beside the page, SIMD
+# and pthreads, for the web and workers rather than Node. Its objects go to ../../build-web/.
+set -e
+here=$(cd "$(dirname "$0")" && pwd)
+src=$here/../..
+obj=$src/build-web
+export EMSDK=/home/you/mw-2/rocketfactory/target/toolchains/emsdk
+export PATH=$EMSDK/upstream/emscripten:$PATH
+mkdir -p "$obj"
+for f in pool composite blur colour path capi; do
+  em++ -std=c++20 -O3 -msimd128 -pthread -ffp-contract=fast -DNDEBUG -I"$src/include" -I"$src/src" \
+    -c "$src/src/$f.cpp" -o "$obj/$f.o" &
+done
+wait
+# The runtime runs on the page's Worker, which may block, so the pool's threads are plain pthreads; eight workers
+# are made as the module loads, so none has to start while a kernel waits for it.
+em++ -O3 -msimd128 -pthread "$obj"/*.o -o "$here/rf-web.mjs" --no-entry \
+  -sENVIRONMENT=web,worker -sMODULARIZE -sEXPORT_ES6 -sEXPORT_NAME=createRocketfactory \
+  -sPTHREAD_POOL_SIZE=8 -sINITIAL_MEMORY=128MB -sSTACK_SIZE=1MB \
+  -sEXPORTED_FUNCTIONS=_rf_pool_create,_rf_pool_destroy,_rf_gaussian_weights,_rf_blur,_rf_status_text,_malloc,_free \
+  -sEXPORTED_RUNTIME_METHODS=HEAPU16,HEAPF32,UTF8ToString

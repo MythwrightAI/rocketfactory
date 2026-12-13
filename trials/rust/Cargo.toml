@@ -1,5 +1,5 @@
 [workspace]
-members = ["kernels", "cli", "wasm"]
+members = ["kernels", "cli", "wasm", "join/desktop"]
 resolver = "3"
 
 [workspace.package]

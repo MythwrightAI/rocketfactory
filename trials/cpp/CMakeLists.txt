@@ -34,7 +34,7 @@ if(RF_SANITIZE)
 endif()
 
 add_library(rocketfactory STATIC
-  src/pool.cpp src/composite.cpp src/blur.cpp src/capi.cpp)
+  src/pool.cpp src/composite.cpp src/blur.cpp src/colour.cpp src/path.cpp src/capi.cpp)
 target_include_directories(rocketfactory PUBLIC include PRIVATE src)
 target_compile_definitions(rocketfactory PRIVATE RF_BUILDING)
 target_link_libraries(rocketfactory PUBLIC rf_options)

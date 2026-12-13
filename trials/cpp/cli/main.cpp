@@ -137,11 +137,35 @@ int main(int argc, char **argv) {
             auto out = output(S);
             timed(a, [&] { check(rf_blur(pool.get(), S, S, in.get(), out.get(), weights, radius)); });
             if (!a.out.empty()) write_rows(a.out, out.get(), S);
+        } else if (a.kernel == "colour" || a.kernel == "colour-lut") {
+            auto in = trial::make_test_image(S, std::max(a.threads, 8u));
+            auto out = output(S);
+            if (a.kernel == "colour") {
+                std::unique_ptr<rf_colour, decltype(&rf_colour_destroy)> t(rf_colour_create(trial::srgb_to_p3),
+                                                                            rf_colour_destroy);
+                if (!t) fail("could not make the colour transform");
+                timed(a, [&] { check(rf_colour_apply(pool.get(), t.get(), S, S, in.get(), out.get())); });
+            } else {
+                const std::vector<float> lut = trial::make_lut();
+                timed(a, [&] { check(rf_lut3d_apply(pool.get(), lut.data(), 33, S, S, in.get(), out.get())); });
+            }
+            if (!a.out.empty()) write_rows(a.out, out.get(), S);
+        } else if (a.kernel == "path") {
+            if (a.scene.empty()) fail("path needs --scene FILE");
+            const trial::Scene scene = trial::read_scene(a.scene.c_str());
+            if (scene.size != S) fail("the scene was made for another size");
+            const std::uint16_t white[4] = {65535, 65535, 65535, 65535};
+            auto out = output(S);
+            timed(a, [&] { check(rf_fill_paths(pool.get(), S, S, scene.paths.data(), scene.paths.size(), white,
+                                               out.get())); });
+            if (!a.out.empty()) write_rows(a.out, out.get(), S);
         } else {
-            fail("no kernel " + a.kernel + " in this build");
+            fail("no kernel " + a.kernel + ": composite, blur, colour, colour-lut or path");
         }
     } catch (const std::bad_alloc &) {
         fail("out of memory making the inputs");
+    } catch (const std::runtime_error &e) {
+        fail(e.what());
     }
     return 0;
 }

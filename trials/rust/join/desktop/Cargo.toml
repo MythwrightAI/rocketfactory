@@ -1,0 +1,13 @@
+[package]
+name = "rf-desktop-join"
+description = "A desktop host calling rocketfactory's blur directly, as moonglass's Rust window would."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+rf-kernels = { path = "../../kernels" }
+
+[lints]
+workspace = true
