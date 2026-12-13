@@ -70,7 +70,7 @@ has the `image-editor` and `video-editor` templates (4,124 lines, 2D canvas, pla
 | Adjustment layers | ~14 CPU fields | 11 sliders as CSS filters | Each as a WGSL pass with its oracle; channel mixer, selective colour, .cube LUTs | M | raster |
 | Brush engine with pressure | Pressure curves, taper, spacing | Dabs on a 2D canvas | Tilt and rotation from PointerEvent, dynamics, textures, smudge and mixing, stabiliser, GPU dabs | L | paint |
 | Selections | Some in the editor | Marquee, lasso, wand on 2D | Selection as a mask channel: feather, grow, refine edge, quick mask, transform | M | raster |
-| Filters | Blur, sharpen, denoise, lens, grain | Three GPU passes | GPU forms, liquify, content-aware fill, camera raw | L | raster |
+| Filters | Blur, sharpen, denoise, lens, grain | Three GPU passes | GPU forms, liquify, patching, camera raw | L | raster |
 | PSD | Read (ag-psd behind walls) | none | 16-bit layers, adjustment mapping, write | M | formats |
 
 **Professional video editor**
@@ -177,7 +177,7 @@ Licence decides whether code can come or only ideas. Code is taken only under MI
 | OpenTimelineIO | The timeline interchange schema | Apache-2.0 | Schema and code |
 | WebCodecs, WebGPU (W3C) | `VideoDecoder` and `VideoEncoder`, `importExternalTexture`, `AudioDecoder` | Specifications | The browser's backend |
 | mp4box.js | MP4 demux and mux in the browser | BSD-3 | Ideas or code |
-| PatchMatch (Barnes et al., 2009) | Content-aware fill and healing | Paper; patents may apply **(uncertain)** | Ideas after a legal look |
+| PatchMatch (Barnes et al., 2009) | Patching (filling or repairing an area from the image around it) | Paper; patents may apply **(uncertain)** | Ideas after a legal look |
 | Local Laplacian filters (Paris et al., 2011; Aubry et al., 2014), bilateral grid (Chen et al., 2007), guided filter (He et al., 2010) | Clarity, local tone, refine edge | Papers | Ideas |
 | Halide | Separating an algorithm from its schedule: tile, fuse, vectorise | MIT | Ideas |
 | The published PSD specification, psd-tools, ag-psd | PSD layers, effects, adjustments | Published spec; MIT | Code behind Argo's walls |
@@ -203,7 +203,7 @@ Sizes are lines of Rust, against the Argo lines each ports. Time is not estimate
 | audio M1 | A mixer with gain, pan, mute, solo, meters and R128 loudness; resampling; AudioWorklet output | ~2.5k of 3,665 | ~5k | ~7.5k |
 | export M1 | WebCodecs encode and an MP4 muxer; MF encode; a segmented render as a Mythwright pipeline over linked devices | ~1k | ~5k | ~6k |
 
-All M1s come to **~104k lines, ~38k of them ported from Argo**. Depth past M1 (liquify, content-aware fill, camera
+All M1s come to **~104k lines, ~38k of them ported from Argo**. Depth past M1 (liquify, patching, camera
 raw, more filters, vector PDF and PDF read, proxies, grading, captions) is another **~100k to 150k**.
 
 **First end-to-end demo: a focused photo editor** on moonglass's `image-editor` template, with no Darkroom shader. It
@@ -223,7 +223,7 @@ needs core, colour, raster and host M1, PSD read and selection (~38k lines in al
   three walls, and is fuzzed.
 - **Patents.** H.264, HEVC and AAC encoders stay with the system. AV1 and VP9 are offered royalty-free, though a pool
   claims patents on them **(uncertain)**. Fedora and some distributions ship VA-API without H.264 and HEVC, so Linux
-  falls back to the operator's FFmpeg. Content-aware fill and healing may touch existing patents **(uncertain)**:
+  falls back to the operator's FFmpeg. Patching may touch existing patents **(uncertain)**:
   a legal look before shipping them. Other companies' product names stay out of anything public: "opens PSD", never a claim of compatibility with another company's product.
 - **WASM against native.** Pixel loops in WASM SIMD run perhaps 1.5 to 3 times slower than native AVX2
   **(uncertain)**, and threads need cross-origin isolation, which ArgoFab's sandboxed frame may not allow. GPU work
