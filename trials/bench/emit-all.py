@@ -59,4 +59,41 @@ for r in rows("runs.jsonl"):
     said += 1
     with open(done_path, "a") as f:
         f.write(rid + "\n")
+def say(rid, data):
+    global said
+    if rid in done:
+        return True
+    out = subprocess.run([os.path.join(ROOT, "trials/emit.sh"), json.dumps(data)], capture_output=True, text=True)
+    text = (out.stdout + out.stderr).strip()
+    if "skipped" in text or out.returncode != 0:
+        print(f"emit failed for {rid}: {text[:300]}")
+        return False
+    done.add(rid)
+    said += 1
+    with open(done_path, "a") as f:
+        f.write(rid + "\n")
+    return True
+
+# Each build measured: its cold time as build_s, the warm one in the notes.
+for b in rows("builds.jsonl"):
+    data = {"title": f'{b["language"]} build {b["target"]}', "language": b["language"], "kernel": "build",
+            "target": b["target"], "build_s": b["cold_s"], "size_kb": b["size_kb"], "commit": b["commit"],
+            "correct": b["ok"],
+            "notes": f'cold {b["cold_s"]} s, warm {b.get("warm_s")} s; load {b["load"]}; {b.get("notes") or b.get("log") or ""}'}
+    say(f'build/{b["when"]}/{b["language"]}/{b["target"]}', data)
+
+# Each joining demo run: the kernel's median as the page or host measured it, and the comparison.
+for j in rows("joins.jsonl"):
+    r = j["result"]
+    run = r.get("run") or {}
+    ms = r.get("ms", run.get("ms"))
+    threads = r.get("threads", run.get("threads"))
+    extra = f'; first result after {r["firstResultMs"]} ms from opening the page' if "firstResultMs" in r else ""
+    data = {"title": f'{j["lang"]} join {j["demo"]} {threads}t', "language": j["lang"], "kernel": f'join-{j["demo"]}',
+            "target": "browser" if j["demo"] == "browser" else "desktop", "threads": threads, "commit": j["commit"],
+            "correct": r.get("compare", {}).get("ok", False),
+            "notes": f'blur 1024; load {j["load"]}{extra}; {r.get("note") or run.get("host", "")}'[:500]}
+    if ms is not None:
+        data["median_ms"] = round(ms, 3)
+    say(f'join/{j["when"]}/{j["lang"]}/{j["demo"]}/{threads}', data)
 print(f"said {said} runs")

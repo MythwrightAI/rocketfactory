@@ -46,7 +46,7 @@ pub struct Layer {
 
 impl Layer {
     /// The layer's pixels and mask at document tile (tx, ty), if it reaches there.
-    fn tile(&self, tx: usize, ty: usize) -> Option<(&[u16], Option<&[u16]>)> {
+    pub(crate) fn tile(&self, tx: usize, ty: usize) -> Option<(&[u16], Option<&[u16]>)> {
         let (lx, ly) = (tx.wrapping_sub(self.xt), ty.wrapping_sub(self.yt));
         if lx >= self.wt || ly >= self.ht {
             return None;

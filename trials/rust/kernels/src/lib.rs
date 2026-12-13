@@ -5,9 +5,12 @@
 //! Images are RGBA with 16 bits a channel, interleaved. Each kernel takes its inputs made beforehand and writes
 //! into an output the caller owns, so a caller that runs a kernel again reuses its memory.
 
+#![cfg_attr(feature = "portable-simd", feature(portable_simd))]
+
 pub mod blur;
 pub mod colour;
 pub mod composite;
+pub mod composite_rows;
 mod exec;
 pub mod numbers;
 pub mod path;

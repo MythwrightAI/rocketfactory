@@ -1,5 +1,5 @@
 //! The trials' runner:
-//!   rf-trial <composite|blur|colour|colour-lut|path> --size S --threads N [--reps R] [--out FILE] [--scene FILE]
+//!   rf-trial <composite|composite-rows|blur|colour|colour-lut|path> --size S --threads N [--reps R] [--out FILE] [--scene FILE]
 //! Makes the kernel's inputs, runs it R times timing only the kernel, prints one JSON line a run, and writes the
 //! last run's output as raw RGBA16, little-endian and row-major.
 
@@ -8,7 +8,7 @@ use std::io::{BufWriter, Write};
 use std::process::ExitCode;
 use std::time::Instant;
 
-use rf_kernels::{Exec, TILE, blur, colour, composite, path, test_image};
+use rf_kernels::{Exec, TILE, blur, colour, composite, composite_rows, path, test_image};
 
 struct Args {
     kernel: String,
@@ -77,6 +77,12 @@ fn run(args: &Args) -> Result<(), String> {
         "composite" => {
             let doc = composite::Document::brief(&exec, size);
             timed(args, || composite::composite(&exec, &doc, &mut out));
+            false
+        }
+        // The C++ trial's design of the composite (a row at a time through every layer), to tell design from language.
+        "composite-rows" => {
+            let doc = composite::Document::brief(&exec, size);
+            timed(args, || composite_rows::composite_rows(&exec, &doc, &mut out));
             false
         }
         "blur" => {

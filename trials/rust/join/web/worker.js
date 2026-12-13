@@ -19,11 +19,16 @@ onmessage = async ({ data: { threads } }) => {
       glue.initSync({ module });
     }
     glue.prepare('blur', 1024, threads, new Uint8Array(0));
-    const began = performance.now();
-    glue.run();
-    const ms = performance.now() - began;
+    // Five runs and their median, as the other languages' pages report; the first is partly in V8's baseline tier.
+    const times = [];
+    for (let i = 0; i < 5; i++) {
+      const began = performance.now();
+      glue.run();
+      times.push(performance.now() - began);
+    }
+    const ms = [...times].sort((a, b) => a - b)[2];
     const out = glue.output();
-    postMessage({ ms, out: out.buffer, note: `wasm32 simd128${threads > 1 ? ', rayon on shared memory' : ''}` }, [out.buffer]);
+    postMessage({ ms, out: out.buffer, note: `wasm32 simd128${threads > 1 ? ', rayon on shared memory' : ''}, median of 5: ${times.map((t) => t.toFixed(1)).join(' ')} ms` }, [out.buffer]);
   } catch (e) {
     postMessage({ error: String(e) });
   }

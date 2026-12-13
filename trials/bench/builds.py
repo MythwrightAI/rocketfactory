@@ -24,8 +24,14 @@ def extra():
             BUILDS[(lang, target)] = tuple(v)
 
 def run(cmd):
+    # Leading NAME=value items are the build's environment, as a shell would read them.
+    env = dict(os.environ)
+    while cmd and "=" in cmd[0] and not cmd[0].startswith("/"):
+        name, value = cmd[0].split("=", 1)
+        env[name] = value
+        cmd = cmd[1:]
     began = time.time()
-    p = subprocess.run([os.path.join(T, cmd[0])] + cmd[1:], capture_output=True, text=True, cwd=T)
+    p = subprocess.run([os.path.join(T, cmd[0])] + cmd[1:], capture_output=True, text=True, cwd=T, env=env)
     return time.time() - began, p.returncode, (p.stdout + p.stderr)[-2000:]
 
 def main():

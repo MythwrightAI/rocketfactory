@@ -3,11 +3,12 @@
 
 use std::sync::Mutex;
 
-use rf_kernels::{Exec, blur, colour, composite, path, test_image};
+use rf_kernels::{Exec, blur, colour, composite, composite_rows, path, test_image};
 use wasm_bindgen::prelude::*;
 
 enum Input {
     Composite(composite::Document),
+    CompositeRows(composite::Document),
     Blur(Vec<u16>, blur::Blur),
     Colour(Vec<u16>, colour::Colour),
     ColourLut(Vec<u16>, colour::ColourLut),
@@ -34,6 +35,7 @@ pub fn prepare(kernel: &str, size: usize, threads: usize, scene: &[u8]) -> Resul
     };
     let input = match kernel {
         "composite" => Input::Composite(composite::Document::brief(&exec, size)),
+        "composite-rows" => Input::CompositeRows(composite::Document::brief(&exec, size)),
         "blur" => Input::Blur(image(), blur::Blur::new()),
         "colour" => Input::Colour(image(), colour::Colour::new()),
         "colour-lut" => Input::ColourLut(image(), colour::ColourLut::new()),
@@ -59,6 +61,7 @@ pub fn run() {
     let p = guard.as_mut().expect("prepare comes before run");
     match &p.input {
         Input::Composite(doc) => composite::composite(&p.exec, doc, &mut p.out),
+        Input::CompositeRows(doc) => composite_rows::composite_rows(&p.exec, doc, &mut p.out),
         Input::Blur(src, b) => b.run(&p.exec, p.size, src, &mut p.out),
         Input::Colour(src, c) => c.run(&p.exec, p.size, src, &mut p.out),
         Input::ColourLut(src, c) => c.run(&p.exec, p.size, src, &mut p.out),
@@ -74,7 +77,7 @@ pub fn output() -> Vec<u16> {
     match p.input {
         Input::Blur(..) | Input::Colour(..) | Input::ColourLut(..) => p.out.clone(),
         // Tiled, as the kernels write them.
-        Input::Composite(_) | Input::Path(_) => {
+        Input::Composite(_) | Input::CompositeRows(_) | Input::Path(_) => {
             let mut rows = vec![0u16; p.out.len()];
             for (y, row) in rows.chunks_exact_mut(p.size * 4).enumerate() {
                 composite::untile_row(p.size, &p.out, y, row);

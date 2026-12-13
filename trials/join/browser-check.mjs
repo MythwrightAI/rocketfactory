@@ -62,8 +62,12 @@ try {
   const logs = [];
   page.on('console', (m) => logs.push(m.text()));
   page.on('pageerror', (e) => logs.push('page error: ' + e.message));
+  const opened = Date.now();
   await page.goto(`http://127.0.0.1:${port}/index.html?threads=${threads}${host ? '&host=' + encodeURIComponent(host) : ''}`);
   const done = await page.waitForFunction(() => window.rfDone, null, { timeout: 120000 }).then((h) => h.jsonValue());
+  // From opening the page to the result back in it: loading the module, starting threads or reaching a host, the
+  // kernel and handing the image back, as a person opening an editor would wait for a first result.
+  const firstResultMs = Date.now() - opened;
   const isolated = await page.evaluate(() => self.crossOriginIsolated);
   let verdict;
   try {
@@ -72,7 +76,7 @@ try {
     verdict = JSON.parse(e.stdout.toString());
   }
   code = verdict.ok ? 0 : 1;
-  console.log(JSON.stringify({ folder: folder.replace(root + '/', ''), threads, isolated, ...done, compare: verdict }));
+  console.log(JSON.stringify({ folder: folder.replace(root + '/', ''), threads, isolated, firstResultMs, ...done, compare: verdict }));
   if (!verdict.ok) console.log(logs.join('\n'));
 } catch (e) {
   console.log(JSON.stringify({ folder, threads, ok: false, error: String(e) }));

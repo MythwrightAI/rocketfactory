@@ -11,9 +11,17 @@ fn main() -> Result<(), String> {
     let mut image = vec![0u16; size * size * 4];
     test_image::make(&exec, size, &mut image);
     let mut blurred = vec![0u16; image.len()];
-    let began = std::time::Instant::now();
-    Blur::new().run(&exec, size, &image, &mut blurred);
-    println!(r#"{{"host":"rust desktop","threads":{threads},"ms":{:.3}}}"#, began.elapsed().as_secs_f64() * 1e3);
+    // Five runs and their median, as the other languages' hosts report.
+    let blur = Blur::new();
+    let mut ms: Vec<f64> = (0..5)
+        .map(|_| {
+            let began = std::time::Instant::now();
+            blur.run(&exec, size, &image, &mut blurred);
+            began.elapsed().as_secs_f64() * 1e3
+        })
+        .collect();
+    ms.sort_by(f64::total_cmp);
+    println!(r#"{{"host":"rust desktop","threads":{threads},"ms":{:.3},"runs_ms":{ms:?}}}"#, ms[2]);
     let bytes: Vec<u8> = blurred.iter().flat_map(|v| v.to_le_bytes()).collect();
     std::fs::write(&out, bytes).map_err(|e| format!("could not write {out}: {e}"))
 }

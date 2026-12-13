@@ -1,0 +1,66 @@
+{
+ "rust/wasm": [
+  [
+   "rust/target/wasm"
+  ],
+  [
+   "rust/build-wasm"
+  ],
+  "rust/kernels/src/blur.rs",
+  [
+   "rust/target/wasm/pkg/rf_wasm_bg.wasm",
+   "rust/target/wasm/pkg/rf_wasm.js"
+  ]
+ ],
+ "rust/wasm-threads": [
+  [
+   "rust/target/wasm-threads"
+  ],
+  [
+   "THREADS=1",
+   "rust/build-wasm"
+  ],
+  "rust/kernels/src/blur.rs",
+  [
+   "rust/target/wasm-threads/pkg/rf_wasm_bg.wasm",
+   "rust/target/wasm-threads/pkg/rf_wasm.js"
+  ]
+ ],
+ "rust/windows": [
+  [
+   "rust/target/windows"
+  ],
+  [
+   "rust/build-windows"
+  ],
+  "rust/kernels/src/blur.rs",
+  [
+   "rust/target/windows/x86_64-pc-windows-gnu/release/rf-trial.exe"
+  ]
+ ],
+ "cpp/wasm": [
+  [
+   "cpp/build-wasm32"
+  ],
+  [
+   "cpp/build-wasm"
+  ],
+  "cpp/src/blur.cpp",
+  [
+   "cpp/build-wasm32/rf-trial.wasm",
+   "cpp/build-wasm32/rf-trial.js"
+  ]
+ ],
+ "cpp/windows": [
+  [
+   "cpp/build-windows64"
+  ],
+  [
+   "cpp/build-windows"
+  ],
+  "cpp/src/blur.cpp",
+  [
+   "cpp/build-windows64/rf-trial.exe"
+  ]
+ ]
+}

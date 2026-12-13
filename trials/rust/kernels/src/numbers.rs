@@ -26,9 +26,21 @@ pub fn unit(v: f32) -> f32 {
 }
 
 /// A value in [0, 1] rounded to 16 bits; outside it, clamped first.
+#[cfg(not(feature = "vector-round"))]
 #[inline(always)]
 pub fn unit_to_16(v: f32) -> u16 {
     (unit(v) * 65535.0 + 0.5) as u16
+}
+
+/// The same with no float-to-integer conversion, for the experiment that separates design from language: Rust's
+/// conversions saturate, which x86 before AVX-512 has no vector instruction for, so `as u16` stays scalar in every
+/// kernel's last step. The rounded value is a whole number below 2^23, so adding 2^23 puts it in the low bits
+/// exactly, and the result is the same to the bit.
+#[cfg(feature = "vector-round")]
+#[inline(always)]
+pub fn unit_to_16(v: f32) -> u16 {
+    let y = (unit(v) * 65535.0 + 0.5).floor();
+    ((y + 8_388_608.0).to_bits() - 0x4B00_0000) as u16
 }
 
 /// Multiply and add, fused where the target has it and plain where it does not (a fused multiply-add
