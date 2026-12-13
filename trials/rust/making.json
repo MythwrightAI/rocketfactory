@@ -506,5 +506,18 @@
         ]
       }
     }
+  },
+  "lead_changes": {
+    "who": "the trial's lead, after phase C, for item 4 (design apart from language); none of it counts in the making figures above",
+    "composite_rows": "kernels/src/composite_rows.rs (about 190 lines): the C++ trial's design of the composite, a row of 256 pixels in four f32 planes (4 KB) carried through every layer, the blend chosen once a tile as a function per mode and mask. Kernel name composite-rows in the CLI and the WebAssembly module; checked against the composite's reference at 8192, 4096 in WebAssembly and 1024 on Windows.",
+    "found": [
+      "Every Rust kernel rounds to 16 bits with `as u16`, which saturates; x86 before AVX-512 has no vector instruction for it, so the last step of each kernel is scalar (vcvttss2si and a pinsrw for each value). `as i32` is no better. The vector-round feature rounds with floor and the 2^23 trick instead, the same bits, vectorised (vroundps).",
+      "The RGBA16 deinterleave: written in stable, safe Rust in three ways, the compiler made element inserts (16 vpinsrd or 28 vpinsrw for 8 pixels) where the C++ kernel's vector extensions give two loads and two shuffles. Stable Rust cannot ask for a shuffle without unsafe std::arch; std::simd (unstable, the portable-simd feature, built with RUSTC_BOOTSTRAP=1) gives shuffles.",
+      "Exec::for_each_chunk: rayon's for_each_init made the scratch for each split, nearly once a chunk; the composite's 1 MB tile of f32 was allocated and zeroed about 900 times a run at 8192 (counted), and on Windows, whose allocator returns large blocks to the system, the composite stopped scaling past 16 threads (234 ms at 32). Fixed in exec.rs: chunks are worked in groups, a few a thread, so a scratch is made a few times a thread (composite at 32 threads on Windows 234 -> 166 ms; path 159 -> 92). Every measure of Rust on more than one thread before 12:09 has the old exec."
+    ],
+    "features": {
+      "portable-simd": "experiment only, unstable; never in a measured build of the trial",
+      "vector-round": "experiment only"
+    }
   }
 }

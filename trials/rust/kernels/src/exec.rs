@@ -63,8 +63,18 @@ impl Exec {
         #[cfg(feature = "parallel")]
         if let Some(pool) = &self.pool {
             use rayon::prelude::*;
+            // rayon's for_each_init makes a scratch for each piece of work it splits off, which over chunks is nearly
+            // every chunk: the composite's 1 MB tile of f32 was allocated and zeroed about 900 times a run at 8192
+            // (most costly on Windows, whose allocator hands large blocks back to the system). Groups of chunks, a
+            // few for each thread, keep stealing for balance and make a scratch a few times a thread.
+            let pieces = data.len().div_ceil(chunk);
+            let per = (pieces / (self.threads * 4)).max(1);
             pool.install(|| {
-                data.par_chunks_mut(chunk).enumerate().for_each_init(&scratch, |s, (i, piece)| work(s, i, piece));
+                data.par_chunks_mut(chunk * per).enumerate().for_each_init(&scratch, |s, (g, group)| {
+                    for (j, piece) in group.chunks_mut(chunk).enumerate() {
+                        work(s, g * per + j, piece);
+                    }
+                });
             });
             return;
         }

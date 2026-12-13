@@ -1,0 +1,12 @@
+{"what": "rust:composite", "cpus": "16,18,20,22,24,26,28,30", "median_ms": 197.8, "reps_ms": [232, 196, 191, 198, 208], "load": 24.7}
+{"what": "rust:composite-rows", "cpus": "16,18,20,22,24,26,28,30", "median_ms": 177.9, "reps_ms": [204, 173, 181, 174, 178], "load": 24.7}
+{"what": "cpp:composite", "cpus": "16,18,20,22,24,26,28,30", "median_ms": 162.5, "reps_ms": [158, 170, 173, 162, 159], "load": 27.53}
+{"what": "rust:composite", "cpus": "16-23", "median_ms": 189.5, "reps_ms": [219, 187, 185, 190, 189], "load": 27.53}
+{"what": "rust:composite-rows", "cpus": "16-23", "median_ms": 172.1, "reps_ms": [203, 184, 172, 169, 169], "load": 27.53}
+{"what": "cpp:composite", "cpus": "16-23", "median_ms": 160.1, "reps_ms": [160, 157, 162, 160, 157], "load": 30.29}
+{"what": "rust:composite", "cpus": "16,18,20,22,24,26,28,30", "median_ms": 183.9, "reps_ms": [205, 184, 178, 184, 187], "load": 30.29}
+{"what": "rust:composite-rows", "cpus": "16,18,20,22,24,26,28,30", "median_ms": 175.9, "reps_ms": [197, 176, 176, 167, 165], "load": 31.79}
+{"what": "cpp:composite", "cpus": "16,18,20,22,24,26,28,30", "median_ms": 155.0, "reps_ms": [149, 155, 150, 157, 165], "load": 31.79}
+{"what": "rust:composite", "cpus": "16-23", "median_ms": 204.3, "reps_ms": [230, 189, 208, 197, 204], "load": 31.79}
+{"what": "rust:composite-rows", "cpus": "16-23", "median_ms": 198.2, "reps_ms": [236, 210, 180, 198, 194], "load": 33.81}
+{"what": "cpp:composite", "cpus": "16-23", "median_ms": 181.6, "reps_ms": [182, 175, 182, 172, 185], "load": 33.81}
