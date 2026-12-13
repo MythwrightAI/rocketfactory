@@ -1,4 +1,6 @@
 /target/
 **/target/
+**/build/
 *.raw
 *.o
+/trials/logs/
