@@ -11,8 +11,10 @@ from std.sys import argv, exit, stderr
 from std.time import perf_counter_ns
 
 from rocket.common import U16Ptr
-from rocket.common import make_test_image
+from rocket.common import make_test_image, touch
+from rocket.colour import colour, colour_lut, colour_tables, build_lut, LIN_N, ENC_N, N3
 from rocket.composite import Document, composite, untile_rows, TILE
+from rocket.path import Scene, path_fill
 from rocket.blur import blur, blur_weights, TAPS
 
 
@@ -78,6 +80,7 @@ def run_composite(args: Args) raises:
     var s = args.size
     var doc = Document(s, args.threads)
     var out = unsafe_alloc[UInt16](s * s * 4, alignment=64)
+    touch(out, s * s * 4, args.threads)
     for rep in range(args.reps):
         var t0 = perf_counter_ns()
         composite(doc, out, args.threads)
@@ -101,6 +104,7 @@ def run_blur(args: Args) raises:
     var dst = unsafe_alloc[UInt16](s * s * 4, alignment=64)
     var weights = unsafe_alloc[Float32](TAPS)
     make_test_image(src, s, args.threads)
+    touch(dst, s * s * 4, args.threads)
     blur_weights(weights)
     for rep in range(args.reps):
         var t0 = perf_counter_ns()
@@ -113,6 +117,53 @@ def run_blur(args: Args) raises:
     src.unsafe_free()
 
 
+def run_colour(args: Args, use_lut: Bool) raises:
+    var s = args.size
+    var src = unsafe_alloc[UInt16](s * s * 4, alignment=64)
+    var dst = unsafe_alloc[UInt16](s * s * 4, alignment=64)
+    var lin_table = unsafe_alloc[Float32](LIN_N, alignment=64)
+    var enc_table = unsafe_alloc[Float32](ENC_N + 1, alignment=64)
+    var lut = unsafe_alloc[Float32](N3 * N3 * N3 * 3, alignment=64)
+    make_test_image(src, s, args.threads)
+    touch(dst, s * s * 4, args.threads)
+    if use_lut:
+        build_lut(lut)
+    else:
+        colour_tables(lin_table, enc_table)
+    for rep in range(args.reps):
+        var t0 = perf_counter_ns()
+        if use_lut:
+            colour_lut(src, dst, s, lut, args.threads)
+        else:
+            colour(src, dst, s, lin_table, enc_table, args.threads)
+        report(args, rep, perf_counter_ns() - t0)
+    if args.out != "":
+        write_raw(args.out, dst, s * s * 4)
+    lut.unsafe_free()
+    enc_table.unsafe_free()
+    lin_table.unsafe_free()
+    dst.unsafe_free()
+    src.unsafe_free()
+
+
+def run_path(args: Args) raises:
+    var s = args.size
+    if args.scene == "":
+        raise Error("--scene is needed")
+    var scene = Scene(args.scene)
+    if scene.size != s:
+        raise Error("the scene was made for another size")
+    var dst = unsafe_alloc[UInt16](s * s * 4, alignment=64)
+    touch(dst, s * s * 4, args.threads)
+    for rep in range(args.reps):
+        var t0 = perf_counter_ns()
+        path_fill(scene, dst, args.threads)
+        report(args, rep, perf_counter_ns() - t0)
+    if args.out != "":
+        write_raw(args.out, dst, s * s * 4)
+    dst.unsafe_free()
+
+
 def main():
     try:
         var args = Args()
@@ -120,6 +171,12 @@ def main():
             run_composite(args)
         elif args.kernel == "blur":
             run_blur(args)
+        elif args.kernel == "colour":
+            run_colour(args, False)
+        elif args.kernel == "colour-lut":
+            run_colour(args, True)
+        elif args.kernel == "path":
+            run_path(args)
         else:
             raise Error("unknown or not yet written kernel " + args.kernel)
     except e:

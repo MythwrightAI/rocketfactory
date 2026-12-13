@@ -1,0 +1,9 @@
+#!/bin/sh
+# Builds the trial's program as WebAssembly (SIMD, pthreads) with Emscripten, into build-wasm32/.
+set -e
+here=$(cd "$(dirname "$0")" && pwd)
+# emsdk_env.sh finds itself only when sourced from bash or from its own folder, so its two settings are made here.
+export EMSDK=/home/you/mw-2/rocketfactory/target/toolchains/emsdk
+export PATH=$EMSDK/upstream/emscripten:$PATH
+emcmake cmake -S "$here" -B "$here/build-wasm32" -DCMAKE_BUILD_TYPE=Release >/dev/null
+cmake --build "$here/build-wasm32" -j 8

@@ -2,7 +2,7 @@
   "lang": "mojo",
   "toolchain": "Mojo 1.2.0 (2016d0cd), standard library only",
   "started": "2026-12-13T10:58:17-07:00",
-  "notes": "Times are wall clock from the start of each kernel to its first passing check (check.sh at 1024). Tool calls are this agent's calls. Composite's count includes the whole toolchain's discovery (docs, the missing parallelize, the thread pool's prototypes), which blur then reused. Lines are non-blank, non-comment lines (docstrings counted).",
+  "notes": "Times are wall clock from the start of each kernel to its first passing check (check.sh at 1024). Tool calls are this agent's calls. Composite's count includes the whole toolchain's discovery (docs, the missing parallelize, the thread pool's prototypes), which blur then reused. Lines are non-blank, non-comment lines (docstrings counted). Phase B started 11:14:01; colour and colour-lut were written together in one file (src/rocket/colour.mojo, 165 lines with the shared transform and helpers), so they share one time and one count of calls.",
   "kernels": {
     "composite": {
       "started": "10:58:17",
@@ -32,18 +32,71 @@
         "compile: InlineArray is now Array (std.collections)"
       ],
       "lines": 95
+    },
+    "colour": {
+      "started": "11:14:01",
+      "first_pass": "11:15:25",
+      "wall_minutes": 1.4,
+      "tool_calls": 9,
+      "first_check_passed": true,
+      "failures": [
+        "compile: adding an Int to a SIMD[int32, 8] is not implicit (gather offsets): written I(ch)"
+      ],
+      "lines": 85,
+      "lines_note": "about 85 of colour.mojo's 165 (tables, transform, output curve, rows); shared with colour-lut"
+    },
+    "colour-lut": {
+      "started": "11:14:01",
+      "first_pass": "11:15:25",
+      "wall_minutes": 1.4,
+      "tool_calls": 9,
+      "first_check_passed": true,
+      "failures": [
+        "the same compile round as colour (it was in the LUT's gathers)"
+      ],
+      "lines": 80,
+      "lines_note": "about 80 of colour.mojo's 165 (LUT build, the six cases as selects, gathers)"
+    },
+    "path": {
+      "started": "11:15:30",
+      "first_pass": "11:16:57",
+      "wall_minutes": 1.5,
+      "tool_calls": 3,
+      "first_check_passed": true,
+      "failures": [
+        "none; two warnings (a redundant trait bound, an unused initial value) fixed in the same round"
+      ],
+      "lines": 316
     }
   },
   "shared": {
     "files": {
       "src/rocket/pool.mojo": 66,
-      "src/rocket/common.mojo": 42,
-      "src/main.mojo": 109,
-      "build + run": 12
+      "src/rocket/common.mojo": 59,
+      "src/main.mojo": 162,
+      "build + run": 24,
+      "src/capi.mojo": 18,
+      "host/blur_host.c": 25
     },
     "after_first_pass": [
       "blur: 32 -> 64 values a step (eight sums in flight to cover the FMA's latency): 8192 one thread ~1050 -> ~640 ms",
-      "errors: std.os.abort printed a stack dump; now a sentence on stderr and exit 2"
+      "errors: std.os.abort printed a stack dump; now a sentence on stderr and exit 2",
+      "phase B: outputs zeroed before the clock (the brief now allows it); blur at 8192, 8 threads ~140 -> ~100 ms"
     ]
+  },
+  "faults": {
+    "started": "11:17:10",
+    "tool_calls": 8,
+    "assert": "-D ASSERT=all builds only at -O1: at -O0 unsafe_gather fails to lower ('llvm.masked.gather alignment must be a constant'), a compiler fault. Clean on all five kernels at 1024, 1 and 4 threads. List/Span bounds checks are on by default (ASSERT=safe); raw Pointer accesses, which the kernels use, are not checked by any ASSERT level.",
+    "asan": "--sanitize address works and catches a heap overflow on unsafe_alloc (shown on a test program); clean on all five kernels at 1024, 1 and 4 threads.",
+    "tsan": "--sanitize thread builds but no program runs: the Mojo runtime's tcmalloc cannot place its arena under TSan's memory layout and aborts at start, hello world included. No race detection is available."
+  },
+  "shared_library": {
+    "started": "11:19:19",
+    "works_at": "11:19:24",
+    "tool_calls": 3,
+    "first_try": true,
+    "how": "@export(\"rocket_blur\") on a def with abi(\"C\") in src/capi.mojo; mojo build --emit shared-lib; a 25-line C host (host/blur_host.c) linked with gcc passes the 1024 blur check at 1, 4 and 8 threads. initialize_runtime() was not needed, as the pool uses pthreads.",
+    "cost": "librocket.so is 31 KB but needs the Mojo runtime's libKGENCompilerRTShared.so (1.3 MB), libAsyncRTRuntimeGlobals.so (672 KB), libMSupportGlobals.so (52 KB) and libstdc++ beside it; today they are found by an absolute path into the toolchain"
   }
 }

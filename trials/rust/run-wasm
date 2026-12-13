@@ -1,0 +1,5 @@
+#!/bin/sh
+# Runs the WebAssembly module under node with the native program's arguments and lines.
+# THREADS=1 at build time makes the build with threads; WASM_THREADS=1 here runs it.
+here=$(cd "$(dirname "$0")" && pwd)
+exec node "$here/wasm/run.mjs" "$@"

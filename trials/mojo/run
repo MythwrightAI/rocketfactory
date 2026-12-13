@@ -1,6 +1,7 @@
 #!/bin/sh
-# Runs the trial's program built for x86-64-v3 by ./build (CPU=native runs the one CPU=native ./build made).
+# Runs the trial's program built for x86-64-v3 by ./build (CPU=native, or MODE=assert|asan|tsan, runs that build).
 #   run <composite|blur|colour|colour-lut|path> --size S --threads N [--reps R] [--out FILE] [--scene FILE]
 here=$(cd "$(dirname "$0")" && pwd)
+if [ -n "${MODE:-}" ]; then exec "$here/build-$MODE/rocket" "$@"; fi
 if [ "${CPU:-}" = native ]; then exec "$here/build-native/rocket" "$@"; fi
 exec "$here/build-v3/rocket" "$@"

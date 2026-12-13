@@ -1,0 +1,25 @@
+[package]
+name = "rf-wasm"
+description = "The kernels as a WebAssembly module, for run-wasm: inputs made inside, the kernel run on its own, the output read out."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+# A pool of workers the host starts on shared memory (a build with atomics and the standard library rebuilt).
+threads = ["rf-kernels/parallel", "dep:rayon"]
+
+[dependencies]
+rf-kernels = { workspace = true, default-features = false }
+wasm-bindgen.workspace = true
+
+[dependencies.rayon]
+workspace = true
+optional = true
+
+[lints]
+workspace = true

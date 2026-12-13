@@ -41,5 +41,43 @@
         "odd sizes (1x1 to 1001x300) checked against a scalar double version under ASan+UBSan in scratch: max diff 1, clean"
       ]
     }
+  },
+  "phase_b": {
+    "started": "2026-12-13T11:12:37-07:00",
+    "finished": "2026-12-13T11:17:30-07:00",
+    "wall_minutes": 4.9,
+    "tool_calls": 28,
+    "kernel_code_changed": false,
+    "wasm": {
+      "toolchain": "Emscripten 7.0.5 (its Clang), -O3 -msimd128 -pthread, node 24.15",
+      "files": {
+        "rf-trial.wasm": 84996,
+        "rf-trial.wasm_gzip": 32447,
+        "rf-trial.js": 88231,
+        "rf-trial.js_gzip": 24272
+      },
+      "what_emscripten_needed": "No source change: the same vector-extension and std::thread code. Link flags only (CMakeLists.txt): PROXY_TO_PTHREAD (main runs on a pthread, so the pool may block it), PTHREAD_POOL_SIZE=16 (workers made before main), EXIT_RUNTIME, NODERAWFS (real files), ENVIRONMENT=node, ALLOW_MEMORY_GROWTH, INITIAL_MEMORY=256MB, MAXIMUM_MEMORY=4GB, STACK_SIZE=1MB. Emscripten warns that pthreads + memory growth slows JS access to memory; the program makes none.",
+      "first_check_passed": true,
+      "notes": [
+        "The first rep in wasm is slow (V8 runs Liftoff code while TurboFan compiles): composite at 4096, 1 thread, 774 ms then about 245.",
+        "Relaxed SIMD (-mrelaxed-simd: relaxed_madd, relaxed_trunc) tried in scratch: about 10% faster (blur 440 -> 391 ms, composite 249 -> 229 ms at 4096, 1 thread) and correct, but not every browser has it, so the build keeps plain simd128."
+      ]
+    },
+    "windows": {
+      "toolchain": "zig 0.16 c++ -target x86_64-windows-gnu -mcpu=x86_64_v3 -O3 -static (Clang, MinGW-w64, libc++ and winpthreads linked in)",
+      "exe_bytes": 485376,
+      "imports": "KERNEL32 and the Universal CRT (api-ms-win-crt-*), both part of Windows 10 and later",
+      "first_check_passed": true
+    },
+    "sanitizers": {
+      "asan_ubsan": "g++ -fsanitize=address,undefined -fno-sanitize-recover=all, composite and blur at 1024, 1 and 4 threads, 2 reps: 0 findings, outputs within tolerance",
+      "tsan": "g++ -fsanitize=thread, the same runs: 0 findings"
+    },
+    "failures": [
+      "build-wasm: emsdk_env.sh sourced from sh cannot find its own folder, so emcmake was not on the PATH; EMSDK and PATH are now set directly",
+      "build-wasm: the CMake folder build-wasm/ clashed with the script of the same name; the folder is build-wasm32/",
+      "run-windows: a relative --out path broke after changing to the Windows folder; it is made absolute first",
+      "sanitizer builds: my zsh loop did not split words, so the first builds went to the wrong folder (a slip in the command, not in the code)"
+    ]
   }
 }

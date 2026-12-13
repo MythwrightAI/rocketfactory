@@ -1,5 +1,6 @@
 """The numbers every kernel shares: the hash, the test image, rounding to 16 bits."""
 
+from std.ffi import external_call
 from std.math import floor
 
 from .pool import Work, parallel_for
@@ -56,3 +57,25 @@ struct _TestRows(Work):
 def make_test_image(img: U16Ptr, size: Int, threads: Int):
     """The brief's test image, straight RGBA16, row-major, into `img` (size * size * 4 values)."""
     parallel_for(size, threads, _TestRows(img, size))
+
+
+struct _Zero(Work):
+    var img: U16Ptr
+    var chunk: Int
+    var values: Int
+
+    def __init__(out self, img: U16Ptr, chunk: Int, values: Int):
+        self.img = img
+        self.chunk = chunk
+        self.values = values
+
+    def run(self, item: Int, worker: Int):
+        var start = item * self.chunk
+        var n = min(self.chunk, self.values - start)
+        _ = external_call["memset", Int](self.img.unsafe_offset(start), Int(0), n * 2)
+
+
+def touch(img: U16Ptr, values: Int, threads: Int):
+    """Zeroes `img` so its pages are mapped before a kernel is timed (the brief allows it of the output)."""
+    comptime chunk = 1 << 20
+    parallel_for((values + chunk - 1) // chunk, threads, _Zero(img, chunk, values))

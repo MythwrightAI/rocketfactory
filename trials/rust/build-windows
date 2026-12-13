@@ -1,0 +1,8 @@
+#!/bin/sh
+# Cross-builds the trials' program for Windows (x86_64-pc-windows-gnu, x86-64-v3) with cargo-zigbuild, which links
+# with zig in place of a MinGW toolchain. Nothing is fetched. The .exe is target/windows/x86_64-pc-windows-gnu/release/.
+set -e
+here=$(cd "$(dirname "$0")" && pwd)
+PATH=/home/you/mw-2/compare/target/tools/zigbuild/bin:$PATH RUSTFLAGS="-C target-cpu=x86-64-v3" \
+  exec cargo +stable zigbuild --offline --release --locked --manifest-path "$here/Cargo.toml" \
+  --target-dir "$here/target/windows" --target x86_64-pc-windows-gnu -p rf-trial

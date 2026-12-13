@@ -1,16 +1,30 @@
 #!/bin/sh
-# Builds the trial's program, release, for x86-64-v3 (AVX2, FMA) into build-v3/ (the script is named build, so the folder cannot be);
-# CPU=native builds for this machine's processor into build-native/.
-#   build            ->  build-v3/rocket
-#   CPU=native build ->  build-native/rocket
+# Builds the trial's program, release, for x86-64-v3 (AVX2, FMA) into build-v3/ (the script is named build, so the
+# folder cannot be); CPU=native builds for this machine's processor into build-native/.
+# MODE=assert|asan|tsan builds a fault-finding variant into build-<mode>/ (run it with the same MODE=):
+#   assert: -g -O1 -D ASSERT=all (every debug_assert, the standard library's bounds checks among them)
+#   asan:   --sanitize address, -g        tsan: --sanitize thread, -g
+# MODE=lib builds the kernels as a C library, build-lib/librocket.so (src/capi.mojo), and the C host
+# build-lib/blur_host that calls it (host/blur_host.c): blur_host SIZE THREADS OUT.
 here=$(cd "$(dirname "$0")" && pwd)
 mojo=${MOJO:-$here/../../target/toolchains/mojo-venv/bin/mojo}
 cpu=${CPU:-x86-64-v3}
-if [ "$cpu" = native ]; then out=$here/build-native; cpuflag=""; else out=$here/build-v3; cpuflag="--target-cpu $cpu"; fi
+if [ "$cpu" = native ]; then out=$here/build-native; flags=""; else out=$here/build-v3; flags="--target-cpu $cpu"; fi
+case "${MODE:-}" in
+  "") flags="$flags -O3" ;;
+  assert) out=$here/build-assert; flags="$flags -g -O1 -D ASSERT=all" ;;  # -O0 fails: unsafe_gather does not lower at -O0 in 1.2
+  asan) out=$here/build-asan; flags="$flags -g -O1 --sanitize address" ;;
+  tsan) out=$here/build-tsan; flags="$flags -g -O1 --sanitize thread" ;;
+  lib) out=$here/build-lib; mkdir -p "$out"
+    "$mojo" build -O3 $flags -I "$here/src" --emit shared-lib "$here/src/capi.mojo" -o "$out/librocket.so" >"$out/build.log" 2>&1
+    rc=$?; grep -v 'Failed to initialize Crashpad' "$out/build.log" >&2; [ $rc = 0 ] || exit $rc
+    exec gcc -O2 -o "$out/blur_host" "$here/host/blur_host.c" -L"$out" -lrocket -Wl,-rpath,'$ORIGIN' ;;
+  *) echo "build: MODE is assert, asan, tsan or lib" >&2; exit 2 ;;
+esac
 mkdir -p "$out"
 rm -f "$out/rocket"
 # shellcheck disable=SC2086
-"$mojo" build -O3 $cpuflag -I "$here/src" "$here/src/main.mojo" -o "$out/rocket" >"$out/build.log" 2>&1
+"$mojo" build $flags -I "$here/src" "$here/src/main.mojo" -o "$out/rocket" >"$out/build.log" 2>&1
 rc=$?
 grep -v 'Failed to initialize Crashpad' "$out/build.log" >&2
 exit $rc

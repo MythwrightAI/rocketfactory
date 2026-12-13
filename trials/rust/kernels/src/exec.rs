@@ -37,6 +37,14 @@ impl Exec {
         }
     }
 
+    /// An executor on a pool its caller built: where threads are started by the host rather than by the
+    /// standard library, as in WebAssembly, whose workers the host starts.
+    #[cfg(feature = "parallel")]
+    pub fn from_pool(pool: rayon::ThreadPool) -> Self {
+        let threads = pool.current_num_threads();
+        Self { threads, pool: (threads > 1).then_some(pool) }
+    }
+
     pub fn threads(&self) -> usize {
         self.threads
     }

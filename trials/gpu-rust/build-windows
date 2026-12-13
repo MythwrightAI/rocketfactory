@@ -1,0 +1,13 @@
+#!/bin/sh
+# Cross-builds rf-gpu for Windows (x86_64-pc-windows-gnu) from Linux with cargo-zigbuild, nothing fetched.
+# The program lands in target/x86_64-pc-windows-gnu/release/rf-gpu.exe, with compare.exe beside it (the trials'
+# checker, trials/check/compare.c, built by zig for Windows) so the result can be checked there. It uses Vulkan on
+# Windows, which every current NVIDIA, AMD and Intel driver installs (vulkan-1.dll); WINDOWS.md says how to run it.
+set -e
+here=$(cd "$(dirname "$0")" && pwd)
+PATH=/home/you/mw-2/compare/target/tools/zigbuild/bin:$PATH
+export PATH
+cargo +stable zigbuild --offline --locked --release --target x86_64-pc-windows-gnu \
+  --manifest-path "$here/Cargo.toml" --target-dir "$here/target"
+zig cc -target x86_64-windows-gnu -O2 -o "$here/target/x86_64-pc-windows-gnu/release/compare.exe" "$here/../check/compare.c"
+ls -l "$here/target/x86_64-pc-windows-gnu/release/rf-gpu.exe" "$here/target/x86_64-pc-windows-gnu/release/compare.exe"

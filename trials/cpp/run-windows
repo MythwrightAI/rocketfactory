@@ -1,0 +1,24 @@
+#!/bin/sh
+# Runs the Windows build on the Windows host through WSL interop, with run's arguments. The program is copied to a
+# folder of its own on the Windows side and runs there; --out is written there and copied back to the path asked for.
+set -e
+here=$(cd "$(dirname "$0")" && pwd)
+win=/mnt/c/Users/you/AppData/Local/mw-scratch/rocketfactory-trials/cpp
+mkdir -p "$win"
+cp "$here/build-windows64/rf-trial.exe" "$win/rf-trial.exe"
+out=""
+kernel=$1
+shift
+set -- "$kernel" "$@" --end
+while [ "$1" != --end ]; do
+  case $1 in
+    --out) out=$(realpath -m "$2"); set -- "$@" --out "$(wslpath -w "$win/out.raw")"; shift 2 ;;
+    --scene) set -- "$@" --scene "$(wslpath -w "$win/scene.bin")"; cp "$2" "$win/scene.bin"; shift 2 ;;
+    *) set -- "$@" "$1"; shift ;;
+  esac
+done
+shift
+rm -f "$win/out.raw"
+cd "$win"
+./rf-trial.exe "$@" | tr -d '\r'
+[ -z "$out" ] || cp "$win/out.raw" "$out"

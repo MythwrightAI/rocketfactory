@@ -1,0 +1,4 @@
+#!/bin/sh
+# Runs the trial's WebAssembly build under Node: run-wasm <kernel> --size S --threads N [--reps R] [--out FILE] ...
+here=$(cd "$(dirname "$0")" && pwd)
+exec node "$here/build-wasm32/rf-trial.js" "$@"

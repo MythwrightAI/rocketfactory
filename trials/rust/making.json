@@ -1,10 +1,12 @@
 {
   "lang": "rust",
   "toolchain": "rustc 1.98.0 stable, edition 2024, cargo --offline --locked",
-  "phase": "A (composite, blur)",
+  "phase": "A (composite, blur native) and B (composite, blur as WebAssembly with and without threads, Windows)",
   "started": "2026-12-13T10:58:16-07:00",
   "crates": {
-    "used": ["rayon 1.12.0 (with rayon-core 1.13.0, crossbeam-deque 0.8.8, crossbeam-epoch 0.9.21, crossbeam-utils 0.8.23, either 1.19.0), all from ~/.cargo/registry"],
+    "used": [
+      "rayon 1.12.0 (with rayon-core 1.13.0, crossbeam-deque 0.8.8, crossbeam-epoch 0.9.21, crossbeam-utils 0.8.23, either 1.19.0), all from ~/.cargo/registry"
+    ],
     "why": "rayon is how Rust code is parallelised in practice: a pool sized to --threads, work-stealing over tiles or bands. It is behind the library's `parallel` feature (on by default), so a WebAssembly build without threads drops it and every kernel runs on the calling thread. --threads 1 builds no pool at all."
   },
   "simd": {
@@ -42,12 +44,216 @@
       "notes": "Its design was thought out alongside the composite's before 11:02, so its 1.1 minutes and 3 calls undercount; the shared crate is counted under composite. The intermediate image is never written whole: each band of rows (32-256, at least four a thread) is worked in blocks of 64 columns, whose horizontal pass with the 20 rows above and below goes into a cache-sized f32 buffer, rounded to 16 bits as the brief says, and the vertical pass reads from there. The cost is the horizontal pass done again for 40 rows a band (16% at 256-row bands). Horizontal: symmetric taps added before one FMA. Vertical: strips 32 values wide down the block, two output rows a load."
     }
   },
-  "shared_lines_of_code": {"exec": 59, "numbers": 33, "test_image": 20, "lib": 8, "cli": 95, "scripts": 7, "manifests": 46},
+  "shared_lines_of_code": {
+    "exec": 59,
+    "numbers": 33,
+    "test_image": 20,
+    "lib": 8,
+    "cli": 95,
+    "scripts": 7,
+    "manifests": 46
+  },
   "measured_here": {
     "note": "indicative only, on a loaded machine (load average 15-22 on 32 threads); rep 0 includes first touching the output's pages",
-    "composite_8192_ms": {"threads_1": [856, 644, 560, 564, 587], "threads_8": [176, 158, 155, 143, 147]},
-    "blur_8192_ms": {"threads_1": [967, 688, 679, 670, 659], "threads_8": [144, 115, 105, 117, 131]},
-    "peak_rss_mb": {"composite_8192": 4321, "blur_8192": 1026}
+    "composite_8192_ms": {
+      "threads_1": [
+        856,
+        644,
+        560,
+        564,
+        587
+      ],
+      "threads_8": [
+        176,
+        158,
+        155,
+        143,
+        147
+      ]
+    },
+    "blur_8192_ms": {
+      "threads_1": [
+        967,
+        688,
+        679,
+        670,
+        659
+      ],
+      "threads_8": [
+        144,
+        115,
+        105,
+        117,
+        131
+      ]
+    },
+    "peak_rss_mb": {
+      "composite_8192": 4321,
+      "blur_8192": 1026
+    }
   },
-  "also_checked": "cargo clippy -D warnings clean; the library builds for wasm32-unknown-unknown with --no-default-features and the workspace for x86_64-pc-windows-gnu (cargo check only, phase A runs neither)"
+  "also_checked": "cargo clippy -D warnings clean; the library builds for wasm32-unknown-unknown with --no-default-features and the workspace for x86_64-pc-windows-gnu (cargo check only, phase A runs neither)",
+  "phase_b": {
+    "started": "11:12:56",
+    "ended": "11:19",
+    "wasm": {
+      "approach": "a cdylib crate (wasm/) exporting prepare/run/output through wasm-bindgen 0.2.126 (crate from the registry cache, CLI in ~/.cargo/bin), --target web glue loaded in node with initSync; inputs made inside the module with the library code; node times each run with performance.now() around run(); output() copies the result out row-major. SIMD128 via -C target-feature=+simd128 on the same autovectorised source (the module has f32x4 mul/add/min/compare). wasm-opt -O3 after wasm-bindgen.",
+      "single_thread": {
+        "wall_minutes_to_first_pass": 1.7,
+        "tool_calls": 7,
+        "first_check_of_first_build_passed": true,
+        "failures": [
+          "the first cargo build did not parse the manifest: a member cannot turn off default-features of a workspace dependency that has them on; the workspace entry now has default-features = false and the CLI asks for parallel"
+        ]
+      },
+      "threads": {
+        "worked": true,
+        "wall_minutes_to_first_pass": 2.1,
+        "tool_calls": 9,
+        "first_check_of_first_build_passed": false,
+        "how": "RUSTC_BOOTSTRAP=1, -Z build-std=std,panic_abort, +atomics,+bulk-memory,+mutable-globals,+simd128, linked with --shared-memory --import-memory --max-memory=4GB and the TLS and heap-base exports wasm-bindgen needs; wasm-bindgen then gives each thread its own stack and TLS. rayon runs unchanged: its pool is built with a spawn_handler that queues each ThreadBuilder, and node worker_threads, each instantiating the same module on the same shared memory, take one up by calling worker(). Work is handed out by rayon work-stealing, not a separate atomic counter. The main thread blocks in Atomics.wait while the pool works, which node allows (a browser main thread does not). --threads 1 uses the single-thread module.",
+        "failures": [
+          "build-std did not resolve offline: std needs wasip1 (and others) from crates.io; rust-src ships them in library/vendor with its own .cargo/config.toml, but build-std resolves through the workspace's sources. Fixed by wasm/vendor.py, which makes one directory source (std's vendored crates linked, the workspace's crates copied from the registry cache with their lock checksums) under target/, given to cargo with --config source replacement",
+          "the first threaded module ran but trapped in Atomics.wait: rustc 1.98 did not link shared memory for +atomics on its own; added --shared-memory --import-memory and the __wasm_init_tls/__tls_* exports",
+          "wasm-bindgen then refused the module (failed to find __heap_base for injecting thread id); added --export=__heap_base"
+        ]
+      },
+      "glue_lines": {
+        "wasm/src/lib.rs (exports and the worker pool)": 102,
+        "wasm/run.mjs": 43,
+        "wasm/worker.mjs": 4,
+        "wasm/vendor.py": 21,
+        "build-wasm": 21,
+        "run-wasm": 2,
+        "wasm/Cargo.toml": 19,
+        "note": "plus wasm-bindgen's generated JS (7.7 KB, 8.5 KB threaded), not written by hand"
+      },
+      "size_bytes": {
+        "single_thread": {
+          "wasm_opt": 60461,
+          "before_wasm_opt": 80895,
+          "gzip9": 18596
+        },
+        "threads": {
+          "wasm_opt": 148944,
+          "before_wasm_opt": 217934,
+          "gzip9": 44124,
+          "note": "std rebuilt with atomics, rayon and wasm-bindgen's thread support"
+        }
+      },
+      "measured_4096_ms": {
+        "note": "indicative, machine load 7-15; rep 0 runs partly in V8's baseline tier (no flags passed to node), the median of 5 is past it",
+        "composite": {
+          "wasm_t1": [
+            446,
+            324,
+            327,
+            321,
+            323
+          ],
+          "native_t1": [
+            190,
+            150,
+            154,
+            156,
+            159
+          ],
+          "wasm_t8": [
+            62,
+            45,
+            52,
+            50,
+            49
+          ],
+          "native_t8": [
+            41,
+            37,
+            36,
+            35,
+            36
+          ]
+        },
+        "blur": {
+          "wasm_t1": [
+            726,
+            338,
+            341,
+            352,
+            344
+          ],
+          "native_t1": [
+            199,
+            165,
+            192,
+            158,
+            160
+          ],
+          "wasm_t8": [
+            385,
+            61,
+            59,
+            59,
+            76
+          ],
+          "native_t8": [
+            33,
+            28,
+            28,
+            28,
+            28
+          ]
+        }
+      }
+    },
+    "windows": {
+      "wall_minutes_to_first_pass": 0.8,
+      "tool_calls": 4,
+      "first_check_of_first_build_passed": false,
+      "how": "cargo +stable zigbuild --target x86_64-pc-windows-gnu, -C target-cpu=x86-64-v3, offline; run-windows copies the .exe to the Windows scratch folder, runs it there through interop, writes --out there and moves it back",
+      "failures": [
+        "run-windows took a relative --out path after changing into the Windows folder, so the file was written but not found; the path is made absolute first"
+      ],
+      "exe_bytes": 488960,
+      "measured_1024_ms": {
+        "composite": {
+          "t1": [
+            7.9,
+            7.1,
+            6.9,
+            7.6,
+            6.9
+          ],
+          "t4": [
+            3.7,
+            3.5,
+            3.5,
+            3.6,
+            3.2
+          ]
+        },
+        "blur": {
+          "t1": [
+            11.2,
+            9.6,
+            9.6,
+            9.6,
+            9.7
+          ],
+          "t4": [
+            3.9,
+            3.4,
+            3.5,
+            3.4,
+            4.1
+          ]
+        }
+      }
+    },
+    "faults": {
+      "debug_build": "composite and blur at 1024 on 1 and 8 threads with the debug build (overflow and bounds checks on): no panic, both within tolerance (max_diff 1)",
+      "miri": "not run: Miri needs a nightly toolchain, which is not installed, and nothing was fetched",
+      "unsafe_blocks": 0,
+      "note": "the wasm crate keeps unsafe_code = forbid too; wasm-bindgen's exports come from its macros"
+    }
+  }
 }

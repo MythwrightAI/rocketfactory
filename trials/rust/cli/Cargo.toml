@@ -11,7 +11,7 @@ name = "rf-trial"
 path = "src/main.rs"
 
 [dependencies]
-rf-kernels.workspace = true
+rf-kernels = { workspace = true, features = ["parallel"] }
 
 [lints]
 workspace = true

@@ -1,0 +1,5 @@
+#!/bin/sh
+# Runs rf-gpu as the processor's runners are run: run composite --size S [--reps R] [--out FILE].
+# wgpu picks the adapter (WGPU_BACKEND, WGPU_ADAPTER_NAME); with no GPU on Linux that is Mesa's lavapipe.
+here=$(cd "$(dirname "$0")" && pwd)
+exec "$here/target/release/rf-gpu" "$@"
