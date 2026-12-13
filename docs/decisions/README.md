@@ -1,0 +1,9 @@
+# Decisions
+
+Each architectural decision, with its reasons, the alternatives that lost and the owner's word. A decision that no
+longer holds is superseded by a later entry, never rewritten or deleted.
+
+| Entry | Decision | Status | Date |
+|---|---|---|---|
+| [0001](0001-a-compute-layer-of-its-own.md) | The compute layer is a repository of its own, beside moonglass and Mythwright | accepted | 2026-12-13 |
+| [0002](0002-the-language-is-chosen-by-trials.md) | The language is chosen by measured trials of Rust, Mojo and C++ | proposed | 2026-12-13 |
