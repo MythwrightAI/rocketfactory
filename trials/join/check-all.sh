@@ -27,7 +27,8 @@ for lang in "$@"; do
     rust)
       [ -d $T/rust/target/wasm/pkg ] || $T/rust/build-wasm >/dev/null 2>&1
       [ -d $T/rust/target/wasm-threads/pkg ] || THREADS=1 $T/rust/build-wasm >/dev/null 2>&1
-      cargo build --offline --release --locked --quiet --manifest-path $T/rust/Cargo.toml --target-dir $T/rust/target/join \
+      # For x86-64-v3, as the native program and the other languages' hosts are built.
+      RUSTFLAGS="-C target-cpu=x86-64-v3" cargo build --offline --release --locked --quiet --manifest-path $T/rust/Cargo.toml --target-dir $T/rust/target/join \
         -p rf-desktop-join || failed=1
       for t in $threads; do
         keep rust browser "$(node $T/join/browser-check.mjs $T/rust/join/web --threads $t)"

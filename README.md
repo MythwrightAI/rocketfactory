@@ -18,5 +18,7 @@ The name is a working name (the owner, 2026-12-13: "name may change in the futur
 
 ## Status
 
-Nothing is built. The language is chosen by trials, not taste: see [docs/decisions](docs/decisions/README.md) 0002.
+Nothing is built. The language is chosen by trials, not taste (decision 0002). The trials are done
+([results](docs/trials-results.md)), and decision 0003 proposes Rust for the owner's word: see
+[docs/decisions](docs/decisions/README.md).
 Ideas are taken from the owner's earlier project Argo (read only, as contracts, without its history).

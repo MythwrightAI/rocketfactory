@@ -4,6 +4,312 @@ What the trials in [trials](trials.md) measured, on this machine (AMD Ryzen 9 79
 Linux 6.6 under WSL2, glibc 2.43, g++ 15.2) and on the Windows host it runs in. The kernels' exact definitions are in
 [the brief](../trials/BRIEF.md).
 
+## The full trial (2026-12-13, evening)
+
+All five kernels in all three languages on every target each reaches; build times; both ways of joining each to
+moonglass; the composite's design set apart from its language. Decision [0003](decisions/0003-rust-with-explicit-vectors.md)
+proposes the choice from it.
+
+**What a number means.** Each figure is the median of five timed runs in one process, in milliseconds. A cell
+gives the median over passes 2 and 3 and the design sets run straight after each (all after the executor's fix
+below), with their range in brackets. Pass 1, before the fix, and every other run are in
+`trials/results/runs.jsonl`. Linux runs are held to processors 16–31 (eight cores with their second hardware
+threads) inside the memory cap all work here shares, so "16 threads" is this machine's half. Windows runs are on
+the same processor, on the Windows host, with all 32.
+
+**The machine was never quiet.** Other agents' builds, gates and browsers kept the one-minute load between 17 and
+60 all afternoon (`trials/bench/pass.sh` waited up to 40 minutes each time for a moment under 8, and none came). The
+timed runs saw loads of 15 to 39. Repeats of one measure moved by up to 25% on one thread and 40% on sixteen, so a
+difference under about 1.2× is not a difference here. The interleaved A/B in the design section is the way round it
+where it mattered.
+
+**Every measure was checked first.** Each pass ran the reference check before it timed anything: every kernel in
+every language at 8192 natively and at 4096 in WebAssembly, and at 1024 on Windows in pass 1 and after the fix,
+all within tolerance (the largest
+difference was 4 steps in 65,535, on the path fill, against an allowed 64).
+
+### Speed: Linux, native, 8192
+
+| kernel | size | threads | Rust | C++ | Mojo | fastest |
+|---|---|---|---|---|---|---|
+| composite | 8192 | 1 | 745 (659–1010) | **535 (492–641)** | 719 (617–820) | C++ (Rust 1.39×, Mojo 1.34×) |
+| composite | 8192 | 16 | 219 (159–299) | **194 (160–229)** | 201 (197–206) | C++ (Rust 1.12×, Mojo 1.04×) |
+| blur | 8192 | 1 | 783 (722–843) | **774 (691–857)** | 871 (715–1027) | C++ (Rust 1.01×, Mojo 1.13×) |
+| blur | 8192 | 16 | 109 (106–111) | 107 (100–113) | **97 (94–100)** | Mojo (Rust 1.12×, C++ 1.10×) |
+| colour | 8192 | 1 | 573 (479–668) | **296 (267–325)** | 307 (280–334) | C++ (Rust 1.94×, Mojo 1.04×) |
+| colour | 8192 | 16 | 74 (68–81) | **49 (43–56)** | 73 (69–77) | C++ (Rust 1.51×, Mojo 1.48×) |
+| colour-lut | 8192 | 1 | 646 (642–650) | **278 (271–286)** | 318 (287–349) | C++ (Rust 2.32×, Mojo 1.14×) |
+| colour-lut | 8192 | 16 | 94 (93–94) | 62 (50–73) | **56 (51–61)** | Mojo (Rust 1.68×, C++ 1.10×) |
+| path | 8192 | 1 | 938 (909–967) | 627 (589–664) | **352 (346–358)** | Mojo (Rust 2.66×, C++ 1.78×) |
+| path | 8192 | 16 | 110 (107–113) | 101 (98–104) | **61 (46–75)** | Mojo (Rust 1.81×, C++ 1.66×) |
+
+Load (one-minute average) when these ran: 14.8 to 39.0.
+
+### Speed: WebAssembly (Node 24), 4096
+
+Mojo cannot be measured here: it has no WebAssembly target.
+
+| kernel | size | threads | Rust | C++ | fastest |
+|---|---|---|---|---|---|
+| composite | 4096 | 1 | 391 (365–418) | **251 (248–254)** | C++ (Rust 1.56×) |
+| composite | 4096 | 8 | 69 (66–72) | **49 (48–51)** | C++ (Rust 1.40×) |
+| blur | 4096 | 1 | 376 (346–406) | **342 (337–347)** | C++ (Rust 1.10×) |
+| blur | 4096 | 8 | 69 (68–69) | **56 (51–60)** | C++ (Rust 1.23×) |
+| colour | 4096 | 1 | 218 (203–234) | **118 (116–120)** | C++ (Rust 1.85×) |
+| colour | 4096 | 8 | 37 (31–43) | **16 (15–18)** | C++ (Rust 2.26×) |
+| colour-lut | 4096 | 1 | 298 (258–337) | **98 (96–99)** | C++ (Rust 3.04×) |
+| colour-lut | 4096 | 8 | 43 (41–45) | **17 (16–18)** | C++ (Rust 2.49×) |
+| path | 4096 | 1 | 368 (352–384) | **216 (212–220)** | C++ (Rust 1.70×) |
+| path | 4096 | 8 | 63 (58–69) | **43 (41–45)** | C++ (Rust 1.48×) |
+
+Load (one-minute average) when these ran: 15.9 to 24.0.
+
+### Speed: Windows, native, 8192
+
+Mojo cannot be measured here: it has no native Windows build.
+
+| kernel | size | threads | Rust | C++ | fastest |
+|---|---|---|---|---|---|
+| composite | 8192 | 1 | 659 (636–683) | **433** | C++ (Rust 1.52×) |
+| composite | 8192 | 8 | 225 | **195** | C++ (Rust 1.15×) |
+| composite | 8192 | 16 | 211 (211–211) | **145** | C++ (Rust 1.45×) |
+| composite | 8192 | 24 | 215 | **138** | C++ (Rust 1.56×) |
+| composite | 8192 | 32 | 235 (234–236) | **128** | C++ (Rust 1.84×) |
+| blur | 8192 | 1 | **650** | 705 | Rust (C++ 1.08×) |
+| blur | 8192 | 16 | 85 | **72** | C++ (Rust 1.18×) |
+| blur | 8192 | 32 | 70 | **60** | C++ (Rust 1.18×) |
+| colour | 8192 | 1 | 382 | **224** | C++ (Rust 1.70×) |
+| colour | 8192 | 16 | 51 | **44** | C++ (Rust 1.17×) |
+| colour | 8192 | 32 | 43 | **39** | C++ (Rust 1.12×) |
+| colour-lut | 8192 | 1 | 515 | **248** | C++ (Rust 2.07×) |
+| colour-lut | 8192 | 16 | 55 | **41** | C++ (Rust 1.33×) |
+| colour-lut | 8192 | 32 | 43 | **39** | C++ (Rust 1.10×) |
+| path | 8192 | 1 | 1144 | **505** | C++ (Rust 2.27×) |
+| path | 8192 | 16 | 152 | **64** | C++ (Rust 2.38×) |
+| path | 8192 | 32 | 159 | **58** | C++ (Rust 2.75×) |
+
+Load (one-minute average) when these ran: 11.6 to 27.0.
+
+These are pass 1 and the first design set (load 12 to 27 on the Linux side), before the executor's fix: Rust's
+figures on more than one thread are the old executor's. Checked after the fix, once each: Rust's composite 188 ms on
+16 threads and 166 on 32, its path fill 142 and 92. Every Windows build passed the reference at 1024 after the fix.
+No further Windows run was made: the owner is using that machine, and more waits for their word. C++'s composite on
+one thread is no longer slower on Windows than on Linux, as the preliminary found: the phase C rebuild with zig's
+Clang closed it.
+
+### Peak memory (MB)
+
+| kernel | target | size | Rust | C++ | Mojo |
+|---|---|---|---|---|---|
+| blur | linux | 8192 | 1028 | 1036 | 1038 |
+| blur | wasm | 4096 | 407 | 513 | — |
+| colour | linux | 8192 | 1027 | 1028 | 1037 |
+| colour | wasm | 4096 | 406 | 511 | — |
+| colour-lut | linux | 8192 | 1027 | 1028 | 1037 |
+| colour-lut | wasm | 4096 | 406 | 511 | — |
+| composite | linux | 8192 | 4337 | 4320 | 4336 |
+| composite | wasm | 4096 | 1194 | 1288 | — |
+| composite-rows | linux | 8192 | 4320 | — | — |
+| composite-rows | wasm | 4096 | 1184 | — | — |
+| path | linux | 8192 | 535 | 536 | 528 |
+| path | wasm | 4096 | 288 | 394 | — |
+
+The composite's layers are 4.3 GB at 8192 by design, in every language. WebAssembly's figures are Node's whole
+process.
+
+### Design against language
+
+The preliminary found C++'s composite 1.3–1.5× faster than Rust's on one thread, with different designs: C++ carries
+one row of a tile (4 KB of f32) through every layer, and Rust kept the whole tile (1 MB). Rust's composite also
+stopped scaling past 16 threads on Windows. Both were taken apart.
+
+**The Windows scaling was a use of the thread pool, not the language.** rayon's `for_each_init` makes the scratch for
+every piece of work it splits off, and over 1,024 tiles that was nearly every tile: about 900 allocations of the 1 MB
+tile a run, counted. Windows hands large blocks back to the system, so each one cost fresh pages. Fixed in the trial's
+executor (chunks worked in groups, a few a thread), Rust's composite at 32 threads on Windows went from 234 ms to 166
+and its path fill from 159 to 92. C++'s design ported to Rust scaled on Windows before the fix too (134 ms at 32
+threads, C++ 128): its scratch is 4 KB. Every Rust measure in this section's tables is after the fix.
+
+**The design alone does not close the one-thread gap.** The port (`composite-rows`) is the C++ kernel's loop, blend
+for blend. Three differences remained, all found in the disassembly:
+
+- **The RGBA deinterleave.** C++ writes it with vector extensions: two loads and two shuffles for eight pixels.
+  Written three ways in safe, stable Rust, the compiler made 16 to 28 element inserts instead. Stable Rust cannot ask
+  for a shuffle without `unsafe` `std::arch`. `std::simd` gives the shuffles, but it is unstable: the
+  `portable-simd` build is made with `RUSTC_BOOTSTRAP=1`.
+- **The row buffer's alignment.** C++ aligns its row to 32 bytes; Rust's boxed row was aligned to 16, so half its
+  vector loads straddled two cache lines. One attribute fixes it, now in the port.
+- **The rounding to 16 bits.** Rust's `as u16` saturates, and x86 before AVX-512 has no vector instruction for that,
+  so every Rust kernel's last step is scalar, one value at a time. The `vector-round` build rounds with `floor` and
+  the 2^23 trick: the same bits, vectorised.
+
+The design set in the passes (the same builds, one after another, at the passes' load; the rows builds had the row unaligned in pass 2 and aligned in pass 3). At this load it cannot tell the builds apart:
+
+| build | design | 1 thread | 16 threads |
+|---|---|---|---|
+| Rust x86-64-v3 | whole tile | 745 (659–1010, 6×) | 219 (159–299, 6×) |
+| Rust x86-64-v3 | rows | 740 (675–1123, 4×) | 237 (209–261, 4×) |
+| Rust x86-64-v3-round | whole tile | 674 (631–807, 4×) | 209 (179–268, 4×) |
+| Rust x86-64-v3-round | rows | 767 (651–826, 4×) | 200 (161–288, 4×) |
+| Rust x86-64-v3-simd | whole tile | 656 (590–807, 4×) | 220 (203–231, 4×) |
+| Rust x86-64-v3-simd | rows | 610 (578–867, 4×) | 256 (199–291, 4×) |
+| C++ x86-64-v3 | rows | 535 (492–641, 6×) | 194 (160–229, 6×) |
+
+The interleaved A/B (`trials/results/design-ab.txt`: each build in turn, three rounds, at load about 21) settles what
+the passes' noise cannot:
+
+| one thread, ms | round 1 | round 2 | round 3 |
+|---|---|---|---|
+| Rust, its own design | 750 | 735 | 770 |
+| Rust, C++'s design as first ported | 808 | 779 | 752 |
+| the same, row aligned | 813 | 709 | 641 |
+| the same, std::simd deinterleave (unaligned) | 770 | 673 | 580 |
+| the same, aligned and std::simd | 634 | 615 | 682 |
+| C++ | 529 | 545 | 503 |
+
+On one thread the row design by itself is worth nothing to Rust. The shuffles and the alignment together bring it
+from about 750 to about 630, against C++'s 530: of the 1.4× gap, about half is what stable, safe Rust could not ask
+its compiler for, and a buffer's alignment. The last 1.2× was not traced at this load. On 16 threads every build
+is 200 to 250 ms, the same within the noise: there the composite is held by memory, not by its loop. In
+WebAssembly, where the vectors are four lanes, C++'s design is worth more to Rust: 304 ms against its own 365 on
+one thread (C++ 248), and 53 against 66 on eight (C++ 51).
+
+The vectorised rounding in every Rust kernel, from the same passes:
+
+| kernel | threads | as written | vector-round | change |
+|---|---|---|---|---|
+| composite | 1 | 745 (6×) | 674 (4×) | -10% |
+| composite | 16 | 219 (6×) | 209 (4×) | -5% |
+| blur | 1 | 783 (2×) | 762 (2×) | -3% |
+| blur | 16 | 109 (2×) | 132 (2×) | +22% |
+| colour | 1 | 573 (2×) | 443 (2×) | -23% |
+| colour | 16 | 74 (2×) | 78 (2×) | +5% |
+| colour-lut | 1 | 646 (2×) | 605 (2×) | -6% |
+| colour-lut | 16 | 94 (2×) | 92 (2×) | -2% |
+| path | 1 | 938 (2×) | 791 (2×) | -16% |
+| path | 16 | 110 (2×) | 103 (2×) | -7% |
+
+A gain on one thread in every kernel (3% to 23%), none on sixteen, all inside this load's noise: the scalar rounding
+is real but small beside each kernel's memory traffic. It is not where most of the gaps on kernels 3 and 4 come
+from. Those gaps, 1.5 to 2.3 times C++'s on one thread (2.7 times Mojo's path fill), come with design
+differences this trial did not take apart. C++'s colour kernels work eight pixels a step with gathers for their
+tables. Rust's work a pixel at a time: its agent tried gathers through `std::arch`, found them slower and took the
+`unsafe` back out. Mojo's path fill is a different rasteriser from both, and the fastest. These are the first
+thing to measure again once Rust has an explicit-vector layer (0003).
+
+### Where each runs
+
+| | Rust | C++ | Mojo |
+|---|---|---|---|
+| Linux, native | yes | yes | yes |
+| **Windows, native** (hard requirement) | **yes**: cross-built here with cargo-zigbuild, run on the host | **yes**: zig's Clang with MinGW-w64, static | **no**: WSL only, by its makers' word |
+| **Browser** (hard requirement) | **yes**: SIMD128; threads need `RUSTC_BOOTSTRAP` and std rebuilt from a vendored source | **yes**: SIMD128 and pthreads, link flags only | **no**: no WebAssembly target |
+| macOS | compiles for aarch64 (`cargo check`), not run | compiles for aarch64 (zig), not run | not tried |
+| Headless | yes | yes | yes |
+| GPU (kernel 5) | wgpu 30: passes in software Vulkan here; the owner's GPU run waits for their word | not written | needs the MAX package, not fetched |
+
+### Correctness and faults
+
+| | Rust | C++ | Mojo |
+|---|---|---|---|
+| Kernels passing the reference | 5 of 5 everywhere it runs, and `composite-rows` | 5 of 5 everywhere | 5 of 5 natively |
+| Largest difference found (of tolerance) | composite 1/8, blur 1/2, colour 2/4, colour-lut 1/4, path 4/64 | the same | the same |
+| Fault finding | debug build (overflow, bounds and debug checks) on all six at 1024, 1 and 4 threads: 0 panics, all within tolerance | ASan with UBSan, and TSan, on all five at 1024, 1 and 4 threads: 0 findings | ASan on all five: 0 findings; TSan cannot start a Mojo program; `ASSERT=all` only at `-O1` (a compiler fault at `-O0`) |
+| `unsafe` in the kernels | 0 (`unsafe_code` forbidden) | all of it, as C++ is | raw pointers throughout (`unsafe_alloc`, gathers), unchecked by any assert level |
+| Faults found | 0 | 0 | 0 in the kernels; one use-after-free in its first thread pool, found by a crash while writing it |
+
+### The cost of making each
+
+The agent's own record (`trials/<lang>/making.json`): wall minutes from starting a kernel to its first passing check,
+tool calls, lines of the kernel, and whether the first check of the first build passed.
+
+| | Rust | C++ | Mojo |
+|---|---|---|---|
+| composite | 5.2 min, 12 calls, 232 lines, yes | 4.9, 19, 116, yes | 6.6, 48, 240, yes |
+| blur | 1.1, 3, 110, yes | 0.6, 3, 113, yes | 1.1, 5, 95, yes |
+| colour and colour-lut | 2.9, 5, 153, yes | 4.3, 11, 134, yes (with path) | 1.4, 9, 165, yes |
+| path | 0.7, 1, 173, yes | (with colour), 183, yes; 23 of 64 at first, fixed | 1.5, 3, 316, yes |
+| **five kernels** | **9.9 min, 21 calls, 668 lines** | **9.8 min, 33 calls, 546 lines** | **10.6 min, 65 calls, 816 lines** |
+| shared code (pool, vectors, CLI, build) | 268 | about 400 | 329 |
+| failures on the way to a first pass | 0 | 0 (path's first pass was loose) | 10: 8 compile errors (a standard library that had moved since its docs), a build folder named as its script, 1 crash (a pool's job freed before its threads joined) |
+| WebAssembly and Windows (phase B) | about 6 min; threads took 3 failures (std rebuilt offline, shared memory linked by hand, wasm-bindgen's exports) | 4.9 min, 28 calls; link flags only, first check passed | cannot |
+
+Every first build of every kernel passed its first check in all three languages. Rust and C++ cost the same time;
+C++ wrote the fewest lines, and Mojo spent the most calls, mostly on a standard library that no longer matched what
+was documented.
+
+### Joining
+
+Blur at 1024 from a moonglass-shaped host: a page with a Web Worker in a headless Chromium (cross-origin isolated),
+and a Rust desktop program, the window's language. Median of five runs; all outputs pass the reference.
+
+| | Rust | C++ | Mojo |
+|---|---|---|---|
+| Browser: how | WebAssembly in the worker (wasm-bindgen); threads are rayon on shared memory, a helper worker each | WebAssembly in the worker (Emscripten ES module); pthreads | **a native loopback host** (HTTP over libc sockets, 203 lines of Mojo): no WebAssembly |
+| Browser: kernel, 1 / 8 threads | 21–28 / 6.5–6.9 ms (two runs of the check) | 27.8 / 4.7 ms | 57.7 / 47.4 ms (round trip) |
+| Browser: call overhead | 0.07 ms: an 8 MB image to a worker and back, transferred (measured, any language) | the same | 44–45 ms a call: 8 MB each way over loopback HTTP |
+| Browser: first result after opening the page | 1.4 / 1.4 s | 1.5 / 1.4 s | 1.4 / 1.5 s (the host already running) |
+| Browser: glue | 61 lines (page, worker, helper; 11 of them the five runs and median added for this table) | 73 (build script, worker, page) | 262 (host, build, page, worker), and a process to ship and start |
+| Desktop: how | a workspace member calling the kernel: no FFI, no copies, no `unsafe` | a C ABI, `extern "C"` by hand, `unsafe` in the host, C++ built by `cc` and libstdc++ linked | a shared library over a C ABI, `unsafe` in the host, and 2 MB of Mojo runtime shipped beside it (MAX licence) |
+| Desktop: kernel, 1 / 8 threads | 11.7 / 3.7 ms (25.1 / 6.8 when first built for plain x86-64, not x86-64-v3 as the others) | 11.6 / 5.3 ms | 18.5 / 4.0 ms |
+| Desktop: glue | 38 lines (12 of them the five runs and median) | 128 | 73 (with the shipping script) |
+| Making it (min, calls, first check) | browser 1 call, passed; desktop 2 calls, failed once (a lock file line) | browser 0.8, 3, passed; desktop 0.5, 3, passed | browser 3.5 with fixes, 15, passed; desktop 1.0, 7, passed |
+
+### Build
+
+Cold is the build's output folder removed, every crate or object compiled again from what is on the machine; warm is
+one kernel's source touched. Sizes are the artefact shipped (WebAssembly: the module and its JavaScript glue).
+
+| build | cold (s) | warm (s) | artefact |
+|---|---|---|---|
+| Rust Linux, native | 7.8 | 4.5 | 695 KB |
+| C++ Linux, native | 3.3 | 1.3 | 105 KB |
+| Mojo Linux, native (its compiler's cache kept) | 1.5 | 1.4 | 158 KB |
+| Rust WebAssembly | 6.6 | 1.6 | 119 KB |
+| Rust WebAssembly with threads | 22.5 | 2.5 | 231 KB |
+| Rust Windows | 7.8 | 4.8 | 556 KB |
+| C++ WebAssembly | 4.4 | 2.3 | 204 KB |
+| C++ Windows (zig's cache kept) | 0.2 | 0.2 | 501 KB |
+| C++ Windows, zig's cache empty | 22.2 | — | 501 KB |
+| C++ Windows, our objects only | 3.1 | — | 501 KB |
+| Mojo Linux, the compiler's cache empty | 4.4 | — | 157 KB |
+| Mojo Linux, nothing changed | 1.4 | — | 157 KB |
+
+All at load 26 to 39 on sixteen processors. C++ for Windows from an empty zig cache compiles the C++ library and MinGW-w64 once; with them cached and our objects not, it takes 3.1 s, and 0.2 s with everything cached, which is what removing its folder alone gives. Rust's WebAssembly with threads rebuilds the standard library each cold build. Mojo's warm build takes as long as its cold one with the cache kept; from an empty cache it is 4.4 s.
+
+| Toolchain on disk | Rust | C++ | Mojo |
+|---|---|---|---|
+| Compiler and libraries | Rust 1.98: 0.7 GB (with the WebAssembly and Windows targets) | the system's g++ | 0.67 GB (a Python venv) |
+| For the browser | wasm-bindgen (in `~/.cargo/bin`) and Emscripten's wasm-opt | Emscripten: 1.6 GB | cannot |
+| For Windows | zig 0.4 GB and cargo-zigbuild 0.14 GB (as a linker) | zig 0.4 GB | cannot |
+| Fetched for the trial | nothing | Emscripten, 340 MB | Mojo, 78 MB |
+
+### The recommendation
+
+**Rust, with an explicit-vector layer for hot loops. Confidence: moderate.** [0003](decisions/0003-rust-with-explicit-vectors.md)
+proposes it for the owner's word.
+
+- **Mojo is out on the hard requirements**: no browser, no native Windows. Its speed was between the others' and its
+  path fill the fastest, but it cannot be rocketfactory's language as its makers ship it today.
+- **C++ is the faster language as these agents wrote it**: from a tie (blur) to 2.7 times (path) on one thread, 1.1
+  to 3.0 in WebAssembly, and on Windows. With all threads the composite, the blur and the path fill come within
+  about 1.1 times; the two colour transforms stay about 1.5 times apart. It also reached the
+  browser with link flags alone and has the smallest binaries.
+- **Rust is chosen anyway**, because:
+  - the gap that was taken apart turned out half design and use, half missing explicit vectors. The design and use
+    part is the pool and the alignment, now fixed. The vector part is reachable from Rust with an explicit-vector
+    layer;
+  - it joins the window and Mythwright with no boundary and no `unsafe`;
+  - its kernels have no `unsafe` at all, where C++'s safety rests on sanitizers;
+  - the Argo code to be ported is Rust;
+  - making the kernels cost the same agent time.
+- **What would change it.** If the explicit-vector layer, once written, leaves the colour and path kernels more than
+  1.25 times slower than C++'s on one thread, the speed gap is the language's after all. Then C++ for the hottest
+  kernels, behind a C ABI, becomes the better trade. The moderate confidence is for that open question, and for the
+  measures' noise: the machine was never quiet, and repeats moved by up to 25%.
+- **Still waiting**: the GPU kernel on a real GPU, and any further Windows run. Both wait for the owner's word: the
+  owner is using that machine.
+
 ## Preliminary (2026-12-13, afternoon)
 
 Kernels 1 (composite) and 2 (blur) only. Each kernel was written once per language by an agent working to the brief.
@@ -57,7 +363,7 @@ composite on one thread is slower than on Linux (clang, not g++), and Rust's com
 composite's design to the others to separate design from language, the Windows anomalies above, and the GPU kernel's
 run (it passes at 8192 in software Vulkan; the owner's GPU run waits for their word).
 
-**Provisional lean: Rust, with low-to-moderate confidence.** Mojo fails two of the trial's hard requirements as its
+**Provisional lean, superseded by the full trial above: Rust, with low-to-moderate confidence.** Mojo fails two of the trial's hard requirements as its
 makers ship it: it reaches neither the browser nor Windows. Between Rust and C++, both reach everything, and their
 correctness is equal. C++ is faster on the composite and in WebAssembly by a margin that may be design. Rust has no
 `unsafe` at all and joins the rest of the stack (the desktop window, Mythwright) with no boundary. Its threads in the
