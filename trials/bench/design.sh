@@ -17,6 +17,9 @@ for round in 1 2; do
 done
 CPU=x86-64-v3-round $B --lang rust --kernels blur,colour,colour-lut,path --size 8192 --threads 1,16 --variant x86-64-v3-round --notes "$note"
 $B --lang rust --kernels composite-rows --size 4096 --threads 1,8 --target wasm --notes "$note"
-$B --lang rust --kernels composite,composite-rows --size 8192 --threads 1,8,16,24,32 --target windows --notes "$note"
-$B --lang cpp --kernels composite --size 8192 --threads 8,24 --target windows --notes "$note"
+# Windows only when asked (WINDOWS=1): a program run on the Windows host can show a console window there.
+if [ "${WINDOWS:-0}" = 1 ]; then
+  $B --lang rust --kernels composite,composite-rows --size 8192 --threads 1,8,16,24,32 --target windows --notes "$note"
+  $B --lang cpp --kernels composite --size 8192 --threads 8,24 --target windows --notes "$note"
+fi
 echo "# design '$note' ended $(date +%H:%M:%S), load $(cut -d' ' -f1-3 /proc/loadavg)"

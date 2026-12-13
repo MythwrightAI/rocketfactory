@@ -1,0 +1,16 @@
+{"language": "cpp", "kernel": "composite", "faults": 0, "how": "ASan+UBSan and TSan (g++ 15), 1024, 1 and 4 threads, 2 reps each, outputs within tolerance", "when": "20261213-1225"}
+{"language": "rust", "kernel": "composite", "faults": 0, "how": "debug build (overflow, bounds, debug assertions), 1024, 1 and 4 threads, outputs within tolerance; 0 unsafe", "when": "20261213-1233"}
+{"language": "mojo", "kernel": "composite", "faults": 0, "how": "ASan, 1024, 1 and 4 threads (from mojo/making.json); TSan cannot start a Mojo program", "when": "20261213-1117"}
+{"language": "cpp", "kernel": "blur", "faults": 0, "how": "ASan+UBSan and TSan (g++ 15), 1024, 1 and 4 threads, 2 reps each, outputs within tolerance", "when": "20261213-1225"}
+{"language": "rust", "kernel": "blur", "faults": 0, "how": "debug build (overflow, bounds, debug assertions), 1024, 1 and 4 threads, outputs within tolerance; 0 unsafe", "when": "20261213-1233"}
+{"language": "mojo", "kernel": "blur", "faults": 0, "how": "ASan, 1024, 1 and 4 threads (from mojo/making.json); TSan cannot start a Mojo program", "when": "20261213-1117"}
+{"language": "cpp", "kernel": "colour", "faults": 0, "how": "ASan+UBSan and TSan (g++ 15), 1024, 1 and 4 threads, 2 reps each, outputs within tolerance", "when": "20261213-1225"}
+{"language": "rust", "kernel": "colour", "faults": 0, "how": "debug build (overflow, bounds, debug assertions), 1024, 1 and 4 threads, outputs within tolerance; 0 unsafe", "when": "20261213-1233"}
+{"language": "mojo", "kernel": "colour", "faults": 0, "how": "ASan, 1024, 1 and 4 threads (from mojo/making.json); TSan cannot start a Mojo program", "when": "20261213-1117"}
+{"language": "cpp", "kernel": "colour-lut", "faults": 0, "how": "ASan+UBSan and TSan (g++ 15), 1024, 1 and 4 threads, 2 reps each, outputs within tolerance", "when": "20261213-1225"}
+{"language": "rust", "kernel": "colour-lut", "faults": 0, "how": "debug build (overflow, bounds, debug assertions), 1024, 1 and 4 threads, outputs within tolerance; 0 unsafe", "when": "20261213-1233"}
+{"language": "mojo", "kernel": "colour-lut", "faults": 0, "how": "ASan, 1024, 1 and 4 threads (from mojo/making.json); TSan cannot start a Mojo program", "when": "20261213-1117"}
+{"language": "cpp", "kernel": "path", "faults": 0, "how": "ASan+UBSan and TSan (g++ 15), 1024, 1 and 4 threads, 2 reps each, outputs within tolerance", "when": "20261213-1225"}
+{"language": "rust", "kernel": "path", "faults": 0, "how": "debug build (overflow, bounds, debug assertions), 1024, 1 and 4 threads, outputs within tolerance; 0 unsafe", "when": "20261213-1233"}
+{"language": "mojo", "kernel": "path", "faults": 0, "how": "ASan, 1024, 1 and 4 threads (from mojo/making.json); TSan cannot start a Mojo program", "when": "20261213-1117"}
+{"language": "rust", "kernel": "composite-rows", "faults": 0, "how": "debug build, 1024, 1 and 4 threads", "when": "20261213-1233"}

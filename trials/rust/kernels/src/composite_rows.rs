@@ -12,7 +12,9 @@ use crate::{Exec, TILE, TILE_VALUES};
 
 const NO_MASK: [u16; TILE] = [0; TILE];
 
-/// One row of a tile, premultiplied colour and alpha, a plane each.
+/// One row of a tile, premultiplied colour and alpha, a plane each, aligned as C++'s `alignas(32)` row is, so no
+/// vector load of it straddles two cache lines.
+#[repr(C, align(64))]
 struct Row {
     r: [f32; TILE],
     g: [f32; TILE],
