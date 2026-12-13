@@ -1,0 +1,53 @@
+{
+  "lang": "rust",
+  "toolchain": "rustc 1.98.0 stable, edition 2024, cargo --offline --locked",
+  "phase": "A (composite, blur)",
+  "started": "2026-12-13T10:58:16-07:00",
+  "crates": {
+    "used": ["rayon 1.12.0 (with rayon-core 1.13.0, crossbeam-deque 0.8.8, crossbeam-epoch 0.9.21, crossbeam-utils 0.8.23, either 1.19.0), all from ~/.cargo/registry"],
+    "why": "rayon is how Rust code is parallelised in practice: a pool sized to --threads, work-stealing over tiles or bands. It is behind the library's `parallel` feature (on by default), so a WebAssembly build without threads drops it and every kernel runs on the calling thread. --threads 1 builds no pool at all."
+  },
+  "simd": {
+    "choice": "autovectorised fixed-width chunks on stable Rust, no std::arch and no SIMD crate",
+    "why": "std::simd is nightly-only. std::arch would mean unsafe, and one copy of each kernel for AVX2 and another for WebAssembly SIMD128. Instead the loops work on fixed-size arrays ([f32; 32]) with sizes known at compile time, and LLVM turns them into the target's vectors: AVX2/FMA on x86-64-v3 and SIMD128 on wasm, from one source. Checked in the disassembly: the blur's passes are ymm vfmadd231ps with memory operands, and the composite's loops are 8 pixels a step, with vdivps and deinterleaving shuffles. `numbers::mul_add` is fused only where the target has FMA, because a fused multiply-add on a target without one becomes a libm call.",
+    "unsafe_blocks": 0,
+    "unsafe_note": "unsafe_code = forbid for the whole workspace"
+  },
+  "threads": "Exec::new(threads): no pool for 1, a rayon ThreadPool of N otherwise, built before the timed runs and reused for every rep. Every kernel goes through one primitive, Exec::for_each_chunk(data, chunk, scratch, work), which hands disjoint &mut chunks of the output to the threads, with per-thread scratch made by for_each_init. The composite shares tiles of 256x256; the blur shares bands of rows.",
+  "layout": "Workspace: kernels/ (library crate rf-kernels: exec, numbers, test_image, composite, blur) and cli/ (binary rf-trial: arguments, inputs, timing, output). Later phases can add a cdylib/staticlib crate beside them for FFI, and a wasm entry point, without touching the kernels.",
+  "kernels": {
+    "composite": {
+      "started": "10:58:16",
+      "first_passing_check": "11:03:25 (1024); 11:03:34 (8192)",
+      "wall_minutes_to_first_pass": 5.2,
+      "tool_calls_to_first_pass": 12,
+      "first_check_of_first_build_passed": true,
+      "failures": [
+        "after the first pass, an experiment (each tile worked a 32-row strip at a time through every layer) did not compile: a closure returning a borrowed slice needed an explicit lifetime; it was fixed, measured as no clear gain over the whole tile on a loaded machine, and reverted to the brief's whole-tile f32"
+      ],
+      "lines_of_code": 232,
+      "notes": "The 12 calls and 5.2 minutes include reading the brief and reference and writing the shared crate and CLI. Layers are stored as the brief says: RGBA16 premultiplied tiles only where each layer is, 16-bit masks tiled; 3.6 GB at 8192. Each tile keeps its f32 accumulator (four planes of 65,536) through every layer and is rounded once. Each mode is its own loop (the mode is matched once a layer, not once a pixel), and the first layer on a tile is written straight into the accumulator (onto transparent, every mode gives the source). After the first pass: plain comparisons for min, max and clamp instead of f32::min/clamp, whose NaN handling costs a compare and a blend in every vector. At 8 threads it reads about 3.6 GB in ~130-150 ms, near this machine's memory bandwidth."
+    },
+    "blur": {
+      "started": "11:02:17",
+      "first_passing_check": "11:03:25 (1024); 11:03:34 (8192)",
+      "wall_minutes_to_first_pass": 1.1,
+      "tool_calls_to_first_pass": 3,
+      "first_check_of_first_build_passed": true,
+      "failures": [
+        "after the first pass, a first rewrite of the vertical pass (two rows at once) was slower (827 ms against 720): the accumulator arrays were stored to the stack after every FMA, because the output loop took their address; storing each array through its own call fixed it (630 ms)",
+        "after the first pass, folding the symmetric taps 64 values wide was slower (1077 ms): 8 accumulators and 16 inputs did not fit 16 AVX2 registers and spilled; 32 wide fits"
+      ],
+      "lines_of_code": 110,
+      "notes": "Its design was thought out alongside the composite's before 11:02, so its 1.1 minutes and 3 calls undercount; the shared crate is counted under composite. The intermediate image is never written whole: each band of rows (32-256, at least four a thread) is worked in blocks of 64 columns, whose horizontal pass with the 20 rows above and below goes into a cache-sized f32 buffer, rounded to 16 bits as the brief says, and the vertical pass reads from there. The cost is the horizontal pass done again for 40 rows a band (16% at 256-row bands). Horizontal: symmetric taps added before one FMA. Vertical: strips 32 values wide down the block, two output rows a load."
+    }
+  },
+  "shared_lines_of_code": {"exec": 59, "numbers": 33, "test_image": 20, "lib": 8, "cli": 95, "scripts": 7, "manifests": 46},
+  "measured_here": {
+    "note": "indicative only, on a loaded machine (load average 15-22 on 32 threads); rep 0 includes first touching the output's pages",
+    "composite_8192_ms": {"threads_1": [856, 644, 560, 564, 587], "threads_8": [176, 158, 155, 143, 147]},
+    "blur_8192_ms": {"threads_1": [967, 688, 679, 670, 659], "threads_8": [144, 115, 105, 117, 131]},
+    "peak_rss_mb": {"composite_8192": 4321, "blur_8192": 1026}
+  },
+  "also_checked": "cargo clippy -D warnings clean; the library builds for wasm32-unknown-unknown with --no-default-features and the workspace for x86_64-pc-windows-gnu (cargo check only, phase A runs neither)"
+}

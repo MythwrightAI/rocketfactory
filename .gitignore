@@ -4,3 +4,4 @@
 *.raw
 *.o
 /trials/logs/
+build-*/

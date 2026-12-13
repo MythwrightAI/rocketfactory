@@ -1,0 +1,10 @@
+#!/bin/sh
+# Builds the trial's program, release and optimised, with g++.
+#   build            for x86-64-v3, into build-v3/
+#   CPU=native build for this machine's processor, into build-native/
+set -e
+here=$(cd "$(dirname "$0")" && pwd)
+cpu=${CPU:-x86-64-v3}
+case $cpu in x86-64-v3) dir=$here/build-v3 ;; *) dir=$here/build-$cpu ;; esac
+cmake -S "$here" -B "$dir" -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++ -DRF_CPU="$cpu" >/dev/null
+cmake --build "$dir" -j 8

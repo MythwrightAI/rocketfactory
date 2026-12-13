@@ -1,0 +1,16 @@
+#!/bin/sh
+# Builds the trial's program, release, for x86-64-v3 (AVX2, FMA) into build-v3/ (the script is named build, so the folder cannot be);
+# CPU=native builds for this machine's processor into build-native/.
+#   build            ->  build-v3/rocket
+#   CPU=native build ->  build-native/rocket
+here=$(cd "$(dirname "$0")" && pwd)
+mojo=${MOJO:-$here/../../target/toolchains/mojo-venv/bin/mojo}
+cpu=${CPU:-x86-64-v3}
+if [ "$cpu" = native ]; then out=$here/build-native; cpuflag=""; else out=$here/build-v3; cpuflag="--target-cpu $cpu"; fi
+mkdir -p "$out"
+rm -f "$out/rocket"
+# shellcheck disable=SC2086
+"$mojo" build -O3 $cpuflag -I "$here/src" "$here/src/main.mojo" -o "$out/rocket" >"$out/build.log" 2>&1
+rc=$?
+grep -v 'Failed to initialize Crashpad' "$out/build.log" >&2
+exit $rc

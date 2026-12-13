@@ -1,0 +1,49 @@
+{
+  "lang": "mojo",
+  "toolchain": "Mojo 1.2.0 (2016d0cd), standard library only",
+  "started": "2026-12-13T10:58:17-07:00",
+  "notes": "Times are wall clock from the start of each kernel to its first passing check (check.sh at 1024). Tool calls are this agent's calls. Composite's count includes the whole toolchain's discovery (docs, the missing parallelize, the thread pool's prototypes), which blur then reused. Lines are non-blank, non-comment lines (docstrings counted).",
+  "kernels": {
+    "composite": {
+      "started": "10:58:17",
+      "first_pass": "11:04:55",
+      "wall_minutes": 6.6,
+      "tool_calls": 48,
+      "first_check_passed": true,
+      "failures": [
+        "compile: `from std.algorithm import parallelize`: not in the 1.2 standard library (moved to MAX's max.algorithm, not installed); threads written over pthreads instead",
+        "compile (prototype): unsafe_alloc is in std.memory.alloc; Atomic takes Int64 not DType.int64; a closure is not implicitly copyable",
+        "compile (prototype): a pthread trampoline generic over a closure type: 'capturing closures cannot be materialized as runtime values'; replaced by a Work trait",
+        "compile (prototype): Span(ptr=..) is now Span(unsafe_ptr=..)",
+        "runtime (prototype): pool lost every write, then segfaulted: ASAP destruction ended the job struct, reached by threads only through a raw pointer, before they were joined; fixed with `_ = job^` after the join",
+        "build script: the output folder build/ clashes with the script named build; output goes to build-v3/",
+        "compile: `out` is a keyword (an argument named out); len(String) is refused (byte_length); __del__ deprecated for __deinit__",
+        "compile: to16[w: Int] could not infer w, as SIMD's length parameter is now SIMDLength, not Int"
+      ],
+      "lines": 240
+    },
+    "blur": {
+      "started": "11:04:55",
+      "first_pass": "11:06:00",
+      "wall_minutes": 1.1,
+      "tool_calls": 5,
+      "first_check_passed": true,
+      "failures": [
+        "compile: InlineArray is now Array (std.collections)"
+      ],
+      "lines": 95
+    }
+  },
+  "shared": {
+    "files": {
+      "src/rocket/pool.mojo": 66,
+      "src/rocket/common.mojo": 42,
+      "src/main.mojo": 109,
+      "build + run": 12
+    },
+    "after_first_pass": [
+      "blur: 32 -> 64 values a step (eight sums in flight to cover the FMA's latency): 8192 one thread ~1050 -> ~640 ms",
+      "errors: std.os.abort printed a stack dump; now a sentence on stderr and exit 2"
+    ]
+  }
+}

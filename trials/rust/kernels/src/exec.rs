@@ -1,0 +1,68 @@
+//! Where a kernel's work runs: on the calling thread, or on a pool of threads of a given size.
+
+/// How many threads a kernel may use, and the pool that holds them when there is more than one.
+pub struct Exec {
+    threads: usize,
+    #[cfg(feature = "parallel")]
+    pool: Option<rayon::ThreadPool>,
+}
+
+impl Exec {
+    /// An executor of `threads` threads; 1 runs everything on the calling thread with no pool.
+    pub fn new(threads: usize) -> Result<Self, String> {
+        if threads == 0 {
+            return Err("the number of threads must be at least 1".into());
+        }
+        #[cfg(feature = "parallel")]
+        {
+            let pool = if threads == 1 {
+                None
+            } else {
+                Some(
+                    rayon::ThreadPoolBuilder::new()
+                        .num_threads(threads)
+                        .thread_name(|i| format!("rf-{i}"))
+                        .build()
+                        .map_err(|e| format!("could not start {threads} threads: {e}"))?,
+                )
+            };
+            Ok(Self { threads, pool })
+        }
+        #[cfg(not(feature = "parallel"))]
+        {
+            if threads > 1 {
+                return Err(format!("this build has no threads, and {threads} were asked for; ask for 1"));
+            }
+            Ok(Self { threads })
+        }
+    }
+
+    pub fn threads(&self) -> usize {
+        self.threads
+    }
+
+    /// Calls `work` on each `chunk`-long piece of `data` with its index, spread over the threads. Each thread
+    /// makes its own scratch with `scratch` and hands it to every piece it takes.
+    pub fn for_each_chunk<T, S>(
+        &self,
+        data: &mut [T],
+        chunk: usize,
+        scratch: impl Fn() -> S + Sync + Send,
+        work: impl Fn(&mut S, usize, &mut [T]) + Sync + Send,
+    ) where
+        T: Send,
+    {
+        #[cfg(feature = "parallel")]
+        if let Some(pool) = &self.pool {
+            use rayon::prelude::*;
+            pool.install(|| {
+                data.par_chunks_mut(chunk).enumerate().for_each_init(&scratch, |s, (i, piece)| work(s, i, piece));
+            });
+            return;
+        }
+        let mut s = scratch();
+        for (i, piece) in data.chunks_mut(chunk).enumerate() {
+            work(&mut s, i, piece);
+        }
+    }
+}

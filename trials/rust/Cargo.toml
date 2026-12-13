@@ -1,0 +1,22 @@
+[workspace]
+members = ["kernels", "cli"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+rayon = "1.12"
+rf-kernels = { path = "kernels" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+codegen-units = 1
+lto = "fat"
+panic = "abort"
+debug = false

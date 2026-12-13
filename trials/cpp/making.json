@@ -1,0 +1,45 @@
+{
+  "lang": "cpp",
+  "compiler": "g++ 15.2.0, -std=c++20 -O3 -march=x86-64-v3 -ffp-contract=fast (CPU=native: -march=native)",
+  "started": "2026-12-13T10:58:16-07:00",
+  "approach": {
+    "simd": "GCC/Clang vector extensions (8 x f32 vectors, simd.hpp), the approach of Skia's SkVx. One source serves AVX2 here and wasm simd128 under Emscripten's Clang (an 8-lane vector becomes two v128), and zig c++ for Windows is Clang too. Chosen over intrinsics (one copy per target), over <experimental/simd> (libstdc++ has it but Emscripten's libc++ only in part, and it has no deinterleave), and over auto-vectorisation (the RGBA deinterleave and the per-mode blends do not vectorise reliably, and GCC and Clang differ). Plain loops that GCC does vectorise (u16 to f32 rows) are left to it.",
+    "threads": "A persistent std::thread pool (src/pool.cpp: mutex, condition variable, atomic index counter, the caller taking part); --threads 1 makes no threads. std::thread maps onto Emscripten pthreads; no OpenMP.",
+    "surface": "A static library with a C ABI (include/rocketfactory/rf.h: rf_pool_create, rf_composite, rf_gaussian_weights, rf_blur; exceptions become rf_status at the border) and a thin CLI (cli/) that makes the inputs and calls only the C ABI for kernels.",
+    "timing_notes": "Output buffers are allocated and touched before the clock (as a reused buffer would be); blur's per-thread scratch is allocated inside the timed call."
+  },
+  "kernels": {
+    "composite": {
+      "started": "2026-12-13T10:58:16-07:00",
+      "first_pass": "2026-12-13T11:03:11-07:00",
+      "wall_minutes_to_first_pass": 4.9,
+      "tool_calls_to_first_pass": 19,
+      "tool_calls_total": 19,
+      "first_check_passed": true,
+      "failures": [],
+      "lines_of_code": 116,
+      "lines_note": "src/composite.cpp + .hpp; its inputs in cli/inputs.cpp are about 50 more; the shared pool, simd, C ABI and CLI about 400",
+      "design": "Tiles in parallel; inside a tile each 256-pixel row is carried through every covering layer in planar f32 (4 KB, in L1) and rounded once after the last layer, which is the same arithmetic as the whole tile kept in f32. Blend mode chosen once per layer per tile as a function instantiated per mode and mask/no mask.",
+      "notes": "Includes the reading of the brief and reference and the shared infrastructure (pool, simd, C ABI, CLI, CMake), all written before the first build. Both kernels were designed during that reading, so blur's time below is short."
+    },
+    "blur": {
+      "started": "2026-12-13T11:03:11-07:00",
+      "first_pass": "2026-12-13T11:03:44-07:00",
+      "wall_minutes_to_first_pass": 0.6,
+      "tool_calls_to_first_pass": 3,
+      "tool_calls_total": 21,
+      "first_check_passed": true,
+      "failures": [],
+      "lines_of_code": 113,
+      "lines_note": "src/blur.cpp + .hpp; the test image in cli/inputs.cpp is about 13 more",
+      "design": "Blocks of 128 columns x 256 rows in parallel; a block's horizontal pass (its rows and 20 more each side, rounded to 16 bits, kept as f32) goes to a per-thread buffer that stays in L2, then the vertical pass walks 64-float strips down it so its 41 rows stay in L1. Input read once, output written once, the intermediate never reaches memory.",
+      "optimisation_after_pass": [
+        "8 accumulators instead of 2/4 to cover FMA latency: 1 thread 1090 -> 770 ms at 8192",
+        "vertical pass in column strips down the block instead of row by row: 8 threads 140 -> 115 ms",
+        "buffer rows padded by one cache line (a 2 KB stride put all 41 rows in the same L1 sets): 1 thread 765 -> 625 ms, 8 threads 115 -> 87 ms",
+        "tried and dropped: software prefetch of input rows, two output rows per vertical pass (no clear gain on the loaded machine)",
+        "odd sizes (1x1 to 1001x300) checked against a scalar double version under ASan+UBSan in scratch: max diff 1, clean"
+      ]
+    }
+  }
+}

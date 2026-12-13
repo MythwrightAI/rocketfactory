@@ -1,0 +1,109 @@
+//! The trials' runner:
+//!   rf-trial <composite|blur|colour|colour-lut|path> --size S --threads N [--reps R] [--out FILE] [--scene FILE]
+//! Makes the kernel's inputs, runs it R times timing only the kernel, prints one JSON line a run, and writes the
+//! last run's output as raw RGBA16, little-endian and row-major.
+
+use std::fs::File;
+use std::io::{BufWriter, Write};
+use std::process::ExitCode;
+use std::time::Instant;
+
+use rf_kernels::{Exec, TILE, blur, composite, test_image};
+
+struct Args {
+    kernel: String,
+    size: usize,
+    threads: usize,
+    reps: usize,
+    out: Option<String>,
+}
+
+fn parse() -> Result<Args, String> {
+    let mut it = std::env::args().skip(1);
+    let kernel = it.next().ok_or("usage: run <kernel> --size S --threads N [--reps R] [--out FILE] [--scene FILE]")?;
+    let (mut size, mut threads, mut reps, mut out) = (None, None, 1, None);
+    while let Some(flag) = it.next() {
+        let value = it.next().ok_or_else(|| format!("{flag} needs a value"))?;
+        let number = || value.parse::<usize>().map_err(|_| format!("{flag} takes a whole number, not {value}"));
+        match flag.as_str() {
+            "--size" => size = Some(number()?),
+            "--threads" => threads = Some(number()?),
+            "--reps" => reps = number()?,
+            "--out" => out = Some(value),
+            "--scene" => {} // the path kernel's; not in this phase
+            _ => return Err(format!("unknown option {flag}")),
+        }
+    }
+    let size = size.ok_or("--size is needed")?;
+    if size < TILE || size % TILE != 0 {
+        return Err(format!("the size must be a multiple of {TILE}, not {size}"));
+    }
+    Ok(Args { kernel, size, threads: threads.ok_or("--threads is needed")?, reps: reps.max(1), out })
+}
+
+/// Runs `kernel` `reps` times, printing each run's time.
+fn timed(args: &Args, mut kernel: impl FnMut()) {
+    for rep in 0..args.reps {
+        let began = Instant::now();
+        kernel();
+        let ms = began.elapsed().as_secs_f64() * 1e3;
+        println!(
+            r#"{{"lang":"rust","kernel":"{}","size":{},"threads":{},"rep":{rep},"ms":{ms:.3}}}"#,
+            args.kernel, args.size, args.threads
+        );
+    }
+}
+
+/// Writes rows of RGBA16 as little-endian bytes; `row(y, buf)` fills row y.
+fn write_rows(path: &str, size: usize, mut row: impl FnMut(usize, &mut [u16])) -> Result<(), String> {
+    let fail = |e: std::io::Error| format!("could not write {path}: {e}");
+    let mut file = BufWriter::with_capacity(1 << 20, File::create(path).map_err(fail)?);
+    let (mut values, mut bytes) = (vec![0u16; size * 4], Vec::with_capacity(size * 8));
+    for y in 0..size {
+        row(y, &mut values);
+        bytes.clear();
+        bytes.extend(values.iter().flat_map(|v| v.to_le_bytes()));
+        file.write_all(&bytes).map_err(fail)?;
+    }
+    file.flush().map_err(fail)
+}
+
+fn run(args: &Args) -> Result<(), String> {
+    let exec = Exec::new(args.threads)?;
+    let size = args.size;
+    let mut out = vec![0u16; size * size * 4];
+    let row_major = match args.kernel.as_str() {
+        "composite" => {
+            let doc = composite::Document::brief(&exec, size);
+            timed(args, || composite::composite(&exec, &doc, &mut out));
+            false
+        }
+        "blur" => {
+            let mut src = vec![0u16; size * size * 4];
+            test_image::make(&exec, size, &mut src);
+            let blur = blur::Blur::new();
+            timed(args, || blur.run(&exec, size, &src, &mut out));
+            true
+        }
+        "colour" | "colour-lut" | "path" => return Err(format!("{} is not written yet", args.kernel)),
+        other => return Err(format!("unknown kernel {other}")),
+    };
+    if let Some(path) = &args.out {
+        if row_major {
+            write_rows(path, size, |y, row| row.copy_from_slice(&out[y * size * 4..][..size * 4]))?;
+        } else {
+            write_rows(path, size, |y, row| composite::untile_row(size, &out, y, row))?;
+        }
+    }
+    Ok(())
+}
+
+fn main() -> ExitCode {
+    match parse().and_then(|args| run(&args)) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("rf-trial: {e}");
+            ExitCode::from(2)
+        }
+    }
+}

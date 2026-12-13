@@ -1,0 +1,18 @@
+[package]
+name = "rf-kernels"
+description = "rocketfactory's image kernels: the composite of tiled layers and the separable blur."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = ["parallel"]
+# Threads through rayon. Off, every kernel runs on the calling thread (a WebAssembly build with no threads).
+parallel = ["dep:rayon"]
+
+[dependencies]
+rayon = { workspace = true, optional = true }
+
+[lints]
+workspace = true
