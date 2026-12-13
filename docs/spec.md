@@ -1,7 +1,6 @@
-# Engines for Adobe-class editors: a spec to decide from
+# Engines for professional editors: a spec to decide from
 
-The owner, 2026-12-13: "we want the capability to be Adobe parity. Full send." Editors of the Photoshop, Premiere and
-Illustrator class are to be buildable on moonglass, Mythwright and ArgoFab, with heavy engines as building blocks, so
+The goal, set by the owner on 2026-12-13: professional image, video and vector editors are to be buildable on moonglass, Mythwright and ArgoFab, with heavy engines as building blocks, so
 an agent can "see some of the tool handles and put them together in a way that makes sense". This page proposes how.
 Nothing was built, fetched or installed to write it. **(uncertain)** marks what I know from memory and did not check.
 
@@ -38,7 +37,7 @@ From `~/argo-src` at `5fdf594` (2026-10-13, MIT OR Apache-2.0). Lines are `wc -l
 are `#[test]` counts. Argo has no correctness CI, and its suite has not been run here **(assumed green)**. Running it
 once, from a copy under `target/`, never in `~/argo-src`, is the first task of M1.
 
-| Crate | Lines (src) | Tests | What is there | Gaps for parity | Ports as is | Redesigned |
+| Crate | Lines (src) | Tests | What is there | Gaps to the professional bar | Ports as is | Redesigned |
 |---|---|---|---|---|---|---|
 | argo-raster | 17,119 (13,211) | 220 | Sparse copy-on-write 256² tiles; linear straight-alpha f32 RGBA; 17 blend modes; brush with pressure curves, taper, spacing carried across segments; ~14 adjustment fields (levels, curves, HSL, balance, vibrance, shadows and highlights, gradient map…); blur, motion, radial, sharpen, grain, denoise, lens, resample; a lazy field tree asked by region and scale | CPU per-pixel loops; f32 only (16 bytes a pixel, 1 GiB per 8k² layer); no mip levels, no swap; no tilt, rotation or smudge | Tile keys and copy-on-write, blend maths as the CPU oracle, brush spacing, pressure-curve validation, the named tolerances (`EXACT`, `F16`, `GPU`) | Storage per format (u8, u16, f16, f32), mip pyramid, GPU tile cache, every op as a WGSL pass plus its CPU oracle |
 | argo-colour | 3,531 (1,466) | 15 | ICC over lcms2: validated profiles, typed transforms, intents, Lab, ΔE2000, gamut alarm, import policy, fail-closed error codes | lcms2 is C, awkward in WASM; no OCIO or ACES; no GPU display LUT | Its three rules (linear working space, alpha never a channel, stable error codes) and its fixtures | A pure-Rust CMM for WASM (moxcms 0.8.1 is in the cargo cache), the display transform as a 3D LUT on the GPU |
@@ -55,13 +54,13 @@ Engine-relevant Argo: **70,809 lines and 788 tests** in eight crates, plus 9,639
 cosmic-text, lcms2, moxcms, tiny-skia, usvg and resvg, wgpu and naga 30, ag-psd, rawler, png, tiff, image, half,
 rayon, wasm-bindgen, web-sys. Not cached: vello, any boolean crate, symphonia, an MP4 demuxer, pdf-writer, cpal.
 
-## The parity map
+## The capability map
 
 Sizes are new Rust lines beyond what is ported: S under 3k, M 3k to 10k, L 10k to 30k, XL over 30k. moonglass today
 has the `image-editor` and `video-editor` templates (4,124 lines, 2D canvas, placeholder behaviour), the GPU ladder
 (`src/gpu`, ~1,400), an effects example (exposure, blur, vignette), navigation, frames, registries and commands.
 
-**Photoshop class**
+**Professional image editor**
 
 | Capability | Argo has | moonglass has | Missing | Size | Crate |
 |---|---|---|---|---|---|
@@ -74,7 +73,7 @@ has the `image-editor` and `video-editor` templates (4,124 lines, 2D canvas, pla
 | Filters | Blur, sharpen, denoise, lens, grain | Three GPU passes | GPU forms, liquify, content-aware fill, camera raw | L | raster |
 | PSD | Read (ag-psd behind walls) | none | 16-bit layers, adjustment mapping, write | M | formats |
 
-**Premiere class**
+**Professional video editor**
 
 | Capability | Argo has | moonglass has | Missing | Size | Crate |
 |---|---|---|---|---|---|
@@ -87,7 +86,7 @@ has the `image-editor` and `video-editor` templates (4,124 lines, 2D canvas, pla
 | Export | Encode through FFmpeg | none | WebCodecs encode and an MP4 muxer; MF and AVF encode; segmented render over devices | M | media |
 | Captions | Text shaping | none | SRT and WebVTT in and out, styled burn-in | S | timeline, text |
 
-**Illustrator class**
+**Professional vector editor**
 
 | Capability | Argo has | moonglass has | Missing | Size | Crate |
 |---|---|---|---|---|---|
@@ -169,7 +168,7 @@ Licence decides whether code can come or only ideas. Code is taken only under MI
 | Vello (Linebender) | 2D rendering in GPU compute (prefix sums, binning, sparse strips); a CPU and hybrid version for weaker rungs **(uncertain maturity)** | Apache-2.0 or MIT | Code, per card |
 | kurbo | Curves in f64, arc length, offsets, stroke expansion; Levien and Uguray, *GPU-friendly stroke expansion* (HPG 2024) | Apache-2.0 or MIT | Code (cached) |
 | HarfBuzz, rustybuzz, harfrust, fontations, parley | Shaping, font reading, rich layout | MIT; Apache-2.0 or MIT | harfrust and skrifa cached; HarfBuzz as ideas |
-| Knuth and Plass (1981), Liang's hyphenation | The paragraph composer Illustrator and InDesign offer | Papers; pattern files vary **(uncertain)** | Ideas, patterns per card |
+| Knuth and Plass (1981), Liang's hyphenation | The paragraph composer professional layout tools offer | Papers; pattern files vary **(uncertain)** | Ideas, patterns per card |
 | Little CMS; moxcms | ICC transforms, intents, black point compensation | MIT; Apache or BSD **(uncertain)** | Code |
 | OpenColorIO v2, ACES | Working spaces as config; a processor compiled to shader text and LUT textures | BSD-3 | Ideas, config format |
 | Blender VSE | Strips, proxies, prefetch and a frame cache | GPL | Ideas |
@@ -181,7 +180,7 @@ Licence decides whether code can come or only ideas. Code is taken only under MI
 | PatchMatch (Barnes et al., 2009) | Content-aware fill and healing | Paper; patents may apply **(uncertain)** | Ideas after a legal look |
 | Local Laplacian filters (Paris et al., 2011; Aubry et al., 2014), bilateral grid (Chen et al., 2007), guided filter (He et al., 2010) | Clarity, local tone, refine edge | Papers | Ideas |
 | Halide | Separating an algorithm from its schedule: tile, fuse, vectorise | MIT | Ideas |
-| Adobe's PSD specification, psd-tools, ag-psd | PSD layers, effects, adjustments | Published spec; MIT | Code behind Argo's walls |
+| The published PSD specification, psd-tools, ag-psd | PSD layers, effects, adjustments | Published spec; MIT | Code behind Argo's walls |
 | rawler (dnglab) | Camera raw decoding | LGPL-2.1 **(uncertain)** | Only behind a process boundary, or ideas |
 
 ## Pieces and sizes
@@ -204,7 +203,7 @@ Sizes are lines of Rust, against the Argo lines each ports. Time is not estimate
 | audio M1 | A mixer with gain, pan, mute, solo, meters and R128 loudness; resampling; AudioWorklet output | ~2.5k of 3,665 | ~5k | ~7.5k |
 | export M1 | WebCodecs encode and an MP4 muxer; MF encode; a segmented render as a Mythwright pipeline over linked devices | ~1k | ~5k | ~6k |
 
-All M1s come to **~104k lines, ~38k of them ported from Argo**. Parity past M1 (liquify, content-aware fill, camera
+All M1s come to **~104k lines, ~38k of them ported from Argo**. Depth past M1 (liquify, content-aware fill, camera
 raw, more filters, vector PDF and PDF read, proxies, grading, captions) is another **~100k to 150k**.
 
 **First end-to-end demo: a focused photo editor** on moonglass's `image-editor` template, with no Darkroom shader. It
@@ -224,9 +223,8 @@ needs core, colour, raster and host M1, PSD read and selection (~38k lines in al
   three walls, and is fuzzed.
 - **Patents.** H.264, HEVC and AAC encoders stay with the system. AV1 and VP9 are offered royalty-free, though a pool
   claims patents on them **(uncertain)**. Fedora and some distributions ship VA-API without H.264 and HEVC, so Linux
-  falls back to the operator's FFmpeg. Content-aware fill and healing may touch patents of Adobe's **(uncertain)**:
-  a legal look before shipping them. Adobe's product names stay out of anything public: "opens PSD", never
-  "Photoshop-compatible".
+  falls back to the operator's FFmpeg. Content-aware fill and healing may touch existing patents **(uncertain)**:
+  a legal look before shipping them. Other companies' product names stay out of anything public: "opens PSD", never a claim of compatibility with another company's product.
 - **WASM against native.** Pixel loops in WASM SIMD run perhaps 1.5 to 3 times slower than native AVX2
   **(uncertain)**, and threads need cross-origin isolation, which ArgoFab's sandboxed frame may not allow. GPU work
   costs the same once on the GPU, so the plan is GPU-first in the browser.
@@ -240,11 +238,11 @@ needs core, colour, raster and host M1, PSD read and selection (~38k lines in al
   the native host or native viewport lands.
 - **Argo's state.** Its tests have never run here, it has no correctness CI, and its last commit is two months old.
   Everything ported comes with its tests, run green before it lands.
-- **The moat, honestly.** Adobe's lead is decades of format fidelity (PSD and AI round trips with every feature),
+- **The moat, honestly.** The incumbents' lead is decades of format fidelity (PSD and AI round trips with every feature),
   print (CMYK separations, spot colours, PDF/X), camera raw for thousands of cameras, generative fill, plugins, and
   playback tuned per GPU and codec. The M1s reach the core a professional expects of each product, the demo shows it
-  in one, and the long tail is years of work. What we have that Adobe does not: open source, the browser and native
-  from one code, editors composed by agents from handles, and renders spread over a person's own devices. Parity of
-  the core is reachable; parity of the long tail should not be claimed.
+  in one, and the long tail is years of work. What we have that the incumbents do not: open source, the browser and native
+  from one code, editors composed by agents from handles, and renders spread over a person's own devices. The
+  professional core is reachable; the long tail should not be claimed.
 - **Handles too fine to compose.** If agents assemble nonsense, handles need preconditions and cases, and templates
   need tested defaults. The first demo is the check.

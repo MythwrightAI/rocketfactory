@@ -2,7 +2,7 @@
 
 The compute layer: everything heavy that is not drawing and not orchestration. Image engines (tiled, colour-managed
 raster, brushes, filters), vector and text, media (decode, encode, playback, audio), 3D, and file formats, built so
-that an editor of Photoshop, Premiere or Illustrator class can be put together from them.
+that professional image, video and vector editors can be put together from them.
 
 It sits beside two other projects and knows neither:
 
