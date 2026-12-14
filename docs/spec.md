@@ -134,22 +134,52 @@ there first. Two more steps, each taken only when measured need says so:
   raster.adjust.curves …`, its MCP tools (schema from the parameters) and HTTP routes. Each is scoped as finely as
   possible, an event, measured.
 
-**How agents see the handles.** Every engine registers its tools, parameters and commands as data, exported by
-`rocketfactory handles --json` and by the WASM module at load:
+**How agents see the handles.** Every engine registers its tools, adjustments, filters, commands and nodes as data
+in core's handle registry, which writes them out as a manifest: TOML from `rocketfactory handles`, the same tree as
+JSON from `rocketfactory handles --json` (`{"manifest": 1, "handle": [...]}`), and later from the WASM module at
+load. This is what `crates/core/src/handle` writes for one handle, byte for byte:
 
 ```toml
+# The handles rocketfactory's engines offer (docs/spec.md, How agents see the handles).
+manifest = 1
+
 [[handle]]
-id = "raster.adjust.curves"    # stable, never a label
-kind = "adjustment"            # tool | adjustment | filter | command | node
-takes = ["layer", "selection?"]
-gives = "layer"
-params = [{ name = "points", type = "curve", default = "identity" },
-          { name = "channel", type = "choice", of = ["rgb", "r", "g", "b"], default = "rgb" }]
+id = "raster.adjust.curves"
+kind = "adjustment"
+title = "Curves"
+summary = "Remaps each channel's tones through a curve."
+takes = [
+  { name = "layer", type = "raster.layer" },
+  { name = "selection", type = "raster.selection", optional = true },
+]
+gives = "raster.layer"
+params = [
+  { name = "points", label = "Points", type = "curve", default = [[0.0, 0.0], [1.0, 1.0]] },
+  { name = "channel", label = "Channel", type = "choice", of = ["rgb", "r", "g", "b"], default = "rgb" },
+]
 rungs = ["webgpu", "webgl2", "cpu"]
-cost = "per-pixel"             # what a scheduler and an agent can weigh
-undo = "step"                  # where the undo step falls
-cases = ["cases/curves-s.toml"]  # golden inputs and outputs, the oracle's
+cost = "per-pixel"
+undo = "step"
+cases = ["cases/curves-s.toml"]
 ```
+
+- `manifest` is the version of this shape; a reader refuses one it does not know. Handles come in the order of their
+  ids, so the same handles are the same bytes, and the JSON form's content hash says whether two builds offer the same.
+- `id` is stable and namespaced, never a label: lowercase words joined by dots, at least two. `kind` is one of `tool`,
+  `adjustment`, `filter`, `command` or `node`. `title` is what a person reads in a palette, `summary` one sentence
+  for the `?` sheet and for an agent.
+- `takes` is the values it takes, in order, each a port with a `name`, the namespaced `type` it accepts, and
+  `optional = true` when it may be left unjoined. `gives` is the kind of value it gives, and is left out when it gives
+  none.
+- `params` each have a `name`, a `label` and a `type`, with a `default` of that type: `scalar` (with `min`, `max` and
+  `step`), `bool`, `text`, `choice` (with its words in `of`, its default one of them), `colour` (four linear,
+  straight-alpha numbers), `curve` (its points as `[x, y]` pairs) or `time` (a rational, `"1001/24000"`).
+- `rungs` is where it runs: `webgpu`, `webgl2`, `cpu`, and always `cpu`, the oracle the others are held to. `cost`
+  is what its work grows with, for a scheduler and an agent to weigh: `constant`, `per-pixel`, `per-sample`,
+  `per-frame`, `per-segment`, `per-glyph` or `per-byte`. `undo` is where its undo step falls: `none`, `step` or
+  `gesture`. `cases` are golden inputs and outputs, the oracle's, as paths relative to the engine's crate.
+- A handle is checked when it is registered, not when it is used, and refused in a sentence if any of this does not
+  hold, so whatever is in a manifest is well formed.
 
 moonglass registers each handle as a command (palette, keymap, `?` sheet), draws its parameters with `props.ts`, and
 puts tools on the rail. ArgoFab's templates list handle ids where they now list names (`adjustments: [...]`), and its
