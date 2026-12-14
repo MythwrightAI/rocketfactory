@@ -18,9 +18,12 @@ The name is a working name (the owner, 2026-12-13: "name may change in the futur
 
 ## Status
 
-No engine is built yet. The language was chosen by trials, not taste (decisions 0002 and 0003: Rust, with explicit
+The language was chosen by trials, not taste (decisions 0002 and 0003: Rust, with explicit
 vectors; [results](docs/trials-results.md)). `rocketfactory-core` holds what every engine shares: the allowlist of
 formats and their limits; values, `RationalTime`, `ContentHash` and requests; and the handle registry and its
-manifest, which `rocketfactory handles` (the `cli` crate) writes out as TOML or, with `--json`, as JSON. With no
-engine built in, the manifest has no handles yet.
+manifest, which `rocketfactory handles` (the `cli` crate) writes out as TOML or, with `--json`, as JSON.
+`rocketfactory-colour` is the first engine, in its first slice of colour M1: the linear sRGB, Display P3, Rec.2020 and
+ACEScg working spaces, the sRGB, PQ and HLG transfer functions, premultiplied alpha, and Lab with ΔE2000 held to
+Argo's fixtures; ICC transforms and the display's LUT come next. No engine offers a handle yet, so the manifest has
+none.
 Ideas are taken from the owner's earlier project Argo (read only, as contracts, without its history).

@@ -10,5 +10,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "rocketfactory-colour"
+version = "0.1.0"
+dependencies = [
+ "rocketfactory-core",
+]
+
+[[package]]
 name = "rocketfactory-core"
 version = "0.1.0"

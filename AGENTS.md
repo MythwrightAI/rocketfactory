@@ -3,7 +3,7 @@
 How to work on this repository. [README.md](README.md) says what rocketfactory is, [docs/spec.md](docs/spec.md) what
 it is to become, and [docs/decisions/](docs/decisions/README.md) what has been decided and why. Read the entries that
 touch an area before you propose new structure there. The trials in `trials/` chose the language (decision 0003);
-the workspace and its gate stand, and no engine is built yet.
+the workspace and its gate stand, and the first engine, `rocketfactory-colour`, has its first slice.
 
 ## The workspace and its gate
 
@@ -62,8 +62,9 @@ layer, and holds nothing: no credential, no session, no key, and no rule of its 
     a format told by its extension or media type anywhere, a table of signatures outside that module, and a
     dependency on a crate that guesses formats.
   - A socket outside `rocketfactory-host` (none yet), in source or through a networking crate among the dependencies.
-  - The build with no threads for WebAssembly (decision 0003) must build. No entry named `.cargo` (a folder, a file
-    or a link, in any case: on macOS and Windows a `.CARGO` or `.Cargo` is the same folder cargo opens) is let in
+  - The build with no threads for WebAssembly (decision 0003) must build, and its tests must pass there too: each test
+    binary for wasm32-unknown-unknown is run under node, so the gate needs node. No entry named `.cargo` (a folder, a
+    file or a link, in any case: on macOS and Windows a `.CARGO` or `.Cargo` is the same folder cargo opens) is let in
     anywhere outside `target/`, `trials/` and `.git/` until a decision admits one: its configuration could change how
     every build is made (compiler flags that cap lints or turn on atomics, a rustc wrapper that undoes
     `forbid(unsafe_code)`, a runner that lets the tests pass running nothing).

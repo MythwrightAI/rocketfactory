@@ -2,7 +2,7 @@
 # rocketfactory's gate. Every step must pass before work lands. Nothing is downloaded: every cargo run is --offline
 # and --locked, and no fuzzing tool is fetched (that waits for the owner's word).
 #
-#   ./check            everything
+#   ./check            everything (the WebAssembly tests run under node)
 #   ./check --fast     the source gates alone, no cargo build (fmt, sizes, ledger, unsafe, fuzz, formats, sockets,
 #                      .cargo/ configuration)
 set -euo pipefail
@@ -260,6 +260,31 @@ gate_wasm() {
     "${CARGO[@]}" build "${OFFLINE[@]}" --target wasm32-unknown-unknown "${packages[@]}"
 }
 
+# The same tests, built for wasm32-unknown-unknown and run under node: a test binary there exports `main` and imports
+# nothing, returns 0 when every test passed, and traps on the first that fails (the target aborts on panic). It runs
+# for every crate the build with no threads builds.
+gate_wasm_test() {
+  local packages=() name dir role out bins bin status
+  command -v node >/dev/null || { fail wasm-test 'node is not installed, so the WebAssembly tests cannot run'; return; }
+  while IFS=$'\t' read -r name dir role; do
+    [[ "$role" == host || "$role" == cli ]] || packages+=(-p "$name")
+  done <<< "$MEMBERS"
+  (( ${#packages[@]} )) || return 0
+  out=$(env -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS -u RUSTC_BOOTSTRAP \
+    "${CARGO[@]}" test "${OFFLINE[@]}" --target wasm32-unknown-unknown "${packages[@]}" --no-run --message-format json) ||
+    { fail wasm-test 'the WebAssembly tests did not build'; return; }
+  bins=$(jq -r 'select(.reason == "compiler-artifact" and .executable != null) | .executable' <<< "$out")
+  [[ -n "$bins" ]] || { fail wasm-test 'no WebAssembly test binary was built'; return; }
+  while read -r bin; do
+    status=0
+    node --input-type=module -e '
+      import { readFileSync } from "node:fs";
+      const { instance } = await WebAssembly.instantiate(readFileSync(process.argv[1]), {});
+      process.exit(instance.exports.main(0, 0) === 0 ? 0 : 1);' "$bin" || status=$?
+    if (( status == 0 )); then printf '  ok %s\n' "$(basename "$bin")"; else fail wasm-test "$(basename "$bin") failed under node"; fi
+  done <<< "$bins"
+}
+
 start=$(now)
 step fmt gate_fmt
 step no-allow gate_no_allow
@@ -276,6 +301,7 @@ if (( ! FAST )); then
   step clippy gate_clippy
   step test gate_test
   step wasm gate_wasm
+  step wasm-test gate_wasm_test
 fi
 total=$(awk -v a="$start" -v b="$(now)" 'BEGIN { printf "%.1fs", b - a }')
 

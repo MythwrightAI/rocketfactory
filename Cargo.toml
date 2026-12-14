@@ -14,6 +14,7 @@ publish = false
 
 [workspace.dependencies]
 rocketfactory-core = { path = "crates/core" }
+rocketfactory-colour = { path = "crates/colour" }
 
 # `unsafe_code` is forbidden in every crate that inherits these lints, and every crate but the explicit-vector crate
 # (`crates/simd`, none yet) must inherit them. A lint is never silenced in source: ./check refuses `#[allow]`.
