@@ -2,10 +2,12 @@
 //!
 //! `argo` is the table, copied from Argo's receipt. `working_spaces` holds the first slice (the working spaces,
 //! their matrices and ΔE2000) to it; `icc` holds the ICC transforms, the soft proof and the gamut alarm to it;
-//! `display_lut` holds the display's 33³ lookup table to the transforms it samples. ./check runs this binary natively
+//! `display_lut` holds the display's 33³ lookup table to the transforms it samples; `profile_spec` holds that a
+//! specification that makes no profile is refused, never a panic. ./check runs this binary natively
 //! and as WebAssembly.
 
 mod argo;
 mod display_lut;
 mod icc;
+mod profile_spec;
 mod working_spaces;

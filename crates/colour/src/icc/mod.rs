@@ -34,6 +34,6 @@ pub use press::{
     ink_to_srgb_encoded, srgb_encoded_to_ink,
 };
 pub use probe::LabProbe;
-pub use profile::{ColourSpace, Profile, ProfileError, RgbProfileSpec};
+pub use profile::{ColourSpace, Profile, ProfileError, RgbProfileSpec, SpecFault};
 pub use transform::{Transform, TransformOptions};
 pub use write::FIXTURE_TIMESTAMP;

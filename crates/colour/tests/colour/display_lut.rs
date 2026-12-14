@@ -93,7 +93,7 @@ fn the_canvas_is_display_p3_with_the_srgb_curve() {
     assert_eq!(run(&transform, [0.0; 3]), [0.0; 3]);
     assert_eq!(
         Profile::display_p3_canvas().hash(),
-        Profile::matrix_shaper(&RgbProfileSpec::DISPLAY_P3_CANVAS).hash(),
+        Profile::matrix_shaper(&RgbProfileSpec::DISPLAY_P3_CANVAS).expect("DISPLAY_P3_CANVAS").hash(),
         "made once, from its specification"
     );
 }

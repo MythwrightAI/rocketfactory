@@ -37,8 +37,8 @@ pub use alpha::{Premultiplied, premultiply_slice, unpremultiply_slice};
 pub use display::{DISPLAY_LUT_SIZE, DisplayLut};
 pub use icc::{
     ColourSpace, FIXTURE_TIMESTAMP, ImportPolicy, Intent, LabProbe, PRESS_COPYRIGHT, PRESS_DESCRIPTION, PRESS_GRID_A2B,
-    PRESS_GRID_B2A, PRESS_INK_LIMIT, PRESS_PAPER_FLOOR, Profile, ProfileError, Provenance, RgbProfileSpec, Transform,
-    TransformOptions, Trc, assumed_srgb, ink_to_srgb_encoded, resolve_cmyk_source, resolve_rgb_source,
+    PRESS_GRID_B2A, PRESS_INK_LIMIT, PRESS_PAPER_FLOOR, Profile, ProfileError, Provenance, RgbProfileSpec, SpecFault,
+    Transform, TransformOptions, Trc, assumed_srgb, ink_to_srgb_encoded, resolve_cmyk_source, resolve_rgb_source,
     srgb_encoded_to_ink,
 };
 pub use lab::{ICC_D50, Lab, delta_e_2000};

@@ -45,7 +45,7 @@ impl Provenance {
 #[must_use]
 pub fn assumed_srgb() -> Arc<Profile> {
     static SRGB: OnceLock<Arc<Profile>> = OnceLock::new();
-    Arc::clone(SRGB.get_or_init(|| Arc::new(Profile::matrix_shaper(&RgbProfileSpec::ASSUMED_SRGB))))
+    Arc::clone(SRGB.get_or_init(|| Arc::new(Profile::of_constant(&RgbProfileSpec::ASSUMED_SRGB))))
 }
 
 /// Which profile an RGB decode uses. An embedded profile wins outright, over the policy too.

@@ -29,7 +29,7 @@ const RGB_EPSILON: f64 = 1e-6;
 const LAB_EPSILON: f64 = 1e-9;
 
 fn profile(spec: &RgbProfileSpec) -> Arc<Profile> {
-    Arc::new(Profile::matrix_shaper(spec))
+    Arc::new(Profile::matrix_shaper(spec).expect(spec.description))
 }
 
 fn input() -> Arc<Profile> {
@@ -81,10 +81,10 @@ fn run(transform: &Transform, rgb: [f32; 3]) -> [f32; 3] {
 #[test]
 fn every_profile_is_argos_byte_for_byte() {
     let made = [
-        Profile::matrix_shaper(&RgbProfileSpec::WORKING_LINEAR_SRGB),
-        Profile::matrix_shaper(&RgbProfileSpec::ASSUMED_SRGB),
-        Profile::matrix_shaper(&RgbProfileSpec::INPUT_RGB_GAMMA22),
-        Profile::matrix_shaper(&RgbProfileSpec::DISPLAY_RGB_P3),
+        Profile::matrix_shaper(&RgbProfileSpec::WORKING_LINEAR_SRGB).expect("WORKING_LINEAR_SRGB"),
+        Profile::matrix_shaper(&RgbProfileSpec::ASSUMED_SRGB).expect("ASSUMED_SRGB"),
+        Profile::matrix_shaper(&RgbProfileSpec::INPUT_RGB_GAMMA22).expect("INPUT_RGB_GAMMA22"),
+        Profile::matrix_shaper(&RgbProfileSpec::DISPLAY_RGB_P3).expect("DISPLAY_RGB_P3"),
         (*Profile::synthetic_press()).clone(),
     ];
     for (profile, entry) in made.iter().zip(&PROFILES) {

@@ -11,6 +11,14 @@ pub(crate) fn s15_fixed16(value: f64) -> i32 {
     (value * 65536.0 + 0.5).floor() as i32
 }
 
+/// Whether `value` rounds to an `s15Fixed16Number` at all: finite, and within -32768 to just under 32768. Outside,
+/// [`s15_fixed16`] would saturate and write a number that is not the value.
+#[must_use]
+pub(crate) fn fits_s15_fixed16(value: f64) -> bool {
+    let fixed = (value * 65536.0 + 0.5).floor();
+    fixed.is_finite() && fixed >= f64::from(i32::MIN) && fixed <= f64::from(i32::MAX)
+}
+
 /// The value an `s15Fixed16Number` holds.
 #[must_use]
 pub(crate) fn from_s15_fixed16(fixed: i32) -> f64 {
@@ -86,6 +94,9 @@ mod tests {
         assert_eq!(s15_fixed16(-1.5 / 65536.0), -1);
         assert_eq!(u16_fixed16(0.64), 0xa3d7);
         assert_eq!(quantise_s15_fixed16(2.2), 144_179.0 / 65536.0);
+        assert!(fits_s15_fixed16(-32768.0) && fits_s15_fixed16(32767.0 + 65535.0 / 65536.0));
+        assert!(!fits_s15_fixed16(32768.0) && !fits_s15_fixed16(-32768.0 - 1.0 / 65536.0));
+        assert!(!fits_s15_fixed16(f64::NAN) && !fits_s15_fixed16(f64::INFINITY));
     }
 
     #[test]

@@ -4,7 +4,9 @@
 //! Apache-2.0. Argo parsed profile bytes through Little CMS and kept the bytes. Here a profile is made in code, from
 //! a specification, and its bytes are written from it: reading a profile from a file is a parser, which waits for
 //! the fuzzing tool (AGENTS.md, Security). Argo's error codes are kept for every refusal that can happen without a
-//! parser; the parsing ones (`profile_empty`, `profile_corrupt` and the rest) come with the parser.
+//! parser; the parsing ones (`profile_empty`, `profile_corrupt` and the rest) come with the parser. One code is
+//! rocketfactory's own: `profile_spec_invalid`, for a specification that makes no profile, which Argo never met
+//! because its specifications were all its own constants.
 
 use std::fmt;
 use std::sync::{Arc, OnceLock};
@@ -13,7 +15,7 @@ use rocketfactory_core::ContentHash;
 
 use super::clut::Clut16;
 use super::curve::{Curve, Trc};
-use super::fixed::quantise_s15_fixed16;
+use super::fixed::{fits_s15_fixed16, quantise_s15_fixed16};
 use super::write::{self, Body, Header};
 use crate::lab::ICC_D50;
 use crate::matrix::Chromaticity;
@@ -70,6 +72,41 @@ pub enum ProfileError {
         /// Pixels (or bytes) out.
         output: usize,
     },
+    /// A matrix-shaper specification makes no profile: its numbers are not colours, or they make matrices a profile
+    /// cannot hold.
+    SpecInvalid(SpecFault),
+}
+
+/// What is wrong with an [`RgbProfileSpec`] that [`Profile::matrix_shaper`] refuses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SpecFault {
+    /// The white is not a chromaticity (x and y finite, x at least 0, y above 0, x + y at most 1), or it is one no
+    /// eye adapts to (a cone of Bradford's sees none of it).
+    White,
+    /// A primary is not a chromaticity: 0 is red, 1 green, 2 blue.
+    Primary(usize),
+    /// The primaries are collinear, or near enough: they span no gamut.
+    Primaries,
+    /// The gamma is not a finite power above zero that a profile's s15.16 holds and that can be inverted.
+    Gamma,
+    /// The adaptation or the colorants come out beyond what a profile's s15.16 numbers hold, or the colorants as
+    /// stored cannot be inverted (so nothing could be converted into the profile).
+    Unrepresentable,
+}
+
+impl fmt::Display for SpecFault {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::White => f.write_str("the white is not a chromaticity a profile can adapt from"),
+            Self::Primary(i) => {
+                let name = ["red", "green", "blue"].get(*i).copied().unwrap_or("a");
+                write!(f, "the {name} primary is not a chromaticity")
+            }
+            Self::Primaries => f.write_str("the primaries are degenerate: they span no gamut"),
+            Self::Gamma => f.write_str("the gamma is not a positive power a profile can hold"),
+            Self::Unrepresentable => f.write_str("its matrices do not fit a profile's numbers"),
+        }
+    }
 }
 
 impl ProfileError {
@@ -80,6 +117,7 @@ impl ProfileError {
             Self::SpaceMismatch { .. } => "profile_space_mismatch",
             Self::CmykProfileRequired => "cmyk_profile_required",
             Self::LengthMismatch { .. } => "buffer_length_mismatch",
+            Self::SpecInvalid(_) => "profile_spec_invalid",
         }
     }
 }
@@ -95,6 +133,7 @@ impl fmt::Display for ProfileError {
             }
             Self::CmykProfileRequired => f.write_str("CMYK profile required"),
             Self::LengthMismatch { input, output } => write!(f, "input holds {input} pixels but output holds {output}"),
+            Self::SpecInvalid(fault) => write!(f, "invalid profile specification: {fault}"),
         }
     }
 }
@@ -159,10 +198,15 @@ impl Profile {
 
     /// A matrix-shaper RGB profile made from `spec`: an ICC v4.4 display profile whose bytes are those Little CMS
     /// writes for it (`cmsCreateRGBProfile`, then Argo's description and copyright).
-    #[must_use]
-    pub fn matrix_shaper(spec: &RgbProfileSpec) -> Self {
-        let chad = adaptation_to_d50(spec.white);
-        let colorants = colorants_on_d50(spec.white, spec.primaries);
+    ///
+    /// # Errors
+    ///
+    /// `profile_spec_invalid` ([`ProfileError::SpecInvalid`]) for a specification that makes no profile, its
+    /// [`SpecFault`] saying why. Nothing is written for it, and nothing panics.
+    pub fn matrix_shaper(spec: &RgbProfileSpec) -> Result<Self, ProfileError> {
+        validate(spec).map_err(ProfileError::SpecInvalid)?;
+        let chad = adaptation_to_d50(spec.white).map_err(ProfileError::SpecInvalid)?;
+        let colorants = colorants_on_d50(spec.white, spec.primaries, &chad).map_err(ProfileError::SpecInvalid)?;
         let curve = spec.trc.curve();
         let header = Header { version: 0x0440_0000, class: *b"mntr", space: *b"RGB ", pcs: *b"XYZ ", intent: 0 };
         let column = |j: usize| [colorants[0][j], colorants[1][j], colorants[2][j]];
@@ -183,7 +227,15 @@ impl Profile {
             ],
         );
         let colorants = colorants.map(|row| row.map(quantise_s15_fixed16));
-        Self::new(Model::MatrixShaper { colorants, curves: [curve; 3] }, ColourSpace::Rgb, bytes)
+        Ok(Self::new(Model::MatrixShaper { colorants, curves: [curve; 3] }, ColourSpace::Rgb, bytes))
+    }
+
+    /// A matrix-shaper profile from one of this crate's own constant specifications, which the tests hold valid.
+    pub(crate) fn of_constant(spec: &RgbProfileSpec) -> Self {
+        let Ok(profile) = Self::matrix_shaper(spec) else {
+            unreachable!("{} is a valid specification", spec.description)
+        };
+        profile
     }
 
     /// A CMYK output profile of two tables, written as Little CMS writes an ICC v4.3 output profile: `A2B0` and
@@ -212,7 +264,7 @@ impl Profile {
     #[must_use]
     pub fn working_linear_srgb() -> Arc<Self> {
         static WORKING: OnceLock<Arc<Profile>> = OnceLock::new();
-        Arc::clone(WORKING.get_or_init(|| Arc::new(Self::matrix_shaper(&RgbProfileSpec::WORKING_LINEAR_SRGB))))
+        Arc::clone(WORKING.get_or_init(|| Arc::new(Self::of_constant(&RgbProfileSpec::WORKING_LINEAR_SRGB))))
     }
 
     /// The display-p3 canvas: the Display P3 primaries with the sRGB transfer function, D65, as a browser's
@@ -220,7 +272,7 @@ impl Profile {
     #[must_use]
     pub fn display_p3_canvas() -> Arc<Self> {
         static CANVAS: OnceLock<Arc<Profile>> = OnceLock::new();
-        Arc::clone(CANVAS.get_or_init(|| Arc::new(Self::matrix_shaper(&RgbProfileSpec::DISPLAY_P3_CANVAS))))
+        Arc::clone(CANVAS.get_or_init(|| Arc::new(Self::of_constant(&RgbProfileSpec::DISPLAY_P3_CANVAS))))
     }
 
     /// The ICC bytes, to embed in an export.
@@ -356,20 +408,62 @@ fn apply(m: &[[f64; 3]; 3], v: [f64; 3]) -> [f64; 3] {
     [0, 1, 2].map(|i| m[i][0] * v[0] + m[i][1] * v[1] + m[i][2] * v[2])
 }
 
-/// Bradford's adaptation from `white` to D50, computed as Little CMS computes it (`_cmsAdaptationMatrix`).
-fn adaptation_to_d50(white: Chromaticity) -> [[f64; 3]; 3] {
+/// Below this a stored gamma counts as zero and has no inverse (the curve's `TOLERANCE`, Little CMS's).
+const SMALLEST_GAMMA: f64 = 1e-4;
+
+/// Whether `c` is a chromaticity: x and y finite, x at least 0, y above 0 (Y = 1 divides by it), x + y at most 1.
+fn is_chromaticity(c: Chromaticity) -> bool {
+    c.x.is_finite() && c.y.is_finite() && c.x >= 0.0 && c.y > 0.0 && c.x + c.y <= 1.0
+}
+
+/// Refuse what is wrong with `spec` on its face, before anything is computed from it.
+fn validate(spec: &RgbProfileSpec) -> Result<(), SpecFault> {
+    if !is_chromaticity(spec.white) {
+        return Err(SpecFault::White);
+    }
+    if let Some(i) = spec.primaries.iter().position(|p| !is_chromaticity(*p)) {
+        return Err(SpecFault::Primary(i));
+    }
+    if let Trc::Gamma(g) = spec.trc
+        && !(fits_s15_fixed16(g) && quantise_s15_fixed16(g) >= SMALLEST_GAMMA)
+    {
+        return Err(SpecFault::Gamma);
+    }
+    Ok(())
+}
+
+/// Whether every entry of `m` is a number a profile's s15.16 holds.
+fn fits(m: &[[f64; 3]; 3]) -> bool {
+    m.iter().flatten().all(|v| fits_s15_fixed16(*v))
+}
+
+/// Bradford's adaptation from `white` to D50, computed as Little CMS computes it (`_cmsAdaptationMatrix`): refused
+/// for a white a cone sees none of, and where the adaptation does not fit a profile's numbers.
+fn adaptation_to_d50(white: Chromaticity) -> Result<[[f64; 3]; 3], SpecFault> {
     const BRADFORD: [[f64; 3]; 3] = [[0.8951, 0.2664, -0.1614], [-0.7502, 1.7135, 0.0367], [0.0389, -0.0685, 1.0296]];
     let Some(inverse_bradford) = inverse(&BRADFORD) else { unreachable!("Bradford's matrix is invertible") };
     let (source, dest) = (apply(&BRADFORD, white.xyz()), apply(&BRADFORD, ICC_D50));
+    if !source.iter().all(|s| s.is_finite() && *s > 0.0) {
+        return Err(SpecFault::White);
+    }
     let cone = [[dest[0] / source[0], 0.0, 0.0], [0.0, dest[1] / source[1], 0.0], [0.0, 0.0, dest[2] / source[2]]];
-    super::pipeline::multiply(&inverse_bradford, &super::pipeline::multiply(&cone, &BRADFORD))
+    let chad = super::pipeline::multiply(&inverse_bradford, &super::pipeline::multiply(&cone, &BRADFORD));
+    if fits(&chad) { Ok(chad) } else { Err(SpecFault::Unrepresentable) }
 }
 
-/// The colorants on D50 (`_cmsBuildRGB2XYZtransferMatrix`, then `_cmsAdaptMatrixToD50`).
-fn colorants_on_d50(white: Chromaticity, p: [Chromaticity; 3]) -> [[f64; 3]; 3] {
+/// The colorants on D50 (`_cmsBuildRGB2XYZtransferMatrix`, then `_cmsAdaptMatrixToD50`), given the white's
+/// adaptation `chad`: refused where the primaries span no gamut, or where the colorants, as a profile stores them,
+/// do not fit or cannot be inverted.
+fn colorants_on_d50(
+    white: Chromaticity,
+    p: [Chromaticity; 3],
+    chad: &[[f64; 3]; 3],
+) -> Result<[[f64; 3]; 3], SpecFault> {
     let primaries = [[p[0].x, p[1].x, p[2].x], [p[0].y, p[1].y, p[2].y], p.map(|c| 1.0 - c.x - c.y)];
-    let Some(inverse_primaries) = inverse(&primaries) else { panic!("a profile's primaries are degenerate") };
+    let inverse_primaries = inverse(&primaries).ok_or(SpecFault::Primaries)?;
     let coef = apply(&inverse_primaries, white.xyz());
     let m = [0, 1, 2].map(|i| [0, 1, 2].map(|j| coef[j] * primaries[i][j]));
-    super::pipeline::multiply(&adaptation_to_d50(white), &m)
+    let colorants = super::pipeline::multiply(chad, &m);
+    let stored = colorants.map(|row| row.map(quantise_s15_fixed16));
+    if fits(&colorants) && inverse(&stored).is_some() { Ok(colorants) } else { Err(SpecFault::Unrepresentable) }
 }
