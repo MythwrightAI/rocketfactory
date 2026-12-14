@@ -99,6 +99,12 @@ layer, and holds nothing: no credential, no session, no key, and no rule of its 
     `rust-toolchain` beside it, or either in a folder below, in any case) outside `target/`, `trials/`, `.git/` and
     `.lanes/` are refused. A set of bad files, kept in `./check`, must each be refused, as the WebAssembly canary must
     fail.
+  - An absolute path into a home folder (Linux's, root's, macOS's, or a Windows user's, by drive letter or through
+    WSL's drive mounts) or a scratch folder, in any file of the repository, `trials/` among them (tracked, or
+    untracked and not ignored): rocketfactory is written as if public, and names no folder of one machine. A script
+    finds the repository from its own place and takes what is outside it from an environment variable (the trials':
+    `RF_ROOT`, `RF_GOLDEN`, `RF_CAPPED`, `RF_LOCKS`, `RF_ZIGBUILD`, `RF_MOONGLASS`, `RF_WINDOWS_SCRATCH`, `EMSDK`),
+    with no machine's default, failing in a sentence where it is needed and unset.
   - Also: rustfmt, clippy with `-D warnings`, the tests, 1,000 lines a file and 25,000 a crate, the layers, and the
     decisions ledger (entries numbered with no gap, each with its sections, and its status and date as the index has
     them).

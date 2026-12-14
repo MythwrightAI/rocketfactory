@@ -3,14 +3,15 @@
 # its working-space conversion, its ICC transform and its ΔE2000, against the C++ trial, natively and in WebAssembly.
 #   taskset -c 16-31 trials/bench/rerun-colour.sh "<note>"     PASSES=n (default 2); CHECK=0 skips the checks
 # Run from any checkout: RF_ROOT is the checkout whose trials are run (this script's own by default), RF_GOLDEN the
-# reference's outputs (the main checkout's). Every kernel is checked before anything is timed: the colour kernels
+# reference's outputs (RF_ROOT's target/golden by default; from a lane, the main checkout's). Every kernel is checked before anything is timed: the colour kernels
 # against the reference, hdr and delta-e against their C++ twins' outputs, value for value. Then each pass times
 # Rust native, C++ native, Rust WebAssembly and C++ WebAssembly in turn, so drift in the machine's load falls on
 # both languages alike. Native at 8192 on 1 and 16 threads; WebAssembly at 4096 on 1 (the build with no threads).
 set -e
 here=$(cd "$(dirname "$0")/../.." && pwd)
 export RF_ROOT=${RF_ROOT:-$here}
-export RF_GOLDEN=${RF_GOLDEN:-/home/you/mw-2/rocketfactory/target/golden}
+export RF_GOLDEN=${RF_GOLDEN:-$RF_ROOT/target/golden}
+[ -f "$RF_GOLDEN/scene-8192.bin" ] || { echo "rerun-colour.sh: no reference outputs in $RF_GOLDEN; set RF_GOLDEN to the folder that holds them" >&2; exit 2; }
 export RF_COMPARE=${RF_COMPARE:-$RF_ROOT/target/bin/compare}
 B="python3 $RF_ROOT/trials/bench/bench.py"
 RUST="colour,colour-lut,crate-colour,crate-icc,hdr,delta-e"

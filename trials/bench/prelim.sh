@@ -1,6 +1,6 @@
 #!/bin/sh
 # The preliminary's measures for composite and blur: native at 8192 and 4096, WebAssembly at 4096.
-R=/home/you/mw-2/rocketfactory
+R=$(cd "$(dirname "$0")/../.." && pwd)
 B="python3 $R/trials/bench/bench.py"
 for lang in rust cpp mojo; do
   THREADS=16 $R/trials/check/check.sh $lang 8192 composite blur >> $R/trials/results/checks.jsonl

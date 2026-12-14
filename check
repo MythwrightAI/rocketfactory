@@ -4,7 +4,7 @@
 #
 #   ./check            everything (the WebAssembly tests run under node)
 #   ./check --fast     the source gates alone, no cargo build (fmt, sizes, ledger, unsafe, fuzz, formats, sockets,
-#                      .cargo/ configuration, rust-toolchain.toml, the form of test-counts)
+#                      .cargo/ configuration, rust-toolchain.toml, the form of test-counts, local paths)
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -592,6 +592,44 @@ gate_wasm_test() {
   (( ran_all )) && hold_counts wasm "$TMP/counted-wasm"
 }
 
+# AGENTS.md: rocketfactory is written as if public, so no file of it names a folder of this machine: no absolute path
+# into a home folder or a scratch folder. Every file the repository holds or would take in is searched (tracked, or
+# untracked and not ignored), trials/ among them; the lanes' worktrees are their own checkouts, gated in their lanes.
+# The homes: Linux's, root's, macOS's, a Windows user's through WSL's drive mounts, and a Windows user's by drive
+# letter (either slash, and a backslash doubled as JSON or a string escapes it); then the scratch folder. Each is
+# spelled with a bracket so that this file, which holds them, does not match them.
+LOCAL_PATHS_EACH=(
+  '/hom[e]/'
+  '/roo[t]/'
+  '/Use[r]s/'
+  '/mn[t]/[A-Za-z]/[Uu][Ss][Ee][Rr][Ss]/'
+  '[A-Za-z]:[\\/]+[Uu]se[r]s[\\/]'
+  '/tm[p]/claude'
+)
+LOCAL_PATHS=$(IFS='|'; printf '%s' "${LOCAL_PATHS_EACH[*]}")
+# Canaries: the pattern is held to what it must catch and what it must let pass, so a pattern edited wrongly fails
+# here rather than letting a path through. Each sample is built from parts, so this file holds none whole.
+local_paths_canaries() {
+  local h='ho''me' u='Us''ers' r='ro''ot' m='mn''t'
+  local caught=("/$h/x/y" "/$r/x" "/$u/x/" "/$m/c/$u/x/" "/$m/c/users/x/" "/$m/c/USERS/x/" "C:\\$u\\x" 'C:\\\\'"$u"'\\\\x' "/tm""p/claude-1/x")
+  local passed=('/api/users/' 'C:\Program Files\x' 'https://example.com/home' 'src/user/home.rs')
+  local s
+  for s in "${caught[@]}"; do printf '%s\n' "$s" | grep -qE "$LOCAL_PATHS" || fail local-paths "the pattern lets through a local path it must catch: $s"; done
+  for s in "${passed[@]}"; do printf '%s\n' "$s" | grep -qE "$LOCAL_PATHS" && fail local-paths "the pattern catches what is no local path: $s"; done
+  return 0
+}
+gate_local_paths() {
+  local hits status=0
+  local_paths_canaries
+  if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    hits=$(git grep -nIE --untracked "$LOCAL_PATHS" -- . ':!.lanes') || status=$?
+  else
+    hits=$(grep -rnIE --exclude-dir=target --exclude-dir=.git --exclude-dir=.lanes "$LOCAL_PATHS" .) || status=$?
+  fi
+  (( status <= 1 )) || { fail local-paths "the search for local paths failed (exit $status), so none is shown absent"; return; }
+  [[ -z "$hits" ]] || { printf '%s\n' "$hits"; fail local-paths "an absolute path into a home folder or a scratch folder; find the repository from the script's own place and take what is outside it from an environment variable"; }
+}
+
 # The build-times line (AGENTS.md): one line, the same shape every run, for a pipeline step to read. Then what failed.
 finish() {
   printf 'build-times: %s total=%s\n' "${times[*]}" "$(awk -v a="$start" -v b="$(now)" 'BEGIN { printf "%.1fs", b - a }')"
@@ -624,6 +662,7 @@ step sockets gate_sockets
 step ledger gate_ledger
 step config gate_config
 step counts gate_counts
+step local-paths gate_local_paths
 if (( ! FAST )); then
   step clippy gate_clippy
   step test gate_test

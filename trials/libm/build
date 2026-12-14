@@ -3,7 +3,9 @@
 # by trials/rust/build-wasm). EM_CACHE may point at a writable copy of Emscripten's cache.
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
-export EMSDK=/home/you/mw-2/rocketfactory/target/toolchains/emsdk
+# EMSDK is the emsdk folder: this checkout's target/toolchains/emsdk when unset.
+export EMSDK=${EMSDK:-$(cd "$here/../.." && pwd)/target/toolchains/emsdk}
+[ -d "$EMSDK/upstream/emscripten" ] || { echo "$0: no Emscripten in $EMSDK; set EMSDK to an emsdk folder" >&2; exit 2; }
 export PATH=$EMSDK/upstream/emscripten:$PATH
 mkdir -p "$here/target"
 emcc -O3 -msimd128 -sSTANDALONE_WASM --no-entry "$here/probe.c" -o "$here/target/probe-c.wasm"

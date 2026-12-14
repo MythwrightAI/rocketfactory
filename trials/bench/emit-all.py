@@ -5,7 +5,7 @@ faults.jsonl (sanitizer findings); remembers what it has said in target/emitted.
 """
 import json, os, subprocess
 
-ROOT = "/home/you/mw-2/rocketfactory"
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # the repository
 RES = os.path.join(ROOT, "trials/results")
 
 def rows(name):

@@ -3,7 +3,10 @@
 # folder of its own on the Windows side and runs there; --out is written there and copied back to the path asked for.
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
-win=/mnt/c/Users/you/AppData/Local/mw-scratch/rocketfactory-trials/cpp
+# RF_WINDOWS_SCRATCH is a folder on the Windows side as WSL sees it, where the program is copied and run; it must
+# be set (no machine's folder is guessed at).
+: "${RF_WINDOWS_SCRATCH:?is unset; set it to a folder on the Windows side, as WSL sees it, to run the Windows build in}"
+win=$RF_WINDOWS_SCRATCH/rocketfactory-trials/cpp
 mkdir -p "$win"
 cp "$here/${RF_BUILD:-build-windows64}/rf-trial.exe" "$win/rf-trial.exe"
 out=""

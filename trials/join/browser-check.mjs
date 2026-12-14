@@ -9,14 +9,21 @@
 // to /out and set window.rfDone = { ms, threads, note }. A loopback host (for a language with no WebAssembly) may be
 // started beside it; the page then reaches it at whatever address it was told in the query (?host=...).
 // The browser is launched with moonglass's helper, read in place: nothing of moonglass is changed or depended on.
+// RF_MOONGLASS is the moonglass checkout to read it from, and must be set; BROWSER_LIBS, when set, is the helper's own
+// setting: folders of libraries the browser needs that the system lacks.
 
 import { createServer } from 'node:http';
 import { readFile, writeFile } from 'node:fs/promises';
 import { extname, join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const root = '/home/you/mw-2/rocketfactory';
+const root = fileURLToPath(new URL('../..', import.meta.url)); // the repository, from trials/join/
+const moonglass = process.env.RF_MOONGLASS;
+if (!moonglass) {
+  console.error('browser-check.mjs: RF_MOONGLASS is unset; set it to the moonglass checkout whose browser helper launches the page');
+  process.exit(2);
+}
 const folder = resolve(process.argv[2]);
 const ti = process.argv.indexOf('--threads');
 const threads = ti > 0 ? Number(process.argv[ti + 1]) : 1;
@@ -24,9 +31,6 @@ const hi = process.argv.indexOf('--host');
 const host = hi > 0 ? process.argv[hi + 1] : '';
 const out = join(root, 'target/out/join-' + folder.split('/').slice(-3).join('-') + `-t${threads}.raw`);
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json' };
-
-process.env.BROWSER_LIBS ??= ['/home/you/mw-2/mythwright-app/target/tools/browser-libs/extracted/usr/lib/x86_64-linux-gnu',
-  '/home/you/mw-2/mythwright-app/target/tools/browser-libs/extracted/usr/lib/x86_64-linux-gnu/nss'].join(':');
 
 const server = createServer(async (req, res) => {
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
@@ -54,7 +58,7 @@ const server = createServer(async (req, res) => {
 await new Promise((done) => server.listen(0, '127.0.0.1', done));
 const port = server.address().port;
 
-const { launch } = await import(pathToFileURL('/home/you/mw-2/moonglass/src/check/browser.mjs').href);
+const { launch } = await import(pathToFileURL(join(moonglass, 'src/check/browser.mjs')).href);
 const browser = await launch();
 let code = 1;
 try {

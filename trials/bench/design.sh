@@ -5,7 +5,7 @@
 #   16 bits vectorised (x86-64-v3-round, the vector-round feature) and with that and the rows' deinterleave written in
 #   std::simd (x86-64-v3-simd, unstable); every other kernel in the first two builds, to see what the rounding costs
 #   each; C++'s composite beside them; WebAssembly and Windows for both designs.
-R=/home/you/mw-2/rocketfactory
+R=$(cd "$(dirname "$0")/../.." && pwd)
 B="python3 $R/trials/bench/bench.py"
 note=${1:-design}
 echo "# design '$note' began $(date +%H:%M:%S), load $(cut -d' ' -f1-3 /proc/loadavg)"

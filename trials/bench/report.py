@@ -5,10 +5,10 @@
 Speed: for each kernel, target and thread count, each language's median over the passes named (each pass's figure is
 itself the median of five runs), with the range across passes and the load each pass saw.
 """
-import json, statistics, sys
+import json, os, statistics, sys
 from collections import defaultdict
 
-ROOT = "/home/you/mw-2/rocketfactory/trials/results"
+ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "results")  # trials/results
 arg = lambda name, default: sys.argv[sys.argv.index(name) + 1] if name in sys.argv else default
 since = arg("--since", "")
 passes = [p.strip() for p in arg("--passes", "").split(",") if p.strip()]

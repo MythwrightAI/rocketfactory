@@ -4,9 +4,10 @@
 #                                            Windows host); THREADS=n (default 8)
 # Prints one JSON line a kernel and exits non-zero when any is outside its tolerance.
 # RF_ROOT checks the trials of another checkout (a lane), its outputs under its own target/; RF_GOLDEN is where the
-# reference's outputs are, the main checkout's by default, and RF_COMPARE the comparer.
-R=${RF_ROOT:-/home/you/mw-2/rocketfactory}
-GD=${RF_GOLDEN:-/home/you/mw-2/rocketfactory/target/golden}
+# reference's outputs are (RF_ROOT's target/golden by default; from a lane, the main checkout's), and RF_COMPARE the
+# comparer. RF_ROOT is this script's own checkout by default.
+R=${RF_ROOT:-$(cd "$(dirname "$0")/../.." && pwd)}
+GD=${RF_GOLDEN:-$R/target/golden}
 CMP=${RF_COMPARE:-$R/target/bin/compare}
 lang=$1; size=$2; shift 2
 [ $# -eq 0 ] && set -- composite blur colour colour-lut path
@@ -14,6 +15,8 @@ runner=$R/trials/$lang/run; [ "${WASM:-0}" = 1 ] && runner=$R/trials/$lang/run-w
 [ "${WINDOWS:-0}" = 1 ] && { runner=$R/trials/$lang/run-windows; TARGET=windows; }
 [ -x "$runner" ] || { echo "{\"lang\":\"$lang\",\"ok\":false,\"error\":\"no $runner\"}"; exit 1; }
 [ -x "$CMP" ] || { mkdir -p "$(dirname "$CMP")"; gcc -O2 -o "$CMP" $R/trials/check/compare.c; }
+[ -f $GD/scene-$size.bin ] || [ -x $R/target/make-golden.sh ] ||
+  { echo "check.sh: no reference outputs in $GD, and no $R/target/make-golden.sh to make them; set RF_GOLDEN to the folder that holds them" >&2; exit 2; }
 [ -f $GD/scene-$size.bin ] || { [ -x $R/target/bin/ref ] || gcc -O2 -std=c11 -D_DEFAULT_SOURCE -o $R/target/bin/ref $R/trials/reference/ref.c -lm; $R/target/make-golden.sh $size; }
 out=$R/target/out/$lang; mkdir -p $out
 failed=0

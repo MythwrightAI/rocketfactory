@@ -5,7 +5,9 @@
 #   THREADS=1 build-wasm     with threads (atomics, shared memory, std rebuilt), into target/wasm-threads/pkg/
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
-opt=/home/you/mw-2/rocketfactory/target/toolchains/emsdk/upstream/bin/wasm-opt
+# wasm-opt is Emscripten's: EMSDK is the emsdk folder, this checkout's target/toolchains/emsdk when unset.
+opt=${EMSDK:-$(cd "$here/../.." && pwd)/target/toolchains/emsdk}/upstream/bin/wasm-opt
+[ -x "$opt" ] || { echo "$0: no wasm-opt at $opt; set EMSDK to an emsdk folder" >&2; exit 2; }
 if [ "${THREADS:-0}" = 1 ]; then
   dir=$here/target/wasm-threads
   library=$(rustc --print sysroot)/lib/rustlib/src/rust/library

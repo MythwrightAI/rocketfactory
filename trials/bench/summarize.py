@@ -3,10 +3,10 @@ median (of five timed runs), and when it was measured more than once, the median
 
   summarize.py [--since YYYYmmdd-HHMMSS] [--variant x86-64-v3]
 """
-import json, statistics, sys
+import json, os, statistics, sys
 from collections import defaultdict
 
-ROOT = "/home/you/mw-2/rocketfactory"
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # the repository
 since = sys.argv[sys.argv.index("--since") + 1] if "--since" in sys.argv else ""
 variant = sys.argv[sys.argv.index("--variant") + 1] if "--variant" in sys.argv else "x86-64-v3"
 LANGS = ["rust", "cpp", "mojo"]

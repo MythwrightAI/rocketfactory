@@ -4,7 +4,7 @@
 #   trials/bench/half.sh trials/bench/pass.sh "<note>"          KERNELS="colour path" limits it; CHECK=0 skips checks
 # Native at 8192 on 1 and 16 threads; WebAssembly at 4096 on 1 and 8 (Rust and C++); Windows at 8192 on 1, 16 and 32
 # (Rust and C++; the Windows host's own processors, not held by half.sh), only with WINDOWS=1. The load is noted beside every run.
-R=/home/you/mw-2/rocketfactory
+R=$(cd "$(dirname "$0")/../.." && pwd)
 B="python3 $R/trials/bench/bench.py"
 K=${KERNELS:-composite blur colour colour-lut path}
 KC=$(echo $K | tr ' ' ,)

@@ -5,12 +5,14 @@
 Every run's whole output goes to trials/logs/, and its summary is appended to trials/results/runs.jsonl.
 Run it inside trials/bench/half.sh for the Linux measures, so the processors and the cap are the same for all.
 """
-import argparse, json, os, statistics, subprocess, time
+import argparse, json, os, statistics, subprocess, sys, time
 
-# RF_ROOT runs the trials of another checkout (a lane), whose logs and results it writes; RF_GOLDEN is where the
-# reference's outputs and scenes are, the main checkout's by default.
-ROOT = os.environ.get("RF_ROOT", "/home/you/mw-2/rocketfactory")
-GOLDEN = os.environ.get("RF_GOLDEN", "/home/you/mw-2/rocketfactory/target/golden")
+# RF_ROOT runs the trials of another checkout (a lane), whose logs and results it writes (this script's own by
+# default); RF_GOLDEN is where the reference's outputs and scenes are (RF_ROOT's target/golden by default; from a
+# lane, the main checkout's).
+HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # the repository, from trials/bench/
+ROOT = os.environ.get("RF_ROOT") or HERE
+GOLDEN = os.environ.get("RF_GOLDEN") or os.path.join(ROOT, "target/golden")
 
 def commit():
     return subprocess.run(["git", "-C", ROOT, "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
@@ -26,6 +28,9 @@ def main():
     a.add_argument("--variant", default="x86-64-v3")
     a.add_argument("--notes", default="")
     o = a.parse_args()
+    scene = f"{GOLDEN}/scene-{o.size}.bin"
+    if not os.path.exists(scene):
+        sys.exit(f"bench.py: no scene at {scene}; set RF_GOLDEN to the folder of the reference's outputs")
     runner = {"linux": "run", "wasm": "run-wasm", "windows": "run-windows"}[o.target]
     runner = os.path.join(ROOT, "trials", o.lang, runner)
     os.makedirs(os.path.join(ROOT, "trials/logs"), exist_ok=True)
@@ -37,7 +42,7 @@ def main():
             stamp = time.strftime("%Y%m%d-%H%M%S")
             log = f"trials/logs/{stamp}-{o.lang}-{kernel}-{o.target}-{o.size}-t{threads}.log"
             cmd = ["/usr/bin/time", "-f", "PEAK_KB %M", runner, kernel, "--size", str(o.size), "--threads", str(threads),
-                   "--reps", str(o.reps), "--scene", f"{GOLDEN}/scene-{o.size}.bin"]
+                   "--reps", str(o.reps), "--scene", scene]
             load = open("/proc/loadavg").read().split()[0]
             began = time.time()
             p = subprocess.run(cmd, capture_output=True, text=True, env=env)

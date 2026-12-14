@@ -5,7 +5,9 @@ set -e
 here=$(cd "$(dirname "$0")" && pwd)
 src=$here/../..
 obj=$src/build-web
-export EMSDK=/home/you/mw-2/rocketfactory/target/toolchains/emsdk
+# EMSDK is the emsdk folder: this checkout's target/toolchains/emsdk when unset.
+export EMSDK=${EMSDK:-$(cd "$here/../../../.." && pwd)/target/toolchains/emsdk}
+[ -d "$EMSDK/upstream/emscripten" ] || { echo "$0: no Emscripten in $EMSDK; set EMSDK to an emsdk folder" >&2; exit 2; }
 export PATH=$EMSDK/upstream/emscripten:$PATH
 mkdir -p "$obj"
 for f in pool composite blur colour path capi; do

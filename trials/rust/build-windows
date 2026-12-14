@@ -3,6 +3,9 @@
 # with zig in place of a MinGW toolchain. Nothing is fetched. The .exe is target/windows/x86_64-pc-windows-gnu/release/.
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
-PATH=/home/you/mw-2/compare/target/tools/zigbuild/bin:$PATH RUSTFLAGS="-C target-cpu=x86-64-v3" \
+# RF_ZIGBUILD, when set, is a folder put first on PATH holding cargo-zigbuild (and zig); otherwise PATH must have them.
+[ -n "${RF_ZIGBUILD:-}" ] && PATH=$RF_ZIGBUILD:$PATH
+command -v cargo-zigbuild >/dev/null || { echo "$0: cargo-zigbuild is not on PATH; set RF_ZIGBUILD to the folder that holds it" >&2; exit 2; }
+RUSTFLAGS="-C target-cpu=x86-64-v3" \
   exec cargo +stable zigbuild --offline --release --locked --manifest-path "$here/Cargo.toml" \
   --target-dir "$here/target/windows" --target x86_64-pc-windows-gnu -p rf-trial

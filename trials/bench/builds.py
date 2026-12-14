@@ -6,7 +6,7 @@ Run it inside trials/bench/half.sh so every build has the same sixteen processor
 """
 import json, os, shutil, subprocess, sys, time
 
-ROOT = "/home/you/mw-2/rocketfactory"
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # the repository
 T = os.path.join(ROOT, "trials")
 
 # (folders removed for a cold build, build command, file touched for a warm one, artefacts whose sizes count)

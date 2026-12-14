@@ -5,7 +5,7 @@
 #   check-all.sh [lang...]          (default rust cpp mojo); THREADS="1 8" by default
 # Builds what each needs first: Rust's WebAssembly modules and its desktop host, C++'s web module and its host,
 # Mojo's loopback host and shipped desktop folder (its own join/check does both of its demos).
-R=/home/you/mw-2/rocketfactory
+R=$(cd "$(dirname "$0")/../.." && pwd)
 T=$R/trials
 [ $# -eq 0 ] && set -- rust cpp mojo
 threads=${THREADS:-1 8}

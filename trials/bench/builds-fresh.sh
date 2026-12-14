@@ -6,7 +6,7 @@
 #     which compiles the C++ library and MinGW-w64 for Windows once. "ours" misses only our objects (a define no
 #     source reads changes their key) with the libraries cached.
 #   Mojo: its compiler keeps a cache in ~/.cache/modular; "fresh" points it at an empty one.
-R=/home/you/mw-2/rocketfactory
+R=$(cd "$(dirname "$0")/../.." && pwd)
 T=$R/trials
 F=$R/target/fresh
 row() { # row <lang> <target> <seconds> <exit> <artefact> <note>

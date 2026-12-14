@@ -5,7 +5,9 @@
 # Windows, which every current NVIDIA, AMD and Intel driver installs (vulkan-1.dll); WINDOWS.md says how to run it.
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
-PATH=/home/you/mw-2/compare/target/tools/zigbuild/bin:$PATH
+# RF_ZIGBUILD, when set, is a folder put first on PATH holding cargo-zigbuild (and zig); otherwise PATH must have them.
+[ -n "${RF_ZIGBUILD:-}" ] && PATH=$RF_ZIGBUILD:$PATH
+command -v cargo-zigbuild >/dev/null || { echo "$0: cargo-zigbuild is not on PATH; set RF_ZIGBUILD to the folder that holds it" >&2; exit 2; }
 export PATH
 cargo +stable zigbuild --offline --locked --release --target x86_64-pc-windows-gnu \
   --manifest-path "$here/Cargo.toml" --target-dir "$here/target"

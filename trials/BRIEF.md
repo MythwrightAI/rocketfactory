@@ -145,8 +145,12 @@ in 16-bit steps: composite 8, blur 2, colour 4, colour-lut 4, path 64. `check.sh
 - Nothing is fetched: no crate, package, module or file from the network. Rust uses only crates already in
   `~/.cargo/registry` (`cargo build --offline`); C++ uses the standard library and the system's; Mojo uses its
   standard library. Reading documentation on the web is fine.
-- Heavy runs (any run at 8192, any build) go through `/home/you/mw-2/compare/target/capped.sh <command>`, which
-  holds them to a memory cap and eight processors. Quick runs at 1024 need not.
+- Heavy runs (any run at 8192, any build) go through the memory cap: the machine's script that runs a command in a
+  slice held to a memory cap and eight processors, which `RF_CAPPED` names (`"$RF_CAPPED" <command>`; no script in
+  the trials sets it or guesses where it is). Quick runs at 1024 need not.
+- Runs on the Windows host (`run-windows`, `WINDOWS=1`) copy the program to a folder on the Windows side and run it
+  there: `RF_WINDOWS_SCRATCH` names that folder as WSL sees it, and must be set; no script guesses a Windows user's
+  folder.
 - Never use `pgrep`, `pkill` or `killall`. Touch nothing outside `trials/<lang>/` (and `target/` for build output).
 - Keep `trials/<lang>/making.json`: for each kernel, the wall time from starting it to its first passing check, the
   tool calls it took, whether the first check of the first build passed, each failure and its cause in one line, and
