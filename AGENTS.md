@@ -13,6 +13,13 @@ the workspace and its gate stand, and the first engine, `rocketfactory-colour`, 
   stands in a layer (docs/spec.md, The architecture); a crate depends only on lower layers.
 - `./check` is the gate: run it before handing work back. `./check --fast` runs the source gates alone. Every cargo
   run is `--offline --locked`: nothing is downloaded.
+- What it needs installed: the Rust toolchain `rust-toolchain.toml` names (with its `wasm32-unknown-unknown` target),
+  `jq`, and Node.js 22 or later (checked with 24.15.0). Node 22 is the oldest line still maintained, and the gate
+  refuses an older one or none. Node only runs the WebAssembly test binaries: nothing is fetched for it (no npm, no
+  package, no `node_modules`), and each binary is given an empty import object, so it reaches nothing.
+- The WebAssembly tests have a canary, `crates/core/tests/wasm_canary.rs`: a test that always fails, left out of
+  `cargo test` (`test = false`) and run by the gate exactly as it runs the others. It must come out failed; if it
+  passes, the runner runs nothing (or a failure does not reach its exit status), and the gate fails.
 - Its last line but one is the build-times line, `build-times: fmt=0.1s ... total=0.8s`: each step's time and the
   whole, the same shape every run, for a pipeline step to read. Hand it back with the check's output.
 
@@ -63,11 +70,11 @@ layer, and holds nothing: no credential, no session, no key, and no rule of its 
     dependency on a crate that guesses formats.
   - A socket outside `rocketfactory-host` (none yet), in source or through a networking crate among the dependencies.
   - The build with no threads for WebAssembly (decision 0003) must build, and its tests must pass there too: each test
-    binary for wasm32-unknown-unknown is run under node, so the gate needs node. No entry named `.cargo` (a folder, a
-    file or a link, in any case: on macOS and Windows a `.CARGO` or `.Cargo` is the same folder cargo opens) is let in
-    anywhere outside `target/`, `trials/` and `.git/` until a decision admits one: its configuration could change how
-    every build is made (compiler flags that cap lints or turn on atomics, a rustc wrapper that undoes
-    `forbid(unsafe_code)`, a runner that lets the tests pass running nothing).
+    binary for wasm32-unknown-unknown is run under node (22 or later, above), and the canary must fail there first.
+    No entry named `.cargo` (a folder, a file or a link, in any case: on macOS and Windows a `.CARGO` or `.Cargo` is
+    the same folder cargo opens) is let in anywhere outside `target/`, `trials/` and `.git/` until a decision admits
+    one: its configuration could change how every build is made (compiler flags that cap lints or turn on atomics, a
+    rustc wrapper that undoes `forbid(unsafe_code)`, a runner that lets the tests pass running nothing).
   - Also: rustfmt, clippy with `-D warnings`, the tests, 1,000 lines a file and 25,000 a crate, the layers, and the
     decisions ledger (entries numbered with no gap, each with its sections, and its status and date as the index has
     them).

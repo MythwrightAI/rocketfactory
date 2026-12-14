@@ -13,3 +13,10 @@ role = "boundary"
 
 [lints]
 workspace = true
+
+# The wasm-test gate's canary (./check): a test that always fails, built only when the gate names it, so that the
+# gate can show its runner reports a failing WebAssembly test as failed. `cargo test` and clippy's --all-targets
+# leave it out; the gate builds and lints it by name.
+[[test]]
+name = "wasm_canary"
+test = false

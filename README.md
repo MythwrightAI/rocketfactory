@@ -27,3 +27,11 @@ ACEScg working spaces, the sRGB, PQ and HLG transfer functions, premultiplied al
 Argo's fixtures; ICC transforms and the display's LUT come next. No engine offers a handle yet, so the manifest has
 none.
 Ideas are taken from the owner's earlier project Argo (read only, as contracts, without its history).
+
+## Building and checking
+
+`./check` is the gate (AGENTS.md says what it holds). It needs the Rust toolchain `rust-toolchain.toml` names, with
+its `wasm32-unknown-unknown` target; `jq`; and Node.js 22 or later (checked with 24.15.0), which runs the WebAssembly
+tests. Nothing is fetched: every cargo run is `--offline --locked`, and node needs no npm and no package; it only
+runs the test binaries cargo built, each given nothing to import. A canary test, made to fail, shows the WebAssembly
+runner reports a failure; the gate fails if it does not.

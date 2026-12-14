@@ -19,6 +19,9 @@ CRATE_LINES=25000
 # The one crate allowed `unsafe` (decision 0003) and the one allowed a socket (AGENTS.md, Security).
 SIMD_CRATE=rocketfactory-simd
 HOST_CRATE=rocketfactory-host
+# The oldest node the WebAssembly tests are run under (AGENTS.md, The workspace and its gate): the oldest line of
+# node still maintained. The gate refuses an older one.
+NODE_MIN=22
 # Layers, lower first (docs/spec.md, The architecture): a crate depends only on crates of a lower layer.
 declare -A LAYER=(
   [rocketfactory-core]=1 [rocketfactory-simd]=1
@@ -245,7 +248,11 @@ gate_config() {
   [[ -z "$hits" ]] || { printf '%s\n' "$hits"; fail config 'an entry named .cargo in the repository; none is let in until a decision admits one'; }
 }
 
-gate_clippy() { "${CARGO[@]}" clippy "${OFFLINE[@]}" --workspace --all-targets -- -D warnings; }
+# --all-targets leaves out a test whose manifest says `test = false`, so the wasm-test gate's canary is named too.
+gate_clippy() {
+  "${CARGO[@]}" clippy "${OFFLINE[@]}" --workspace --all-targets -- -D warnings &&
+    "${CARGO[@]}" clippy "${OFFLINE[@]}" -p rocketfactory-core --test wasm_canary -- -D warnings
+}
 gate_test() { "${CARGO[@]}" test "${OFFLINE[@]}" --workspace --quiet; }
 
 # Decision 0003: a build with no threads always ships, so a browser without cross-origin isolation runs every engine.
@@ -260,12 +267,50 @@ gate_wasm() {
     "${CARGO[@]}" build "${OFFLINE[@]}" --target wasm32-unknown-unknown "${packages[@]}"
 }
 
+# The WebAssembly test runner: node, the one thing the gate runs that is not Rust's toolchain, and nothing is fetched
+# for it (no npm, no package). `wasm_run <binary>` instantiates the test binary with an empty import object, so it
+# reaches nothing, and calls its `main`. It exits 0 when every test passed, 1 when one failed (`main` returned other
+# than 0, or trapped: the target aborts on panic, and an abort is a trap), and 2 when the binary could not be run.
+wasm_run() {
+  node --input-type=module -e '
+    import { readFileSync } from "node:fs";
+    let instance;
+    try {
+      ({ instance } = await WebAssembly.instantiate(readFileSync(process.argv[1]), {}));
+    } catch (e) { console.error(`  cannot run ${process.argv[1]}: ${e}`); process.exit(2); }
+    try {
+      process.exit(instance.exports.main(0, 0) === 0 ? 0 : 1);
+    } catch (e) {
+      if (e instanceof WebAssembly.RuntimeError) process.exit(1);
+      console.error(`  cannot run ${process.argv[1]}: ${e}`); process.exit(2);
+    }' "$1"
+}
+
+# The WebAssembly test binaries cargo built: their paths, one a line, from its JSON messages on stdin.
+wasm_test_binaries() { jq -r 'select(.reason == "compiler-artifact" and .executable != null) | .executable'; }
+
 # The same tests, built for wasm32-unknown-unknown and run under node: a test binary there exports `main` and imports
 # nothing, returns 0 when every test passed, and traps on the first that fails (the target aborts on panic). It runs
-# for every crate the build with no threads builds.
+# for every crate the build with no threads builds. First the canary, a test that always fails
+# (crates/core/tests/wasm_canary.rs), must come out failed: a runner that passes it would pass anything, running
+# nothing, and no test it passed could be believed.
 gate_wasm_test() {
-  local packages=() name dir role out bins bin status
-  command -v node >/dev/null || { fail wasm-test 'node is not installed, so the WebAssembly tests cannot run'; return; }
+  local packages=() name dir role out bins bin status major
+  command -v node >/dev/null || { fail wasm-test "node is not installed, so the WebAssembly tests cannot run; install node $NODE_MIN or later"; return; }
+  major=$(node -p 'process.versions.node.split(".")[0]') || major=0
+  [[ "$major" =~ ^[0-9]+$ ]] && (( major >= NODE_MIN )) ||
+    { fail wasm-test "node $(node --version 2>/dev/null) is older than $NODE_MIN, the oldest the WebAssembly tests are run under"; return; }
+  out=$(env -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS -u RUSTC_BOOTSTRAP \
+    "${CARGO[@]}" test "${OFFLINE[@]}" --target wasm32-unknown-unknown -p rocketfactory-core --test wasm_canary --no-run --message-format json) ||
+    { fail wasm-test 'the canary did not build'; return; }
+  bin=$(wasm_test_binaries <<< "$out")
+  [[ -n "$bin" && "$bin" != *$'\n'* ]] || { fail wasm-test 'the canary was not built as one WebAssembly test binary'; return; }
+  status=0; wasm_run "$bin" || status=$?
+  case $status in
+    1) printf '  ok the canary failed, as it must\n' ;;
+    0) fail wasm-test 'the canary, a test that always fails, passed under node: the runner runs nothing, so no WebAssembly test it passes can be believed'; return ;;
+    *) fail wasm-test "the canary could not be run under node (exit $status), so the runner is not shown to catch a failing test"; return ;;
+  esac
   while IFS=$'\t' read -r name dir role; do
     [[ "$role" == host || "$role" == cli ]] || packages+=(-p "$name")
   done <<< "$MEMBERS"
@@ -273,15 +318,15 @@ gate_wasm_test() {
   out=$(env -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS -u RUSTC_BOOTSTRAP \
     "${CARGO[@]}" test "${OFFLINE[@]}" --target wasm32-unknown-unknown "${packages[@]}" --no-run --message-format json) ||
     { fail wasm-test 'the WebAssembly tests did not build'; return; }
-  bins=$(jq -r 'select(.reason == "compiler-artifact" and .executable != null) | .executable' <<< "$out")
+  bins=$(wasm_test_binaries <<< "$out")
   [[ -n "$bins" ]] || { fail wasm-test 'no WebAssembly test binary was built'; return; }
   while read -r bin; do
-    status=0
-    node --input-type=module -e '
-      import { readFileSync } from "node:fs";
-      const { instance } = await WebAssembly.instantiate(readFileSync(process.argv[1]), {});
-      process.exit(instance.exports.main(0, 0) === 0 ? 0 : 1);' "$bin" || status=$?
-    if (( status == 0 )); then printf '  ok %s\n' "$(basename "$bin")"; else fail wasm-test "$(basename "$bin") failed under node"; fi
+    status=0; wasm_run "$bin" || status=$?
+    case $status in
+      0) printf '  ok %s\n' "$(basename "$bin")" ;;
+      1) fail wasm-test "$(basename "$bin") failed under node" ;;
+      *) fail wasm-test "$(basename "$bin") could not be run under node (exit $status)" ;;
+    esac
   done <<< "$bins"
 }
 
