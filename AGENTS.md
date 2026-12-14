@@ -3,7 +3,7 @@
 How to work on this repository. [README.md](README.md) says what rocketfactory is, [docs/spec.md](docs/spec.md) what
 it is to become, and [docs/decisions/](docs/decisions/README.md) what has been decided and why. Read the entries that
 touch an area before you propose new structure there. The trials in `trials/` chose the language (decision 0003);
-the workspace and its gate stand, and the first engine, `rocketfactory-colour`, has its first slice.
+the workspace and its gate stand, and the first engine, `rocketfactory-colour`, has colour M1 in two slices.
 
 ## The workspace and its gate
 

@@ -1,6 +1,6 @@
 [package]
 name = "rocketfactory-colour"
-description = "Colour, the first slice of colour M1: the linear sRGB, Display P3, Rec.2020 and ACEScg working spaces and the matrices between them, the sRGB, PQ and HLG transfer functions, premultiplied alpha, and CIE Lab with ΔE2000, held to Argo's fixtures."
+description = "Colour M1: the linear sRGB, Display P3, Rec.2020 and ACEScg working spaces, the sRGB, PQ and HLG transfer functions, premultiplied alpha, CIE Lab with ΔE2000, ICC transforms between profiles made in code, soft proofing with a gamut alarm, and the display as a 33³ lookup table onto a display-p3 canvas, held to Argo's fixtures, natively and in WebAssembly."
 edition.workspace = true
 version.workspace = true
 license.workspace = true

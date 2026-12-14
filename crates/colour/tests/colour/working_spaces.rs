@@ -2,11 +2,9 @@
 //! published test data as well.
 //!
 //! Argo's numbers came from Little CMS (C); these are this crate's pure-Rust ones, which run unchanged in
-//! WebAssembly, where ./check runs this file too. The fixtures are in `argo/mod.rs`, copied from Argo's receipt.
+//! WebAssembly, where ./check runs this file too. The fixtures are in `argo.rs`, copied from Argo's receipt.
 
-mod argo;
-
-use argo::{FLOAT_DELTA_E, PATCHES};
+use super::argo::{FLOAT_DELTA_E, PATCHES};
 use rocketfactory_colour::{ICC_D50, Lab, Matrix3, WorkingSpace, delta_e_2000};
 use rocketfactory_core::Rgba;
 

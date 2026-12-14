@@ -22,10 +22,14 @@ The language was chosen by trials, not taste (decisions 0002 and 0003: Rust, wit
 vectors; [results](docs/trials-results.md)). `rocketfactory-core` holds what every engine shares: the allowlist of
 formats and their limits; values, `RationalTime`, `ContentHash` and requests; and the handle registry and its
 manifest, which `rocketfactory handles` (the `cli` crate) writes out as TOML or, with `--json`, as JSON.
-`rocketfactory-colour` is the first engine, in its first slice of colour M1: the linear sRGB, Display P3, Rec.2020 and
-ACEScg working spaces, the sRGB, PQ and HLG transfer functions, premultiplied alpha, and Lab with ΔE2000 held to
-Argo's fixtures; ICC transforms and the display's LUT come next. No engine offers a handle yet, so the manifest has
-none.
+`rocketfactory-colour` is the first engine, with colour M1 in two slices. The first: the linear sRGB, Display P3,
+Rec.2020 and ACEScg working spaces, the sRGB, PQ and HLG transfer functions, premultiplied alpha, and Lab with ΔE2000.
+The second: ICC transforms in pure Rust between profiles made in code (matrix-shaper RGB, and Argo's synthetic CMYK
+press), soft proofing with a gamut alarm, the import policy for untagged images, and the display as a 33³ lookup table
+onto a display-p3 canvas for a GPU to sample. Both are held to Argo's fixtures, natively and in WebAssembly: the
+profiles are Argo's byte for byte, and the transforms give Little CMS 2.19's numbers to the receipt's last decimal.
+Reading a profile from a file is a parser, and waits for the fuzzing tool. No engine offers a handle yet, so the
+manifest has none.
 Ideas are taken from the owner's earlier project Argo (read only, as contracts, without its history).
 
 ## Building and checking

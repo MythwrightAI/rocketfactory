@@ -1,0 +1,412 @@
+//! Transforms between profiles, soft proofing, and the gamut alarm.
+//!
+//! Ported from Argo's `argo-colour` (`transform.rs`), Copyright (c) 2026 The Argo Contributors, MIT OR Apache-2.0.
+//! Argo built its transforms with Little CMS; here they are built and run by this crate, in Rust, natively and in
+//! WebAssembly alike, to Little CMS's numbers (Little CMS is MIT licensed; its notice is in this crate's
+//! `LICENSE-LITTLE-CMS`). Argo's rules hold:
+//!
+//! - the component methods take colour components only, never alpha;
+//! - the RGBA methods split the colour off, transform it, and assign the original alpha straight across, so
+//!   `dst[i][3].to_bits() == src[i][3].to_bits()` for every pixel, NaN payloads and all;
+//! - a buffer of the wrong shape or length is refused with a stable code, never half converted.
+//!
+//! One change from Argo: the gamut alarm's colour belongs to the proofing transform that paints it, not to the
+//! process (Little CMS keeps one alarm for everything, which is why Argo's was global).
+
+use super::clut::{Clut16, Interpolation};
+use super::fixed::{byte, byte_of_word, word, word_of_byte};
+use super::link::{Intent, Link, link};
+use super::pipeline::{MAX_CHANNELS, Pipeline, Stage, decode_lab, encode_lab};
+use super::profile::{ColourSpace, Model, Profile, ProfileError};
+use crate::lab::Lab;
+
+/// How a transform converts: which intent, and whether black points are mapped onto each other.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct TransformOptions {
+    /// The rendering intent.
+    pub intent: Intent,
+    /// Whether the source's black lands on the destination's (black point compensation).
+    pub black_point_compensation: bool,
+}
+
+impl TransformOptions {
+    /// `intent`, with or without black point compensation.
+    #[must_use]
+    pub const fn new(intent: Intent, black_point_compensation: bool) -> Self {
+        Self { intent, black_point_compensation }
+    }
+}
+
+impl Default for TransformOptions {
+    /// Relative colorimetric with black point compensation: Argo's default print intent, and the sane default
+    /// everywhere else; it keeps in-gamut colour exactly and does not crush shadows.
+    fn default() -> Self {
+        Self::new(Intent::RelativeColorimetric, true)
+    }
+}
+
+/// The gamut check of a proofing transform: a table over the input of how far each colour misses the proof's
+/// gamut, and the colour that paints those that do.
+#[derive(Clone, Debug)]
+struct Gamut {
+    table: Clut16,
+    alarm: [u16; 3],
+}
+
+/// How far a colour may move on a round trip through the proof before it counts as out of its gamut, in ΔE76:
+/// Little CMS's threshold for a table-based proof (`ERR_THERESHOLD`).
+const GAMUT_THRESHOLD: f64 = 5.0;
+
+/// Nodes along each input of the gamut table: Little CMS's high-resolution grid for the proof's four channels.
+const GAMUT_GRID: usize = 23;
+
+/// The fast 8-bit path for one matrix-shaper RGB onto another (Little CMS's `OptimizeMatrixShaper`): curves to
+/// 1.14 fixed point, the matrix in 1.14, and the inverse curves tabulated over 16385 steps, straight to bytes.
+#[derive(Clone, Debug)]
+struct MatrixShaper8 {
+    first: [Box<[i32; 256]>; 3],
+    matrix: [[i32; 3]; 3],
+    second: [Box<[u16]>; 3],
+}
+
+/// A built conversion between profiles. `Send + Sync`: it can live in a cache keyed by the profiles' hashes and
+/// [`TransformOptions`] and be applied from any thread.
+#[derive(Clone)]
+pub struct Transform {
+    input: ColourSpace,
+    output: ColourSpace,
+    pipeline: Pipeline,
+    gamut: Option<Gamut>,
+    encoded8: Option<MatrixShaper8>,
+}
+
+impl std::fmt::Debug for Transform {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Transform")
+            .field("input", &self.input)
+            .field("output", &self.output)
+            .field("gamut_alarm", &self.gamut.as_ref().map(|gamut| gamut.alarm))
+            .finish_non_exhaustive()
+    }
+}
+
+fn chain_link(model: &Model, options: TransformOptions) -> Link<'_> {
+    Link { model, intent: options.intent, bpc: options.black_point_compensation }
+}
+
+impl Transform {
+    /// A conversion from `input` to `output`.
+    ///
+    /// # Errors
+    ///
+    /// `profile_space_mismatch` from CMYK to CMYK: a separation change, not a conversion this crate makes (Argo's
+    /// contract).
+    pub fn new(input: &Profile, output: &Profile, options: TransformOptions) -> Result<Self, ProfileError> {
+        if input.space() == ColourSpace::Cmyk && output.space() == ColourSpace::Cmyk {
+            return Err(ProfileError::SpaceMismatch { expected: ColourSpace::Rgb, found: Some(ColourSpace::Cmyk) });
+        }
+        let pipeline = link(&[chain_link(input.model(), options), chain_link(output.model(), options)]);
+        let encoded8 = MatrixShaper8::of(input.model(), output.model(), &pipeline);
+        Ok(Self { input: input.space(), output: output.space(), pipeline, gamut: None, encoded8 })
+    }
+
+    /// A soft proof: `input` as it would print on `proof`, shown on `display`.
+    ///
+    /// `print` is how the document is converted into the print condition; `proof_intent` is how that condition is
+    /// shown on the display, and absolute colorimetric shows the paper's white rather than normalising it away.
+    /// With `gamut_alarm`, a colour the proof cannot print is painted that colour (16-bit RGB), and
+    /// [`Transform::out_of_gamut`] says which those are.
+    ///
+    /// # Errors
+    ///
+    /// `profile_space_mismatch` unless `input` and `display` are RGB and `proof` is CMYK.
+    pub fn proofing(
+        input: &Profile,
+        display: &Profile,
+        proof: &Profile,
+        print: TransformOptions,
+        proof_intent: Intent,
+        gamut_alarm: Option<[u16; 3]>,
+    ) -> Result<Self, ProfileError> {
+        input.require(ColourSpace::Rgb)?;
+        display.require(ColourSpace::Rgb)?;
+        proof.require(ColourSpace::Cmyk)?;
+        let pipeline = link(&[
+            chain_link(input.model(), print),
+            chain_link(proof.model(), print),
+            Link { model: proof.model(), intent: Intent::RelativeColorimetric, bpc: false },
+            Link { model: display.model(), intent: proof_intent, bpc: false },
+        ]);
+        let gamut = gamut_alarm.map(|alarm| Gamut { table: gamut_table(input.model(), proof.model(), print), alarm });
+        Ok(Self { input: ColourSpace::Rgb, output: ColourSpace::Rgb, pipeline, gamut, encoded8: None })
+    }
+
+    /// The input's device space.
+    #[must_use]
+    pub const fn input_space(&self) -> ColourSpace {
+        self.input
+    }
+
+    /// The output's device space.
+    #[must_use]
+    pub const fn output_space(&self) -> ColourSpace {
+        self.output
+    }
+
+    /// Whether a proofing transform with a gamut alarm finds `rgb` outside the proof's gamut. Always `false` for a
+    /// transform without one.
+    #[must_use]
+    pub fn out_of_gamut(&self, rgb: [f32; 3]) -> bool {
+        self.gamut.as_ref().is_some_and(|gamut| {
+            let mut miss = [0.0f32];
+            gamut.table.eval_float(Interpolation::Tetrahedral, &[rgb[0], rgb[1], rgb[2], 0.0], &mut miss);
+            miss[0] > 0.0
+        })
+    }
+
+    /// The colour at `rgb`, never the gamut alarm's: what a soft proof shows under its alarm.
+    pub(crate) fn colour(&self, rgb: [f32; 3]) -> [f32; 3] {
+        let p = self.pipeline.eval(&rgb);
+        [p[0], p[1], p[2]]
+    }
+
+    /// One pixel's colour, as `f32` in the pipeline's units (0 to 1 a channel, ink as coverage).
+    fn pixel(&self, input: &[f32]) -> [f32; MAX_CHANNELS] {
+        if let Some(gamut) = &self.gamut
+            && self.out_of_gamut([input[0], input[1], input[2]])
+        {
+            let alarm = gamut.alarm.map(|w| f32::from(w) / 65535.0);
+            return [alarm[0], alarm[1], alarm[2], 0.0];
+        }
+        self.pipeline.eval(input)
+    }
+
+    fn wrong_shape(&self, expected_in: ColourSpace, expected_out: ColourSpace) -> ProfileError {
+        if self.input == expected_in {
+            ProfileError::SpaceMismatch { expected: expected_out, found: Some(self.output) }
+        } else {
+            ProfileError::SpaceMismatch { expected: expected_in, found: Some(self.input) }
+        }
+    }
+
+    fn shape(&self, input: ColourSpace, output: ColourSpace) -> Result<(), ProfileError> {
+        if self.input == input && self.output == output { Ok(()) } else { Err(self.wrong_shape(input, output)) }
+    }
+
+    /// RGB float in, RGB float out: the presentation and import path. Alpha is absent by construction.
+    ///
+    /// # Errors
+    ///
+    /// `profile_space_mismatch` unless RGB to RGB; `buffer_length_mismatch` unless the buffers are as long.
+    pub fn apply_rgb_f32(&self, src: &[[f32; 3]], dst: &mut [[f32; 3]]) -> Result<(), ProfileError> {
+        self.shape(ColourSpace::Rgb, ColourSpace::Rgb)?;
+        same_length(src.len(), dst.len())?;
+        for (out, rgb) in dst.iter_mut().zip(src) {
+            let p = self.pixel(rgb);
+            *out = [p[0], p[1], p[2]];
+        }
+        Ok(())
+    }
+
+    /// RGB float in, 8-bit CMYK out: the print path.
+    ///
+    /// # Errors
+    ///
+    /// `profile_space_mismatch` unless RGB to CMYK; `buffer_length_mismatch` unless the buffers are as long.
+    pub fn apply_rgb_f32_to_cmyk8(&self, src: &[[f32; 3]], dst: &mut [[u8; 4]]) -> Result<(), ProfileError> {
+        self.shape(ColourSpace::Rgb, ColourSpace::Cmyk)?;
+        same_length(src.len(), dst.len())?;
+        for (out, rgb) in dst.iter_mut().zip(src) {
+            let p = self.pixel(rgb);
+            *out = p.map(|v| byte(f64::from(v)));
+        }
+        Ok(())
+    }
+
+    /// CMYK float in, RGB float out: a tagged CMYK source arriving in the working space.
+    ///
+    /// **Units: ink coverage in 0 to 1**, one value a channel, as everywhere in this crate (Little CMS's own float
+    /// CMYK is percent ink, which Argo scaled to; nothing here does). Values outside are held to the table's domain.
+    ///
+    /// # Errors
+    ///
+    /// `profile_space_mismatch` unless CMYK to RGB; `buffer_length_mismatch` unless the buffers are as long.
+    pub fn apply_cmyk_f32_to_rgb_f32(&self, src: &[[f32; 4]], dst: &mut [[f32; 3]]) -> Result<(), ProfileError> {
+        self.shape(ColourSpace::Cmyk, ColourSpace::Rgb)?;
+        same_length(src.len(), dst.len())?;
+        for (out, ink) in dst.iter_mut().zip(src) {
+            let p = self.pixel(ink);
+            *out = [p[0], p[1], p[2]];
+        }
+        Ok(())
+    }
+
+    /// Straight-alpha RGBA float pixels: colour through the transform, alpha assigned across bit for bit.
+    ///
+    /// # Errors
+    ///
+    /// As [`Transform::apply_rgb_f32`].
+    pub fn apply_rgba_f32(&self, src: &[[f32; 4]], dst: &mut [[f32; 4]]) -> Result<(), ProfileError> {
+        self.shape(ColourSpace::Rgb, ColourSpace::Rgb)?;
+        same_length(src.len(), dst.len())?;
+        for (out, pixel) in dst.iter_mut().zip(src) {
+            let p = self.pixel(&pixel[..3]);
+            *out = [p[0], p[1], p[2], pixel[3]];
+        }
+        Ok(())
+    }
+
+    /// Straight-alpha 8-bit RGBA, four interleaved bytes a pixel; each output alpha byte is the input's, copied.
+    ///
+    /// # Errors
+    ///
+    /// `profile_space_mismatch` unless RGB to RGB; `buffer_length_mismatch` unless both buffers are whole pixels and
+    /// as many.
+    pub fn apply_encoded8_rgba(&self, src: &[u8], dst: &mut [u8]) -> Result<(), ProfileError> {
+        self.shape(ColourSpace::Rgb, ColourSpace::Rgb)?;
+        if !src.len().is_multiple_of(4) || !dst.len().is_multiple_of(4) {
+            return Err(ProfileError::LengthMismatch { input: src.len(), output: dst.len() });
+        }
+        same_length(src.len() / 4, dst.len() / 4)?;
+        for (out, pixel) in dst.as_chunks_mut::<4>().0.iter_mut().zip(src.as_chunks::<4>().0) {
+            self.encoded_pixel(&pixel[..3], &mut out[..3]);
+            out[3] = pixel[3];
+        }
+        Ok(())
+    }
+
+    /// 8-bit components in and out, interleaved, no alpha: three bytes a pixel for RGB, four for CMYK.
+    ///
+    /// # Errors
+    ///
+    /// `buffer_length_mismatch` unless both buffers are whole pixels and as many.
+    pub fn apply_encoded8(&self, src: &[u8], dst: &mut [u8]) -> Result<(), ProfileError> {
+        let (n_in, n_out) = (self.input.components(), self.output.components());
+        if !src.len().is_multiple_of(n_in) || !dst.len().is_multiple_of(n_out) {
+            return Err(ProfileError::LengthMismatch { input: src.len(), output: dst.len() });
+        }
+        same_length(src.len() / n_in, dst.len() / n_out)?;
+        for (out, pixel) in dst.chunks_exact_mut(n_out).zip(src.chunks_exact(n_in)) {
+            self.encoded_pixel(pixel, out);
+        }
+        Ok(())
+    }
+
+    fn encoded_pixel(&self, pixel: &[u8], out: &mut [u8]) {
+        if let Some(fast) = &self.encoded8 {
+            fast.eval(pixel, out);
+            return;
+        }
+        let mut input = [0.0f32; MAX_CHANNELS];
+        for (i, b) in input.iter_mut().zip(pixel) {
+            *i = f32::from(*b) / 255.0;
+        }
+        let p = self.pixel(&input);
+        for (o, v) in out.iter_mut().zip(p) {
+            *o = byte(f64::from(v));
+        }
+    }
+}
+
+fn same_length(input: usize, output: usize) -> Result<(), ProfileError> {
+    if input == output { Ok(()) } else { Err(ProfileError::LengthMismatch { input, output }) }
+}
+
+/// Little CMS's 1.14 fixed point, `DOUBLE_TO_1FIXED14`.
+fn fixed14(x: f64) -> i32 {
+    (x * 16384.0 + 0.5).floor() as i32
+}
+
+impl MatrixShaper8 {
+    /// The fast path, where the pipeline is curves, a matrix that is not the identity, and inverse curves.
+    fn of(input: &Model, output: &Model, pipeline: &Pipeline) -> Option<Self> {
+        let (Model::MatrixShaper { curves: first, .. }, Model::MatrixShaper { curves: second, .. }) = (input, output)
+        else {
+            return None;
+        };
+        let m = pipeline.single_matrix()?;
+        let first = first.map(|curve| {
+            Box::new(std::array::from_fn(|i| {
+                let y = f64::from(curve.eval(f64::from((i as f64 / 255.0) as f32)) as f32);
+                if y < 131_072.0 { fixed14(y) } else { i32::MAX }
+            }))
+        });
+        let second = second.map(|curve| {
+            (0..=16384)
+                .map(|i| {
+                    let v = f64::from(curve.eval_inverse(f64::from((f64::from(i) / 16384.0) as f32)) as f32);
+                    word_of_byte(byte_of_word(word(v.clamp(0.0, 1.0))))
+                })
+                .collect()
+        });
+        Some(Self { first, matrix: m.map(|row| row.map(fixed14)), second })
+    }
+
+    fn eval(&self, pixel: &[u8], out: &mut [u8]) {
+        let v = [0, 1, 2].map(|k| i64::from(self.first[k][usize::from(pixel[k])]));
+        for (k, row) in self.matrix.iter().enumerate() {
+            let row = row.map(i64::from);
+            let l = (row[0] * v[0] + row[1] * v[1] + row[2] * v[2] + 0x2000) >> 14;
+            out[k] = byte_of_word(self.second[k][l.clamp(0, 16384) as usize]);
+        }
+    }
+}
+
+impl Pipeline {
+    /// The matrix of a curves, matrix, inverse-curves pipeline.
+    fn single_matrix(&self) -> Option<[[f64; 3]; 3]> {
+        match self.stages() {
+            [Stage::Curves(_), Stage::Matrix { m, offset: None }, Stage::InverseCurves(_)] => Some(*m),
+            _ => None,
+        }
+    }
+}
+
+/// The gamut table of a soft proof (Little CMS's `_cmsCreateGamutCheckPipeline`): at each node over the input, the
+/// colour in Lab is taken to the proof's device and back twice, and the table holds how far past the threshold the
+/// first trip misses (or, where both miss, the ratio of the misses). Little CMS sizes the table by the proof's four
+/// channels and reads only the input's three, so the fourth input is ignored.
+fn gamut_table(input: &Model, proof: &Model, print: TransformOptions) -> Clut16 {
+    let relative = Intent::RelativeColorimetric;
+    let to_lab = link(&[chain_link(input, print), Link { model: &Model::Lab, intent: relative, bpc: false }]);
+    let forward = link(&[
+        Link { model: &Model::Lab, intent: relative, bpc: false },
+        Link { model: proof, intent: relative, bpc: false },
+    ]);
+    let reverse = link(&[
+        Link { model: proof, intent: relative, bpc: false },
+        Link { model: &Model::Lab, intent: relative, bpc: false },
+    ]);
+    let trip = |lab: Lab| {
+        let ink = forward.eval(&encode_lab(lab)).map(|v| f32::from(word(f64::from(v))) / 65535.0);
+        decode_lab(&reverse.eval(&ink))
+    };
+    let n = GAMUT_GRID;
+    let node = |i: usize| f32::from(word(i as f64 / (n - 1) as f64)) / 65535.0;
+    let mut nodes = Vec::with_capacity(n.pow(4));
+    for r in 0..n {
+        for g in 0..n {
+            for b in 0..n {
+                let lab_in = decode_lab(&to_lab.eval(&[node(r), node(g), node(b)]));
+                let lab_out = trip(lab_in);
+                let first = delta_e_76(lab_in, lab_out);
+                let second = delta_e_76(lab_out, trip(lab_out));
+                let miss = if first < GAMUT_THRESHOLD {
+                    0.0
+                } else if second < GAMUT_THRESHOLD {
+                    first - GAMUT_THRESHOLD
+                } else {
+                    let ratio = if second == 0.0 { first } else { first / second };
+                    if ratio > GAMUT_THRESHOLD { ratio - GAMUT_THRESHOLD } else { 0.0 }
+                };
+                let value = (miss + 0.5).floor().clamp(0.0, 65535.0) as u16;
+                nodes.extend(std::iter::repeat_n(value, n));
+            }
+        }
+    }
+    Clut16::new(4, 1, n, nodes)
+}
+
+fn delta_e_76(a: Lab, b: Lab) -> f64 {
+    ((a.l - b.l).powi(2) + (a.a - b.a).powi(2) + (a.b - b.b).powi(2)).sqrt()
+}
