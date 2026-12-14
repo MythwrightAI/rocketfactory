@@ -41,6 +41,11 @@ pub enum Adapter {
     /// said in a sentence: it never falls back to another adapter.
     Software,
     /// The most powerful adapter there is: what the engine draws with.
+    ///
+    /// Nothing here is held to the oracle on it. The bounds the tests hold a shader to (1e-5 in the canvas's
+    /// encoding, for the display table) hold on llvmpipe alone, which filters with exact weights; a hardware GPU
+    /// filters with fewer bits, and on the RTX 4070 Ti the display table was 2.2e-3 from its oracle
+    /// (`trials/display-gpu`, `docs/trials-results.md`). A shader's bound on hardware is a trial's to measure.
     Fastest,
 }
 

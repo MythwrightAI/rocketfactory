@@ -4,11 +4,13 @@ Every package in a `Cargo.lock` of the repository that is not one of the workspa
 owner's word ([decision 0004](decisions/0004-outside-crates-by-the-owners-word.md)). This file keeps each admission:
 the owner's words and date, what the crate is for, how it is declared, every package it adds with its version, where
 it is built and how it runs, the features each is built with, and what runs code on the machine at build time. The
-lists are taken from cargo, never from memory: `cargo metadata --offline --locked` (each package's `custom-build`
-and `proc-macro` targets, its `links` key, and the lock's edges), `cargo tree --offline --locked --workspace -e
-normal,build,dev[,features] --target <triple>` for Linux (`x86_64-unknown-linux-gnu`), WebAssembly
-(`wasm32-unknown-unknown`), Windows (`x86_64-pc-windows-msvc`) and macOS (`aarch64-apple-darwin`), and the build
-scripts and procedural macros the lane's own builds compiled and ran (`target/debug/build/`, `target/debug/deps/*.so`).
+lists are taken from cargo, never from memory or by hand. The table of packages under each admission is written by
+`tools/dependency-table` from `cargo metadata --offline --locked` (each package's `custom-build` and `proc-macro`
+targets, its `links` key, and the lock's edges) and `cargo tree --offline --locked --workspace -e normal,build,dev
+--target <triple> --format '{p}|{f}'` (each version's features as cargo turns them on) for Linux
+(`x86_64-unknown-linux-gnu`), WebAssembly (`wasm32-unknown-unknown`), Windows (`x86_64-pc-windows-msvc`) and macOS
+(`aarch64-apple-darwin`); `tools/dependency-table --counts` gives the counts the prose cites. What a lane's own builds
+compiled and ran (`target/debug/build/`, `target/debug/deps/*.so`) is said beside it.
 
 The trials' locks (98 outside packages in `trials/gpu-rust`, 18 in `trials/rust`, 3 in `trials/cpp/join/desktop`, and
 `trials/display-gpu`'s, seeded from gpu-rust's) are a named set of their own, still to be put to the owner (decision
@@ -20,9 +22,8 @@ The trials' locks (98 outside packages in `trials/gpu-rust`, 18 in `trials/rust`
 rocketfactory-31 records it: "bring wgpu in now, as the start of raster M1, instead of a naga check. wgpu 31.0.1 is in
 the cargo cache (31 and 30); admitted under decision 0004 as the workspace's first outside dependency: minimal
 features (default-features = false) plus a backend per platform (vulkan on Linux and Windows, dx12 on Windows, metal
-on macOS, webgpu for wasm32), and wgsl." The council reviews it before it lands. Two things in the tree are refused
-by decision 0004 whatever the word, or are near enough to it to be put to the owner on their own (below, What the
-owner is asked).
+on macOS, webgpu for wasm32), and wgsl." The council reviews it before it lands. Its review (three seats, reject at 99fc8a3)
+asked the owner four things, answered below (What the owner answered).
 
 **What it is for.** The GPU rung of every op (docs/spec.md, The architecture: `gpu`, wgpu passes, one WGSL source
 for native and the browser). It is the device the engines draw and compute on, natively through the system's own
@@ -40,8 +41,9 @@ Linux build has Vulkan and nothing else. No OpenGL (`gles`), no `webgl`, no SPIR
 
 **What it adds.** The lock had no outside package; it now has 115, all from crates.io, each with a checksum, none
 from git, a path or another registry, and no `[patch]` or `[replace]`. Built for at least one of the four platforms:
-101. Linux builds 64 of them, WebAssembly 50, Windows 75, macOS 65 (from cargo tree; Windows and macOS were resolved,
-not built, in this lane). 14 are in the lock and built for none of those with the features asked for: optional
+101. Linux builds 64 of them, WebAssembly 50, Windows 75, macOS 65 (`tools/dependency-table --counts`; Windows and
+macOS were resolved, not built, in this lane). The lock regenerated from nothing (`cargo generate-lockfile
+--offline`, from the cargo cache) is the committed lock, byte for byte. 14 are in the lock and built for none of those with the features asked for: optional
 dependencies of a feature nobody turns on (serde, serde_core and serde_derive, termcolor, winapi-util and windows-sys,
 under codespan-reporting's; dispatch2 and objc2-io-surface, under the Apple crates'), or dependencies of another
 target (android_system_properties for Android, redox_syscall for Redox, crunchy for `spirv`, portable-atomic and
@@ -64,29 +66,36 @@ and hashes two of its own files. Each build script and procedural macro runs wit
 workspace's `forbid(unsafe_code)` does not reach these crates, and wgpu, wgpu-hal, ash, the `windows` and `objc2`
 crates and others use `unsafe` throughout, as a binding to a graphics API must.
 
-**What the owner is asked, beside the word already given:**
+**What the owner answered, 2026-12-14**, on the four things the council asked of them before it would approve
+(review of lane rocketfactory-31 at 99fc8a3; claude, codex and opus):
 
-1. **A `links` key.** wasm-bindgen-shared 0.2.130 (WebAssembly only, through wgpu's `webgpu`) declares `links =
-   "wasm_bindgen"`, which decision 0004 refuses whatever the word unless a later decision admits it. It links
-   nothing: wasm-bindgen uses the key so that two versions of itself can never be built into one program, and its
-   build script prints environment variables and nothing about linking. Decision 0005 (proposed) would admit a
-   `links` key whose build script links nothing, by name, with the owner's word. Without it, `webgpu` comes out and
-   the WebAssembly build has no backend until it is decided.
-2. **Native code at run time, in the process.** Nothing is compiled from C at build time, but a native backend calls
-   the system's graphics driver, inside the engine's process: on Linux the Vulkan loader, opened at run time
-   (`libvulkan.so.1`, through ash and libloading), and the driver it loads; on Windows `d3d12.dll`, `dxgi.dll` and the
-   Vulkan loader, the first two named as imports through windows-link's `raw-dylib`; on macOS the Metal and QuartzCore
-   frameworks, linked through objc2's `#[link(kind = "framework")]`. wgpu turns on wgpu-core's `renderdoc` feature
-   for every native build, and no feature of ours can turn it off; it attaches to RenderDoc's library only if it is
-   already loaded in the process (`RTLD_NOLOAD` on Unix), and loads nothing itself. AGENTS.md keeps the system's media
-   codecs in a sandboxed helper, and says nothing yet of a graphics driver; the spec's GPU rung (and its native
-   viewport) puts one in the process. The owner's word on wgpu is taken to cover it; it is said here so that it is
-   said.
-3. **It ships.** Unlike naga as a dev-dependency, wgpu is a normal dependency of an engine crate, so its code is
-   compiled into what rocketfactory ships, natively and in WebAssembly. Decision 0004 names vendoring the sources as
-   "the next step if outside crates ever ship in an engine". It is not done here: it would commit about a hundred
-   crates' sources, and reaching them needs a source replacement, which the gate refuses as a `.cargo` folder until
-   a decision admits one.
+1. **A `links` key: kept, and decision 0005 accepted.** wasm-bindgen-shared 0.2.130 (WebAssembly only, through
+   wgpu's `webgpu`) declares `links = "wasm_bindgen"`, which decision 0004 refuses whatever the word unless a later
+   decision admits it. It links nothing: wasm-bindgen uses the key so that two versions of itself can never be built
+   into one program, and its build script prints environment variables and nothing about linking. The council
+   preferred taking `webgpu` out; the owner kept the WebGPU backend, so [decision
+   0005](decisions/0005-a-links-key-that-links-nothing.md) is accepted, wasm-bindgen-shared its first. Nothing runs
+   the backend yet: card rocketfactory-32 runs every shader through it in headless Chromium's software WebGPU in
+   `./check`, and on the RTX 4070 Ti in Windows Chrome as a trial ("We should be able to test on windows"). Until it
+   lands the gpu crate's WebAssembly tests are built with none, and AGENTS.md says the backend is untested.
+2. **The graphics driver in the engine's process: yes.** Nothing is compiled from C at build time, but a native
+   backend calls the system's graphics driver, inside the engine's process: on Linux the Vulkan loader, opened at
+   run time (`libvulkan.so.1`, through ash and libloading), and the driver it loads; on Windows `d3d12.dll`,
+   `dxgi.dll` and the Vulkan loader, the first two named as imports through windows-link's `raw-dylib`; on macOS the
+   Metal and QuartzCore frameworks, linked through objc2's `#[link(kind = "framework")]`. wgpu turns on wgpu-core's
+   `renderdoc` feature for every native build, and no feature of ours can turn it off; it attaches to RenderDoc's
+   library only if it is already loaded in the process (`RTLD_NOLOAD` on Unix), and loads nothing itself. AGENTS.md
+   (Security, The graphics driver, in the process) records the answer.
+3. **No vendoring.** wgpu is a normal dependency of an engine crate, so its code ships, natively and in WebAssembly,
+   and decision 0004 named vendoring the sources as "the next step if outside crates ever ship in an engine". The
+   owner's answer: crates come from the cargo cache, held by the lock's checksums, and are not vendored. AGENTS.md
+   (Security, Outside crates from the cargo cache) records it.
+4. **A gate that cannot pass on macOS: accepted.** The GPU tests hold every shader to its oracle on a software
+   adapter, and Metal has none. `./check` says so in a sentence first when it runs on macOS (its `platform` step),
+   and AGENTS.md says so.
+
+The council's last condition was in the code: `Adapter::Fastest`'s documentation says the bounds the tests hold a
+shader to hold on llvmpipe alone (the RTX 4070 Ti was 2.2e-3 from the display table's oracle).
 
 **tokio, in the lock.** tokio 1.54.2 is there only through wasm-bindgen-futures, for `cfg(all(target_os =
 "emscripten", wasm_bindgen_unstable_tokio))`, a target and an unstable cfg nothing here builds, with its `rt` and
@@ -96,8 +105,11 @@ still refuses mio, socket2 and the rest by name. A path crate named tokio plante
 refused (FAIL sockets), and without `net` let through.
 
 **The packages**, each with its version, the platforms that build it, how it runs, and the features it is built with
-on them (one list where they agree, else each platform's). "Compiled in" is code compiled into the crate's builds;
-"no target built with these features" is in the lock alone.
+on them (one list where they agree, else each platform's), as `tools/dependency-table` writes it. "Compiled in" is
+code compiled into the crate's builds; "no target built with these features" is in the lock alone. The table first
+given here was read from cargo's feature graph by crate name: it ran two versions of a crate together (hashbrown 0.16
+and 0.17, syn 2 and 3) and named a `default` feature, or a `dep:` edge, where none is turned on. This one is each
+version's own, as cargo builds it.
 
 | package | version | built for | how it runs | features |
 |---|---|---|---|---|
@@ -105,20 +117,20 @@ on them (one list where they agree, else each platform's). "Compiled in" is code
 | android_system_properties | 0.1.7 | no target built with these features | compiled in | none |
 | arrayvec | 0.7.9 | Linux, wasm32, Windows, macOS | compiled in | none |
 | ash | 0.38.0+1.3.281 | Linux, Windows | build script | `debug`, `default`, `libloading`, `loaded`, `std` |
-| autocfg | 1.5.1 | Linux, Windows, macOS | used at build time | `default` |
+| autocfg | 1.5.1 | Linux, Windows, macOS | used at build time | none |
 | bit-set | 0.11.1 | Linux, Windows, macOS | compiled in | none |
 | bit-vec | 0.10.2 | Linux, Windows, macOS | compiled in | none |
-| bitflags | 2.13.2 | Linux, wasm32, Windows, macOS | compiled in | Linux/wasm32/Windows: `default`; macOS: `default`, `std` |
+| bitflags | 2.13.2 | Linux, wasm32, Windows, macOS | compiled in | Linux/wasm32/Windows: none; macOS: `std` |
 | block2 | 0.6.2 | macOS | compiled in | `alloc`, `default`, `std` |
 | bumpalo | 3.20.4 | wasm32 | used at build time | `default` |
-| bytemuck | 1.25.2 | Linux, wasm32, Windows, macOS | compiled in | `bytemuck_derive`, `default`, `derive`, `extern_crate_alloc`, `min_const_generics` |
-| bytemuck_derive | 1.12.1 | Linux, wasm32, Windows, macOS | procedural macro | `default` |
-| cfg-if | 1.0.5 | Linux, wasm32, Windows, macOS | compiled in | `default` |
-| cfg_aliases | 0.2.2 | Linux, wasm32, Windows, macOS | used at build time | `default` |
+| bytemuck | 1.25.2 | Linux, wasm32, Windows, macOS | compiled in | `bytemuck_derive`, `derive`, `extern_crate_alloc`, `min_const_generics` |
+| bytemuck_derive | 1.12.1 | Linux, wasm32, Windows, macOS | procedural macro | none |
+| cfg-if | 1.0.5 | Linux, wasm32, Windows, macOS | compiled in | none |
+| cfg_aliases | 0.2.2 | Linux, wasm32, Windows, macOS | used at build time | none |
 | codespan-reporting | 0.13.1 | Linux, Windows, macOS | compiled in | none |
 | concurrent-queue | 2.5.0 | Linux, wasm32, Windows, macOS | compiled in | `std` |
 | crossbeam-utils | 0.8.23 | Linux, wasm32, Windows, macOS | build script | none |
-| crunchy | 0.2.4 | no target built with these features | build script (not run here) | none |
+| crunchy | 0.2.4 | no target built with these features | build script | none |
 | dispatch2 | 0.3.1 | no target built with these features | compiled in | none |
 | document-features | 0.2.12 | Linux, wasm32, Windows, macOS | procedural macro | `default` |
 | equivalent | 1.0.3 | Linux, wasm32, Windows, macOS | compiled in | none |
@@ -129,21 +141,21 @@ on them (one list where they agree, else each platform's). "Compiled in" is code
 | gpu-allocator | 0.28.0 | Linux, Windows | compiled in | Linux: `hashbrown`, `vulkan`; Windows: `d3d12`, `hashbrown`, `vulkan` |
 | half | 2.7.1 | Linux, Windows, macOS | compiled in | `num-traits` |
 | hashbrown | 0.16.1 | Linux, Windows | compiled in | `allocator-api2`, `default`, `default-hasher`, `equivalent`, `inline-more`, `raw-entry` |
-| hashbrown | 0.17.2 | Linux, wasm32, Windows, macOS | compiled in | Linux/Windows: `allocator-api2`, `default`, `default-hasher`, `equivalent`, `inline-more`, `raw-entry`; wasm32/macOS: `default-hasher`, `inline-more` |
+| hashbrown | 0.17.2 | Linux, wasm32, Windows, macOS | compiled in | `default-hasher`, `inline-more` |
 | indexmap | 2.15.0 | Linux, wasm32, Windows, macOS | compiled in | none |
-| js-sys | 0.3.107 | wasm32 | compiled in | `futures-util`, `std` |
+| js-sys | 0.3.107 | wasm32 | compiled in | `std` |
 | libc | 0.2.191 | Linux, macOS | build script | `default`, `std` |
-| libloading | 0.8.9 | Linux, Windows, macOS | compiled in | `default` |
+| libloading | 0.8.9 | Linux, Windows, macOS | compiled in | none |
 | libm | 0.2.16 | Linux, Windows, macOS | build script | `arch`, `default` |
-| litrs | 1.1.0 | Linux, wasm32, Windows, macOS | used at build time | `default` |
+| litrs | 1.1.0 | Linux, wasm32, Windows, macOS | used at build time | none |
 | lock_api | 0.4.14 | Linux, wasm32, Windows, macOS | compiled in | `atomic_usize`, `default` |
-| log | 0.4.35 | Linux, wasm32, Windows, macOS | compiled in | `default` |
+| log | 0.4.35 | Linux, wasm32, Windows, macOS | compiled in | none |
 | macro_rules_attribute | 0.2.3 | Linux, wasm32, Windows, macOS | compiled in | `default` |
-| macro_rules_attribute-proc_macro | 0.2.3 | Linux, wasm32, Windows, macOS | procedural macro | `default` |
+| macro_rules_attribute-proc_macro | 0.2.3 | Linux, wasm32, Windows, macOS | procedural macro | none |
 | naga | 31.0.1 | Linux, Windows, macOS | build script | Linux: `default`, `spv-out`, `wgsl-in`; Windows: `default`, `hlsl-out`, `spv-out`, `wgsl-in`; macOS: `default`, `msl-out`, `wgsl-in` |
-| naga-types | 31.0.1 | Linux, wasm32, Windows, macOS | compiled in | `default`, `std` |
+| naga-types | 31.0.1 | Linux, wasm32, Windows, macOS | compiled in | `std` |
 | num-traits | 0.2.19 | Linux, Windows, macOS | build script | `libm` |
-| objc2 | 0.6.5 | macOS | build script (not run here) | `alloc`, `default`, `std` |
+| objc2 | 0.6.5 | macOS | build script | `alloc`, `default`, `std` |
 | objc2-core-foundation | 0.3.2 | macOS | compiled in | `CFArray`, `CFAttributedString`, `CFCGTypes`, `CFCalendar`, `CFCharacterSet`, `CFData`, `CFDate`, `CFDictionary`, `CFError`, `CFFileSecurity`, `CFLocale`, `CFMachPort`, `CFMessagePort`, `CFRunLoop`, `CFSet`, `CFStream`, `CFURL`, `alloc`, `bitflags`, `objc2`, `std` |
 | objc2-core-graphics | 0.3.2 | macOS | compiled in | `CGColor`, `CGColorSpace`, `CGContext`, `CGPath`, `alloc`, `objc2`, `std` |
 | objc2-encode | 4.1.0 | macOS | compiled in | `alloc`, `std` |
@@ -154,51 +166,51 @@ on them (one list where they agree, else each platform's). "Compiled in" is code
 | once_cell | 1.21.4 | Linux, wasm32, Windows, macOS | compiled in | `alloc`, `race`, `std` |
 | ordered-float | 5.5.1 | Linux, Windows | compiled in | none |
 | parking_lot | 0.12.5 | Linux, wasm32, Windows, macOS | compiled in | `default` |
-| parking_lot_core | 0.9.12 | Linux, wasm32, Windows, macOS | build script | `default` |
-| pastey | 0.2.3 | Linux, wasm32, Windows, macOS | procedural macro | `default` |
-| pin-project-lite | 0.2.19 | wasm32 | compiled in | `default` |
-| portable-atomic | 1.15.0 | no target built with these features | build script (not run here) | none |
-| portable-atomic-util | 0.2.8 | no target built with these features | build script (not run here) | none |
+| parking_lot_core | 0.9.12 | Linux, wasm32, Windows, macOS | build script | none |
+| pastey | 0.2.3 | Linux, wasm32, Windows, macOS | procedural macro | none |
+| pin-project-lite | 0.2.19 | wasm32 | compiled in | none |
+| portable-atomic | 1.15.0 | no target built with these features | build script | none |
+| portable-atomic-util | 0.2.8 | no target built with these features | build script | none |
 | presser | 0.3.1 | Linux, Windows | compiled in | none |
 | proc-macro2 | 1.0.107 | Linux, wasm32, Windows, macOS | build script; used at build time | `default`, `proc-macro` |
 | profiling | 1.0.18 | Linux, wasm32, Windows, macOS | compiled in | none |
 | quote | 1.0.47 | Linux, wasm32, Windows, macOS | build script; used at build time | `default`, `proc-macro` |
-| range-alloc | 0.1.5 | Windows | compiled in | `default` |
+| range-alloc | 0.1.5 | Windows | compiled in | none |
 | raw-window-handle | 0.6.2 | Linux, wasm32, Windows, macOS | compiled in | `alloc`, `std` |
 | raw-window-metal | 1.1.0 | macOS | compiled in | `alloc`, `default`, `std` |
 | redox_syscall | 0.5.18 | no target built with these features | compiled in | none |
-| renderdoc-sys | 1.1.0 | Linux, Windows | compiled in | `default` |
+| renderdoc-sys | 1.1.0 | Linux, Windows | compiled in | none |
 | rustc-hash | 1.1.0 | Linux, wasm32, Windows, macOS | compiled in | none |
-| rustversion | 1.0.23 | wasm32 | build script; procedural macro | `default` |
+| rustversion | 1.0.23 | wasm32 | build script; procedural macro | none |
 | scopeguard | 1.2.0 | Linux, wasm32, Windows, macOS | compiled in | none |
-| serde | 1.0.230 | no target built with these features | build script (not run here) | none |
-| serde_core | 1.0.230 | no target built with these features | build script (not run here) | none |
-| serde_derive | 1.0.230 | no target built with these features | procedural macro (not run here) | none |
+| serde | 1.0.230 | no target built with these features | build script | none |
+| serde_core | 1.0.230 | no target built with these features | build script | none |
+| serde_derive | 1.0.230 | no target built with these features | procedural macro | none |
 | slab | 0.4.12 | wasm32 | compiled in | `std` |
-| smallvec | 1.16.6 | Linux, wasm32, Windows, macOS | compiled in | Linux/Windows/macOS: `default`, `union`; wasm32: `default` |
-| spirv | 0.4.0+sdk-1.4.341.0 | Linux, Windows | compiled in | `default` |
-| static_assertions | 1.1.0 | Linux, wasm32, Windows, macOS | compiled in | `default` |
+| smallvec | 1.16.6 | Linux, wasm32, Windows, macOS | compiled in | Linux/Windows/macOS: `union`; wasm32: none |
+| spirv | 0.4.0+sdk-1.4.341.0 | Linux, Windows | compiled in | none |
+| static_assertions | 1.1.0 | Linux, wasm32, Windows, macOS | compiled in | none |
 | syn | 2.0.119 | Linux, Windows, macOS | used at build time | `clone-impls`, `default`, `derive`, `full`, `parsing`, `printing`, `proc-macro` |
-| syn | 3.0.10 | Linux, wasm32, Windows, macOS | used at build time | Linux/Windows/macOS: `clone-impls`, `default`, `derive`, `full`, `parsing`, `printing`, `proc-macro`; wasm32: `clone-impls`, `default`, `derive`, `extra-traits`, `full`, `parsing`, `printing`, `proc-macro`, `visit`, `visit-mut` |
+| syn | 3.0.10 | Linux, wasm32, Windows, macOS | used at build time | Linux/Windows/macOS: `clone-impls`, `default`, `derive`, `parsing`, `printing`, `proc-macro`; wasm32: `clone-impls`, `default`, `derive`, `extra-traits`, `full`, `parsing`, `printing`, `proc-macro`, `visit`, `visit-mut` |
 | termcolor | 1.4.1 | no target built with these features | compiled in | none |
 | thiserror | 2.0.21 | Linux, Windows, macOS | build script | none |
-| thiserror-impl | 2.0.21 | Linux, Windows, macOS | procedural macro | `default` |
+| thiserror-impl | 2.0.21 | Linux, Windows, macOS | procedural macro | none |
 | tokio | 1.54.2 | no target built with these features | compiled in | none |
-| unicode-ident | 1.0.27 | Linux, wasm32, Windows, macOS | used at build time | `default` |
+| unicode-ident | 1.0.27 | Linux, wasm32, Windows, macOS | used at build time | none |
 | unicode-width | 0.2.3 | Linux, Windows, macOS | compiled in | `cjk`, `default` |
 | wasm-bindgen | 0.2.130 | wasm32 | build script | `std` |
 | wasm-bindgen-futures | 0.4.80 | wasm32 | compiled in | `std` |
-| wasm-bindgen-macro | 0.2.130 | wasm32 | procedural macro | `default` |
-| wasm-bindgen-macro-support | 0.2.130 | wasm32 | used at build time | `default` |
-| wasm-bindgen-shared | 0.2.130 | wasm32 | build script; used at build time; `links = "wasm_bindgen"` | `default` |
+| wasm-bindgen-macro | 0.2.130 | wasm32 | procedural macro | none |
+| wasm-bindgen-macro-support | 0.2.130 | wasm32 | used at build time | none |
+| wasm-bindgen-shared | 0.2.130 | wasm32 | build script; used at build time; `links = "wasm_bindgen"` | none |
 | web-sys | 0.3.107 | wasm32 | compiled in | `Document`, `Element`, `Event`, `EventTarget`, `HtmlCanvasElement`, `HtmlElement`, `HtmlImageElement`, `HtmlMediaElement`, `HtmlVideoElement`, `ImageBitmap`, `ImageData`, `MediaQueryList`, `Navigator`, `Node`, `NodeList`, `OffscreenCanvas`, `VideoFrame`, `Window`, `WorkerGlobalScope`, `WorkerNavigator`, `std` |
-| wgpu | 31.0.1 | Linux, wasm32, Windows, macOS | build script | Linux: `std`, `vulkan`, `wgsl`; wasm32: `std`, `web`, `web-sys`, `webgpu`, `wgsl`; Windows: `dx12`, `std`, `vulkan`, `wgsl`; macOS: `metal`, `std`, `wgsl` |
+| wgpu | 31.0.1 | Linux, wasm32, Windows, macOS | build script | Linux: `std`, `vulkan`, `wgsl`; wasm32: `std`, `web`, `webgpu`, `wgsl`; Windows: `dx12`, `std`, `vulkan`, `wgsl`; macOS: `metal`, `std`, `wgsl` |
 | wgpu-core | 31.0.1 | Linux, Windows, macOS | build script | Linux: `default`, `portable-atomic`, `renderdoc`, `std`, `vulkan`, `wgpu-core-deps-linux-android-bsd`, `wgsl`; Windows: `default`, `dx12`, `portable-atomic`, `renderdoc`, `std`, `vulkan`, `wgpu-core-deps-windows`, `wgsl`; macOS: `default`, `metal`, `portable-atomic`, `renderdoc`, `std`, `wgpu-core-deps-apple`, `wgsl` |
-| wgpu-core-deps-apple | 31.0.1 | macOS | compiled in | `default`, `metal` |
-| wgpu-core-deps-linux-android-bsd | 31.0.1 | Linux | compiled in | `default`, `renderdoc`, `vulkan` |
-| wgpu-core-deps-windows | 31.0.1 | Windows | compiled in | `default`, `dx12`, `renderdoc`, `vulkan` |
-| wgpu-hal | 31.0.1 | Linux, Windows, macOS | build script | Linux: `default`, `gpu-allocator`, `portable-atomic`, `renderdoc`, `vulkan`; Windows: `default`, `dx12`, `gpu-allocator`, `portable-atomic`, `renderdoc`, `vulkan`, `windows`; macOS: `default`, `metal`, `portable-atomic` |
-| wgpu-naga-bridge | 31.0.1 | Linux, Windows, macOS | compiled in | `default` |
+| wgpu-core-deps-apple | 31.0.1 | macOS | compiled in | `metal` |
+| wgpu-core-deps-linux-android-bsd | 31.0.1 | Linux | compiled in | `renderdoc`, `vulkan` |
+| wgpu-core-deps-windows | 31.0.1 | Windows | compiled in | `dx12`, `renderdoc`, `vulkan` |
+| wgpu-hal | 31.0.1 | Linux, Windows, macOS | build script | Linux: `portable-atomic`, `renderdoc`, `vulkan`; Windows: `dx12`, `portable-atomic`, `renderdoc`, `vulkan`; macOS: `metal`, `portable-atomic` |
+| wgpu-naga-bridge | 31.0.1 | Linux, Windows, macOS | compiled in | none |
 | wgpu-sync | 31.0.1 | Linux, wasm32, Windows, macOS | compiled in | `portable-atomic`, `std` |
 | wgpu-types | 31.0.1 | Linux, wasm32, Windows, macOS | compiled in | Linux/Windows/macOS: `std`; wasm32: `std`, `web` |
 | winapi-util | 0.1.11 | no target built with these features | compiled in | none |
@@ -206,13 +218,13 @@ on them (one list where they agree, else each platform's). "Compiled in" is code
 | windows-collections | 0.3.2 | Windows | compiled in | `std` |
 | windows-core | 0.62.2 | Windows | compiled in | `std` |
 | windows-future | 0.3.2 | Windows | compiled in | `std` |
-| windows-implement | 0.60.2 | Windows | procedural macro (not run here) | none |
-| windows-interface | 0.59.3 | Windows | procedural macro (not run here) | none |
-| windows-link | 0.2.1 | Windows | compiled in | `default` |
+| windows-implement | 0.60.2 | Windows | procedural macro | none |
+| windows-interface | 0.59.3 | Windows | procedural macro | none |
+| windows-link | 0.2.1 | Windows | compiled in | none |
 | windows-numerics | 0.3.1 | Windows | compiled in | `std` |
 | windows-result | 0.4.1 | Windows | compiled in | `std` |
 | windows-strings | 0.5.1 | Windows | compiled in | `std` |
 | windows-sys | 0.61.2 | no target built with these features | compiled in | none |
 | windows-threading | 0.2.1 | Windows | compiled in | none |
 | zerocopy | 0.8.66 | Linux, Windows, macOS | build script | `derive`, `simd`, `zerocopy-derive` |
-| zerocopy-derive | 0.8.66 | Linux, Windows, macOS | procedural macro | `default` |
+| zerocopy-derive | 0.8.66 | Linux, Windows, macOS | procedural macro | none |

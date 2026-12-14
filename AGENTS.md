@@ -21,9 +21,13 @@ M1 has begun with `rocketfactory-gpu`, on wgpu, the workspace's first outside de
 - And a software GPU adapter, which the GPU tests run every shader on: on Linux, Mesa's llvmpipe through Vulkan
   (lavapipe, in Debian's, Ubuntu's and Fedora's `mesa-vulkan-drivers`); on Windows, WARP, through Direct3D 12, which
   comes with the system. A machine with none fails those tests, each saying so and what to install; none is skipped.
-  macOS has no software adapter for Metal, so the gate cannot pass there until that is decided. In WebAssembly the
-  gpu crate's test binaries are built and run with no tests (`test-counts` says 0): a binary that links it links
-  wgpu's WebGPU backend, which imports from the browser, and node has no WebGPU.
+  macOS has no software adapter for Metal, so the gate cannot pass there: the owner accepted that (2026-12-14), and
+  `./check` says so in a sentence when it runs on macOS.
+- **wgpu's WebGPU backend is untested.** It is built for WebAssembly (decision 0005), but nothing runs it until card
+  rocketfactory-32 lands, which runs every shader through it in headless Chromium's software WebGPU as a step of
+  `./check`. Until then the gpu crate's WebAssembly test binaries are built and run with no tests (`test-counts`
+  keeps 0 for each): a binary that links the crate links the backend, which imports from the browser, and the runner
+  gives a test nothing to import (and node has no WebGPU). Those 0s are the gap, not a pass.
 - The WebAssembly tests have a canary, `crates/core/tests/wasm_canary.rs`: a test that always fails, left out of
   `cargo test` (`test = false`) and run by the gate exactly as it runs the others. It must come out failed; if it
   passes, the runner runs nothing (or a failure does not reach its exit status), and the gate fails.
@@ -63,6 +67,13 @@ layer, and holds nothing: no credential, no session, no key, and no rule of its 
   fetched only with the owner's word.
 - **The cost, measured.** What WebAssembly costs in speed is measured for each codec and written beside it. It is
   weighed, never a reason to run a codec unwalled.
+- **The graphics driver, in the process.** The GPU rung runs the system's graphics driver inside the engine's
+  process: the Vulkan loader and its driver on Linux, Direct3D 12 (and Vulkan) on Windows, Metal on macOS, the
+  browser's WebGPU in a worker, unlike the system's codecs, which run in a sandboxed helper. The owner's word,
+  2026-12-14: yes.
+- **Outside crates from the cargo cache.** Admitted crates are built from the cargo cache, held by the lock's
+  checksums, and not vendored into the repository, even those that ship in an engine (wgpu); the owner's word,
+  2026-12-14 (`docs/dependencies.md`).
 - **No network.** No engine opens a connection or fetches anything. Mythwright runs its work as walled pipeline
   steps, and moonglass shows what it computes; whatever needs a factory goes through them.
 - **The native helper, when it comes.** `rocketfactory host` proves who is calling and decides nothing else. It

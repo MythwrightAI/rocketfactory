@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# The table of outside packages in docs/dependencies.md, written from cargo's own output and nothing else (decision
+# 0004: the lists are taken from cargo, never from memory or by hand): every package of the lock that is not one of the
+# workspace's own crates, its version, the platforms that build it, how it runs, and the features it is built with
+# there. It reads, and changes nothing; nothing is fetched (every cargo run is --offline --locked).
+#
+#   tools/dependency-table            the table, as markdown, on stdout
+#   tools/dependency-table --counts   the counts the prose of docs/dependencies.md gives
+#
+# The platforms are cargo's resolution for Linux (x86_64-unknown-linux-gnu), WebAssembly (wasm32-unknown-unknown),
+# Windows (x86_64-pc-windows-msvc) and macOS (aarch64-apple-darwin), from `cargo tree --target`: what each would
+# build, resolved here whether or not it is built here. How it runs is from `cargo metadata`: a `custom-build` target
+# is a build script, a `proc-macro` target a procedural macro, and a package that one of those, or a build-dependency,
+# reaches through normal edges is "used at build time"; any other is compiled in. A `links` key is named.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+for tool in cargo jq; do
+  command -v "$tool" >/dev/null || { printf '%s: %s is not installed\n' "$0" "$tool" >&2; exit 2; }
+done
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+OFFLINE=(--offline --locked)
+PLATFORMS=(x86_64-unknown-linux-gnu:Linux wasm32-unknown-unknown:wasm32 x86_64-pc-windows-msvc:Windows aarch64-apple-darwin:macOS)
+
+cargo metadata "${OFFLINE[@]}" --format-version 1 > "$TMP/meta.json"
+# Each platform's packages, `platform<TAB>name@version<TAB>features`, one a line: every node of every member's tree on
+# every kind of edge, with the features cargo turns on for that version there (`{f}`; cargo marks a node it has shown
+# before with `(*)`, taken off). No package here has two sets of features on one platform.
+for platform in "${PLATFORMS[@]}"; do
+  cargo tree "${OFFLINE[@]}" --workspace -e normal,build,dev --target "${platform%%:*}" --prefix none --format '{p}|{f}' |
+    awk -F'|' -v label="${platform#*:}" 'NF == 2 { split($1, p, " "); sub(/ \(\*\)$/, "", $2); print label "\t" p[1] "@" substr(p[2], 2) "\t" $2 }'
+done | sort -u > "$TMP/built.tsv"
+
+jq -r --rawfile built "$TMP/built.tsv" --arg mode "${1:-table}" --argjson order '["Linux","wasm32","Windows","macOS"]' '
+  ($built | split("\n") | map(select(length > 0) | split("\t") | {platform: .[0], key: .[1], features: (.[2] | split(",") | map(select(length > 0)) | sort)})) as $rows
+  | [.packages[] | select(.source != null) | {
+      key: "\(.name)@\(.version)", name, version, links,
+      build: ([.targets[].kind[]] | index("custom-build") != null),
+      macro: ([.targets[].kind[]] | index("proc-macro") != null)}] as $outside
+  | [.packages[] | select(.source != null) | .source] as $sources
+  | ($outside | map({key: .key, value: .}) | from_entries) as $by
+  # The lock'"'"'s edges, by package key (name@version).
+  | ([.resolve.nodes[] | {from: (.id | sub(".*#"; "")), deps: [.deps[] | {to: (.pkg | sub(".*#"; "")), kinds: [.dep_kinds[].kind // "normal"]}]}]
+     | map({key: .from, value: .deps}) | from_entries) as $edges
+  # What runs at build time: procedural macros, build-dependencies, and what those reach through normal edges.
+  | ([$outside[] | select(.macro) | .key] + [$edges[][] | select(.kinds | index("build")) | .to]) as $seeds
+  | ({seen: [], todo: $seeds} | until(.todo == []; .todo[0] as $k | .todo |= .[1:]
+      | if (.seen | index([$k])) or ($by[$k] == null) then . else .seen += [$k]
+        | .todo += [($edges[$k] // [])[] | select(.kinds | index("normal")) | .to] end) | .seen) as $host
+  | [$outside | sort_by((.name | ascii_downcase), .version)[] | . as $p
+      | [$rows[] | select(.key == $p.key)] as $mine
+      | ($order | map(. as $o | select($mine | any(.platform == $o)))) as $where
+      | ([$mine[] | {platform, features}] | group_by(.features) | sort_by(.[0].platform as $f | $order | index($f))) as $groups
+      | {p: $p, where: $where,
+         how: ([if $p.build then "build script" else empty end, if $p.macro then "procedural macro" else empty end,
+                if ($host | index([$p.key])) and ($p.macro | not) then "used at build time" else empty end,
+                if $p.links then "`links = \"\($p.links)\"`" else empty end] | if . == [] then ["compiled in"] else . end | join("; ")),
+         features: (if ($groups | length) == 0 then "none"
+                    elif ($groups | length) == 1 then ($groups[0][0].features | map("`\(.)`") | join(", ") | if . == "" then "none" else . end)
+                    else [$groups[] | "\(map(.platform) | sort_by(. as $f | $order | index($f)) | join("/")): \(.[0].features | map("`\(.)`") | join(", ") | if . == "" then "none" else . end)"] | join("; ") end)}] as $table
+  | if $mode == "--counts" then
+      "outside packages: \($table | length)",
+      ($order[] as $o | "\($o): \([$table[] | select(.where | index($o))] | length)"),
+      "built for none of them: \([$table[] | select(.where == [])] | length)",
+      "build scripts: \([$table[] | select(.p.build)] | length)",
+      "procedural macros: \([$table[] | select(.p.macro)] | length)",
+      "links keys: \([$table[] | select(.p.links) | "\(.p.name) \(.p.version) (\(.p.links))"] | join(", "))",
+      "sources other than crates.io: \([$sources[] | select(. != "registry+https://github.com/rust-lang/crates.io-index")] | length)"
+    else
+      "| package | version | built for | how it runs | features |",
+      "|---|---|---|---|---|",
+      ($table[] | "| \(.p.name) | \(.p.version) | \(if .where == [] then "no target built with these features" else (.where | join(", ")) end) | \(.how) | \(.features) |")
+    end
+' "$TMP/meta.json"

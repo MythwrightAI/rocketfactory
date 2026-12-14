@@ -3,8 +3,9 @@
 # and --locked, and no fuzzing tool is fetched (that waits for the owner's word).
 #
 #   ./check            everything (the WebAssembly tests run under node)
-#   ./check --fast     the source gates alone, no cargo build (fmt, sizes, ledger, unsafe, fuzz, formats, sockets,
-#                      shaders, .cargo/ configuration, rust-toolchain.toml, the form of test-counts, local paths)
+#   ./check --fast     the source gates alone, no cargo build (the platform, fmt, sizes, ledger, unsafe, fuzz, formats,
+#                      sockets, shaders, .cargo/ configuration, rust-toolchain.toml, the form of test-counts, local
+#                      paths)
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -735,6 +736,14 @@ gate_local_paths() {
   [[ -z "$hits" ]] || { printf '%s\n' "$hits"; fail local-paths "an absolute path into a home folder or a scratch folder; find the repository from the script's own place and take what is outside it from an environment variable"; }
 }
 
+# The GPU tests hold every shader to its CPU oracle on a software adapter (AGENTS.md), and macOS has none for Metal, so
+# the gate cannot pass there. The owner accepted that (2026-12-14), and the gate says so first, in a sentence, rather
+# than leaving it to the tests' failures.
+gate_platform() {
+  [[ "$(uname -s)" != Darwin ]] ||
+    fail platform "./check cannot pass on macOS: its GPU tests run every shader on a software adapter, and Metal has none (Mesa's llvmpipe on Linux and WARP on Windows are the ones it uses); run the gate on Linux or Windows"
+}
+
 # The build-times line (AGENTS.md): one line, the same shape every run, for a pipeline step to read. Then what failed.
 finish() {
   printf 'build-times: %s total=%s\n' "${times[*]}" "$(awk -v a="$start" -v b="$(now)" 'BEGIN { printf "%.1fs", b - a }')"
@@ -755,6 +764,7 @@ if (( ${#failures[@]} )); then
   finish
 fi
 MEMBERS=$(members)
+step platform gate_platform
 step fmt gate_fmt
 step no-allow gate_no_allow
 step manifests gate_manifests

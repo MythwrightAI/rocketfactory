@@ -2,7 +2,7 @@
 
 ## Status
 
-proposed
+accepted
 
 ## Date
 
@@ -25,6 +25,12 @@ links, searches for or compiles a library. Under decision 0004 as written, it is
 WebAssembly backend.
 
 It is the only `links` key in the lock (cargo metadata, lane rocketfactory-31).
+
+The council (claude, codex and opus) rejected the change while this entry was proposed, and preferred taking
+`webgpu` out until the browser worker is wired up. **The owner's word, 2026-12-14**, on the council's asks: keep the
+WebGPU backend for WebAssembly, so this entry is accepted, wasm-bindgen-shared first; and test it in a browser ("We
+should be able to test on windows"): in `./check` through headless Chromium's software WebGPU, as moonglass's GPU
+checks run, and on the RTX 4070 Ti in Windows Chrome as a GPU trial (card rocketfactory-32).
 
 ## Decision
 
@@ -51,7 +57,10 @@ It is the only `links` key in the lock (cargo metadata, lane rocketfactory-31).
 
 ## Consequences
 
-- With the owner's word on this entry, card rocketfactory-31's change keeps wgpu's `webgpu` backend for WebAssembly.
-  Without it, the change takes `webgpu` out, and the WebAssembly build of `rocketfactory-gpu` has no backend.
+- Card rocketfactory-31's change keeps wgpu's `webgpu` backend for WebAssembly. Until card rocketfactory-32 lands,
+  nothing runs it: the gate's WebAssembly runner gives a test nothing to import, and a test binary that links the
+  backend imports from the browser, so the gpu crate's WebAssembly tests are built with none (`test-counts` keeps
+  0) and AGENTS.md says the backend is untested. rocketfactory-32 runs every shader through it in headless
+  Chromium in `./check`.
 - The check card rocketfactory-27 is to bring (every lock held to `docs/dependencies.md`) refuses a `links` key unless
   its package is admitted under this entry by name.
