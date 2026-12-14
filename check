@@ -4,7 +4,7 @@
 #
 #   ./check            everything (the WebAssembly tests run under node)
 #   ./check --fast     the source gates alone, no cargo build (fmt, sizes, ledger, unsafe, fuzz, formats, sockets,
-#                      .cargo/ configuration)
+#                      .cargo/ configuration, the form of test-counts)
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -22,6 +22,9 @@ HOST_CRATE=rocketfactory-host
 # The oldest node the WebAssembly tests are run under (AGENTS.md, The workspace and its gate): the oldest line of
 # node still maintained. The gate refuses an older one.
 NODE_MIN=22
+# Each test binary's count of tests, kept in the repository: the test and wasm-test gates fail when a binary runs any
+# other number, so one that stops running its tests (all of them, or some) is seen.
+COUNTS=test-counts
 # Layers, lower first (docs/spec.md, The architecture): a crate depends only on crates of a lower layer.
 declare -A LAYER=(
   [rocketfactory-core]=1 [rocketfactory-simd]=1
@@ -73,6 +76,8 @@ members() {
 }
 MEMBERS=$(members)
 ROOT=$(pwd)
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
 rel() { printf '%s' "${1#"$ROOT"/}"; }
 # Rust sources of the workspace's crates (never the trials, never target).
 rust_files() { find crates -name target -prune -o -name '*.rs' -type f -print 2>/dev/null | sort; }
@@ -248,12 +253,60 @@ gate_config() {
   [[ -z "$hits" ]] || { printf '%s\n' "$hits"; fail config 'an entry named .cargo in the repository; none is let in until a decision admits one'; }
 }
 
+# $COUNTS is well formed: after comments (#) and blank lines, `<native|wasm> <package> <target> <count>`, the package
+# a member of the workspace, the target `lib`, `doc` or `<kind>:<name>`, and no binary given two counts. The counts
+# themselves are held by the test and wasm-test gates.
+gate_counts() {
+  [[ -f "$COUNTS" ]] || { fail counts "$COUNTS is not there; it keeps each test binary's count of tests"; return; }
+  awk -v m="$(cut -f 1 <<< "$MEMBERS" | tr '\n' ' ')" -v f="$COUNTS" '
+    BEGIN { n = split(m, list, " "); for (i = 1; i <= n; i++) member[list[i]] = 1 }
+    /^[[:space:]]*(#|$)/ { next }
+    NF != 4 || $1 !~ /^(native|wasm)$/ || !($2 in member) || $3 !~ /^(lib|doc|[a-z-]+:[A-Za-z0-9_-]+)$/ || $4 !~ /^[0-9]+$/ {
+      print f ":" FNR ": " $0 " (want <native|wasm> <package> <target> <count>, the package a member)"; bad = 1; next }
+    seen[$1 " " $2 " " $3]++ { print f ":" FNR ": a second count for " $1 " " $2 " " $3; bad = 1 }
+    END { exit bad }' "$COUNTS" || fail counts "$COUNTS is not well formed"
+}
+
 # --all-targets leaves out a test whose manifest says `test = false`, so the wasm-test gate's canary is named too.
 gate_clippy() {
   "${CARGO[@]}" clippy "${OFFLINE[@]}" --workspace --all-targets -- -D warnings &&
     "${CARGO[@]}" clippy "${OFFLINE[@]}" -p rocketfactory-core --test wasm_canary -- -D warnings
 }
-gate_test() { "${CARGO[@]}" test "${OFFLINE[@]}" --workspace --quiet; }
+# The tests, native. Then each test binary's count of tests passed is held to $COUNTS (hold_counts): a library's doc
+# tests are counted as its package's target `doc`.
+gate_test() {
+  local out line status=0
+  out=$("${CARGO[@]}" test "${OFFLINE[@]}" --workspace --no-run --message-format json) || { fail test 'the tests did not build'; return; }
+  test_binaries <<< "$out" > "$TMP/binaries"
+  "${CARGO[@]}" metadata "${OFFLINE[@]}" --no-deps --format-version 1 |
+    jq -r '.packages[] | .name as $p | .targets[] | select(.doctest) | [.name, $p] | @tsv' > "$TMP/libraries"
+  "${CARGO[@]}" test "${OFFLINE[@]}" --workspace -- --quiet 2>&1 | tee "$TMP/test.log" || status=$?
+  (( status == 0 )) || { fail test "a test failed or did not run (cargo test exited $status)"; return; }
+  # Cargo names each binary as it runs it ("Running <source> (target/debug/deps/<binary>)", or "Doc-tests
+  # <library>"), and libtest sums up what it ran ("test result: ok. <n> passed; ..."). A binary that says no sum
+  # before the next is named, or before the end (a test target with `harness = false`, which libtest does not run),
+  # cannot be counted, and fails: every binary that runs is counted, or the gate says it could not be.
+  awk -F'\t' -v uncounted="$TMP/uncounted" '
+    function named(key, label) {
+      if (pending != "") print "cannot count " pending ": it ran and said no \"test result:\" (a test target with harness = false?); count its tests with libtest, or ask for a decision on how it is counted" > uncounted
+      current = key; pending = label
+      if (key == "") { print "cannot tell which test binary " label " is" > uncounted; pending = "" }
+    }
+    FILENAME == ARGV[1] { n = split($1, part, "/"); binary[part[n]] = $2 " " $3; next }
+    FILENAME == ARGV[2] { library[$1] = $2 " doc"; next }
+    /^[[:space:]]+Running .*\)$/ { match($0, /\([^()]*\)$/); n = split(substr($0, RSTART + 1, RLENGTH - 2), part, "/")
+      named(binary[part[n]], binary[part[n]] == "" ? part[n] : "native " binary[part[n]] " (" part[n] ")"); next }
+    /^[[:space:]]+Doc-tests / { split($0, word, " ")
+      named(library[word[2]], library[word[2]] == "" ? "library " word[2] : "native " library[word[2]]); next }
+    /^test result: / && current != "" { match($0, /[0-9]+ passed/); print current, substr($0, RSTART, RLENGTH - 7) + 0; current = ""; pending = "" }
+    END { named("-", "") }' "$TMP/binaries" "$TMP/libraries" "$TMP/test.log" > "$TMP/counted" ||
+    { fail counts 'the tests each native test binary ran could not be counted'; return; }
+  if [[ -s "$TMP/uncounted" ]]; then
+    while read -r line; do fail counts "$line"; done < "$TMP/uncounted"
+    return
+  fi
+  hold_counts native "$TMP/counted"
+}
 
 # Decision 0003: a build with no threads always ships, so a browser without cross-origin isolation runs every engine.
 # It is built here with no flags of the threaded build (no atomics, no rebuilt std); host and cli are native only.
@@ -271,23 +324,124 @@ gate_wasm() {
 # for it (no npm, no package). `wasm_run <binary>` instantiates the test binary with an empty import object, so it
 # reaches nothing, and calls its `main`. It exits 0 when every test passed, 1 when one failed (`main` returned other
 # than 0, or trapped: the target aborts on panic, and an abort is a trap), and 2 when the binary could not be run.
+# A test binary there prints nothing (wasm32-unknown-unknown has no output), so before it runs, a counter is put in
+# it: an exported global, and one added to it on entry to test::__rust_begin_short_backtrace, which libtest calls
+# once for each test it runs. The number of tests run is printed on stdout, whether they passed or one failed.
 wasm_run() {
   node --input-type=module -e '
     import { readFileSync } from "node:fs";
+    const file = process.argv[1];
+    const cannot = (why) => { console.error(`  cannot run ${file}: ${why}`); process.exit(2); };
+    let bytes;
+    try { bytes = readFileSync(file); } catch (e) { cannot(e); }
+    const COUNTER = "rocketfactory_tests_run";
+    // libtest calls test::__rust_begin_short_backtrace once for every test it runs, never for one it skips; an
+    // instantiation for each kind of test, named in the name section (v0 or legacy mangling, or demangled).
+    const HOOK = /(_ZN|C(s[0-9A-Za-z]*_)?)4test28_?__rust_begin_short_backtrace|^test::__rust_begin_short_backtrace/;
+    const uleb = (b, p) => { let n = 0, s = 0, x; do { x = b[p++]; n += (x & 0x7f) * 2 ** s; s += 7; } while (x & 0x80); return [n, p]; };
+    const enc = (n) => { const o = []; do { let x = n % 128; n = Math.floor(n / 128); if (n) x |= 0x80; o.push(x); } while (n); return o; };
+    if (bytes.length < 8 || bytes.readUInt32LE(0) !== 0x6d736100 || bytes.readUInt32LE(4) !== 1) cannot("it is not a WebAssembly module");
+    const sections = [];
+    for (let p = 8, id, size; p < bytes.length; p += size) {
+      id = bytes[p]; [size, p] = uleb(bytes, p + 1);
+      sections.push({ id, body: bytes.subarray(p, p + size) });
+    }
+    if (sections.some((s) => s.id === 2)) cannot("it imports, and it is run with nothing");
+    // The functions to count: those the name section names as the hook (with no imports, a function index is its
+    // index in the code section).
+    const hooks = new Set();
+    for (const { id, body } of sections) {
+      if (id !== 0) continue;
+      let [n, p] = uleb(body, 0);
+      if (body.toString("utf8", p, p + n) !== "name") continue;
+      for (p += n; p < body.length; ) {
+        const sub = body[p]; let size; [size, p] = uleb(body, p + 1); const end = p + size;
+        if (sub === 1) {
+          let count, idx, len; [count, p] = uleb(body, p);
+          for (let i = 0; i < count; i++) {
+            [idx, p] = uleb(body, p); [len, p] = uleb(body, p);
+            if (HOOK.test(body.toString("utf8", p, p + len))) hooks.add(idx);
+            p += len;
+          }
+        }
+        p = end;
+      }
+    }
+    if (!hooks.size) cannot("no function in it is named test::__rust_begin_short_backtrace (its name section is gone, or libtest changed), so the tests it runs cannot be counted");
+    // A section put where the module order wants it, or the one there changed.
+    const ORDER = [1, 2, 3, 4, 5, 13, 6, 7, 8, 9, 12, 10, 11];
+    const change = (id, make) => {
+      const at = sections.findIndex((s) => s.id === id);
+      if (at >= 0) { sections[at].body = Buffer.from(make(sections[at].body)); return; }
+      const after = sections.findIndex((s) => s.id !== 0 && ORDER.indexOf(s.id) > ORDER.indexOf(id));
+      sections.splice(after < 0 ? sections.length : after, 0, { id, body: Buffer.from(make(Buffer.from([0]))) });
+    };
+    // A counter: a mutable i32 global, appended, so no index moves; exported, so it is read after the run.
+    let counter;
+    change(6, (body) => { const [n, p] = uleb(body, 0); counter = n; return [...enc(n + 1), ...body.subarray(p), 0x7f, 0x01, 0x41, 0x00, 0x0b]; });
+    change(7, (body) => { const [n, p] = uleb(body, 0); return [...enc(n + 1), ...body.subarray(p), ...enc(COUNTER.length), ...Buffer.from(COUNTER), 0x03, ...enc(counter)]; });
+    // Each hook, on entry, adds one to it: global.get, i32.const 1, i32.add, global.set.
+    const bump = [0x23, ...enc(counter), 0x41, 0x01, 0x6a, 0x24, ...enc(counter)];
+    change(10, (body) => {
+      let [n, p] = uleb(body, 0); const out = [...enc(n)];
+      for (let f = 0; f < n; f++) {
+        let size; [size, p] = uleb(body, p); const start = p, end = p + size;
+        if (!hooks.has(f)) { out.push(...enc(size), ...body.subarray(start, end)); p = end; continue; }
+        let locals, k; [locals, p] = uleb(body, p);
+        for (let i = 0; i < locals; i++) { [k, p] = uleb(body, p); const t = body[p++]; if (t === 0x63 || t === 0x64) [k, p] = uleb(body, p); }
+        out.push(...enc(size + bump.length), ...body.subarray(start, p), ...bump, ...body.subarray(p, end));
+        p = end;
+      }
+      return out;
+    });
+    const module = [Buffer.from(bytes.subarray(0, 8))];
+    for (const { id, body } of sections) module.push(Buffer.from([id, ...enc(body.length)]), body);
     let instance;
     try {
-      ({ instance } = await WebAssembly.instantiate(readFileSync(process.argv[1]), {}));
-    } catch (e) { console.error(`  cannot run ${process.argv[1]}: ${e}`); process.exit(2); }
+      ({ instance } = await WebAssembly.instantiate(Buffer.concat(module), {}));
+    } catch (e) { cannot(e); }
+    let status;
     try {
-      process.exit(instance.exports.main(0, 0) === 0 ? 0 : 1);
+      status = instance.exports.main(0, 0) === 0 ? 0 : 1;
     } catch (e) {
-      if (e instanceof WebAssembly.RuntimeError) process.exit(1);
-      console.error(`  cannot run ${process.argv[1]}: ${e}`); process.exit(2);
-    }' "$1"
+      if (!(e instanceof WebAssembly.RuntimeError)) cannot(e);
+      status = 1;
+    }
+    console.log(instance.exports[COUNTER].value);
+    process.exit(status);
+    ' "$1"
 }
 
-# The WebAssembly test binaries cargo built: their paths, one a line, from its JSON messages on stdin.
-wasm_test_binaries() { jq -r 'select(.reason == "compiler-artifact" and .executable != null) | .executable'; }
+# The test binaries cargo built, from its JSON messages on stdin: path, package and target, one a line, tab-separated.
+# The target is `lib` for a library's tests, or `<kind>:<name>` (`bin:rocketfactory`, `test:time_map`).
+test_binaries() {
+  jq -r 'select(.reason == "compiler-artifact" and .executable != null) |
+    [.executable, (.manifest_path | sub("/Cargo.toml$"; "")),
+     (if (.target.kind | any(. == "lib" or . == "rlib" or . == "cdylib" or . == "dylib" or . == "staticlib" or . == "proc-macro"))
+      then "lib" else "\(.target.kind[0]):\(.target.name)" end)] | @tsv' |
+    awk -F'\t' 'NR == FNR { package[$2] = $1; next } { print $1 "\t" package[$2] "\t" $3 }' <(printf '%s\n' "$MEMBERS") -
+}
+
+# hold_counts <native|wasm> <file>: each line of the file is `package target count`, the tests one binary ran. Every
+# one must be the count kept for it in $COUNTS, and every count kept there for <native|wasm> must have been run. The
+# file is never written by the gate: a count is changed by hand, in the change that changes the tests.
+hold_counts() {
+  local where=$1 package target n kept
+  while read -r package target n; do
+    kept=$(awk -v w="$where" -v p="$package" -v t="$target" '$1 == w && $2 == p && $3 == t { print $4 }' "$COUNTS")
+    if [[ -z "$kept" ]]; then
+      fail counts "$where $package $target ran $n test(s) and has no count in $COUNTS; add the line '$where $package $target $n'"
+    elif (( n < kept )); then
+      fail counts "$where $package $target ran $n test(s), fewer than the $kept kept in $COUNTS; a test stopped running (cfg'd out, ignored or lost), or, if it was removed on purpose, lower the count there"
+    elif (( n > kept )); then
+      fail counts "$where $package $target ran $n test(s), more than the $kept kept in $COUNTS; raise the count there to $n"
+    fi
+  done < "$2"
+  while read -r package target kept; do
+    awk -v p="$package" -v t="$target" '$1 == p && $2 == t { found = 1 } END { exit !found }' "$2" ||
+      fail counts "$where $package $target has a count of $kept in $COUNTS, and no such test binary ran; remove the line if the binary is gone"
+  done < <(awk -v w="$where" '$1 == w { print $2, $3, $4 }' "$COUNTS")
+}
 
 # The same tests, built for wasm32-unknown-unknown and run under node: a test binary there exports `main` and imports
 # nothing, returns 0 when every test passed, and traps on the first that fails (the target aborts on panic). It runs
@@ -295,7 +449,7 @@ wasm_test_binaries() { jq -r 'select(.reason == "compiler-artifact" and .executa
 # (crates/core/tests/wasm_canary.rs), must come out failed: a runner that passes it would pass anything, running
 # nothing, and no test it passed could be believed.
 gate_wasm_test() {
-  local packages=() name dir role out bins bin status major
+  local packages=() name dir role out bins bin package target status major n ran_all=1
   command -v node >/dev/null || { fail wasm-test "node is not installed, so the WebAssembly tests cannot run; install node $NODE_MIN or later"; return; }
   major=$(node -p 'process.versions.node.split(".")[0]') || major=0
   [[ "$major" =~ ^[0-9]+$ ]] && (( major >= NODE_MIN )) ||
@@ -303,11 +457,15 @@ gate_wasm_test() {
   out=$(env -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS -u RUSTC_BOOTSTRAP \
     "${CARGO[@]}" test "${OFFLINE[@]}" --target wasm32-unknown-unknown -p rocketfactory-core --test wasm_canary --no-run --message-format json) ||
     { fail wasm-test 'the canary did not build'; return; }
-  bin=$(wasm_test_binaries <<< "$out")
+  bin=$(test_binaries <<< "$out" | cut -f 1)
   [[ -n "$bin" && "$bin" != *$'\n'* ]] || { fail wasm-test 'the canary was not built as one WebAssembly test binary'; return; }
-  status=0; wasm_run "$bin" || status=$?
+  status=0; n=$(wasm_run "$bin") || status=$?
   case $status in
-    1) printf '  ok the canary failed, as it must\n' ;;
+    1)
+      # The canary is one test, so the counter must have counted one: a counter that does not count would hold
+      # nothing, and a binary that ran no test would pass as one that ran them all.
+      [[ "$n" == 1 ]] || { fail wasm-test "the canary is one test, and the counter counted '$n': no count of WebAssembly tests can be believed"; return; }
+      printf '  ok the canary failed, as it must, and was counted as one test run\n' ;;
     0) fail wasm-test 'the canary, a test that always fails, passed under node: the runner runs nothing, so no WebAssembly test it passes can be believed'; return ;;
     *) fail wasm-test "the canary could not be run under node (exit $status), so the runner is not shown to catch a failing test"; return ;;
   esac
@@ -318,16 +476,20 @@ gate_wasm_test() {
   out=$(env -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS -u RUSTC_BOOTSTRAP \
     "${CARGO[@]}" test "${OFFLINE[@]}" --target wasm32-unknown-unknown "${packages[@]}" --no-run --message-format json) ||
     { fail wasm-test 'the WebAssembly tests did not build'; return; }
-  bins=$(wasm_test_binaries <<< "$out")
+  bins=$(test_binaries <<< "$out")
   [[ -n "$bins" ]] || { fail wasm-test 'no WebAssembly test binary was built'; return; }
-  while read -r bin; do
-    status=0; wasm_run "$bin" || status=$?
+  : > "$TMP/counted-wasm"
+  while IFS=$'\t' read -r bin package target; do
+    status=0; n=$(wasm_run "$bin") || status=$?
     case $status in
-      0) printf '  ok %s\n' "$(basename "$bin")" ;;
-      1) fail wasm-test "$(basename "$bin") failed under node" ;;
-      *) fail wasm-test "$(basename "$bin") could not be run under node (exit $status)" ;;
+      0) printf '  ok %s (%s %s, %s tests)\n' "$(basename "$bin")" "$package" "$target" "$n"
+         printf '%s %s %s\n' "$package" "$target" "$n" >> "$TMP/counted-wasm" ;;
+      1) fail wasm-test "$(basename "$bin") failed under node"; ran_all=0 ;;
+      *) fail wasm-test "$(basename "$bin") could not be run under node (exit $status)"; ran_all=0 ;;
     esac
   done <<< "$bins"
+  # Counts are held only when every binary ran to the end: one that failed has no count to hold.
+  (( ran_all )) && hold_counts wasm "$TMP/counted-wasm"
 }
 
 start=$(now)
@@ -342,6 +504,7 @@ step formats gate_formats
 step sockets gate_sockets
 step ledger gate_ledger
 step config gate_config
+step counts gate_counts
 if (( ! FAST )); then
   step clippy gate_clippy
   step test gate_test

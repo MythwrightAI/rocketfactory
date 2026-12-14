@@ -1,0 +1,22 @@
+# Each test binary's count of tests, held by ./check (AGENTS.md, The workspace and its gate): the test gate holds the
+# tests each native binary passed, doc tests as the target `doc`, and the wasm-test gate the tests each WebAssembly
+# binary ran under node. A binary that runs any other number fails the gate, so one that stops running its tests (all
+# of them, or a few: cfg'd out, ignored, lost) is seen. The gate never writes this file: a count is changed by hand,
+# in the change that adds or removes the tests, where its review sees it.
+#
+# <native|wasm> <package> <target: lib, doc or kind:name> <count>
+
+native rocketfactory-core   lib              95
+native rocketfactory-core   test:time_map     8
+native rocketfactory-core   doc               0
+native rocketfactory-colour lib              39
+native rocketfactory-colour test:colour      29
+native rocketfactory-colour doc               0
+native rocketfactory-cli    lib               4
+native rocketfactory-cli    bin:rocketfactory 0
+native rocketfactory-cli    doc               0
+
+wasm   rocketfactory-core   lib              95
+wasm   rocketfactory-core   test:time_map     8
+wasm   rocketfactory-colour lib              39
+wasm   rocketfactory-colour test:colour      29

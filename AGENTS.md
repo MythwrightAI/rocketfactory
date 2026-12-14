@@ -20,6 +20,14 @@ the workspace and its gate stand, and the first engine, `rocketfactory-colour`, 
 - The WebAssembly tests have a canary, `crates/core/tests/wasm_canary.rs`: a test that always fails, left out of
   `cargo test` (`test = false`) and run by the gate exactly as it runs the others. It must come out failed; if it
   passes, the runner runs nothing (or a failure does not reach its exit status), and the gate fails.
+- Each test binary's count of tests is kept in `test-counts`, native (doc tests as the target `doc`) and WebAssembly
+  apart, and a binary that runs any other number fails the gate: one that stops running its tests (cfg'd out,
+  ignored, lost) is seen, even when everything left passes. A native binary that runs and says no sum of its tests
+  (a test target with `harness = false`) cannot be counted, and fails. A WebAssembly test prints nothing, so the runner counts
+  for it: it puts an exported counter in the binary, added to on entry to libtest's
+  `test::__rust_begin_short_backtrace`, once for each test run, and the canary must be counted as one. The gate
+  never writes the file: change a count by hand, in the change that adds or removes the tests, and the gate's
+  message gives the line to write.
 - Its last line but one is the build-times line, `build-times: fmt=0.1s ... total=0.8s`: each step's time and the
   whole, the same shape every run, for a pipeline step to read. Hand it back with the check's output.
 
@@ -71,6 +79,7 @@ layer, and holds nothing: no credential, no session, no key, and no rule of its 
   - A socket outside `rocketfactory-host` (none yet), in source or through a networking crate among the dependencies.
   - The build with no threads for WebAssembly (decision 0003) must build, and its tests must pass there too: each test
     binary for wasm32-unknown-unknown is run under node (22 or later, above), and the canary must fail there first.
+    Every test binary, native and WebAssembly, must run the number of tests `test-counts` keeps for it.
     No entry named `.cargo` (a folder, a file or a link, in any case: on macOS and Windows a `.CARGO` or `.Cargo` is
     the same folder cargo opens) is let in anywhere outside `target/`, `trials/` and `.git/` until a decision admits
     one: its configuration could change how every build is made (compiler flags that cap lints or turn on atomics, a

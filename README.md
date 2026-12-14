@@ -38,4 +38,5 @@ Ideas are taken from the owner's earlier project Argo (read only, as contracts, 
 its `wasm32-unknown-unknown` target; `jq`; and Node.js 22 or later (checked with 24.15.0), which runs the WebAssembly
 tests. Nothing is fetched: every cargo run is `--offline --locked`, and node needs no npm and no package; it only
 runs the test binaries cargo built, each given nothing to import. A canary test, made to fail, shows the WebAssembly
-runner reports a failure; the gate fails if it does not.
+runner reports a failure; the gate fails if it does not. Each test binary's count of tests is kept in `test-counts`,
+and a binary that runs any other number fails the gate, so one that silently stops running its tests is seen.
