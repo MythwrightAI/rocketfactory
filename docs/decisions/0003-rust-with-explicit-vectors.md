@@ -2,13 +2,15 @@
 
 ## Status
 
-proposed (supersedes [0002](0002-the-language-is-chosen-by-trials.md) once accepted)
+accepted
 
 ## Date
 
 2026-12-13
 
 ## Context
+
+Accepted 2026-12-13 on the owner's word: "yeah thats fine lets go with rust, I want to keep this experiment in mind though as we move forward". So the trial stays the reference: its harness and figures are kept, and the reversal point below is re-measured as the engines grow.
 
 0002 asked for data before choosing between Rust, Mojo and C++. The same five kernels were written in each language
 by agents under one brief, checked value by value against one reference, and measured on this machine and its

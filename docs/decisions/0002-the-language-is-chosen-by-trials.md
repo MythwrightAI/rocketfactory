@@ -2,7 +2,7 @@
 
 ## Status
 
-proposed
+superseded by [0003](0003-rust-with-explicit-vectors.md)
 
 ## Date
 
