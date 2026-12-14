@@ -108,7 +108,7 @@ layer, and holds nothing: no credential, no session, no key, and no rule of its 
   - Also: rustfmt, clippy with `-D warnings`, the tests, 1,000 lines a file and 25,000 a crate, the layers, and the
     decisions ledger (entries numbered with no gap, each with its sections, and its status and date as the index has
     them).
-  The dependency checks look at every target, so a dependency built only for WebAssembly or one system is seen,
-  and they fail when `cargo tree` itself fails. The source gates match patterns, not meaning: they catch the plain
-  forms and are no proof. Each limit a format declares (`Limits`) is checked by its parser, which the review of each
-  parser holds.
+  The dependency checks look at every target and every kind of edge, so a dependency built only for WebAssembly or
+  one system is seen, and so is a dev-dependency (decision 0004); and they fail when `cargo tree` itself fails. The
+  source gates match patterns, not meaning: they catch the plain forms and are no proof. Each limit a format declares
+  (`Limits`) is checked by its parser, which the review of each parser holds.

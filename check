@@ -64,8 +64,9 @@ step() {
 # The names of the crates `$1` builds with, from cargo itself. It fails, and so fails its gate, when cargo tree does.
 dependencies() {
   local out
-  # Every target, so that a dependency built only for WebAssembly or one system is seen too.
-  out=$("${CARGO[@]}" tree "${OFFLINE[@]}" -p "$1" -e normal,build --target all --prefix none) || return 1
+  # Every target, so that a dependency built only for WebAssembly or one system is seen too; and every kind of edge,
+  # dev included, since a dev-dependency is built and run on the machine too (decision 0004).
+  out=$("${CARGO[@]}" tree "${OFFLINE[@]}" -p "$1" -e normal,build,dev --target all --prefix none) || return 1
   awk '{ print $1 }' <<< "$out" | sort -u
 }
 

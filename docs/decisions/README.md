@@ -8,3 +8,4 @@ longer holds is superseded by a later entry, never rewritten or deleted.
 | [0001](0001-a-compute-layer-of-its-own.md) | The compute layer is a repository of its own, beside moonglass and Mythwright | accepted | 2026-12-13 |
 | [0002](0002-the-language-is-chosen-by-trials.md) | The language is chosen by measured trials of Rust, Mojo and C++ | superseded by [0003](0003-rust-with-explicit-vectors.md) | 2026-12-13 |
 | [0003](0003-rust-with-explicit-vectors.md) | rocketfactory is written in Rust, with explicit vectors for its hot loops (supersedes 0002) | accepted | 2026-12-13 |
+| [0004](0004-outside-crates-by-the-owners-word.md) | An outside crate comes in only by the owner's word, dev-only and build-time included | accepted | 2026-12-14 |
