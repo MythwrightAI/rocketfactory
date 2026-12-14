@@ -4,6 +4,112 @@ What the trials in [trials](trials.md) measured, on this machine (AMD Ryzen 9 79
 Linux 6.6 under WSL2, glibc 2.43, g++ 15.2) and on the Windows host it runs in. The kernels' exact definitions are in
 [the brief](../trials/BRIEF.md).
 
+## On the RTX, 2026-12-14
+
+The first runs on a real GPU (card rocketfactory-22): the Windows host's **NVIDIA GeForce RTX 4070 Ti** (12 GB,
+driver 610.88), through **Vulkan** (wgpu 30, the only backend the trials build). Both programs were built in WSL for
+`x86_64-pc-windows-gnu` with cargo-zigbuild, offline, copied into `$RF_WINDOWS_SCRATCH` and started from WSL
+through its interop: headless, compute only, no window or surface. The scratch folder was removed afterwards. Every
+output is kept in `trials/results/gpu-2026-12-14/`.
+
+### The composite at 8192
+
+`trials/gpu-rust` exactly as its `WINDOWS.md` says: `rf-gpu.exe composite --size 8192 --reps 5`, then
+`compare.exe` against `target/golden/composite-8192.raw` at tolerance 8.
+
+- **Correct**: `{"ok":true,"values":268435456,"max_diff":1,"mean_diff":0.001538,"over":0}`. The trials'
+  checker in WSL gives the same on the same file.
+- **Median 9.8 ms** (13.3, 9.81, 9.79, 9.80, 9.78): the dispatch of all four chunks to completion. 3,805 MiB of
+  layers and masks were held in 4 chunks of at most 1,024 MiB; 3 GB of the card's memory was in use beforehand.
+- **Upload 4,629 ms**, once, after which the layers stay on the card; readback 205 to 356 ms. The whole run, with
+  the layers made on the processor, took 8.9 s.
+- Beside the Windows processor runs above: 13 times C++'s best (128 ms on 32 threads) and 17 times Rust's (166 ms
+  on 32 threads, after the executor's fix). It is only the dispatch; uploading costs 470 times the composite.
+
+### The display table on the GPU
+
+`trials/display-gpu` builds `DisplayLut::display_p3` as rocketfactory-16 makes it (45³ over the canvas's reach),
+uploads its texels as a 3D texture and runs the crate's own `DisplayLut::WGSL` in a compute shader. It covers
+630,400 colours: `trials/display-range`'s 200,000 of the working cube, 200,000 of the canvas's gamut, and its two
+images (`sweep` and `exposure`). Each colour read back is compared with `DisplayLut::sample` and with three models of
+how hardware filters. It was built from a checkout of rocketfactory-16 with the folder copied into its `trials/`.
+
+**The crate's WGSL does not compile as it stands.** It names its sampler parameter `filter`, a word WGSL reserves:
+naga refuses it with "name `filter` is a reserved keyword", and main's 33³ shader has the same parameter. The
+crate's test looks for substrings and compiles nothing, so it could not see this. Every run below used the crate's
+shader with that one word renamed (`trilinear`), and nothing else changed.
+
+Run on the RTX, on the host's other adapter (the processor's AMD Radeon graphics, Vulkan, driver 25.10.30.02), and
+in WSL on Mesa's llvmpipe (Vulkan on the processor) for the software reading. Encoding differences are in the canvas's
+0-to-1 values, with 16-bit words in brackets. "8-bit canvas" counts colours a canvas of 8 bits a channel would
+show differently. The trial's tolerance between two tables is 1e-5.
+
+| adapter | texels | largest difference | largest ΔE2000 | beyond 1e-5 | 8-bit canvas | closest model, beyond 1e-5 of it |
+|---|---|---|---|---|---|---|
+| RTX 4070 Ti | rgba16float | 2.18e-3 (143) | 0.174 | 97.5% | 7.1% | none closer than 96.5% |
+| RTX 4070 Ti | rgba32float | 2.17e-3 (142) | 0.061 | 96.4% | 2.8% | 8-bit weights to nearest: 33.8%, at most 1.72e-3 |
+| Radeon graphics | rgba16float | 8.45e-4 (55) | 0.084 | 97.3% | 4.3% | half texels, 8-bit weights: 970 colours (0.15%) |
+| Radeon graphics | rgba32float | 8.43e-4 (55) | 0.029 | 96.1% | 2.0% | the crate's 8-bit oracle: 970 colours (0.15%) |
+| llvmpipe | rgba16float | 4.66e-4 (31) | 0.078 | 94.0% | 3.6% | half texels, exact weights: none, at most 1.65e-6 |
+| llvmpipe | rgba32float | 1.64e-6 (1) | 0.0001 | none | 20 colours | the oracle itself |
+
+The largest difference from the oracle by set, in the canvas's encoding (16-bit words in brackets). The working
+cube's colours are inside it; the canvas's gamut is colours beyond it, with a channel below 0 or above 1, and both
+images reach beyond it too:
+
+| adapter | texels | working cube | canvas's gamut | sweep | exposure |
+|---|---|---|---|---|---|
+| RTX 4070 Ti | rgba16float | 6.06e-4 (40) | 2.19e-3 (143) | 1.99e-3 (131) | 5.22e-4 (34) |
+| RTX 4070 Ti | rgba32float | 2.22e-4 (14) | 2.17e-3 (142) | 2.00e-3 (131) | 4.83e-4 (32) |
+| Radeon graphics | rgba16float | 4.10e-4 (27) | 8.45e-4 (55) | 7.77e-4 (51) | 2.75e-4 (18) |
+| Radeon graphics | rgba32float | 7.73e-5 (5) | 8.43e-4 (55) | 7.66e-4 (51) | 1.46e-4 (9) |
+| llvmpipe | rgba16float | 3.56e-4 (23) | 4.66e-4 (31) | 3.67e-4 (24) | 2.32e-4 (15) |
+| llvmpipe | rgba32float | 4.8e-7 (1) | 1.64e-6 (1) | 1.56e-6 (1) | 4.2e-7 (1) |
+
+Against the transform the table samples, in ΔE2000, under the crate's tests' bounds (0.25 in the working cube, 0.5
+beyond it), every colour on every adapter passes:
+
+| adapter | texels | cube worst (mean) | canvas's gamut worst (mean) |
+|---|---|---|---|
+| the CPU oracle | | 0.093 (0.0065) | 0.353 (0.0285) |
+| RTX 4070 Ti | rgba16float | 0.177 (0.0205) | 0.354 (0.0349) |
+| RTX 4070 Ti | rgba32float | 0.105 (0.0095) | 0.359 (0.0303) |
+| Radeon graphics | rgba16float | 0.109 (0.0130) | 0.357 (0.0313) |
+| Radeon graphics | rgba32float | 0.103 (0.0079) | 0.358 (0.0294) |
+| llvmpipe | rgba16float | 0.096 (0.0124) | 0.353 (0.0307) |
+| llvmpipe | rgba32float | 0.093 (0.0065) | 0.353 (0.0285) |
+
+What it says:
+
+- **The shader is the oracle.** llvmpipe filters with exact weights, and there the GPU's values are the oracle's to
+  1.7e-6, none beyond 1e-5. So the shaper, the hold to the box, the texel mapping and the clip match the CPU's.
+- **No hardware meets 1e-5** against the exact oracle: 94 to 98% of colours differ beyond it. The Radeon's filter is
+  the crate's 8-bit oracle (`sample_with_weight_bits(_, 8)`) on all but 0.15% of colours, so its differences are its
+  8-bit filter weights. The RTX's matches none of the trial's models.
+- **The RTX, by set.** In the working cube, with `rgba32float` texels, the RTX is at most 2.2e-4 (14 words) from the
+  oracle. The 2.17e-3 of the first table (142 words, 0.55 of an 8-bit step) comes from out of the cube: the canvas's
+  gamut, colours only the P3 canvas shows, and its worst has a negative channel. The sweep's worst (2.0e-3) and the
+  exposure image's (4.8e-4, at working `[0.718, -0.025, -0.012]`) have negative channels as well. The worst colour is
+  one P3-only green, working `[-0.197, 0.937, -0.069]`, for both texel formats: its first canvas channel comes out
+  0.03261, and the oracle gives 0.03044. In the sweep the worst colour is `[-0.194, 0.929, 0.835]`.
+- **Half textures add to it.** With `rgba16float` texels, the RTX's six values at the two worst colours
+  (`0.03262329, 0.95410156, 0.01580811` and `0.05828857, 0.95068359, 0.91845703`) are each exactly a half-precision
+  value, and so are the six at the cube's and the exposure image's worst colours. With `rgba32float` texels the RTX's
+  values at its worst colours are not, apart from a channel clamped to 0, and neither are the Radeon's and llvmpipe's
+  on half texels. A value chosen at random would be one about once in 8,192. So on a half texture the RTX's filtered
+  result looks rounded to half precision, not only its nodes. That is where the cube's worst rises from 2.2e-4 to
+  6.1e-4, and in ΔE2000 from 0.105 to 0.177 (still within 0.25, with 29% to spare). Out of the cube it barely changes
+  the largest (2.17e-3 to 2.19e-3).
+- **What causes the 2.17e-3 is unproven.** Filter weights explain it poorly. The trial has five weight models: exact
+  and 8-bit, on the `f32` nodes and on the nodes as the texture holds them, and 8-bit rounded down. Under every one,
+  the worst colour in the canvas's gamut and in the sweep stays the same colour. The closest model (8-bit weights to
+  nearest) still leaves 1.72e-3 there. Two hypotheses remain, neither tested. One is the sampler's coordinates: how
+  precisely the hardware turns `uvw` into a texel and the fraction between texels. The other is the shader's
+  arithmetic before sampling: `pow`, `sign` and the clamp to the reach, run at reduced precision. Either would be
+  magnified where neighbouring nodes are steepest, at a canvas channel near zero, and that is where the worst colours
+  are. Card rocketfactory-24 is to tell them apart: it reads the eight nodes at the recorded worst colours with
+  `textureLoad` and blends them in the shader in `f32`.
+
 ## Colour M1's 16-bit image path (2026-12-14, later)
 
 The first of the three things the re-run below named: a 16-bit image path in `rocketfactory-colour`, the curves as

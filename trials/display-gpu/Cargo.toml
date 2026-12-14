@@ -1,0 +1,27 @@
+[package]
+name = "display-gpu"
+description = "rocketfactory-22: DisplayLut's own WGSL sampled on a GPU and held value for value to its CPU oracle."
+edition = "2024"
+version = "0.1.0"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[workspace]
+
+[dependencies]
+# DisplayLut as rocketfactory-16 makes it: the 45³ table over the canvas's reach, `encoded_domain` and its WGSL.
+rocketfactory-colour = { path = "../../crates/colour" }
+rocketfactory-core = { path = "../../crates/core" }
+# As trials/gpu-rust has them: Vulkan alone, every crate already in the cargo cache, nothing fetched.
+wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "vulkan"] }
+pollster = "0.4"
+bytemuck = "1"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+panic = "abort"
+debug = false

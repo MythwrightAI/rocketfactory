@@ -1,7 +1,8 @@
 # Running rf-gpu on Windows
 
-Not yet run on Windows: running it on the owner's RTX 4070 Ti waits for the owner's word. These are the commands
-for when it is given. Everything comes from this WSL machine (distro `Ubuntu-26.04`), so nothing is downloaded.
+Run on the owner's RTX 4070 Ti on 2026-12-14 (card rocketfactory-22), with these commands started from WSL through
+its interop: correct at 8192, median 9.8 ms ([the results](../../docs/trials-results.md), *On the RTX, 2026-12-14*).
+Everything comes from this WSL machine (distro `Ubuntu-26.04`), so nothing is downloaded.
 
 ## Build it (in WSL)
 

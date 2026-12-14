@@ -1,0 +1,9 @@
+rf-gpu: 3805 MiB of layers and masks in 4 chunk(s) of at most 1024 MiB on NVIDIA GeForce RTX 4070 Ti (Vulkan, DiscreteGpu)
+{"lang":"rust","kernel":"gpu-composite","size":8192,"threads":0,"rep":0,"ms":13.297,"upload_ms":4628.584,"readback_ms":356.422,"adapter":"NVIDIA GeForce RTX 4070 Ti (Vulkan, DiscreteGpu)"}
+{"lang":"rust","kernel":"gpu-composite","size":8192,"threads":0,"rep":1,"ms":9.807,"upload_ms":4628.584,"readback_ms":207.398,"adapter":"NVIDIA GeForce RTX 4070 Ti (Vulkan, DiscreteGpu)"}
+{"lang":"rust","kernel":"gpu-composite","size":8192,"threads":0,"rep":2,"ms":9.793,"upload_ms":4628.584,"readback_ms":208.957,"adapter":"NVIDIA GeForce RTX 4070 Ti (Vulkan, DiscreteGpu)"}
+{"lang":"rust","kernel":"gpu-composite","size":8192,"threads":0,"rep":3,"ms":9.799,"upload_ms":4628.584,"readback_ms":205.515,"adapter":"NVIDIA GeForce RTX 4070 Ti (Vulkan, DiscreteGpu)"}
+{"lang":"rust","kernel":"gpu-composite","size":8192,"threads":0,"rep":4,"ms":9.777,"upload_ms":4628.584,"readback_ms":204.947,"adapter":"NVIDIA GeForce RTX 4070 Ti (Vulkan, DiscreteGpu)"}
+rf-gpu exit 0
+{"ok":true,"values":268435456,"max_diff":1,"mean_diff":0.001538,"over":0,"first_over":0,"tolerance":8}
+compare exit 0
