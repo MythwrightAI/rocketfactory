@@ -2,8 +2,19 @@
 
 How to work on this repository. [README.md](README.md) says what rocketfactory is, [docs/spec.md](docs/spec.md) what
 it is to become, and [docs/decisions/](docs/decisions/README.md) what has been decided and why. Read the entries that
-touch an area before you propose new structure there. Nothing is built yet: the trials in `trials/` chose the
-language (decision 0003).
+touch an area before you propose new structure there. The trials in `trials/` chose the language (decision 0003);
+the workspace and its gate stand, and no engine is built yet.
+
+## The workspace and its gate
+
+- A Cargo workspace on stable Rust, edition 2024 (`rust-toolchain.toml`), its crates in `crates/`. Every dependency
+  is declared once in the root `Cargo.toml`; a member names it as `{ workspace = true }`. Each crate says what it is
+  in `[package.metadata.rocketfactory] role` (`boundary`, `engine`, `parser`, `simd`, `host`, `wasm` or `cli`) and
+  stands in a layer (docs/spec.md, The architecture); a crate depends only on lower layers.
+- `./check` is the gate: run it before handing work back. `./check --fast` runs the source gates alone. Every cargo
+  run is `--offline --locked`: nothing is downloaded.
+- Its last line but one is the build-times line, `build-times: fmt=0.1s ... total=0.8s`: each step's time and the
+  whole, the same shape every run, for a pipeline step to read. Hand it back with the check's output.
 
 ## Security
 
@@ -36,6 +47,30 @@ layer, and holds nothing: no credential, no session, no key, and no rule of its 
   listens on a Unix socket only the person may open (mode 0600), or on Windows a named pipe whose access list names
   only its owner. It asks a secret made as it starts on every request, handed only to its starter, never in an
   address. It holds no authority: it computes what its starter asks.
-- **What guards it.** Nothing yet, since nothing is built. The workspace's gate comes with its first crate, and holds
-  this section: a fuzz run for each parser, a check that each format is read only by its magic bytes from the
-  allowlist, and a check that no crate but `host` opens a socket.
+- **What guards it.** `./check`, which fails on each of these:
+  - `unsafe_code` is forbidden by the workspace's lints, which every crate must inherit, and `unsafe` is refused in
+    source, everywhere but the explicit-vector crate `rocketfactory-simd` (none yet), whose every unsafe block must
+    carry a `SAFETY` comment (clippy's `undocumented_unsafe_blocks`, denied). No lint is silenced in source: any
+    `#[allow]` or `#[expect]` fails.
+  - Any crate whose role is `parser`. No fuzz run is wired into the gate yet (the fuzzing tool waits for the owner's
+    word), so no parser can be shown fuzzed, and none is let in: a parser not yet fuzzed never reads a file from
+    outside by construction. Its fuzz targets in `fuzz/fuzz_targets/` and a kept corpus for each in
+    `fuzz/corpus/<target>/` are checked too, ready for when the run comes.
+  - The allowlist is `rocketfactory-core`'s `format` module, where `identify` is given a file's first bytes and
+    nothing else; its tests hold that every format has a signature and that no two signatures overlap. A format there
+    is only recognised, never read: nothing yet joins a format to a parser, and no parser is let in. The gate refuses
+    a format told by its extension or media type anywhere, a table of signatures outside that module, and a
+    dependency on a crate that guesses formats.
+  - A socket outside `rocketfactory-host` (none yet), in source or through a networking crate among the dependencies.
+  - The build with no threads for WebAssembly (decision 0003) must build. No entry named `.cargo` (a folder, a file
+    or a link, in any case: on macOS and Windows a `.CARGO` or `.Cargo` is the same folder cargo opens) is let in
+    anywhere outside `target/`, `trials/` and `.git/` until a decision admits one: its configuration could change how
+    every build is made (compiler flags that cap lints or turn on atomics, a rustc wrapper that undoes
+    `forbid(unsafe_code)`, a runner that lets the tests pass running nothing).
+  - Also: rustfmt, clippy with `-D warnings`, the tests, 1,000 lines a file and 25,000 a crate, the layers, and the
+    decisions ledger (entries numbered with no gap, each with its sections, and its status and date as the index has
+    them).
+  The dependency checks look at every target, so a dependency built only for WebAssembly or one system is seen,
+  and they fail when `cargo tree` itself fails. The source gates match patterns, not meaning: they catch the plain
+  forms and are no proof. Each limit a format declares (`Limits`) is checked by its parser, which the review of each
+  parser holds.

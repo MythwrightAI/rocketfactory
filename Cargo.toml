@@ -1,0 +1,26 @@
+# rocketfactory's workspace (decision 0003: stable Rust, edition 2024). Every dependency is declared here once, and a
+# member names it as `{ workspace = true }`; ./check fails on any other form.
+[workspace]
+members = ["crates/*"]
+# The trials keep their own workspaces and lockfiles, and a crate's fuzz targets build apart with the fuzzing tool.
+exclude = ["trials", "crates/*/fuzz"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+rocketfactory-core = { path = "crates/core" }
+
+# `unsafe_code` is forbidden in every crate that inherits these lints, and every crate but the explicit-vector crate
+# (`crates/simd`, none yet) must inherit them. A lint is never silenced in source: ./check refuses `#[allow]`.
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "deny"

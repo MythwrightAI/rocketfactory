@@ -1,0 +1,6 @@
+# Stable (decision 0003). The WebAssembly target is for the build with no threads, which ./check keeps working; the
+# threaded build is kept apart from this toolchain.
+[toolchain]
+channel = "stable"
+components = ["rustfmt", "clippy"]
+targets = ["wasm32-unknown-unknown"]

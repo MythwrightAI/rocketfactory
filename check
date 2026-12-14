@@ -1,0 +1,289 @@
+#!/usr/bin/env bash
+# rocketfactory's gate. Every step must pass before work lands. Nothing is downloaded: every cargo run is --offline
+# and --locked, and no fuzzing tool is fetched (that waits for the owner's word).
+#
+#   ./check            everything
+#   ./check --fast     the source gates alone, no cargo build (fmt, sizes, ledger, unsafe, fuzz, formats, sockets,
+#                      .cargo/ configuration)
+set -euo pipefail
+cd "$(dirname "$0")"
+
+export CARGO_NET_OFFLINE=true
+CARGO=(cargo)
+OFFLINE=(--offline --locked)
+FAST=0
+[[ "${1:-}" == "--fast" ]] && FAST=1
+
+FILE_LINES=1000
+CRATE_LINES=25000
+# The one crate allowed `unsafe` (decision 0003) and the one allowed a socket (AGENTS.md, Security).
+SIMD_CRATE=rocketfactory-simd
+HOST_CRATE=rocketfactory-host
+# Layers, lower first (docs/spec.md, The architecture): a crate depends only on crates of a lower layer.
+declare -A LAYER=(
+  [rocketfactory-core]=1 [rocketfactory-simd]=1
+  [rocketfactory-colour]=2
+  [rocketfactory-raster]=3 [rocketfactory-vector]=3 [rocketfactory-text]=3 [rocketfactory-audio]=3
+  [rocketfactory-paint]=4 [rocketfactory-timeline]=4
+  [rocketfactory-media]=5 [rocketfactory-formats]=5
+  [rocketfactory-gpu]=6
+  [rocketfactory-wasm]=7 [rocketfactory-host]=7 [rocketfactory-cli]=7
+)
+ROLES="boundary engine parser simd host wasm cli"
+# Crates that would open a connection, and crates that guess a format from a name or media type.
+NET_CRATES='socket2|mio|tokio|hyper|h2|h3|reqwest|ureq|curl|isahc|surf|async-std|quinn|tungstenite|websocket|native-tls|rustls|openssl|attohttpc|minreq'
+GUESS_CRATES='mime|mime_guess|infer|tree_magic|tree_magic_mini|file-format|new_mime_guess'
+
+for tool in cargo jq; do
+  command -v "$tool" >/dev/null || { printf 'check cannot run: %s is not installed\n' "$tool"; exit 2; }
+done
+
+failures=()
+times=()
+fail() { failures+=("$1: $2"); printf '  FAIL %s: %s\n' "$1" "$2"; }
+
+now() { date +%s.%N; }
+# step <name> <command...>: run it, time it, and record a failure without stopping the rest.
+step() {
+  local name=$1; shift
+  local start; start=$(now)
+  local before=${#failures[@]} status=0
+  printf -- '-- %s\n' "$name"
+  "$@" || status=$?
+  # A gate says what failed with `fail`; a command that stopped with nothing said is a failure too.
+  (( status == 0 || ${#failures[@]} > before )) || fail "$name" "exited $status"
+  times+=("$name=$(awk -v a="$start" -v b="$(now)" 'BEGIN { printf "%.1fs", b - a }')")
+}
+
+# The names of the crates `$1` builds with, from cargo itself. It fails, and so fails its gate, when cargo tree does.
+dependencies() {
+  local out
+  # Every target, so that a dependency built only for WebAssembly or one system is seen too.
+  out=$("${CARGO[@]}" tree "${OFFLINE[@]}" -p "$1" -e normal,build --target all --prefix none) || return 1
+  awk '{ print $1 }' <<< "$out" | sort -u
+}
+
+# The workspace's members, from cargo itself: name, directory and role, one a line.
+members() {
+  "${CARGO[@]}" metadata "${OFFLINE[@]}" --no-deps --format-version 1 |
+    jq -r '.packages[] | [.name, (.manifest_path | sub("/Cargo.toml$"; "")), (.metadata.rocketfactory.role // "")] | @tsv'
+}
+MEMBERS=$(members)
+ROOT=$(pwd)
+rel() { printf '%s' "${1#"$ROOT"/}"; }
+# Rust sources of the workspace's crates (never the trials, never target).
+rust_files() { find crates -name target -prune -o -name '*.rs' -type f -print 2>/dev/null | sort; }
+
+gate_fmt() { "${CARGO[@]}" fmt --all --check; }
+
+gate_no_allow() {
+  local hits
+  # An attribute that silences a lint, in any form: #[allow], #![allow], #[expect], or either inside cfg_attr.
+  hits=$(rust_files | xargs -r grep -nE '#!?\[[[:space:]]*(allow|expect)[[:space:]]*\(|#!?\[[[:space:]]*cfg_attr\(.*\b(allow|expect)[[:space:]]*\(' || true)
+  [[ -z "$hits" ]] || { printf '%s\n' "$hits"; fail no-allow "a lint is silenced in source; fix the code or change the workspace's lints"; }
+}
+
+gate_manifests() {
+  local name dir role manifest
+  grep -qE '^unsafe_code[[:space:]]*=[[:space:]]*"forbid"' Cargo.toml || fail manifests 'the workspace lints do not forbid unsafe_code'
+  grep -qE '^edition[[:space:]]*=[[:space:]]*"2024"' Cargo.toml || fail manifests 'the workspace edition is not 2024'
+  while IFS=$'\t' read -r name dir role; do
+    manifest="$(rel "$dir")/Cargo.toml"
+    [[ " $ROLES " == *" $role "* ]] || fail manifests "$manifest: [package.metadata.rocketfactory] role is '$role', not one of: $ROLES"
+    [[ -n "${LAYER[$name]:-}" ]] || fail layers "$name is in no layer; add it to LAYER in ./check, with a decision"
+    grep -qE '^edition\.workspace[[:space:]]*=[[:space:]]*true' "$manifest" || fail manifests "$manifest: edition is not the workspace's"
+    if [[ "$name" == "$SIMD_CRATE" ]]; then
+      [[ "$role" == simd ]] || fail manifests "$manifest: $SIMD_CRATE must have role simd"
+      grep -qE '^undocumented_unsafe_blocks[[:space:]]*=[[:space:]]*"(deny|forbid)"' "$manifest" ||
+        fail manifests "$manifest: every unsafe block needs a SAFETY comment (clippy::undocumented_unsafe_blocks = deny)"
+    else
+      [[ "$role" != simd ]] || fail manifests "$manifest: only $SIMD_CRATE may have role simd"
+      # Its lints are the workspace's, so unsafe_code is forbidden there and cannot be loosened.
+      awk '/^\[lints\]/ { s = 1; next } /^\[/ { s = 0 } s && /^workspace[[:space:]]*=[[:space:]]*true/ { ok = 1 } END { exit !ok }' "$manifest" ||
+        fail manifests "$manifest: [lints] must be 'workspace = true' (unsafe_code stays forbidden)"
+      if grep -qE '^\[lints\.' "$manifest"; then fail manifests "$manifest: lints of its own; only $SIMD_CRATE may have them"; fi
+    fi
+    [[ "$name" == "$HOST_CRATE" || "$role" != host ]] || fail manifests "$manifest: only $HOST_CRATE may have role host"
+    # Every dependency is declared once in the root: here it is only `name = { workspace = true, ... }` or
+    # `name.workspace = true`, and a [dependencies.name] table is refused.
+    awk -v m="$manifest" '
+      /^\[/ { dep = ($0 ~ /^\[(target\..*\.)?(dev-|build-)?dependencies\]$/); table = ($0 ~ /^\[(target\..*\.)?(dev-|build-)?dependencies\./) }
+      table { print m ": " $0 " (declare it in the root and write name = { workspace = true })"; bad = 1; table = 0 }
+      dep && /^[A-Za-z0-9_.-]+[[:space:]]*=/ && $0 !~ /workspace[[:space:]]*=[[:space:]]*true/ { print m ": " $0; bad = 1 }
+      END { exit bad }' "$manifest" || fail manifests "$manifest: a dependency not declared as { workspace = true }"
+  done <<< "$MEMBERS"
+}
+
+gate_layers() {
+  local graph from to
+  graph=$("${CARGO[@]}" metadata "${OFFLINE[@]}" --no-deps --format-version 1 |
+    jq -r '.packages[] | .name as $n | .dependencies[] | select(.path != null and .kind != "dev") | [$n, .name] | @tsv')
+  [[ -n "$graph" ]] || return 0
+  while IFS=$'\t' read -r from to; do
+    [[ -n "${LAYER[$from]:-}" && -n "${LAYER[$to]:-}" ]] || continue
+    (( LAYER[$to] < LAYER[$from] )) || fail layers "$from (layer ${LAYER[$from]}) depends on $to (layer ${LAYER[$to]}); a crate depends only on lower layers"
+  done <<< "$graph"
+}
+
+gate_sizes() {
+  local name dir role n total
+  while read -r n file; do
+    [[ "$file" == total ]] && continue
+    (( n <= FILE_LINES )) || fail sizes "$file has $n lines; the ceiling is $FILE_LINES"
+  done < <(rust_files | xargs -r wc -l)
+  while IFS=$'\t' read -r name dir role; do
+    total=$(find "$(rel "$dir")" -name target -prune -o -name '*.rs' -type f -print0 | xargs -0 -r cat | wc -l)
+    (( total <= CRATE_LINES )) || fail sizes "$name has $total lines; the ceiling is $CRATE_LINES"
+  done <<< "$MEMBERS"
+}
+
+# Every unsafe outside the explicit-vector crate is refused in source too, so it fails here before the compiler.
+gate_unsafe() {
+  local simd_dir hits
+  simd_dir=$(awk -F'\t' -v n="$SIMD_CRATE" '$1 == n { print $2 }' <<< "$MEMBERS")
+  hits=$(rust_files | { if [[ -n "$simd_dir" ]]; then grep -v "^$(rel "$simd_dir")/"; else cat; fi; } |
+    xargs -r grep -nE '(^|[^A-Za-z0-9_"])unsafe([[:space:]]*\{|[[:space:]]+(fn|impl|trait|extern)\b)|unsafe_code' || true)
+  [[ -z "$hits" ]] || { printf '%s\n' "$hits"; fail unsafe "unsafe outside $SIMD_CRATE"; }
+}
+
+# AGENTS.md: a parser not yet fuzzed never reads a file from outside. No fuzz run is wired into this gate yet (the
+# fuzzing tool waits for the owner's word), so no parser can be shown fuzzed, and every crate whose role is `parser`
+# is refused. Its fuzz targets and kept corpus are checked as well, so that each is ready when the run comes.
+gate_fuzz() {
+  local name dir role d target found
+  while IFS=$'\t' read -r name dir role; do
+    [[ "$role" == parser ]] || continue
+    fail fuzz "$name is a parser, and no parser is let in until the owner approves the fuzzing tool and ./check runs its fuzz targets"
+    d="$(rel "$dir")/fuzz"
+    found=0
+    for target in "$d"/fuzz_targets/*.rs; do
+      [[ -f "$target" ]] || continue
+      found=1
+      target=$(basename "$target" .rs)
+      [[ -n "$(find "$d/corpus/$target" -type f 2>/dev/null | head -n 1)" ]] ||
+        fail fuzz "$name: fuzz target $target has no kept corpus in $d/corpus/$target/"
+    done
+    (( found )) || fail fuzz "$name is a parser with no fuzz target in $d/fuzz_targets/"
+  done <<< "$MEMBERS"
+}
+
+# AGENTS.md: a format is known by its magic bytes from the allowlist in rocketfactory-core, never by its extension or
+# media type, and none is guessed at by probing. The allowlist's own tests hold that its signatures are unambiguous.
+gate_formats() {
+  local hits name dir role deps
+  [[ -f crates/core/src/format.rs ]] && grep -q '^pub fn identify(head: &\[u8\])' crates/core/src/format.rs ||
+    fail formats 'crates/core/src/format.rs no longer has identify(head: &[u8]), the one way a file becomes a Format'
+  hits=$(rust_files | xargs -r grep -nE '\.extension\(\)|\.ends_with\("\.[A-Za-z0-9]+"\)|"(image|video|audio|font|model|application|text)/[A-Za-z0-9.+-]+"|\bcontent_type\b|\bmime\b' || true)
+  [[ -z "$hits" ]] || { printf '%s\n' "$hits"; fail formats 'a format told by its name or media type; tell it by rocketfactory_core::identify'; }
+  hits=$(rust_files | grep -v '^crates/core/src/format.rs$' | xargs -r grep -nE '\b(SIGNATURES|MAGIC)\b' || true)
+  [[ -z "$hits" ]] || { printf '%s\n' "$hits"; fail formats 'a table of signatures outside the allowlist in crates/core/src/format.rs'; }
+  while IFS=$'\t' read -r name dir role; do
+    deps=$(dependencies "$name") || { fail formats "cargo tree failed for $name, so its dependencies are unchecked"; continue; }
+    hits=$(grep -xE "$GUESS_CRATES" <<< "$deps" || true)
+    [[ -z "$hits" ]] || fail formats "$name depends on a crate that guesses formats: $(tr '\n' ' ' <<< "$hits")"
+  done <<< "$MEMBERS"
+}
+
+# AGENTS.md: no engine opens a connection; only rocketfactory-host listens, and only on a local socket or pipe.
+gate_sockets() {
+  local host_dir hits name dir role deps
+  host_dir=$(awk -F'\t' -v n="$HOST_CRATE" '$1 == n { print $2 }' <<< "$MEMBERS")
+  hits=$(rust_files | { if [[ -n "$host_dir" ]]; then grep -v "^$(rel "$host_dir")/"; else cat; fi; } |
+    xargs -r grep -nE '\bstd::net\b|std::\{[^}]*\bnet\b|\bstd::os::unix::net\b|\b(TcpStream|TcpListener|UdpSocket|UnixStream|UnixListener|UnixDatagram|NamedPipe|WebSocket|XmlHttpRequest)\b|\b(tokio|async_std|socket2|mio)::net\b|\bnamed_pipe\b|\bweb_sys::Request\b|\bfetch_with_' || true)
+  [[ -z "$hits" ]] || { printf '%s\n' "$hits"; fail sockets "a socket outside $HOST_CRATE"; }
+  while IFS=$'\t' read -r name dir role; do
+    [[ "$name" == "$HOST_CRATE" ]] && continue
+    deps=$(dependencies "$name") || { fail sockets "cargo tree failed for $name, so its dependencies are unchecked"; continue; }
+    hits=$(grep -xE "$NET_CRATES" <<< "$deps" || true)
+    [[ -z "$hits" ]] || fail sockets "$name depends on a networking crate: $(tr '\n' ' ' <<< "$hits")"
+  done <<< "$MEMBERS"
+}
+
+# docs/decisions: entries numbered from 0001 with no gap, each with its sections and a status the index repeats; an
+# entry superseded names one that exists; the index lists every entry and nothing else.
+gate_ledger() {
+  local dir=docs/decisions index=docs/decisions/README.md expect=1 f base num status date row section
+  for f in "$dir"/[0-9][0-9][0-9][0-9]-*.md; do
+    base=$(basename "$f"); num=${base%%-*}
+    (( 10#$num == expect )) || fail ledger "$base: expected entry $(printf '%04d' "$expect"); numbers run from 0001 with no gap"
+    expect=$((10#$num + 1))
+    head -n 1 "$f" | grep -qE "^# $num: " || fail ledger "$base: its title is not '# $num: ...'"
+    for section in Status Date Context Decision 'Alternatives that lost' Consequences; do
+      grep -qx "## $section" "$f" || fail ledger "$base: no '## $section' section"
+    done
+    status=$(awk '/^## Status$/ { s = 1; next } s && NF { print; exit }' "$f")
+    date=$(awk '/^## Date$/ { s = 1; next } s && NF { print; exit }' "$f")
+    [[ "$status" =~ ^(proposed|accepted|rejected|superseded\ by\ \[([0-9]{4})\]\(([0-9]{4}-[a-z0-9-]+\.md)\))$ ]] ||
+      fail ledger "$base: status '$status' is not proposed, accepted, rejected or superseded by [NNNN](file)"
+    if [[ "$status" == superseded* ]]; then
+      [[ -f "$dir/${BASH_REMATCH[3]}" && "${BASH_REMATCH[3]}" == "${BASH_REMATCH[2]}"-* ]] ||
+        fail ledger "$base: superseded by an entry that is not there"
+    fi
+    [[ "$date" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || fail ledger "$base: date '$date' is not YYYY-MM-DD"
+    row=$(grep -F "| [$num]($base) |" "$index" || true)
+    if [[ -z "$row" ]]; then
+      fail ledger "$base is not in $index"
+    else
+      [[ "$row" == *"| $status | $date |" ]] || fail ledger "$index: the row for $num does not end '| $status | $date |'"
+    fi
+  done
+  while read -r base; do
+    [[ -f "$dir/$base" ]] || fail ledger "$index lists $base, which is not there"
+  done < <(grep -oE '^\| \[[0-9]{4}\]\([^)]+\)' "$index" | sed -E 's/.*\(([^)]+)\)/\1/')
+}
+
+# Cargo's own configuration in the repository could change how every build is made, past any list of keys: flags to
+# the compiler (they could cap lints or turn on atomics), a wrapper around rustc (`build.rustc-workspace-wrapper`
+# can undo forbid(unsafe_code)), or a runner (`target.<triple>.runner = "true"` lets the tests pass running
+# nothing). So no entry named .cargo is let in outside target/, trials/ and .git/ until a decision admits one: not a
+# folder, not a file, not a link (find does not follow links, so a link is named, not looked through), and in any
+# case, since on macOS and Windows a .CARGO or .Cargo is the same folder cargo opens. The threaded WebAssembly build,
+# when it comes, is asked for apart.
+gate_config() {
+  local hits
+  hits=$(find . \( -path ./target -o -path ./trials -o -path ./.git \) -prune -o -iname .cargo -print)
+  [[ -z "$hits" ]] || { printf '%s\n' "$hits"; fail config 'an entry named .cargo in the repository; none is let in until a decision admits one'; }
+}
+
+gate_clippy() { "${CARGO[@]}" clippy "${OFFLINE[@]}" --workspace --all-targets -- -D warnings; }
+gate_test() { "${CARGO[@]}" test "${OFFLINE[@]}" --workspace --quiet; }
+
+# Decision 0003: a build with no threads always ships, so a browser without cross-origin isolation runs every engine.
+# It is built here with no flags of the threaded build (no atomics, no rebuilt std); host and cli are native only.
+gate_wasm() {
+  local packages=() name dir role
+  while IFS=$'\t' read -r name dir role; do
+    [[ "$role" == host || "$role" == cli ]] || packages+=(-p "$name")
+  done <<< "$MEMBERS"
+  (( ${#packages[@]} )) || return 0
+  env -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS -u RUSTC_BOOTSTRAP \
+    "${CARGO[@]}" build "${OFFLINE[@]}" --target wasm32-unknown-unknown "${packages[@]}"
+}
+
+start=$(now)
+step fmt gate_fmt
+step no-allow gate_no_allow
+step manifests gate_manifests
+step layers gate_layers
+step sizes gate_sizes
+step unsafe gate_unsafe
+step fuzz gate_fuzz
+step formats gate_formats
+step sockets gate_sockets
+step ledger gate_ledger
+step config gate_config
+if (( ! FAST )); then
+  step clippy gate_clippy
+  step test gate_test
+  step wasm gate_wasm
+fi
+total=$(awk -v a="$start" -v b="$(now)" 'BEGIN { printf "%.1fs", b - a }')
+
+# The build-times line (AGENTS.md): one line, the same shape every run, for a pipeline step to read.
+printf 'build-times: %s total=%s\n' "${times[*]}" "$total"
+if (( ${#failures[@]} )); then
+  printf '\ncheck failed, %d problem(s):\n' "${#failures[@]}"
+  printf '  %s\n' "${failures[@]}"
+  exit 1
+fi
+printf 'check passed\n'
