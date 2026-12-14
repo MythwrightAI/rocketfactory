@@ -1,0 +1,476 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>naga: a test-only dependency to compile shaders, explained</title>
+<!--
+  An explainer for card rocketfactory-23 (lane/rocketfactory-23b, 634587c), its council thread, and decision 0004 as
+  proposed on lane/rocketfactory-26. Self-contained: no network, no storage. The package list and how each runs are
+  the branch's Cargo.lock and decision 0004's table. It follows the client's keys protocol
+  (mythwright-app docs/working/visuals.md): Space, ., n/p, arrows, 1-3, r.
+-->
+<style>
+:root{color-scheme:light;--bg:#fafaf8;--panel:#ffffff;--ink:#191919;--mute:#666666;--line:#d9d9d4;--soft:#f0f0ec;
+--s1:#257de0;--s2:#f47230;--s3:#00b894;--s4:#f2a600;--none:#bdbdb8;--bad:#c4314b;--good:#007a3d;--focus:#257de0;--code:#f4f4f0;--part:#8a5a00}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#151515;--panel:#1d1d1d;--ink:#efefef;--mute:#9c9c9c;
+--line:#3a3a3a;--soft:#262626;--s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#d28e05;--none:#5a5a5a;--bad:#f0627a;--good:#3cc47c;--focus:#338ced;--code:#232323;--part:#e0b040}}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:14.5px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:980px;margin:0 auto;padding:12px 16px 16px}
+.kicker{font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+h1{font-size:19px;margin:2px 0 10px;font-weight:650}
+h2{font-size:16px;margin:0 0 6px;font-weight:650}
+h3{font-size:13px;margin:0 0 4px;font-weight:650;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}
+p{margin:0 0 8px}
+nav{display:flex;flex-wrap:wrap;border:1px solid var(--line);background:var(--panel);margin-bottom:12px}
+nav button{flex:1 1 auto;border:0;border-right:1px solid var(--line);background:none;color:var(--mute);font:inherit;font-size:13px;padding:7px 8px;cursor:pointer;white-space:nowrap}
+nav button:last-child{border-right:0}
+nav button[aria-current=true]{background:var(--ink);color:var(--bg)}
+button{font:inherit}
+.btn{border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:5px 11px;cursor:pointer;border-radius:2px;font-size:13.5px}
+.btn[aria-pressed=true]{border-color:var(--ink);box-shadow:inset 0 -3px 0 var(--ink)}
+.btn:focus-visible,nav button:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+.panel{background:var(--panel);border:1px solid var(--line);padding:12px 14px;border-radius:2px}
+.decide{border-left:4px solid var(--ink)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.mute{color:var(--mute)} .small{font-size:12.5px} .num{font-variant-numeric:tabular-nums}
+.step{display:none} .step.on{display:block}
+.opt{border:1px solid var(--line);padding:8px 10px;background:var(--panel);border-radius:2px}
+.opt b{display:block} .opt.rec{border:2px solid var(--ink)}
+.tag{display:inline-block;font-size:11px;text-transform:uppercase;letter-spacing:.05em;border:1px solid var(--ink);padding:0 4px;margin-left:4px;vertical-align:1px}
+.key{display:inline-block;width:10px;height:10px;margin-right:5px}
+pre.src{background:var(--code);border:1px solid var(--line);padding:8px 10px;margin:0;font:12.5px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-x:auto;white-space:pre}
+pre.src .cur{background:var(--s4);color:#191919}
+pre.src .badw{background:var(--bad);color:#fff}
+pre.src .goodw{outline:2px solid var(--good)}
+.pipe{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:10px 0}
+.stage{border:1px solid var(--line);padding:6px 8px;font-size:12.5px;background:var(--panel);min-height:64px}
+.stage b{display:block;font-size:13px}
+.stage.live{border-color:var(--ink);box-shadow:inset 0 -3px 0 var(--ink)}
+.stage.fail{border-color:var(--bad);box-shadow:inset 0 -3px 0 var(--bad)}
+.stage.pass{border-color:var(--good);box-shadow:inset 0 -3px 0 var(--good)}
+.msg{font:12.5px/1.5 ui-monospace,Menlo,Consolas,monospace;border-left:3px solid var(--line);padding:4px 8px;min-height:2.4em;white-space:pre-wrap}
+.msg.fail{border-color:var(--bad)} .msg.pass{border-color:var(--good)}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{text-align:left;padding:5px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;color:var(--mute)}
+.cell{cursor:pointer;text-align:center;font-weight:600}
+.cell .r{display:block;font-size:12px;font-weight:400;color:var(--mute)}
+.yes{color:var(--good)} .no{color:var(--bad)} .part{color:var(--part)}
+#tree svg{width:100%;height:auto;display:block}
+#tree text{font-size:10.5px;fill:var(--ink)}
+.controls{display:flex;gap:8px;align-items:center;margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+.controls .grow{flex:1}
+ul{margin:4px 0 8px;padding-left:18px} li{margin:2px 0}
+code{font:12.5px ui-monospace,Menlo,Consolas,monospace}
+blockquote{margin:0 0 8px;padding:2px 10px;border-left:3px solid var(--line);color:var(--mute)}
+@media (max-width:720px){.grid2,.grid4,.pipe{grid-template-columns:1fr}nav button{flex:1 1 30%}}
+</style>
+</head>
+<body>
+<main>
+<div class="kicker">rocketfactory · decision 2 of 3 · card rocketfactory-23 and decision 0004</div>
+<h1>naga: an outside library, used only in tests, to check our shaders compile</h1>
+<nav id="nav" aria-label="Steps"></nav>
+
+<!-- 1 -->
+<section class="step" data-title="What you decide">
+  <div class="panel decide">
+    <h3>What you're deciding</h3>
+    <p><b>Do you let one outside library, naga, into rocketfactory's tests, so that every check compiles our graphics-card programs (shaders)?</b>
+    It never ships in the product. But it brings 33 packages of other people's code onto the machine that builds, and 15 of them run code there while it builds.
+    It would be the first outside code in the repository.</p>
+    <blockquote class="small">"We're aiming to own most of the stack but want to be selective." (yours)</blockquote>
+  </div>
+  <div class="grid4" style="margin-top:10px">
+    <div class="opt rec"><b>naga in tests <span class="tag">council</span></b><span class="small">The compiler Firefox and wgpu use, checking every shader on every gate run. 33 outside packages, none shipped.</span></div>
+    <div class="opt"><b>Our own small checker</b><span class="small">Write a parser ourselves. Catches misspelt and reserved words cheaply; matching everything a GPU checks is a large project.</span></div>
+    <div class="opt"><b>Only in GPU trials</b><span class="small">No outside code in the repository. A shader is checked only when someone runs a trial on a real graphics card.</span></div>
+    <div class="opt"><b>A tool outside the workspace</b><span class="small">A shader checker installed on the machine and run by the gate. Not in the lock file, but still someone else's program.</span></div>
+  </div>
+  <div class="grid2" style="margin-top:10px">
+    <div class="panel">
+      <h3>The recommendation, and who made it</h3>
+      <p><b>The council</b> (its claude, codex and opus seats) approved the code and agreed naga is the right tool, but <b>held the merge</b> until two things happen:
+      you admit naga and its 33 packages by name, and decision 0004 (rocketfactory's rule for outside code) is accepted. Those are two separate words from you.</p>
+      <p><b>The analyst</b> has been asked to weigh all four options against your aim. <b>Its recommendation is pending</b>; this page does not guess it.</p>
+    </div>
+    <div class="panel">
+      <h3>What would change it</h3>
+      <ul class="small">
+        <li>If you want no outside code at all, even in tests: our own checker (partial) or GPU trials only (late).</li>
+        <li>If outside code ever needs to ship inside an engine, decision 0004 says the next step is to copy its source into the repository, where every line can be reviewed.</li>
+        <li>More shaders coming (the film studio, editors) make a compile check on every run worth more; one shader makes it worth less.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- 2 -->
+<section class="step" data-title="Shaders">
+  <div class="grid2">
+    <div>
+      <h2>A shader is a small program the graphics card runs for every pixel at once</h2>
+      <p class="small">rocketfactory ships it as text. When a page or app starts, the graphics driver compiles that text into the card's own instructions.
+      If the text breaks a rule of the shading language (WGSL), the compiler refuses it and <b>nothing is drawn</b>.</p>
+      <p class="small">This is rocketfactory's real shader: the colour lookup from decision 1. Press <b>Compile</b> (or Play) and watch the compiler read it.</p>
+      <div class="row small" style="margin-bottom:6px"><span class="mute">The sampler's name:</span>
+        <button class="btn" data-name="filter">filter (as it was)</button><button class="btn" data-name="trilinear">trilinear (the fix)</button>
+        <button class="btn" id="compile">Compile ▸</button></div>
+    </div>
+    <div class="panel" style="padding:8px">
+      <h3>What the card does with a compiled shader</h3>
+      <canvas id="pixels" width="360" height="150" style="width:100%;height:auto"></canvas>
+      <p class="small mute" id="pix-note" style="margin:4px 0 0">Waiting for a compiled shader.</p>
+    </div>
+  </div>
+  <pre class="src" id="src"></pre>
+  <div class="pipe">
+    <div class="stage" id="st0"><b>1. Read the words</b>Split the text into names, numbers and symbols.</div>
+    <div class="stage" id="st1"><b>2. Check the grammar</b>Every name must be allowed. <code>filter</code> is reserved for the language's own use.</div>
+    <div class="stage" id="st2"><b>3. Check the meaning</b>Types fit, every function called exists, nothing beyond what every WebGPU card has.</div>
+    <div class="stage" id="st3"><b>4. Make card instructions</b>The driver's part. naga in tests stops after step 3.</div>
+  </div>
+  <div class="msg" id="msg">Press Compile.</div>
+</section>
+
+<!-- 3 -->
+<section class="step" data-title="The test">
+  <h2>The old test read the shader. The new one compiles it.</h2>
+  <p class="small">The shader went onto main with card rocketfactory-12. Its test only checked that certain words appear in the text, so it passed on a shader no graphics card would accept.
+  The first run on a real card (rocketfactory-22, the RTX) found it. Click a cell to run that test on that shader.</p>
+  <table style="max-width:720px">
+    <tr><th></th><th>shader naming <code>filter</code></th><th>shader naming <code>trilinear</code></th></tr>
+    <tr><th>Old test: do the right words appear?</th><td class="cell" data-t="old" data-s="filter"></td><td class="cell" data-t="old" data-s="trilinear"></td></tr>
+    <tr><th>New test: does naga compile it?</th><td class="cell" data-t="new" data-s="filter"></td><td class="cell" data-t="new" data-s="trilinear"></td></tr>
+  </table>
+  <div class="msg" id="tmsg" style="margin-top:8px;max-width:720px">Click a cell.</div>
+  <div class="panel small" style="margin-top:10px;max-width:720px">
+    <b>A test that cannot fail tells you nothing.</b> The new test was shown failing on the old name first, then passing after the rename, natively and as WebAssembly.
+    The gate passed with it in 40.1 s. It is about 30 lines of ours; naga does the compiling.
+  </div>
+  <h3 style="margin-top:12px">How it was found</h3>
+  <div id="timeline" class="grid4" style="max-width:720px;gap:6px"></div>
+</section>
+
+<!-- 4 -->
+<section class="step" data-title="What comes with it">
+  <div class="row" style="justify-content:space-between;align-items:flex-start">
+    <div style="max-width:560px">
+      <h2>naga and the 33 packages it brings</h2>
+      <p class="small">Today rocketfactory's lock file lists 3 packages, all its own. This adds 33, used only by the colour crate's tests.
+      An arrow points from a package to one it needs. Click a package for what it is.</p>
+    </div>
+    <div class="row small" id="filters"></div>
+  </div>
+  <div id="tree" class="panel" style="padding:6px"></div>
+  <div class="row small" style="margin:6px 0" id="legend"></div>
+  <div class="grid2">
+    <div class="panel small" id="pkg">Click a package.</div>
+    <div class="panel small">
+      <b>Why "runs at build time" matters.</b> A build script or a macro is a program that runs on the machine every time the code is built or checked, with the full rights of whoever runs it.
+      Nothing walls it in, and rocketfactory's ban on <code>unsafe</code> does not reach outside code. That is why the council says dev-only still needs your word.
+      Every package is pinned by its checksum in the lock, and nothing is downloaded during a build.
+    </div>
+  </div>
+</section>
+
+<!-- 5 -->
+<section class="step" data-title="Side by side">
+  <h2>Four ways to know a shader compiles</h2>
+  <div style="overflow-x:auto">
+  <table id="alts"></table>
+  </div>
+  <p class="small mute" style="margin-top:6px">The council weighed naga against writing our own checker, and against copying naga's source into the repository. "Only in GPU trials" and "a tool outside the workspace" are framed here from the card and decision 0004; the analyst is weighing all four.
+  naga is the compiler Firefox and wgpu use; other browsers have their own, so only a run on real hardware and browsers proves everything.</p>
+</section>
+
+<!-- 6 -->
+<section class="step" data-title="Next steps">
+  <div class="grid2">
+    <div class="panel">
+      <h3>If you admit naga</h3>
+      <ol class="small" style="padding-left:18px;margin:4px 0">
+        <li>You accept decision 0004, the rule: every outside package needs your word, dev-only included; pinned by checksum; never fetched by an agent; nothing that builds C code.</li>
+        <li>You admit naga 31.0.1 and its 33 named packages, as a separate word. It is written in a new <code>docs/dependencies.md</code> with your words and the date.</li>
+        <li>naga is declared with only its WGSL reading switched on, and the shader fix merges. Decision 1's branch is rebased on it.</li>
+      </ol>
+      <p class="small mute">Follow-ups already filed: a gate that checks the lock against the admitted list (rocketfactory-27), and one that finds every shader in the code so none is missed.</p>
+    </div>
+    <div class="panel">
+      <h3>If you do not</h3>
+      <ul class="small">
+        <li>The one-word rename still lands; the shader then compiles.</li>
+        <li>The next shader mistake is found the way this one was: when somebody runs a GPU trial.</li>
+        <li>Or we write a checker of our own, as small or as large as you choose.</li>
+      </ul>
+      <h3 style="margin-top:8px">Found while writing the rule</h3>
+      <p class="small">The gate's checks for networking and file-format guessing never looked at test-only packages. Decision 0004's change fixes that, so naga's tree is now checked too.</p>
+    </div>
+  </div>
+</section>
+
+<div class="controls">
+  <button class="btn" id="prev">← Back</button>
+  <button class="btn" id="play">Play</button>
+  <button class="btn" id="next">Next →</button>
+  <span class="grow"></span>
+  <span class="small mute num" id="where"></span>
+</div>
+</main>
+<script>
+"use strict";
+const $ = (s, el = document) => el.querySelector(s);
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/* ---------- the lesson's steps, and the keys protocol (docs/working/visuals.md) ---------- */
+const steps = [...document.querySelectorAll(".step")];
+const state = { step: 1, playing: false, speed: 1, tick: 0 };
+let key = null;
+const nav = $("#nav");
+steps.forEach((s, i) => { const b = document.createElement("button"); b.textContent = `${i + 1}. ${s.dataset.title}`; b.onclick = () => go(i + 1); nav.append(b); });
+function say() {
+  if (!key || window.parent === window) return;
+  window.parent.postMessage({ [key]: "sim", state: { playing: state.playing, step: state.step, steps: steps.length, speed: state.speed, speeds: [1, 2, 3], at: (state.step - 1) / (steps.length - 1), n: null } }, "*");
+}
+const enter = {}, advance = {};
+function go(n) {
+  state.step = Math.max(1, Math.min(steps.length, n)); state.tick = 0;
+  steps.forEach((s, i) => s.classList.toggle("on", i + 1 === state.step));
+  [...nav.children].forEach((b, i) => b.setAttribute("aria-current", i + 1 === state.step));
+  $("#where").textContent = `step ${state.step} of ${steps.length}` + (state.playing ? ` · playing at ${state.speed}×` : "");
+  enter[state.step]?.(); say();
+}
+function setPlaying(p) { state.playing = p; $("#play").textContent = p ? "Pause" : "Play"; go(state.step); }
+let last = 0, acc = 0;
+function frame(t) {
+  const dt = Math.min(0.1, (t - last) / 1000); last = t;
+  anim(dt * state.speed);
+  if (state.playing) {
+    acc += dt * state.speed;
+    const dwell = advance[state.step] ? 2.6 : 9;
+    if (acc >= dwell && !busy()) { acc = 0; if (advance[state.step] && state.tick < 3) { state.tick++; advance[state.step](); say(); } else if (state.step < steps.length) go(state.step + 1); else setPlaying(false); }
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame((t) => { last = t; frame(t); });
+function act(d, value) {
+  if (d === "toggle") setPlaying(!state.playing);
+  else if (d === "play") setPlaying(true);
+  else if (d === "pause") setPlaying(false);
+  else if (d === "step") { state.playing = false; $("#play").textContent = "Play"; (advance[state.step] || (() => go(state.step + 1)))(); }
+  else if (d === "next") go(state.step + 1);
+  else if (d === "prev") go(state.step - 1);
+  else if (d === "restart") { acc = 0; go(1); }
+  else if (d === "speed") { state.speed = typeof value === "number" ? Math.max(1, Math.min(3, Math.round(value))) : (state.speed % 3) + 1; go(state.step); }
+  else if (d === "seek" && typeof value === "number") go(1 + Math.round(value * (steps.length - 1)));
+}
+window.addEventListener("message", (e) => {
+  if (e.source !== window.parent || !e.data || typeof e.data !== "object") return;
+  const k = Object.keys(e.data).find((k) => e.data[k] === "sim"); if (!k) return;
+  key = k; if (e.data.do) act(e.data.do, e.data.value); say();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.target.closest("input,select,textarea") || e.ctrlKey || e.metaKey || e.altKey) return;
+  const m = { " ": "toggle", ".": "step", n: "next", p: "prev", ArrowRight: "next", l: "next", ArrowLeft: "prev", h: "prev", r: "restart" }[e.key];
+  if (m) { e.preventDefault(); act(m); } else if (e.key.length === 1 && "123".includes(e.key)) act("speed", +e.key);
+});
+$("#prev").onclick = () => act("prev"); $("#next").onclick = () => act("next"); $("#play").onclick = () => act("toggle");
+
+/* ---------- 2: the shader and its compiler ---------- */
+const SHADER = (name) => `fn rocketfactory_display_lut(lut: texture_3d<f32>, ${name}: sampler, linear: vec3<f32>) -> vec4<f32> {
+    let x = clamp(linear, vec3<f32>(0.0), vec3<f32>(1.0));
+    let encoded = select(1.055 * pow(x, vec3<f32>(1.0 / 2.4)) - 0.055, x * 12.92, x <= vec3<f32>(0.0031308));
+    let uvw = (encoded * 32.0 + 0.5) / 33.0;
+    return textureSampleLevel(lut, ${name}, uvw, 0.0);
+}`;
+let sname = "filter";
+const comp = { on: false, pos: 0, done: null };
+function tokens(src) { const out = []; const re = /[A-Za-z_][A-Za-z0-9_]*|\d+(\.\d+)?|\S/g; let m; while ((m = re.exec(src))) out.push([m.index, m[0]]); return out; }
+function drawSrc() {
+  const src = SHADER(sname), toks = tokens(src);
+  let html = "", at = 0;
+  toks.forEach(([i, t], n) => {
+    html += esc(src.slice(at, i));
+    let cls = "";
+    if (comp.done === "fail" && t === "filter" && i < 60) cls = "badw";
+    else if (comp.on && n === comp.pos) cls = "cur";
+    else if (comp.done === "pass" && t === sname && i < 60) cls = "goodw";
+    html += cls ? `<span class="${cls}">${esc(t)}</span>` : esc(t);
+    at = i + t.length;
+  });
+  $("#src").innerHTML = html + esc(src.slice(at));
+}
+function stage(i, c) { for (let k = 0; k < 4; k++) $("#st" + k).className = "stage" + (k < i ? " pass" : k === i ? " " + c : ""); }
+function startCompile() { comp.on = true; comp.pos = 0; comp.done = null; comp.acc = 0; stage(0, "live"); $("#msg").className = "msg"; $("#msg").textContent = "Reading…"; pixT = -1; drawSrc(); }
+const busy = () => comp.on;
+function anim(dt) {
+  if (comp.on && state.step === 2) {
+    comp.acc += dt * 18;
+    const toks = tokens(SHADER(sname));
+    while (comp.acc >= 1 && comp.on) {
+      comp.acc -= 1; comp.pos++;
+      const t = toks[comp.pos];
+      if (comp.pos === 3) stage(1, "live");
+      if (t && t[1] === "filter") { // where naga stops on the old name
+        comp.on = false; comp.done = "fail"; stage(1, "fail");
+        $("#msg").className = "msg fail";
+        $("#msg").textContent = "error: name `filter` is a reserved keyword\n  ┌─ wgsl:2:52\n(naga 31.0.1's words, on main as it stood. The shader as shipped starts with a blank line, so naga counts this as line 2.)";
+        $("#pix-note").textContent = "Nothing is drawn: the driver refused the shader.";
+      } else if (comp.pos >= toks.length) {
+        comp.on = false; comp.done = "pass"; stage(3, "pass"); $("#st3").className = "stage";
+        $("#msg").className = "msg pass"; $("#msg").textContent = "Parsed and validated: every name allowed, types fit, every function exists, no capability beyond what every WebGPU card has.";
+        $("#pix-note").textContent = "The card runs it on every pixel at once: here, each square is one pixel looked up in the colour table."; pixT = 0;
+      }
+    }
+    drawSrc();
+  }
+  if (state.step === 2) drawPixels(dt);
+}
+let pixT = -1;
+function drawPixels(dt) {
+  const c = $("#pixels"), g = c.getContext("2d"), cols = 24, rows = 10, w = c.width / cols, h = c.height / rows;
+  g.fillStyle = css("--soft"); g.fillRect(0, 0, c.width, c.height);
+  if (pixT < 0) return;
+  pixT += dt;
+  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+    const lit = Math.min(1, Math.max(0, pixT * 1.6 - 0.15)); // all at once: the whole grid lights together
+    const hue = (x / cols) * 300, l = 75 - (y / rows) * 35;
+    g.fillStyle = `hsl(${hue} 55% ${l}% / ${lit})`; g.fillRect(x * w + 1, y * h + 1, w - 2, h - 2);
+  }
+}
+document.querySelectorAll("[data-name]").forEach((b) => (b.onclick = () => { sname = b.dataset.name; comp.on = false; comp.done = null; stage(-1); $("#msg").className = "msg"; $("#msg").textContent = "Press Compile."; pixT = -1; marks(); drawSrc(); }));
+function marks() { document.querySelectorAll("[data-name]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.name === sname)); }
+$("#compile").onclick = startCompile;
+enter[2] = () => { marks(); drawSrc(); if (state.playing) { sname = "filter"; marks(); startCompile(); } };
+advance[2] = () => { sname = sname === "filter" ? "trilinear" : "filter"; marks(); startCompile(); };
+
+/* ---------- 3: the two tests ---------- */
+const RESULTS = {
+  "old/filter": ["passes", "no", "The words it looks for are all there, so it passes, although no graphics card would accept this shader. The bug goes unseen."],
+  "old/trilinear": ["passes", "yes", "Passes, as it did before. It cannot tell a good shader from a broken one."],
+  "new/filter": ["fails", "yes", "Fails, as it should: naga refuses the shader with \"name `filter` is a reserved keyword\" at wgsl:2:52. The gate stops here."],
+  "new/trilinear": ["passes", "yes", "Passes: parsed and validated against what every WebGPU card must accept."],
+};
+document.querySelectorAll(".cell").forEach((td) => {
+  const r = RESULTS[`${td.dataset.t}/${td.dataset.s}`];
+  td.innerHTML = `<span class="${r[1] === "yes" ? "yes" : "no"}">${r[0]}</span><span class="r">${r[1] === "yes" ? "right" : "wrong: it should fail"}</span>`;
+  td.onclick = () => { document.querySelectorAll(".cell").forEach((c) => (c.style.outline = "")); td.style.outline = `2px solid ${css("--ink")}`; $("#tmsg").className = "msg " + (r[1] === "yes" ? "pass" : "fail"); $("#tmsg").textContent = r[2]; };
+});
+const order3 = ["old/filter", "old/trilinear", "new/filter", "new/trilinear"];
+advance[3] = () => { const [t, s] = order3[state.tick % 4].split("/"); document.querySelector(`.cell[data-t=${t}][data-s=${s}]`).click(); };
+enter[3] = () => {
+  const ev = [["rocketfactory-12", "the shader lands on main; its test reads words"], ["rocketfactory-16", "decision 1 widens the table; same test"], ["rocketfactory-22", "first run on a real card: refused"], ["rocketfactory-23", "renamed, and a test that compiles"]];
+  $("#timeline").innerHTML = ev.map(([c, t], i) => `<div class="small" style="border-top:3px solid ${i === 2 ? "var(--bad)" : i === 3 ? "var(--good)" : "var(--ink)"};padding-top:4px"><b>${i + 1}. ${c}</b><br><span class="mute">${t}</span></div>`).join("");
+  if (state.playing) advance[3]();
+};
+
+/* ---------- 4: the dependency tree (lane/rocketfactory-23b's Cargo.lock; how each runs from decision 0004) ---------- */
+const DEPS = {
+  "naga": ["arrayvec", "bit-set", "bitflags", "cfg-if", "cfg_aliases", "codespan-reporting", "half", "hashbrown", "indexmap", "libm", "log", "naga-types", "num-traits", "once_cell", "rustc-hash", "thiserror", "unicode-ident"],
+  "naga-types": ["bytemuck", "hashbrown", "indexmap", "rustc-hash"], "bit-set": ["bit-vec"], "bytemuck": ["bytemuck_derive"],
+  "bytemuck_derive": ["proc-macro2", "quote", "syn 3"], "codespan-reporting": ["unicode-width"], "half": ["cfg-if", "crunchy", "num-traits", "zerocopy"],
+  "hashbrown": ["foldhash"], "indexmap": ["equivalent", "hashbrown"], "num-traits": ["autocfg", "libm"], "proc-macro2": ["unicode-ident"],
+  "quote": ["proc-macro2"], "syn 2": ["proc-macro2", "quote", "unicode-ident"], "syn 3": ["proc-macro2", "quote", "unicode-ident"],
+  "thiserror": ["thiserror-impl"], "thiserror-impl": ["proc-macro2", "quote", "syn 3"], "zerocopy": ["zerocopy-derive"], "zerocopy-derive": ["proc-macro2", "quote", "syn 2"],
+};
+const KIND = { script: ["naga", "num-traits", "libm", "proc-macro2", "quote", "thiserror", "zerocopy"], macro: ["bytemuck_derive", "thiserror-impl", "zerocopy-derive"],
+  helper: ["autocfg", "cfg_aliases", "syn 2", "syn 3", "unicode-ident"], none: ["crunchy"] };
+const KINDS = [["script", "has a build script: runs on the machine at build time", "--s2"], ["macro", "a macro: runs inside the compiler at build time", "--s4"],
+  ["helper", "used by those, so also runs at build time", "--s3"], ["tests", "compiled into the test programs only", "--s1"], ["none", "in the lock, built for no target here", "--none"]];
+const kindOf = (n) => Object.keys(KIND).find((k) => KIND[k].includes(n)) || "tests";
+const WHAT = {
+  "naga": "The WGSL compiler front end and validator used by wgpu and Firefox. Only its WGSL reading is switched on.", "naga-types": "naga's shared types, split out of it.",
+  "arrayvec": "Arrays with a fixed capacity, without the heap.", "bit-set": "A set stored as bits.", "bit-vec": "A vector of bits.", "bitflags": "Named sets of on/off flags.",
+  "bytemuck": "Safe reinterpretation of plain data as bytes; uses unsafe inside.", "bytemuck_derive": "bytemuck's derive macro.", "cfg-if": "A macro for choosing code by platform.",
+  "cfg_aliases": "Short names for platform conditions, used by naga's build script.", "codespan-reporting": "Error messages that point at the line and column, as naga's do.",
+  "crunchy": "Loop unrolling; half uses it only on another kind of processor.", "equivalent": "A trait for looking keys up in maps.", "foldhash": "A fast hash function.",
+  "half": "16-bit floating-point numbers.", "hashbrown": "A hash table; uses unsafe inside.", "indexmap": "A map that remembers order.", "libm": "Maths functions written in Rust.",
+  "log": "A logging interface.", "num-traits": "Shared traits for numbers.", "once_cell": "Values set once, on first use.", "proc-macro2": "Tokens of Rust code, for macros.",
+  "quote": "Writes Rust code from inside a macro.", "rustc-hash": "The fast hash the Rust compiler uses.", "syn 2": "A parser of Rust code, for macros (version 2).",
+  "syn 3": "A parser of Rust code, for macros (version 3). Two versions come in, because different macros ask for each.", "thiserror": "Error types, by a derive macro.",
+  "thiserror-impl": "thiserror's derive macro.", "unicode-ident": "Unicode's rules for which characters may be in a name.", "unicode-width": "How wide a character is on screen.",
+  "zerocopy": "Safe reading of bytes as structures; uses unsafe inside.", "zerocopy-derive": "zerocopy's derive macro.", "autocfg": "Probes the compiler's features at build time, for num-traits.",
+};
+const ALL = Object.keys(WHAT);
+const users = (n) => ALL.filter((m) => (DEPS[m] || []).includes(n));
+// Layers by longest path from naga, so every arrow points down.
+const depth = {};
+function deep(n, d) { if ((depth[n] ?? -1) >= d) return; depth[n] = d; (DEPS[n] || []).forEach((m) => deep(m, d + 1)); }
+deep("naga", 0);
+let show = "all", chosen = null;
+function drawTree() {
+  const layers = []; ALL.forEach((n) => (layers[depth[n]] ||= []).push(n));
+  layers.forEach((l) => l.sort());
+  const W = 940, top = 26, gap = 50, pos = {};
+  // Order each layer by where the packages that need it sit, a few passes down the tree, so arrows cross less.
+  for (let pass = 0; pass < 4; pass++) {
+    const at = {}; layers.forEach((l) => l.forEach((n, i) => (at[n] = (i + 0.5) / l.length)));
+    layers.forEach((l, d) => { if (d === 0) return; const bc = (n) => { const u = users(n); return u.length ? u.reduce((a, m) => a + at[m], 0) / u.length : 0.5; }; l.sort((a, b) => bc(a) - bc(b)); });
+  }
+  const colour = (n) => css(KINDS.find((k) => k[0] === kindOf(n))[2]);
+  // the first layers are wide: split any with more than nine across two rows
+  let rowY = top; const rowsOf = [];
+  layers.forEach((l) => { for (let i = 0; i < l.length; i += 9) { rowsOf.push([l.slice(i, i + 9), rowY]); rowY += gap; } });
+  rowsOf.forEach(([l, y]) => l.forEach((n, i) => (pos[n] = [((i + 0.5) * W) / l.length, y])));
+  const H = rowY - gap + 30;
+  const atBuild = (n) => ["script", "macro", "helper"].includes(kindOf(n));
+  const dim = (n) => (show === "build" && !atBuild(n)) || (chosen && n !== chosen && !(DEPS[chosen] || []).includes(n) && !users(chosen).includes(n));
+  let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Dependency tree">`;
+  s += `<text x="8" y="14" fill="var(--mute)" style="font-size:11px">rocketfactory-colour's tests need naga ↓</text>`;
+  ALL.forEach((n) => (DEPS[n] || []).forEach((m) => {
+    const [x1, y1] = pos[n], [x2, y2] = pos[m], hot = chosen === n || chosen === m;
+    s += `<line x1="${x1}" y1="${y1 + 9}" x2="${x2}" y2="${y2 - 9}" stroke="${hot ? css("--ink") : css("--line")}" stroke-width="${hot ? 1.6 : 1}" opacity="${dim(n) || dim(m) ? 0.25 : 1}"/>`;
+  }));
+  ALL.forEach((n) => {
+    const [x, y] = pos[n], w = Math.max(44, n.length * 6.4 + 12);
+    s += `<g data-n="${n}" style="cursor:pointer" opacity="${dim(n) ? 0.25 : 1}"><rect x="${x - w / 2}" y="${y - 9}" width="${w}" height="18" fill="${colour(n)}" stroke="${chosen === n ? css("--ink") : "none"}" stroke-width="2"/>
+    <text x="${x}" y="${y + 4}" text-anchor="middle" style="fill:${kindOf(n) === "none" || kindOf(n) === "helper" || kindOf(n) === "macro" ? "#191919" : "#fff"}">${n}</text><title>${n}: ${WHAT[n]}</title></g>`;
+  });
+  $("#tree").innerHTML = s + "</svg>";
+  $("#tree").querySelectorAll("[data-n]").forEach((g) => (g.onclick = () => pickPkg(g.dataset.n)));
+}
+function pickPkg(n) {
+  chosen = chosen === n ? null : n; drawTree();
+  if (!chosen) { $("#pkg").textContent = "Click a package."; return; }
+  const k = KINDS.find((x) => x[0] === kindOf(n));
+  $("#pkg").innerHTML = `<b>${n}</b>: ${WHAT[n]}<br><span class="key" style="background:var(${k[2]})"></span>${k[1]}.<br>
+  <span class="mute">Needs:</span> ${(DEPS[n] || []).join(", ") || "nothing else"}<br><span class="mute">Needed by:</span> ${users(n).join(", ") || "rocketfactory-colour's tests"}`;
+}
+function drawLegend() {
+  const counts = Object.fromEntries(KINDS.map(([k]) => [k, ALL.filter((n) => kindOf(n) === k).length]));
+  $("#legend").innerHTML = KINDS.map(([k, t, c]) => `<span><span class="key" style="background:var(${c})"></span>${t} (${counts[k]})</span>`).join("");
+  $("#filters").innerHTML = `<button class="btn" data-f="all">All 33</button><button class="btn" data-f="build">Only what runs at build time (15)</button>`;
+  $("#filters").querySelectorAll("[data-f]").forEach((b) => { b.setAttribute("aria-pressed", b.dataset.f === show); b.onclick = () => { show = b.dataset.f; drawLegend(); drawTree(); }; });
+}
+enter[4] = () => { drawLegend(); drawTree(); };
+const tour4 = [["build", null], ["all", "naga"], ["all", "syn 3"]];
+advance[4] = () => { const [f, n] = tour4[state.tick % 3]; show = f; chosen = null; drawLegend(); if (n) pickPkg(n); else drawTree(); };
+
+/* ---------- 5: the options ---------- */
+const ALTS = ["naga in tests", "our own small checker", "only in GPU trials", "a tool outside the workspace"];
+const ROWS = [
+  ["Catches reserved words and grammar mistakes", ["yes", "yes", "yes", "yes"]],
+  ["Catches type mistakes and calls to nothing", ["yes", "only if we build a full validator: a large project", "yes", "yes, if it validates"]],
+  ["Catches what one driver or browser does differently", ["no", "no", "yes, on the cards tried", "no"]],
+  ["When a mistake is found", ["every gate run", "every gate run", "only when someone runs a trial on real hardware", "every gate run, where the tool is installed"]],
+  ["Outside code on the build machine", ["33 packages, 15 run at build time, pinned by checksum", "none", "none in the repository", "one program, installed by hand; its version not held by the lock"]],
+  ["Our own code to write and keep", ["about 30 lines of test", "a parser, then as much of the spec as we want", "none", "a gate step to find and run it"]],
+  ["Ships in the product", ["no", "no", "no", "no"]],
+  ["Needs your word on outside code", ["yes: decision 0004 and naga by name", "no", "no", "yes: installing a program needs it"]],
+];
+function cls(v) { return /^yes/.test(v) ? "yes" : /^no$|^none$/.test(v) ? "" : /only|large|33 packages|one program|installed/.test(v) ? "part" : ""; }
+enter[5] = () => {
+  $("#alts").innerHTML = `<tr><th></th>${ALTS.map((a, i) => `<th>${a}${i === 0 ? ' <span class="tag">council</span>' : ""}</th>`).join("")}</tr>` +
+    ROWS.map(([q, vs], i) => `<tr><th>${q}</th>${vs.map((v) => `<td class="${i < 4 ? cls(v) : ""}">${v}</td>`).join("")}</tr>`).join("");
+};
+
+go(1);
+</script>
+</body>
+</html>

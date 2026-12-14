@@ -1,0 +1,390 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Explicit vectors (SIMD) in Rust: the decision, explained</title>
+<!--
+  An explainer for proposal @-topics-1406 (card rocketfactory-4). Self-contained: no network, no storage.
+  Every measured figure is docs/trials-results.md's (the 16-bit path of 2026-12-14 and the full trial of 2026-12-13);
+  the deinterleave is trials/cpp/src/simd.hpp against trials/rust/kernels/src/composite_rows.rs; the gather note is
+  trials/rust/making.json. The rounding counter in step 5 is computed in the browser, and says so.
+  It follows the client's keys protocol (mythwright-app docs/working/visuals.md): Space, ., n/p, arrows, 1-3, r.
+-->
+<style>
+:root{color-scheme:light;--bg:#fafaf8;--panel:#ffffff;--ink:#191919;--mute:#666666;--line:#d9d9d4;--soft:#f0f0ec;
+--s1:#257de0;--s2:#f47230;--cr:#c4314b;--cg:#007a3d;--cb:#2558c4;--ca:#8a8a84;--focus:#257de0;--code:#f4f4f0}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#151515;--panel:#1d1d1d;--ink:#efefef;--mute:#9c9c9c;
+--line:#3a3a3a;--soft:#262626;--s1:#338ced;--s2:#e76624;--cr:#f0627a;--cg:#3cc47c;--cb:#6b9cf0;--ca:#9a9a94;--focus:#338ced;--code:#232323}}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:14.5px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:980px;margin:0 auto;padding:12px 16px 16px}
+.kicker{font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+h1{font-size:19px;margin:2px 0 10px;font-weight:650}
+h2{font-size:16px;margin:0 0 6px;font-weight:650}
+h3{font-size:13px;margin:0 0 4px;font-weight:650;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}
+p{margin:0 0 8px}
+nav{display:flex;flex-wrap:wrap;border:1px solid var(--line);background:var(--panel);margin-bottom:12px}
+nav button{flex:1 1 auto;border:0;border-right:1px solid var(--line);background:none;color:var(--mute);font:inherit;font-size:13px;padding:7px 8px;cursor:pointer;white-space:nowrap}
+nav button:last-child{border-right:0}
+nav button[aria-current=true]{background:var(--ink);color:var(--bg)}
+button{font:inherit}
+.btn{border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:5px 11px;cursor:pointer;border-radius:2px;font-size:13.5px}
+.btn[aria-pressed=true]{border-color:var(--ink);box-shadow:inset 0 -3px 0 var(--ink)}
+.btn:focus-visible,nav button:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+.panel{background:var(--panel);border:1px solid var(--line);padding:12px 14px;border-radius:2px}
+.decide{border-left:4px solid var(--ink)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.mute{color:var(--mute)} .small{font-size:12.5px} .num{font-variant-numeric:tabular-nums}
+.step{display:none} .step.on{display:block}
+.opt{border:1px solid var(--line);padding:8px 10px;background:var(--panel);border-radius:2px}
+.opt b{display:block} .opt.rec{border:2px solid var(--ink)}
+.tag{display:inline-block;font-size:11px;text-transform:uppercase;letter-spacing:.05em;border:1px solid var(--ink);padding:0 4px;margin-left:4px;vertical-align:1px}
+.key{display:inline-block;width:10px;height:10px;margin-right:5px}
+svg{display:block}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{text-align:left;padding:4px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;color:var(--mute)} td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+.controls{display:flex;gap:8px;align-items:center;margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+.controls .grow{flex:1}
+ul{margin:4px 0 8px;padding-left:18px} li{margin:2px 0}
+code{font:12.5px ui-monospace,Menlo,Consolas,monospace}
+.mono{font:12.5px/1.6 ui-monospace,Menlo,Consolas,monospace}
+.yes{color:var(--cg)} .no{color:var(--cr)}
+@media (max-width:720px){.grid2{grid-template-columns:1fr}nav button{flex:1 1 30%}}
+</style>
+</head>
+<body>
+<main>
+<div class="kicker">rocketfactory · decision 3 of 3 · proposal @-topics-1406</div>
+<h1>Explicit vectors: letting Rust work on eight pixels at once</h1>
+<nav id="nav" aria-label="Steps"></nav>
+
+<!-- 1 -->
+<section class="step" data-title="What you decide">
+  <div class="panel decide">
+    <h3>What you're deciding</h3>
+    <p><b>Do you authorise a trial, on a branch, of a small Rust layer that tells the processor to work on several pixels with one instruction?</b>
+    It would need <code>unsafe</code> code in that one layer, which decision 0003 already allows there and nowhere else.
+    You are asked for the trial only: nothing goes into the product, and the result comes back to you.</p>
+  </div>
+  <div class="grid2" style="margin-top:10px">
+    <div class="opt rec"><b>Authorise the gated trial <span class="tag">council: ready for you</span></b><span class="small">Build it on a branch or under trials/, measure colour and path fairly against C++, and bring the numbers back.</span></div>
+    <div class="opt"><b>Not yet</b><span class="small">Rust stays one pixel at a time where the compiler cannot vectorise. The gap to C++ stays about 2× on one thread, and decision 0003's test of Rust cannot be read.</span></div>
+  </div>
+  <div class="grid2" style="margin-top:10px">
+    <div class="panel">
+      <h3>The recommendation, and who made it</h3>
+      <p>Proposed by the council's <b>codex seat</b> (card rocketfactory-4). The council reviewed it three times and narrowed it to a trial only.
+      In the last round <b>claude, codex and opus</b> all found it ready for you, with three wording fixes that do not change what you are asked.
+      The analyst has not spoken on it.</p>
+    </div>
+    <div class="panel">
+      <h3>What would change it, afterwards</h3>
+      <ul class="small">
+        <li>Decision 0003 chose Rust, with one condition: if colour <b>and</b> path, rewritten with explicit vectors, stay more than <b>1.25×</b> slower than C++ on one thread, then C++ for the hottest kernels behind a plain C interface is to be weighed.</li>
+        <li>Only this trial can answer that. A colour-only result answers half, and cannot change 0003.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- 2 -->
+<section class="step" data-title="Eight at once">
+  <div class="grid2">
+    <div>
+      <h2>A vector instruction does the same sum on several values at once</h2>
+      <p class="small">A processor core normally adds, multiplies or looks up one number per instruction. A <b>vector</b> instruction (SIMD: single instruction, multiple data) does it on a row of numbers in one go.
+      In the trials' native builds (AVX2) a row holds eight 32-bit decimal numbers. In a browser, WebAssembly's rows hold 4 (SIMD128).</p>
+      <p class="small">Press <b>Play</b>: both sides convert the same 8 pixels; count the instructions.</p>
+      <p class="small">Compilers find many such loops by themselves. The trial found the ones they cannot, in Rust as it stands (the next step), and C++ writes those by hand.</p>
+    </div>
+    <div class="panel"><svg id="lanes" viewBox="0 0 420 250" style="width:100%;height:auto"></svg></div>
+  </div>
+</section>
+
+<!-- 3 -->
+<section class="step" data-title="Sorting pixels">
+  <h2>Sorting pixels into channels: where stable Rust could not keep up</h2>
+  <p class="small">An image stores each pixel's four channels side by side: red, green, blue, alpha, then the next pixel. To work on 8 reds at once, they first have to be gathered into a row of their own.
+  C++ asks for this directly: <b>two loads and two shuffles</b> for eight pixels. In safe, stable Rust there is no way to ask for a shuffle, and the compiler made <b>16 to 28 single moves</b> instead.</p>
+  <div class="panel" style="padding:8px"><svg id="dein" viewBox="0 0 900 300" style="width:100%;height:auto"></svg></div>
+  <div class="grid2" style="margin-top:8px">
+    <div class="small"><b>Why Rust cannot just ask:</b> its standard way to name a shuffle (<code>std::arch</code>) is marked <code>unsafe</code>, because it assumes the processor has the instruction. Its newer portable way (<code>std::simd</code>) is not yet stable. The trial layer is the one place <code>unsafe</code> would be allowed, behind a safe interface, with a plain fallback when the processor lacks the instruction.</div>
+    <div class="small"><b>What it was worth, measured:</b> on the composite kernel, shuffles plus one alignment fix took Rust from about <b>750</b> to about <b>630</b> ms on one thread, against C++'s <b>530</b>. About half the gap; the last 1.2× was not traced (interleaved A/B, load about 21).</div>
+  </div>
+</section>
+
+<!-- 4 -->
+<section class="step" data-title="Measured">
+  <div class="row" style="justify-content:space-between">
+    <h2 style="margin:0">Rust against C++, the same kernels</h2>
+    <div class="row" id="view"></div>
+  </div>
+  <p class="small" style="margin-top:4px">Milliseconds for one 8192-pixel-square image natively, or 4096 in WebAssembly; lower is faster. Hover a bar for its figure.</p>
+  <div class="panel" style="padding:8px"><svg id="bars" viewBox="0 0 900 340" style="width:100%;height:auto"></svg></div>
+  <div class="row small" style="margin-top:6px"><span><span class="key" style="background:var(--s1)"></span>Rust</span><span><span class="key" style="background:var(--s2)"></span>C++</span>
+  <span class="mute">The dashed line is 1.25×, decision 0003's line. Colour figures: a quiet machine, 14 Dec. Path: the full trial, 13 Dec, at a load where repeats moved up to 25%.</span></div>
+  <p class="small" style="margin-top:6px">On one thread, every kernel is past 1.25×. With 16 threads most come close, because memory then limits everyone. Neither path nor colour has been rewritten with explicit vectors yet: that is the trial.</p>
+</section>
+
+<!-- 5 -->
+<section class="step" data-title="Rounding">
+  <div class="grid2">
+    <div>
+      <h2>Faster must not mean different answers</h2>
+      <p class="small">Colour maths is mostly <b>multiply, then add</b>. A computer rounds each result to the precision it keeps. Done as two instructions, it rounds twice. A <b>fused multiply-add</b> (FMA) does both and rounds once.
+      The two can differ in the last digit, and after conversion to a 16-bit pixel value that is sometimes one step.</p>
+      <p class="small">Native processors here have FMA; WebAssembly's vectors do not. The C++ trial lets its compiler fuse; rocketfactory's colour crate deliberately does not.
+      So the proposal fixes the <b>numeric contract</b> first: where fusing is allowed, how NaN and out-of-range values are handled, and how far apart any two builds may be. Only then are timings compared.</p>
+    </div>
+    <div class="panel">
+      <h3>Try it: one colour channel, both ways</h3>
+      <div class="mono" id="fma"></div>
+      <div class="row small" style="margin-top:6px"><button class="btn" id="another">Another colour</button><button class="btn" id="count">Count 200,000</button></div>
+      <p class="small" id="fmacount" style="margin-top:6px"></p>
+      <p class="small mute">Computed here in your browser, as a 3-by-3 colour matrix in 32-bit floats; not a trial figure.</p>
+    </div>
+  </div>
+  <div class="panel small" style="margin-top:8px">
+    <b>The other rounding: to 16 bits.</b> Rust's conversion to a 16-bit value clamps, and this processor family before AVX-512 has no vector instruction for that, so every Rust kernel's last step ran one value at a time.
+    A trick that gives the same bits as vectors made each kernel 3% to 23% faster on one thread (colour 573 to 443 ms). Real, but small beside the rest of the gap.
+  </div>
+</section>
+
+<!-- 6 -->
+<section class="step" data-title="The trial">
+  <div class="grid2">
+    <div class="panel">
+      <h3 class="yes">The trial would</h3>
+      <ul class="small">
+        <li>Build a small <code>rocketfactory-simd</code> layer on a branch or under trials/, with a plain fallback for every vector path.</li>
+        <li>Pick the vector path only after asking the processor what it has, and prove in tests which path ran.</li>
+        <li>Make two WebAssembly builds, one plain and one with vectors, each tested and counted on its own.</li>
+        <li>Fix the numeric contract before timing anything.</li>
+        <li>Measure colour (with and without gathers, the processor's table lookup) and path, natively and in WebAssembly, with medians and repetitions.</li>
+        <li>Bring the result back to you.</li>
+      </ul>
+    </div>
+    <div class="panel">
+      <h3 class="no">The trial would not</h3>
+      <ul class="small">
+        <li>Put any <code>unsafe</code> code into the product.</li>
+        <li>Change decision 0003.</li>
+        <li>Add an outside dependency, or download anything.</li>
+        <li>Adopt C++. Even a result past 1.25× on both kernels only starts that weighing.</li>
+      </ul>
+      <h3 style="margin-top:8px">One thing to read with care</h3>
+      <p class="small">An earlier Rust attempt at gathers was slower (about 650 against 490 ms) and was reverted. Its own note says this processor (AMD Zen 4) gathers slowly, and the indices were checked and sorted first.
+      If the fair gather arm loses too, that may say more about the processor than about Rust.</p>
+    </div>
+  </div>
+</section>
+
+<div class="controls">
+  <button class="btn" id="prev">← Back</button>
+  <button class="btn" id="play">Play</button>
+  <button class="btn" id="next">Next →</button>
+  <span class="grow"></span>
+  <span class="small mute num" id="where"></span>
+</div>
+</main>
+<script>
+"use strict";
+const $ = (s, el = document) => el.querySelector(s);
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+
+/* ---------- the lesson's steps, and the keys protocol (docs/working/visuals.md) ---------- */
+const steps = [...document.querySelectorAll(".step")];
+const state = { step: 1, playing: false, speed: 1 };
+let key = null;
+const nav = $("#nav");
+steps.forEach((s, i) => { const b = document.createElement("button"); b.textContent = `${i + 1}. ${s.dataset.title}`; b.onclick = () => go(i + 1); nav.append(b); });
+function say() {
+  if (!key || window.parent === window) return;
+  window.parent.postMessage({ [key]: "sim", state: { playing: state.playing, step: state.step, steps: steps.length, speed: state.speed, speeds: [1, 2, 3], at: (state.step - 1) / (steps.length - 1), n: null } }, "*");
+}
+const enter = {}, tick = {}, poke = {};
+function go(n) {
+  state.step = Math.max(1, Math.min(steps.length, n)); t = 0; doneAt = null;
+  steps.forEach((s, i) => s.classList.toggle("on", i + 1 === state.step));
+  [...nav.children].forEach((b, i) => b.setAttribute("aria-current", i + 1 === state.step));
+  $("#where").textContent = `step ${state.step} of ${steps.length}` + (state.playing ? ` · playing at ${state.speed}×` : "");
+  enter[state.step]?.(); say();
+}
+function setPlaying(p) { state.playing = p; $("#play").textContent = p ? "Pause" : "Play"; $("#where").textContent = `step ${state.step} of ${steps.length}` + (p ? ` · playing at ${state.speed}×` : ""); say(); }
+let last = 0, t = 0, doneAt = null, wait = 0;
+// A step with motion plays it (t runs); one of words waits a while. When the motion is over, the next step comes.
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  if (state.playing) {
+    t += dt * state.speed;
+    const done = tick[state.step] ? tick[state.step](t) : t > 9;
+    if (done) { wait += dt * state.speed; if (wait > 2.5) { wait = 0; if (state.step < steps.length) go(state.step + 1); else setPlaying(false); } }
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame((n) => { last = n; frame(n); });
+function act(d, value) {
+  if (d === "toggle") { if (!state.playing && tick[state.step] && tick[state.step](t)) t = 0; setPlaying(!state.playing); }
+  else if (d === "play") setPlaying(true);
+  else if (d === "pause") setPlaying(false);
+  else if (d === "step") { setPlaying(false); if (tick[state.step]) { t += 0.5; tick[state.step](t); } else go(state.step + 1); }
+  else if (d === "next") go(state.step + 1);
+  else if (d === "prev") go(state.step - 1);
+  else if (d === "restart") { go(1); }
+  else if (d === "speed") { state.speed = typeof value === "number" ? Math.max(1, Math.min(3, Math.round(value))) : (state.speed % 3) + 1; setPlaying(state.playing); }
+  else if (d === "seek" && typeof value === "number") go(1 + Math.round(value * (steps.length - 1)));
+}
+window.addEventListener("message", (e) => {
+  if (e.source !== window.parent || !e.data || typeof e.data !== "object") return;
+  const k = Object.keys(e.data).find((k) => e.data[k] === "sim"); if (!k) return;
+  key = k; if (e.data.do) act(e.data.do, e.data.value); say();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.target.closest("input,select,textarea") || e.ctrlKey || e.metaKey || e.altKey) return;
+  const m = { " ": "toggle", ".": "step", n: "next", p: "prev", ArrowRight: "next", l: "next", ArrowLeft: "prev", h: "prev", r: "restart" }[e.key];
+  if (m) { e.preventDefault(); act(m); } else if (e.key.length === 1 && "123".includes(e.key)) act("speed", +e.key);
+});
+$("#prev").onclick = () => act("prev"); $("#next").onclick = () => act("next"); $("#play").onclick = () => act("toggle");
+
+/* ---------- 2: eight lanes ---------- */
+tick[2] = (time) => { drawLanes(time); return time > 9.5; };
+enter[2] = () => drawLanes(state.playing ? 0 : 9.5);
+function drawLanes(time) {
+  const el = $("#lanes"), s1 = css("--s1"), s2 = css("--s2"), ink = css("--ink"), line = css("--line"), mute = css("--mute");
+  const one = Math.min(8, Math.floor(time / 1.0)), eight = time >= 1.0 ? 8 : 0; // one instruction a second, at speed 1
+  let s = `<text x="0" y="14" font-size="12" font-weight="600" fill="${ink}">One at a time</text><text x="0" y="139" font-size="12" font-weight="600" fill="${ink}">Eight at a time (one vector instruction)</text>`;
+  for (let i = 0; i < 8; i++) {
+    const x = i * 50;
+    s += `<rect x="${x}" y="24" width="44" height="40" fill="${i < one ? s1 : "none"}" stroke="${line}"/><text x="${x + 22}" y="49" font-size="11" text-anchor="middle" fill="${i < one ? "#fff" : mute}">px ${i + 1}</text>`;
+    s += `<rect x="${x}" y="149" width="44" height="40" fill="${eight ? s2 : "none"}" stroke="${line}"/><text x="${x + 22}" y="174" font-size="11" text-anchor="middle" fill="${eight ? "#191919" : mute}">px ${i + 1}</text>`;
+  }
+  s += `<rect x="-2" y="147" width="${8 * 50 - 2}" height="44" fill="none" stroke="${ink}" stroke-width="2"/>`;
+  s += `<text x="0" y="86" font-size="12" fill="${ink}" class="num">instructions: ${one}${one === 8 ? " · done" : ""}</text>`;
+  s += `<text x="0" y="211" font-size="12" fill="${ink}" class="num">instructions: ${eight ? 1 : 0}${eight ? " · done" : ""}</text>`;
+  s += `<text x="0" y="232" font-size="11.5" fill="${mute}">The same work. Real speed-ups are smaller: data must first</text><text x="0" y="246" font-size="11.5" fill="${mute}">be sorted into rows (next step), and memory has to keep up.</text>`;
+  el.innerHTML = s;
+}
+
+/* ---------- 3: the deinterleave, both ways ---------- */
+const CH = ["--cr", "--cg", "--cb", "--ca"], CHN = ["R", "G", "B", "A"];
+tick[3] = (time) => { drawDein(time); return time > 18.5; };
+enter[3] = () => drawDein(state.playing ? 0 : 18.5);
+function drawDein(time) {
+  // C++: load (0-1 s), load (1-2), shuffle (2-3), shuffle (3-4). Rust: 16 single moves, one a second, from 0 s.
+  const el = $("#dein"), ink = css("--ink"), mute = css("--mute"), line = css("--line"), cw = 13, col = (c) => css(CH[c]);
+  let s = "";
+  const mem = (x0, y, hi) => { for (let i = 0; i < 32; i++) s += `<rect x="${x0 + i * cw}" y="${y}" width="${cw - 1}" height="16" fill="${col(i % 4)}" opacity="${hi && hi(i) ? 1 : 0.35}"/>`; };
+  const rowOf = (x0, y, c, n, label) => { s += `<text x="${x0 - 6}" y="${y + 12}" font-size="11" text-anchor="end" fill="${mute}">${label}</text>`; for (let i = 0; i < 8; i++) s += `<rect x="${x0 + i * (cw + 3)}" y="${y}" width="${cw + 2}" height="16" fill="${i < n ? col(c) : "none"}" stroke="${line}"/>`; };
+  // C++
+  const cx0 = 20, step = Math.floor(time);
+  s += `<text x="${cx0}" y="16" font-size="13" font-weight="600" fill="${ink}">C++: 2 loads + 2 shuffles</text>`;
+  s += `<text x="${cx0}" y="34" font-size="11" fill="${mute}">8 pixels in memory, RGBA RGBA …</text>`;
+  mem(cx0, 42, (i) => (step >= 1 && i < 16) || (step >= 2 && i >= 16));
+  if (step >= 1) s += `<rect x="${cx0 - 1}" y="41" width="${16 * cw}" height="18" fill="none" stroke="${ink}" stroke-width="2"/>`;
+  if (step >= 2) s += `<rect x="${cx0 - 1 + 16 * cw}" y="41" width="${16 * cw}" height="18" fill="none" stroke="${ink}" stroke-width="2"/>`;
+  const names = ["load 1: 16 values", "load 2: 16 values", "shuffle 1: red+green pairs", "shuffle 2: blue+alpha pairs"];
+  for (let k = 0; k < 4; k++) s += `<text x="${cx0}" y="${84 + k * 16}" font-size="11.5" fill="${k < step ? ink : mute}" opacity="${k < step ? 1 : 0.5}">${k < step ? "✓" : "·"} ${names[k]}</text>`;
+  for (let c = 0; c < 4; c++) rowOf(cx0 + 22, 160 + c * 22, c, c < 2 ? (step >= 3 ? 8 : 0) : (step >= 4 ? 8 : 0), CHN[c]);
+  s += `<text x="${cx0}" y="262" font-size="12" fill="${ink}" class="num">instructions: ${Math.min(4, step)} (then masks and shifts, also on all lanes)</text>`;
+  // Rust
+  const rx0 = 470, moves = Math.min(16, Math.floor(time));
+  s += `<text x="${rx0}" y="16" font-size="13" font-weight="600" fill="${ink}">Stable, safe Rust: single moves</text>`;
+  s += `<text x="${rx0}" y="34" font-size="11" fill="${mute}">the same 8 pixels</text>`;
+  mem(rx0, 42, (i) => Math.floor(i / 2) < moves);
+  if (moves > 0 && moves < 16) { const i = (moves - 1) * 2; s += `<rect x="${rx0 + i * cw - 1}" y="41" width="${2 * cw}" height="18" fill="none" stroke="${ink}" stroke-width="2"/>`; }
+  s += `<text x="${rx0}" y="84" font-size="11.5" fill="${ink}">each move puts one pair of channels into one place in a row</text>`;
+  // after the shuffles C++ splits the pairs with masks and shifts on all lanes; Rust fills each row a pair at a time
+  for (let c = 0; c < 4; c++) { rowOf(rx0 + 22, 160 + c * 22, c, c % 2 === 0 ? Math.min(8, Math.ceil(moves / 2)) : Math.min(8, Math.floor(moves / 2)), CHN[c]); }
+  s += `<text x="${rx0}" y="262" font-size="12" fill="${ink}" class="num">single moves: ${moves} of 16 shown</text>`;
+  s += `<text x="${rx0}" y="280" font-size="11" fill="${mute}">16 is the fewest the compiler made; other ways of writing it made up to 28.</text>`;
+  s += `<line x1="450" x2="450" y1="0" y2="290" stroke="${line}"/>`;
+  el.innerHTML = s;
+}
+
+/* ---------- 4: the bars (docs/trials-results.md) ---------- */
+const MEAS = [
+  // kernel, [rust, c++] native 1 thread, native 16 threads, WebAssembly 1 thread
+  // [Rust ms, C++ ms, Rust ÷ C++ as the results give it, from medians before rounding]
+  ["colour, 16-bit (the crate)", [519, 252, 2.06], [48.7, 38.8, 1.26], [247, 105, 2.35]],
+  ["ICC, 16-bit (the crate)", [700, 252, 2.78], [63.0, 38.8, 1.62], [338, 105, 3.21]],
+  ["colour (the trial's own)", [385, 252, 1.53], [43.7, 38.8, 1.13], [182, 105, 1.73]],
+  ["path fill (the trial's own)", [938, 627, 1.50], [110, 101, 1.09], [368, 216, 1.70]],
+];
+const CONDS = ["native, 1 thread", "native, 16 threads", "WebAssembly, 1 thread"];
+let view = "ratio";
+function drawBars() {
+  $("#view").innerHTML = `<button class="btn" data-v="ratio">Rust ÷ C++</button><button class="btn" data-v="ms">milliseconds</button>`;
+  $("#view").querySelectorAll("[data-v]").forEach((b) => { b.setAttribute("aria-pressed", b.dataset.v === view); b.onclick = () => { view = b.dataset.v; drawBars(); }; });
+  const el = $("#bars"), ink = css("--ink"), mute = css("--mute"), line = css("--line"), s1 = css("--s1"), s2 = css("--s2");
+  const L = 190, R = 880, colW = (R - L) / 3;
+  let s = "";
+  CONDS.forEach((c, j) => { s += `<text x="${L + j * colW + 6}" y="14" font-size="12" font-weight="600" fill="${ink}">${c}</text>`; if (j) s += `<line x1="${L + j * colW}" x2="${L + j * colW}" y1="0" y2="320" stroke="${line}"/>`; });
+  MEAS.forEach(([name, ...cs], i) => {
+    const y = 30 + i * 74;
+    s += `<text x="${L - 8}" y="${y + 26}" font-size="12.5" text-anchor="end" fill="${ink}">${name}</text>`;
+    cs.forEach(([r, c, ratio], j) => {
+      const x0 = L + j * colW + 6, w = colW - 70;
+      if (view === "ratio") {
+        const max = 3.4, bw = (w * ratio) / max, lx = x0 + (w * 1.25) / max, ox = x0 + w / max;
+        s += `<g><title>${name}, ${c}: Rust ${r} ms, C++ ${c} ms, Rust ÷ C++ ${ratio.toFixed(2)}×</title><rect x="${x0}" y="${y + 10}" width="${bw}" height="22" fill="${s1}"/>
+        <text x="${x0 + bw + 5}" y="${y + 26}" font-size="12" fill="${ink}" class="num">${ratio.toFixed(2)}×</text></g>
+        <line x1="${ox}" x2="${ox}" y1="${y + 4}" y2="${y + 38}" stroke="${mute}"/><line x1="${lx}" x2="${lx}" y1="${y + 4}" y2="${y + 38}" stroke="${ink}" stroke-dasharray="3 3"/>`;
+        if (i === 0) s += `<text x="${ox - 2}" y="${y + 50}" font-size="10" text-anchor="end" fill="${mute}">level</text><text x="${lx + 2}" y="${y + 50}" font-size="10" fill="${ink}">1.25×</text>`;
+      } else {
+        const max = 1000, br = (w * r) / max, bc = (w * c) / max;
+        s += `<g><title>${name}, ${c}: Rust ${r} ms</title><rect x="${x0}" y="${y + 6}" width="${br}" height="14" fill="${s1}"/><text x="${x0 + br + 4}" y="${y + 18}" font-size="11.5" fill="${ink}" class="num">${r}</text></g>
+        <g><title>${name}, ${c}: C++ ${c} ms</title><rect x="${x0}" y="${y + 24}" width="${bc}" height="14" fill="${s2}"/><text x="${x0 + bc + 4}" y="${y + 36}" font-size="11.5" fill="${ink}" class="num">${c}</text></g>`;
+      }
+    });
+  });
+  s += `<text x="${L}" y="${30 + 4 * 74 + 2}" font-size="11" fill="${mute}">${view === "ratio" ? "How many times C++'s time Rust takes: 1× is level." : "Both on the same scale, 0 to 1,000 ms."}</text>
+  <text x="${L}" y="${30 + 4 * 74 + 16}" font-size="11" fill="${mute}">The two crate kernels are measured against C++'s colour kernel, the nearest it has.</text>`;
+  el.innerHTML = s;
+}
+enter[4] = drawBars;
+tick[4] = (time) => { const v = Math.floor(time / 4) % 2 ? "ms" : "ratio"; if (v !== view) { view = v; drawBars(); } return time > 7.9; };
+
+/* ---------- 5: fused and not ---------- */
+const f32 = Math.fround;
+// sRGB-to-P3 in linear light, as rounded to f32: the kind of 3-by-3 matrix the colour kernels apply to each pixel
+const MAT = [[0.8225, 0.1774, 0.0], [0.0332, 0.9669, 0.0], [0.0171, 0.0724, 0.9108]].map((r) => r.map(f32));
+function bits(x) { const b = new DataView(new ArrayBuffer(4)); b.setFloat32(0, x); return b.getUint32(0).toString(16).padStart(8, "0"); }
+function channel(rgb, row) {
+  // separate: each product rounded, each sum rounded. fused: each multiply-add rounded once (a product of two f32 is
+  // exact in a double, so rounding the double sum to f32 is one rounding but for rare double-rounding cases).
+  const m = MAT[row];
+  let sep = f32(m[0] * rgb[0]); sep = f32(sep + f32(m[1] * rgb[1])); sep = f32(sep + f32(m[2] * rgb[2]));
+  let fus = f32(m[0] * rgb[0]); fus = f32(m[1] * rgb[1] + fus); fus = f32(m[2] * rgb[2] + fus);
+  return [sep, fus];
+}
+const word = (v) => Math.round(Math.min(1, Math.max(0, v)) * 65535);
+let seed = 7;
+function rnd() { seed = (seed * 1103515245 + 12345) >>> 0; return seed / 4294967296; }
+const ROWN = ["red", "green", "blue"];
+function showOne(rgb, row) {
+  const [sep, fus] = channel(rgb, row), same = word(sep) === word(fus), name = ROWN[row];
+  $("#fma").innerHTML = `colour in: ${rgb.map((v) => v.toFixed(6)).join(", ")}<br>${name} out, multiply then add: <b>${sep.toPrecision(9)}</b> (bits ${bits(sep)}) → word ${word(sep)}<br>
+  ${name} out, fused:              <b>${fus.toPrecision(9)}</b> (bits ${bits(fus)}) → word ${word(fus)}<br>${sep === fus ? "The same, this time." : same ? "Different in the last bits; the same 16-bit word." : "<b>One 16-bit step apart.</b>"}`;
+}
+function another(wantDiff) {
+  for (let i = 0; i < 400000; i++) { const rgb = [rnd(), rnd(), rnd()].map(f32), row = i % 3; const [a, b] = channel(rgb, row); if (!wantDiff || word(a) !== word(b)) { showOne(rgb, row); return; } }
+}
+$("#another").onclick = () => another(false);
+function countAll() {
+  let bitsDiff = 0, wordDiff = 0; const n = 200000; let s0 = seed; seed = 12345;
+  for (let i = 0; i < n; i++) { const rgb = [rnd(), rnd(), rnd()].map(f32); for (let r = 0; r < 3; r++) { const [a, b] = channel(rgb, r); if (a !== b) bitsDiff++; if (word(a) !== word(b)) wordDiff++; } }
+  seed = s0;
+  $("#fmacount").innerHTML = `Of ${(3 * n).toLocaleString("en")} channels: <b>${bitsDiff.toLocaleString("en")}</b> differ in their last bits, and <b>${wordDiff.toLocaleString("en")}</b> land one 16-bit step apart. Small, but two builds that should agree would not, unless the contract says which is right.`;
+}
+$("#count").onclick = countAll;
+enter[5] = () => { another(true); if (!$("#fmacount").textContent) countAll(); };
+tick[5] = (time) => { const k = Math.floor(time / 2.5); if (k !== poke.k5) { poke.k5 = k; another(k % 2 === 0); } return time > 7.4; };
+
+go(1);
+</script>
+</body>
+</html>
