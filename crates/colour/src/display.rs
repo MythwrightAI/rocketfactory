@@ -1,14 +1,31 @@
-//! The display as a 33³ lookup table: the working space onto a display-p3 canvas, for a GPU to sample.
+//! The display as a 45³ lookup table: the working space onto a display-p3 canvas, for a GPU to sample.
 //!
 //! Colour management per pixel on the GPU is one texture lookup. A [`DisplayLut`] samples a [`Transform`] from the
 //! linear working space onto the canvas (the display-p3 canvas is the Display P3 primaries with the sRGB curve, as a
-//! browser's `display-p3` canvas holds its values) at 33 nodes along each axis, and the GPU's trilinear filtering
+//! browser's `display-p3` canvas holds its values) at 45 nodes along each axis, and the GPU's trilinear filtering
 //! finds every value between. Its nodes are spaced evenly in sRGB-encoded working values, not in linear light, so
 //! the shadows get the nodes they need: the lookup encodes the linear value first (the shaper), then samples.
 //!
+//! **What the table covers.** Working values are not held to 0 to 1: in the default working space, linear sRGB, a
+//! colour only the P3 canvas can show has a channel below 0 (P3's green is about -0.225 red), and one above 1 is
+//! brighter than the working white. The table made for the canvas ([`DisplayLut::display_p3`],
+//! [`DisplayLut::soft_proof`]) covers its [domain](DisplayLut::domain): the smallest box holding both the working
+//! cube 0 to 1 and every colour the canvas can show, so each of those reaches the screen. The shaper is the sRGB
+//! curve made odd (`sign(x)·srgb(|x|)`), so the nodes below 0 are spaced as those above it are. A value beyond the
+//! box is held to the box, channel by channel in the working space, and then clipped: after the lookup, whatever
+//! the canvas cannot show is held to 0 to 1, channel by channel in the canvas's encoding. Inside the box that is
+//! the canvas's own clip; beyond it (a colour brighter than the canvas's white, say) holding to the box first is
+//! not, and its hue may move further than the canvas alone would move it. Nothing is compressed: a colour the
+//! canvas can show is shown as it is,
+//! and bringing brighter or wider colours in gently is a view's choice, made before the table. 45 nodes keep the
+//! default table's spacing inside the cube as fine as a 33³ table over the cube alone (proposed on rocketfactory-16;
+//! `trials/display-range/` measures each way that was weighed: clip, compress, two tables, and this one).
+//!
 //! A soft proof is the same table made from a proofing transform: its colours are the print as the display shows it,
 //! and its fourth channel says where the print cannot reach (1 outside the proof's gamut, 0 inside), so the shader
-//! can paint the alarm as it likes, an overlay or a stripe, rather than having one colour baked in.
+//! can paint the alarm as it likes, an overlay or a stripe, rather than having one colour baked in. The flag is
+//! [`Transform::out_of_gamut`]'s, which holds a colour to 0 to 1 first, as Little CMS's gamut check does: outside
+//! the working cube it is the flag of the cube's nearest edge, not of the colour the table shows beside it.
 //!
 //! The layout is a 3D texture's: red along x (fastest), then green along y, then blue along z, four channels a
 //! texel, as `rgba16float` (filterable in every WebGPU implementation) or `rgba32float`. [`DisplayLut::sample`] is
@@ -19,39 +36,68 @@ use rocketfactory_core::{linear_to_srgb, srgb_to_linear};
 use crate::icc::{ColourSpace, Intent, Profile, ProfileError, Transform, TransformOptions};
 
 /// Nodes along each axis of a [`DisplayLut`].
-pub const DISPLAY_LUT_SIZE: usize = 33;
+pub const DISPLAY_LUT_SIZE: usize = 45;
 
-/// The display transform as a 33³ table of RGBA: colour, and where it is a soft proof, the gamut flag.
+/// The display transform as a 45³ table of RGBA over a box of working values: colour, and where it is a soft proof,
+/// the gamut flag.
 #[derive(Clone, PartialEq)]
 pub struct DisplayLut {
     nodes: Vec<[f32; 4]>,
+    /// The box, encoded by the shaper: its lowest and highest corner.
+    encoded: [[f32; 3]; 2],
 }
 
 impl std::fmt::Debug for DisplayLut {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let flagged = self.nodes.iter().filter(|node| node[3] > 0.5).count();
-        f.debug_struct("DisplayLut").field("size", &DISPLAY_LUT_SIZE).field("flagged", &flagged).finish_non_exhaustive()
+        f.debug_struct("DisplayLut")
+            .field("size", &DISPLAY_LUT_SIZE)
+            .field("domain", &self.domain())
+            .field("flagged", &flagged)
+            .finish_non_exhaustive()
     }
 }
 
+/// The shaper: the sRGB encoding made odd, so values below 0 are encoded as those above it are.
+fn encode(x: f32) -> f32 {
+    if x < 0.0 { -linear_to_srgb(-x) } else { linear_to_srgb(x) }
+}
+
+/// The shaper's inverse.
+fn decode(u: f32) -> f32 {
+    if u < 0.0 { -srgb_to_linear(-u) } else { srgb_to_linear(u) }
+}
+
 impl DisplayLut {
-    /// The lookup as a WGSL function: `lut` is the table as a 3D texture and `trilinear` a linear, clamp-to-edge
-    /// sampler. It returns the canvas's colour and, in `a`, the gamut flag (above one half: out of gamut).
+    /// The lookup as a WGSL function: `lut` is the table as a 3D texture, `trilinear` a linear, clamp-to-edge sampler,
+    /// and `lo` and `hi` the table's [`DisplayLut::encoded_domain`] (uniforms, the same for every pixel). It returns
+    /// the canvas's colour, held to 0 to 1, and in `a` the gamut flag (above one half: out of gamut).
     pub const WGSL: &str = r"
-fn rocketfactory_display_lut(lut: texture_3d<f32>, trilinear: sampler, linear: vec3<f32>) -> vec4<f32> {
-    let x = clamp(linear, vec3<f32>(0.0), vec3<f32>(1.0));
-    let encoded = select(1.055 * pow(x, vec3<f32>(1.0 / 2.4)) - 0.055, x * 12.92, x <= vec3<f32>(0.0031308));
-    let uvw = (encoded * 32.0 + 0.5) / 33.0;
-    return textureSampleLevel(lut, trilinear, uvw, 0.0);
+fn rocketfactory_display_lut(
+    lut: texture_3d<f32>, trilinear: sampler, linear: vec3<f32>, lo: vec3<f32>, hi: vec3<f32>,
+) -> vec4<f32> {
+    let m = abs(linear);
+    let shaped = select(1.055 * pow(m, vec3<f32>(1.0 / 2.4)) - 0.055, m * 12.92, m <= vec3<f32>(0.0031308));
+    let encoded = clamp(sign(linear) * shaped, lo, hi);
+    let uvw = ((encoded - lo) / (hi - lo) * 44.0 + 0.5) / 45.0;
+    let texel = textureSampleLevel(lut, trilinear, uvw, 0.0);
+    return vec4<f32>(clamp(texel.rgb, vec3<f32>(0.0), vec3<f32>(1.0)), texel.a);
 }
 ";
 
-    /// The table of `transform`, which must take linear working RGB to the display's RGB.
+    /// The table of `transform`, which must take linear working RGB to the display's RGB, over the working cube 0 to
+    /// 1 alone: a value outside it is held to it. [`DisplayLut::display_p3`] and [`DisplayLut::soft_proof`] cover
+    /// the canvas's whole gamut.
     ///
     /// # Errors
     ///
     /// `profile_space_mismatch` unless the transform is RGB to RGB.
     pub fn new(transform: &Transform) -> Result<Self, ProfileError> {
+        Self::over(transform, [[0.0; 3], [1.0; 3]])
+    }
+
+    /// The table of `transform` over the box `domain` (its lowest and highest corner, in linear working values).
+    fn over(transform: &Transform, domain: [[f32; 3]; 2]) -> Result<Self, ProfileError> {
         for (space, expected) in
             [(transform.input_space(), ColourSpace::Rgb), (transform.output_space(), ColourSpace::Rgb)]
         {
@@ -59,31 +105,68 @@ fn rocketfactory_display_lut(lut: texture_3d<f32>, trilinear: sampler, linear: v
                 return Err(ProfileError::SpaceMismatch { expected, found: Some(space) });
             }
         }
+        let encoded = domain.map(|corner| corner.map(encode));
         let n = DISPLAY_LUT_SIZE;
-        let node = |i: usize| srgb_to_linear(i as f32 / (n - 1) as f32);
+        let node = |k: usize, i: usize| {
+            let [lo, hi] = [encoded[0][k], encoded[1][k]];
+            decode(lo + (hi - lo) * i as f32 / (n - 1) as f32)
+        };
         let mut nodes = Vec::with_capacity(n * n * n);
         for b in 0..n {
             for g in 0..n {
                 for r in 0..n {
-                    let linear = [node(r), node(g), node(b)];
+                    let linear = [node(0, r), node(1, g), node(2, b)];
                     let colour = transform.colour(linear);
                     let flag = if transform.out_of_gamut(linear) { 1.0 } else { 0.0 };
                     nodes.push([colour[0], colour[1], colour[2], flag]);
                 }
             }
         }
-        Ok(Self { nodes })
+        Ok(Self { nodes, encoded })
+    }
+
+    /// The box a table for the canvas covers in `working`: the working cube 0 to 1, and the display-p3 canvas's
+    /// cube taken back into the working space with `options`. A matrix-shaper working space (every linear one is)
+    /// takes the canvas's cube to a parallelepiped, which its eight corners bound.
+    ///
+    /// `working` must be RGB, which both callers have made sure of: [`DisplayLut::display_p3`] by building the
+    /// transform onto the canvas first, [`DisplayLut::soft_proof`] by building the proof. A transform between two RGB
+    /// profiles is always made, so there is no case in which the box falls back to the cube.
+    fn reach(working: &Profile, options: TransformOptions) -> [[f32; 3]; 2] {
+        let Ok(back) = Transform::new(&Profile::display_p3_canvas(), working, options) else {
+            unreachable!("the canvas and an RGB working space make a transform between two RGB profiles")
+        };
+        let mut domain = [[0.0f32; 3], [1.0; 3]];
+        for corner in 0..8 {
+            let canvas = [corner & 1, (corner >> 1) & 1, (corner >> 2) & 1].map(|bit| bit as f32);
+            let at = back.colour(canvas);
+            for k in 0..3 {
+                domain[0][k] = domain[0][k].min(at[k]);
+                domain[1][k] = domain[1][k].max(at[k]);
+            }
+        }
+        domain
     }
 
     /// The working space shown on a display-p3 canvas, with `options` (relative colorimetric with black point
-    /// compensation by default).
+    /// compensation by default), over the box holding the working cube and every colour the canvas can show.
     #[must_use]
     pub fn display_p3(working: &Profile, options: TransformOptions) -> Self {
-        Self::of(&Transform::new(working, &Profile::display_p3_canvas(), options))
+        let transform = Transform::new(working, &Profile::display_p3_canvas(), options);
+        match transform.as_ref().map(|transform| Self::over(transform, Self::reach(working, options))) {
+            Ok(Ok(lut)) => lut,
+            _ => unreachable!("a transform between two RGB profiles is RGB to RGB"),
+        }
     }
 
     /// The working space soft proofed on `proof` and shown on a display-p3 canvas: `print` into the press, the
-    /// press shown absolute colorimetric (paper white as paper), and the gamut flag in the fourth channel.
+    /// press shown absolute colorimetric (paper white as paper), and the gamut flag in the fourth channel. It covers
+    /// the box [`DisplayLut::display_p3`] covers with `print`.
+    ///
+    /// The colours are the proof's across the whole box, but the flag is not: [`Transform::out_of_gamut`] holds a
+    /// colour to 0 to 1 before it checks it, so beyond the working cube each node is flagged as the cube's nearest
+    /// edge is. A colour only the P3 canvas can show may be shown as the print makes it and yet be left unflagged
+    /// where the press cannot print it.
     ///
     /// # Errors
     ///
@@ -98,25 +181,33 @@ fn rocketfactory_display_lut(lut: texture_3d<f32>, trilinear: sampler, linear: v
             Intent::AbsoluteColorimetric,
             Some([0xffff, 0, 0xffff]),
         )?;
-        Self::new(&transform)
+        Self::over(&transform, Self::reach(working, print))
     }
 
-    fn of(transform: &Result<Transform, ProfileError>) -> Self {
-        match transform.as_ref().map(Self::new) {
-            Ok(Ok(lut)) => lut,
-            _ => unreachable!("a transform between two RGB profiles is RGB to RGB"),
-        }
+    /// The box of linear working values the table covers: its lowest and its highest corner. A value beyond it is
+    /// held to it before the lookup.
+    #[must_use]
+    pub fn domain(&self) -> [[f32; 3]; 2] {
+        self.encoded.map(|corner| corner.map(decode))
     }
 
-    /// The node at red `r`, green `g` and blue `b` (each `0..33`).
+    /// The box encoded by the shaper: what [`DisplayLut::WGSL`] is given as `lo` and `hi`.
+    #[must_use]
+    pub const fn encoded_domain(&self) -> [[f32; 3]; 2] {
+        self.encoded
+    }
+
+    /// The node at red `r`, green `g` and blue `b` (each `0..45`): the transform as it stands, the canvas's colour
+    /// not yet clipped.
     #[must_use]
     pub fn node(&self, r: usize, g: usize, b: usize) -> [f32; 4] {
         let n = DISPLAY_LUT_SIZE;
         self.nodes[r + g * n + b * n * n]
     }
 
-    /// The lookup, as the GPU makes it: the linear colour held to 0 to 1, encoded with the sRGB curve, and the table
-    /// sampled trilinearly. The CPU oracle a shader's output is held to.
+    /// The lookup, as the GPU makes it: the linear colour encoded by the shaper and held to the table's box, the
+    /// table sampled trilinearly, and the colour held to 0 to 1, as the canvas holds it. The CPU oracle a shader's
+    /// output is held to.
     #[must_use]
     pub fn sample(&self, linear: [f32; 3]) -> [f32; 4] {
         self.sample_with(linear, None)
@@ -131,10 +222,11 @@ fn rocketfactory_display_lut(lut: texture_3d<f32>, trilinear: sampler, linear: v
 
     fn sample_with(&self, linear: [f32; 3], bits: Option<u32>) -> [f32; 4] {
         let last = (DISPLAY_LUT_SIZE - 1) as f32;
+        let [lo, hi] = self.encoded;
         let mut base = [0usize; 3];
         let mut t = [0.0f32; 3];
         for k in 0..3 {
-            let position = linear_to_srgb(linear[k].clamp(0.0, 1.0)) * last;
+            let position = (encode(linear[k]).clamp(lo[k], hi[k]) - lo[k]) / (hi[k] - lo[k]) * last;
             let i = (position.floor() as usize).min(DISPLAY_LUT_SIZE - 2);
             let mut w = position - i as f32;
             if let Some(bits) = bits {
@@ -152,6 +244,9 @@ fn rocketfactory_display_lut(lut: texture_3d<f32>, trilinear: sampler, linear: v
             for c in 0..4 {
                 out[c] += weight * node[c];
             }
+        }
+        for c in &mut out[..3] {
+            *c = c.clamp(0.0, 1.0);
         }
         out
     }

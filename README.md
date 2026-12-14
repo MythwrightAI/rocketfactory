@@ -25,8 +25,9 @@ manifest, which `rocketfactory handles` (the `cli` crate) writes out as TOML or,
 `rocketfactory-colour` is the first engine, with colour M1 in two slices. The first: the linear sRGB, Display P3,
 Rec.2020 and ACEScg working spaces, the sRGB, PQ and HLG transfer functions, premultiplied alpha, and Lab with ΔE2000.
 The second: ICC transforms in pure Rust between profiles made in code (matrix-shaper RGB, and Argo's synthetic CMYK
-press), soft proofing with a gamut alarm, the import policy for untagged images, and the display as a 33³ lookup table
-onto a display-p3 canvas for a GPU to sample. Both are held to Argo's fixtures, natively and in WebAssembly: the
+press), soft proofing with a gamut alarm, the import policy for untagged images, and the display as a 45³ lookup table
+onto a display-p3 canvas for a GPU to sample, which reaches every colour the canvas can show, a working value
+below 0 or above 1 among them; a value beyond what the canvas can show is held to that box and then clipped. Both are held to Argo's fixtures, natively and in WebAssembly: the
 profiles are Argo's byte for byte, and the transforms give Little CMS 2.19's numbers to the receipt's last decimal.
 Reading a profile from a file is a parser, and waits for the fuzzing tool. No engine offers a handle yet, so the
 manifest has none.

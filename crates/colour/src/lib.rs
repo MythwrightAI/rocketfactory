@@ -4,7 +4,7 @@
 //! Colour M1 (docs/spec.md, Pieces and sizes), in two slices. The first: the working spaces and their matrices, the
 //! transfer functions, premultiplied alpha, Lab and ΔE2000. The second: ICC profiles made in code and the transforms
 //! between them ([`Profile`], [`Transform`], [`LabProbe`]), soft proofing with a gamut alarm
-//! ([`Transform::proofing`]), the import policy for untagged images, and the display as a 33³ lookup table onto a
+//! ([`Transform::proofing`]), the import policy for untagged images, and the display as a 45³ lookup table onto a
 //! display-p3 canvas for a GPU to sample ([`DisplayLut`]); all to Little CMS 2.19's numbers, which Argo's fixtures
 //! hold. Reading a profile from a file is a parser, which waits for the fuzzing tool. And for images, a 16-bit path
 //! through tables, keeping those numbers to a word: [`Convert16`] between working spaces, and

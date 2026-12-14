@@ -221,7 +221,7 @@ Sizes are lines of Rust, against the Argo lines each ports. Time is not estimate
 | Milestone | What it proves | Ports from Argo | New | Total |
 |---|---|---|---|---|
 | core M1 | Values, `RationalTime`, the handle registry, the manifest, `rocketfactory handles` | ~3k | ~2k | ~5k |
-| colour M1 | ICC transforms native and in WASM under Argo's rules; linear sRGB, P3, Rec.2020 and ACEScg working spaces; the display as a 33³ GPU LUT onto a display-p3 canvas; soft proof with gamut alarm; ΔE2000 held to Argo's fixtures | ~2.5k of 3,531 | ~3k | ~5.5k |
+| colour M1 | ICC transforms native and in WASM under Argo's rules; linear sRGB, P3, Rec.2020 and ACEScg working spaces; the display as a 45³ GPU LUT onto a display-p3 canvas, reaching its whole gamut (rocketfactory-16); soft proof with gamut alarm; ΔE2000 held to Argo's fixtures | ~2.5k of 3,531 | ~3k | ~5.5k |
 | raster M1 | A tiled 16-bit layer stack with the 17 blend modes, groups, masks, and three adjustment layers (levels, curves, hue and saturation), GPU-composited, 60 fps pan and zoom at 8k×8k with 20 layers on WebGPU and native, the CPU oracle within F16 | ~5k of 17,119 | ~8k | ~13k |
 | paint M1 | A brush with pressure and tilt from `PointerEvent`, spacing, dynamics curves, flow, eraser, smudge; GPU dabs within one frame of input | ~2.5k of 3,208 | ~5k | ~7.5k |
 | selection M1 | A mask channel: marquee, lasso, wand, feather, grow, invert, transform | ~0.5k | ~3.5k | ~4k |

@@ -174,6 +174,10 @@ impl Transform {
 
     /// Whether a proofing transform with a gamut alarm finds `rgb` outside the proof's gamut. Always `false` for a
     /// transform without one.
+    ///
+    /// The check is a table built over the input's 0 to 1 and read through 16-bit words, as Little CMS's is: each
+    /// channel is held to 0 to 1 first. A colour outside that cube (in linear sRGB, one only a wider display shows)
+    /// is checked as the cube's nearest edge, which is less saturated, and may be found printable when it is not.
     #[must_use]
     pub fn out_of_gamut(&self, rgb: [f32; 3]) -> bool {
         self.gamut.as_ref().is_some_and(|gamut| {

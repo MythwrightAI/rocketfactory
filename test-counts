@@ -10,7 +10,7 @@ native rocketfactory-core   lib              95
 native rocketfactory-core   test:time_map     8
 native rocketfactory-core   doc               0
 native rocketfactory-colour lib              42
-native rocketfactory-colour test:colour      33
+native rocketfactory-colour test:colour      36
 native rocketfactory-colour doc               0
 native rocketfactory-cli    lib               4
 native rocketfactory-cli    bin:rocketfactory 0
@@ -19,4 +19,4 @@ native rocketfactory-cli    doc               0
 wasm   rocketfactory-core   lib              95
 wasm   rocketfactory-core   test:time_map     8
 wasm   rocketfactory-colour lib              42
-wasm   rocketfactory-colour test:colour      33
+wasm   rocketfactory-colour test:colour      36

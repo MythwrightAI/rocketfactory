@@ -1,5 +1,5 @@
-//! The display as a 33³ lookup table onto a display-p3 canvas, and the soft proof with its gamut flag, held to the
-//! transforms they sample and to Argo's tolerances.
+//! The display as a 45³ lookup table onto a display-p3 canvas, and the soft proof with its gamut flag, held to the
+//! transforms they sample and to Argo's tolerances, over the working cube and every colour the canvas can show.
 //!
 //! The table is what a GPU samples; [`DisplayLut::sample`] is that lookup on the CPU, and these tests hold it to
 //! the transform it stands for, in ΔE2000 on the canvas, with exact filter weights and with the 8-bit weights the
@@ -7,21 +7,31 @@
 
 use super::argo::{FLOAT_DELTA_E, PATCHES};
 use rocketfactory_colour::{
-    DISPLAY_LUT_SIZE, DisplayLut, Intent, LabProbe, Profile, RgbProfileSpec, TransferFunction, Transform,
-    TransformOptions, WorkingSpace, delta_e_2000,
+    D65, DISPLAY_LUT_SIZE, DisplayLut, Intent, LabProbe, Profile, RgbProfileSpec, TransferFunction, Transform,
+    TransformOptions, Trc, WorkingSpace, delta_e_2000,
 };
 
-/// How far the lookup may be from the transform it samples. Argo's contract allows a float transform ΔE2000 0.25
-/// ([`FLOAT_DELTA_E`]); the table is held to that at its worst and to a twenty-fifth of it on average. Measured over
-/// 200,000 colours: at most 0.093 (0.094 with 8-bit filter weights), on average 0.0055.
+/// How far the lookup may be from the transform it samples, inside the working cube. Argo's contract allows a float
+/// transform ΔE2000 0.25 ([`FLOAT_DELTA_E`]); the table is held to that at its worst and to a twenty-fifth of it on
+/// average. Measured over 200,000 colours: at most 0.093, on average 0.0065 (a 33³ table over the cube alone, as
+/// colour M1 first made it: 0.090 and 0.0061).
 const WORST: f64 = FLOAT_DELTA_E;
 const MEAN: f64 = FLOAT_DELTA_E / 25.0;
 
+/// How far the lookup may be from the transform for the colours only the P3 canvas can show, which a table over the
+/// cube alone clipped (by ΔE2000 up to 9.8, 1.6 on average). They lie where a canvas channel crosses 0 and the
+/// sRGB curve bends hardest, and are coarser: over 200,000 colours of the canvas's gamut, at most 0.353, on average
+/// 0.029; held to half a just-noticeable difference.
+const REACH_WORST: f64 = 0.5;
+const REACH_MEAN: f64 = 0.05;
+
 /// How far a soft proof's lookup may be from its transform. Coarser than the display's: the press's own tables (9⁴
 /// device to Lab, 17³ back) bend where the ink limit and the paper's floor bite, in the deep shadows and just under
-/// paper white, and 33 nodes do not follow every bend. Measured over 100,000 colours: at most 0.885, on average
-/// 0.086, and 0.54 at the 99th percentile; about one just-noticeable difference at its worst.
-const PROOF_WORST: f64 = 1.0;
+/// paper white, and 45 nodes over the canvas's reach do not follow every bend. Measured over 200,000 colours of the
+/// cube: at most 1.12, on average 0.059 (a 33³ table over the cube alone: 1.07 and 0.060); over 200,000 of the
+/// canvas's gamut, at most 1.18. The bound is set above both with a margin, not at what these tests' 6,000 colours
+/// happen to reach: about one just-noticeable difference and a quarter at its worst.
+const PROOF_WORST: f64 = 1.25;
 const PROOF_MEAN: f64 = 0.15;
 
 /// A fixed spread of linear colours: uniform, and cubed so the shadows, where the eye is keenest, are well covered.
@@ -52,19 +62,39 @@ fn rgb(v: [f32; 4]) -> [f32; 3] {
     [v[0], v[1], v[2]]
 }
 
+/// The working value at node `i` of axis `k`: evenly spaced in the odd sRGB encoding, across the table's box.
+fn node_at(lut: &DisplayLut, k: usize, i: usize) -> f32 {
+    let [lo, hi] = lut.encoded_domain();
+    let u = lo[k] + (hi[k] - lo[k]) * i as f32 / (DISPLAY_LUT_SIZE - 1) as f32;
+    u.signum() * TransferFunction::Srgb.to_linear(u.abs())
+}
+
+/// The canvas's colours, random across its gamut, as working values: what only a P3 display shows among them has a
+/// channel below 0 or above 1.
+fn canvas_gamut() -> Vec<[f32; 3]> {
+    let back =
+        Transform::new(&Profile::display_p3_canvas(), &Profile::working_linear_srgb(), TransformOptions::default())
+            .expect("canvas to working");
+    samples().map(|canvas| run(&back, canvas)).collect()
+}
+
+fn inside_cube(colour: [f32; 3]) -> bool {
+    colour.iter().all(|c| (0.0..=1.0).contains(c))
+}
+
 #[test]
 fn the_nodes_are_the_transform_at_the_nodes() {
     let transform = canvas_transform();
     let lut = DisplayLut::display_p3(&Profile::working_linear_srgb(), TransformOptions::default());
     let n = DISPLAY_LUT_SIZE;
-    for (r, g, b) in [(0, 0, 0), (32, 32, 32), (32, 0, 0), (7, 19, 3), (16, 16, 16), (0, 32, 32)] {
-        let node = |i: usize| TransferFunction::Srgb.to_linear(i as f32 / (n - 1) as f32);
-        let at = [node(r), node(g), node(b)];
+    for (r, g, b) in [(0, 0, 0), (44, 44, 44), (44, 0, 0), (7, 19, 3), (22, 22, 22), (0, 44, 44), (30, 30, 30)] {
+        let at = [node_at(&lut, 0, r), node_at(&lut, 1, g), node_at(&lut, 2, b)];
         assert_eq!(rgb(lut.node(r, g, b)), run(&transform, at), "node {r} {g} {b}");
         assert_eq!(lut.node(r, g, b)[3], 0.0, "a plain display flags nothing");
-        // On a node the lookup is the node, to the shaper's round trip.
+        // On a node the lookup is the node held to the canvas, to the shaper's round trip.
         let (sampled, node) = (lut.sample(at), lut.node(r, g, b));
-        assert!((0..4).all(|k| (sampled[k] - node[k]).abs() <= 1e-5), "{sampled:?} {node:?}");
+        let shown = node.map(|c| c.clamp(0.0, 1.0));
+        assert!((0..4).all(|k| (sampled[k] - shown[k]).abs() <= 1e-5), "{sampled:?} {node:?}");
     }
     assert_eq!(lut.rgba32f().len(), n * n * n * 4);
 }
@@ -106,7 +136,7 @@ fn the_lookup_is_the_transform_within_argos_tolerance() {
     let measure = |c: [f32; 3]| probe.rgb_f32(c).expect("measure");
     for bits in [None, Some(8)] {
         let (mut worst, mut sum, mut count) = (0.0f64, 0.0, 0);
-        for colour in samples() {
+        for colour in samples().filter(|c| inside_cube(*c)) {
             let want = measure(run(&transform, colour));
             let got = match bits {
                 None => lut.sample(colour),
@@ -153,12 +183,12 @@ fn the_soft_proof_shows_the_print_and_flags_what_it_cannot_reach() {
     let unalarmed = Transform::proofing(&working, &canvas, &press, options, Intent::AbsoluteColorimetric, None)
         .expect("the proof without an alarm");
     let n = DISPLAY_LUT_SIZE;
-    let node = |i: usize| TransferFunction::Srgb.to_linear(i as f32 / (n - 1) as f32);
+    assert_eq!(lut.domain(), DisplayLut::display_p3(&working, options).domain(), "the display's reach");
     let (mut flagged, mut clear) = (0, 0);
     for b in (0..n).step_by(4) {
         for g in (0..n).step_by(4) {
             for r in (0..n).step_by(4) {
-                let at = [node(r), node(g), node(b)];
+                let at = [node_at(&lut, 0, r), node_at(&lut, 1, g), node_at(&lut, 2, b)];
                 let texel = lut.node(r, g, b);
                 // The colour is the print's, never an alarm colour baked in; the flag is the gamut check's.
                 assert_eq!(rgb(texel), run(&unalarmed, at), "node {r} {g} {b}");
@@ -181,6 +211,20 @@ fn the_soft_proof_shows_the_print_and_flags_what_it_cannot_reach() {
     }
     assert!(sum / f64::from(count) <= PROOF_MEAN, "mean ΔE2000 {}", sum / f64::from(count));
     assert!(worst > 0.0);
+    // Colours only the canvas shows reach the proof too: where the flag at the corners agrees, it is the check's.
+    // This holds the table to `out_of_gamut`, which checks such a colour as the cube's nearest edge (it holds its
+    // input to 0 to 1, as Little CMS does), so it shows the table carries the check's flag, not that the flag is
+    // right beyond the cube: that is a follow-up's.
+    let (mut beyond, mut flagged_beyond) = (0, 0);
+    for colour in canvas_gamut().into_iter().filter(|c| !inside_cube(*c)) {
+        let looked_up = lut.sample(colour);
+        if looked_up[3] == 0.0 || looked_up[3] == 1.0 {
+            assert_eq!(looked_up[3] == 1.0, proof.out_of_gamut(colour), "{colour:?} flag");
+            beyond += 1;
+            flagged_beyond += usize::from(looked_up[3] == 1.0);
+        }
+    }
+    assert!(beyond > 100 && flagged_beyond > 0 && flagged_beyond < beyond, "{flagged_beyond} of {beyond} flagged");
     // Argo's patches, looked up: the print's colour within the same bound, and where the gamut check is sure (the
     // flag at its corners agrees), the flag Argo recorded.
     for patch in &PATCHES {
@@ -207,9 +251,117 @@ fn the_soft_proof_shows_the_print_and_flags_what_it_cannot_reach() {
 #[test]
 fn the_shader_samples_as_the_oracle_does() {
     // The WGSL lookup's shaper and texel mapping are the oracle's: sRGB encoding with its constants, then the
-    // half-texel offset that puts 0 and 1 on the first and last nodes' centres.
-    for needle in ["1.055", "1.0 / 2.4", "0.055", "12.92", "0.0031308", "* 32.0 + 0.5) / 33.0", "textureSampleLevel"] {
+    // half-texel offset that puts the box's corners on the first and last nodes' centres.
+    // The shaper made odd, held to the table's box, and the colour held to the canvas after the lookup.
+    for needle in [
+        "1.055",
+        "1.0 / 2.4",
+        "0.055",
+        "12.92",
+        "0.0031308",
+        "abs(linear)",
+        "sign(linear) * shaped, lo, hi)",
+        "(encoded - lo) / (hi - lo) * 44.0 + 0.5) / 45.0",
+        "textureSampleLevel",
+        "clamp(texel.rgb, vec3<f32>(0.0), vec3<f32>(1.0)), texel.a)",
+    ] {
         assert!(DisplayLut::WGSL.contains(needle), "the shader lacks {needle}");
     }
-    assert_eq!(DISPLAY_LUT_SIZE, 33);
+    assert_eq!(DISPLAY_LUT_SIZE, 45);
+}
+
+#[test]
+fn the_table_covers_the_cube_and_every_colour_the_canvas_can_show() {
+    // Linear sRGB: the canvas's cube taken back is P3's primaries in sRGB terms, beyond the cube on every axis.
+    let options = TransformOptions::default();
+    let lut = DisplayLut::display_p3(&Profile::working_linear_srgb(), options);
+    let to_srgb = WorkingSpace::DisplayP3.conversion_to(WorkingSpace::LinearSrgb);
+    let (mut lo, mut hi) = ([0.0f32; 3], [1.0f32; 3]);
+    for corner in 0..8 {
+        let at = to_srgb.rgb([corner & 1, (corner >> 1) & 1, (corner >> 2) & 1].map(|bit| bit as f32));
+        for k in 0..3 {
+            lo[k] = lo[k].min(at[k]);
+            hi[k] = hi[k].max(at[k]);
+        }
+    }
+    let [low, high] = lut.domain();
+    for k in 0..3 {
+        // The profiles' s15.16 matrices against the first slice's, to a thousandth.
+        assert!((low[k] - lo[k]).abs() <= 1e-3 && (high[k] - hi[k]).abs() <= 1e-3, "{low:?} {high:?}: {lo:?} {hi:?}");
+        assert!(low[k] < -0.04 && high[k] > 1.04, "axis {k} reaches past the cube: {low:?} {high:?}");
+    }
+    assert!((low[0] + 0.225).abs() < 1e-3 && (high[0] - 1.225).abs() < 1e-3, "P3's green and red in sRGB's red");
+    // A working space wider than the canvas: the cube, as a table over the cube alone is, but for the thousandth P3's
+    // blue lies beyond Rec.2020's at the same luminance.
+    let rec2020 = Profile::matrix_shaper(&RgbProfileSpec {
+        description: "linear Rec.2020, for a test",
+        copyright: "Public domain (CC0 1.0).",
+        white: D65,
+        primaries: WorkingSpace::Rec2020.primaries(),
+        trc: Trc::Gamma(1.0),
+    })
+    .expect("linear Rec.2020");
+    let [low, high] = DisplayLut::display_p3(&rec2020, options).domain();
+    assert!(low.iter().all(|c| c.abs() <= 2e-3) && high.iter().all(|c| (c - 1.0).abs() <= 2e-3), "{low:?} {high:?}");
+    let to_canvas = Transform::new(&Profile::working_linear_srgb(), &Profile::display_p3_canvas(), options)
+        .expect("working to canvas");
+    let cube = DisplayLut::new(&to_canvas).expect("the cube's table");
+    let [low, high] = cube.domain();
+    assert!(low == [0.0; 3] && high.iter().all(|c| (c - 1.0).abs() <= 1e-6), "{low:?} {high:?}");
+}
+
+#[test]
+fn colours_only_the_p3_canvas_can_show_reach_it() {
+    let transform = canvas_transform();
+    let lut = DisplayLut::display_p3(&Profile::working_linear_srgb(), TransformOptions::default());
+    let cube = DisplayLut::new(&transform).expect("a table over the cube alone");
+    let probe = LabProbe::new(&Profile::display_p3_canvas(), Intent::RelativeColorimetric);
+    let measure = |c: [f32; 3]| probe.rgb_f32(c).expect("measure");
+    let (mut worst, mut sum, mut count, mut clipped) = (0.0f64, 0.0, 0, 0.0f64);
+    for colour in canvas_gamut().into_iter().filter(|c| !inside_cube(*c)) {
+        let want = measure(run(&transform, colour));
+        for bits in [None, Some(8)] {
+            let got = match bits {
+                None => lut.sample(colour),
+                Some(bits) => lut.sample_with_weight_bits(colour, bits),
+            };
+            let difference = delta_e_2000(want, measure(rgb(got)));
+            assert!(difference <= REACH_WORST, "{colour:?} ({bits:?}-bit weights): ΔE2000 {difference}");
+            worst = worst.max(difference);
+            sum += difference;
+            count += 1;
+        }
+        clipped = clipped.max(delta_e_2000(want, measure(rgb(cube.sample(colour)))));
+    }
+    assert!(count > 1000, "{count} colours beyond sRGB");
+    assert!(sum / f64::from(count) <= REACH_MEAN, "mean ΔE2000 {}", sum / f64::from(count));
+    assert!(worst > 0.0);
+    assert!(clipped > 3.0, "a table over the cube alone clips them: ΔE2000 {clipped} at most");
+    // P3's own primaries and secondaries, each to its place on the canvas.
+    let back =
+        Transform::new(&Profile::display_p3_canvas(), &Profile::working_linear_srgb(), TransformOptions::default())
+            .expect("canvas to working");
+    for corner in 1..8 {
+        let canvas = [corner & 1, (corner >> 1) & 1, (corner >> 2) & 1].map(|bit| bit as f32);
+        let shown = rgb(lut.sample(run(&back, canvas)));
+        assert!((0..3).all(|k| (shown[k] - canvas[k]).abs() <= 2e-3), "{canvas:?} shown as {shown:?}");
+    }
+}
+
+#[test]
+fn beyond_the_box_a_value_is_held_and_the_canvas_clips() {
+    let lut = DisplayLut::display_p3(&Profile::working_linear_srgb(), TransformOptions::default());
+    let [low, high] = lut.domain();
+    let white = rgb(lut.sample([4.0; 3]));
+    assert!(white.iter().all(|c| *c == 1.0), "four times white is white: {white:?}");
+    assert_eq!(rgb(lut.sample([-1.0; 3])), [0.0; 3], "below black is black");
+    let to_srgb = WorkingSpace::Rec2020.conversion_to(WorkingSpace::LinearSrgb);
+    for colour in samples() {
+        // Wild values: brighter than white, Rec.2020's gamut, and below black; each shown as the box's edge is.
+        let wild = to_srgb.rgb(colour.map(|c| c * 6.0 - 1.0));
+        let held: [f32; 3] = std::array::from_fn(|k| wild[k].clamp(low[k], high[k]));
+        let (shown, at_edge) = (lut.sample(wild), lut.sample(held));
+        assert!(shown[..3].iter().all(|c| (0.0..=1.0).contains(c)), "{wild:?} shown as {shown:?}");
+        assert!((0..4).all(|k| (shown[k] - at_edge[k]).abs() <= 1e-6), "{wild:?}: {shown:?}, held {at_edge:?}");
+    }
 }
