@@ -7,14 +7,17 @@
 //!   to the reference's golden output, so its time stands beside the C++ trial's `colour`.
 //! - `crate-icc`: the same colours through the crate's ICC [`Transform`] from the assumed sRGB profile to the
 //!   display-p3 canvas: the path a tagged import takes. Held to the same golden output.
+//! - `crate-colour16` and `crate-icc16`: the same two through the crate's 16-bit image path (card rocketfactory-18),
+//!   [`Convert16`] and [`Transform::apply_rgba16`]: the curves as tables, 65,536 values going in and 4,096
+//!   intervals coming out, as the trial's own `colour` does. The tables are built before the clock.
 //! - `hdr`: the PQ and HLG transfer functions: each channel read as a PQ signal, decoded, scaled so 1,000 cd/m² is
 //!   HLG's 1.0, and encoded as HLG. The C++ trial has its twin (`trials/cpp/src/twins.cpp`), the same f64 arithmetic.
 //! - `delta-e`: ΔE2000 ([`delta_e_2000`]) on pairs of Lab colours made from the brief's hash, written as a grey
 //!   image of ΔE / 10. Its C++ twin is the crate's function written out line for line.
 
 use rocketfactory_colour::{
-    Conversion, Intent, Lab, Profile, TransferFunction, Transform, TransformOptions, WorkingSpace, assumed_srgb,
-    delta_e_2000, linear_to_hlg, pq_to_linear,
+    Conversion, Convert16, Intent, Lab, Profile, TransferFunction, Transform, TransformOptions, WorkingSpace,
+    assumed_srgb, delta_e_2000, linear_to_hlg, pq_to_linear,
 };
 use rocketfactory_core::Rgba;
 
@@ -112,6 +115,79 @@ impl CrateIcc {
                     d[2] = unit_to_16(rgb[2]);
                     d[3] = s[3];
                 }
+            },
+        );
+    }
+}
+
+/// The brief's colour transform through the crate's 16-bit image path between working spaces.
+pub struct CrateColour16 {
+    convert: Convert16,
+}
+
+impl Default for CrateColour16 {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl CrateColour16 {
+    pub fn new() -> Self {
+        let convert = Convert16::new(
+            TransferFunction::Srgb,
+            WorkingSpace::LinearSrgb,
+            WorkingSpace::DisplayP3,
+            TransferFunction::Srgb,
+        );
+        Self { convert }
+    }
+
+    /// Transforms `src` (S × S RGBA16, row-major) into `out`; alpha passes through.
+    pub fn run(&self, exec: &Exec, size: usize, src: &[u16], out: &mut [u16]) {
+        check_sizes(size, src, out);
+        let convert = &self.convert;
+        exec.for_each_chunk(
+            out,
+            ROWS * size * 4,
+            || (),
+            |_, i, piece| {
+                let src = &src[i * ROWS * size * 4..][..piece.len()];
+                convert.apply_rgba16(src.as_chunks::<4>().0, piece.as_chunks_mut::<4>().0).expect("as many pixels");
+            },
+        );
+    }
+}
+
+/// The ICC transform's 16-bit image path, sRGB-encoded in and display-p3 canvas out.
+pub struct CrateIcc16 {
+    transform: Transform,
+}
+
+impl Default for CrateIcc16 {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl CrateIcc16 {
+    pub fn new() -> Self {
+        let icc = CrateIcc::new();
+        // The tables are built on the first call: made here, before the clock, as the brief allows.
+        icc.transform.apply_rgba16(&[[0; 4]], &mut [[0; 4]]).expect("RGB to RGB");
+        Self { transform: icc.transform }
+    }
+
+    /// Transforms `src` (S × S RGBA16, row-major) into `out`; alpha passes through.
+    pub fn run(&self, exec: &Exec, size: usize, src: &[u16], out: &mut [u16]) {
+        check_sizes(size, src, out);
+        let transform = &self.transform;
+        exec.for_each_chunk(
+            out,
+            ROWS * size * 4,
+            || (),
+            |_, i, piece| {
+                let src = &src[i * ROWS * size * 4..][..piece.len()];
+                transform.apply_rgba16(src.as_chunks::<4>().0, piece.as_chunks_mut::<4>().0).expect("RGB to RGB");
             },
         );
     }

@@ -13,11 +13,14 @@
 //! One change from Argo: the gamut alarm's colour belongs to the proofing transform that paints it, not to the
 //! process (Little CMS keeps one alarm for everything, which is why Argo's was global).
 
+use std::sync::{Arc, OnceLock};
+
 use super::clut::{Clut16, Interpolation};
-use super::fixed::{byte, byte_of_word, word, word_of_byte};
+use super::fixed::{byte, byte_of_word, unit_of_word, word, word_of_byte};
 use super::link::{Intent, Link, link};
 use super::pipeline::{MAX_CHANNELS, Pipeline, Stage, decode_lab, encode_lab};
 use super::profile::{ColourSpace, Model, Profile, ProfileError};
+use super::shaper16::MatrixShaper16;
 use crate::lab::Lab;
 
 /// How a transform converts: which intent, and whether black points are mapped onto each other.
@@ -78,6 +81,8 @@ pub struct Transform {
     pipeline: Pipeline,
     gamut: Option<Gamut>,
     encoded8: Option<MatrixShaper8>,
+    /// The 16-bit image path's tables, built on its first use (`None` where the pipeline is not a matrix-shaper's).
+    tables16: OnceLock<Option<Arc<MatrixShaper16>>>,
 }
 
 impl std::fmt::Debug for Transform {
@@ -107,7 +112,14 @@ impl Transform {
         }
         let pipeline = link(&[chain_link(input.model(), options), chain_link(output.model(), options)]);
         let encoded8 = MatrixShaper8::of(input.model(), output.model(), &pipeline);
-        Ok(Self { input: input.space(), output: output.space(), pipeline, gamut: None, encoded8 })
+        Ok(Self {
+            input: input.space(),
+            output: output.space(),
+            pipeline,
+            gamut: None,
+            encoded8,
+            tables16: OnceLock::new(),
+        })
     }
 
     /// A soft proof: `input` as it would print on `proof`, shown on `display`.
@@ -138,7 +150,14 @@ impl Transform {
             Link { model: display.model(), intent: proof_intent, bpc: false },
         ]);
         let gamut = gamut_alarm.map(|alarm| Gamut { table: gamut_table(input.model(), proof.model(), print), alarm });
-        Ok(Self { input: ColourSpace::Rgb, output: ColourSpace::Rgb, pipeline, gamut, encoded8: None })
+        Ok(Self {
+            input: ColourSpace::Rgb,
+            output: ColourSpace::Rgb,
+            pipeline,
+            gamut,
+            encoded8: None,
+            tables16: OnceLock::new(),
+        })
     }
 
     /// The input's device space.
@@ -254,6 +273,55 @@ impl Transform {
             *out = [p[0], p[1], p[2], pixel[3]];
         }
         Ok(())
+    }
+
+    /// Straight-alpha RGBA16 pixels, the 16-bit image path: each channel's word through the transform to a word, as
+    /// Little CMS saturates one, and each alpha copied across.
+    ///
+    /// Between two matrix-shaper profiles (no proof, no table) it runs through tables, built once on the first call,
+    /// as [`Convert16`](crate::Convert16) does: every channel is what the float pipeline gives for it, as a word, or
+    /// the word next to it ([`Transform::rgb16_exact`]). Any other transform runs its pipeline per pixel.
+    ///
+    /// # Errors
+    ///
+    /// `profile_space_mismatch` unless RGB to RGB; `buffer_length_mismatch` unless the buffers hold as many pixels.
+    /// Nothing is written then.
+    pub fn apply_rgba16(&self, src: &[[u16; 4]], dst: &mut [[u16; 4]]) -> Result<(), ProfileError> {
+        self.shape(ColourSpace::Rgb, ColourSpace::Rgb)?;
+        same_length(src.len(), dst.len())?;
+        let tables = self
+            .tables16
+            .get_or_init(|| if self.gamut.is_some() { None } else { MatrixShaper16::of(&self.pipeline).map(Arc::new) });
+        match tables {
+            Some(tables) => {
+                for (out, pixel) in dst.iter_mut().zip(src) {
+                    let [r, g, b] = tables.rgb16([pixel[0], pixel[1], pixel[2]]);
+                    *out = [r, g, b, pixel[3]];
+                }
+            }
+            None => {
+                for (out, pixel) in dst.iter_mut().zip(src) {
+                    let [r, g, b] = self.rgb16_of_pipeline([pixel[0], pixel[1], pixel[2]]);
+                    *out = [r, g, b, pixel[3]];
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// One RGB colour of words by the float pipeline, with no table: what [`Transform::apply_rgba16`] is held to.
+    ///
+    /// # Errors
+    ///
+    /// `profile_space_mismatch` unless RGB to RGB.
+    pub fn rgb16_exact(&self, rgb: [u16; 3]) -> Result<[u16; 3], ProfileError> {
+        self.shape(ColourSpace::Rgb, ColourSpace::Rgb)?;
+        Ok(self.rgb16_of_pipeline(rgb))
+    }
+
+    fn rgb16_of_pipeline(&self, rgb: [u16; 3]) -> [u16; 3] {
+        let p = self.pixel(&rgb.map(unit_of_word));
+        [p[0], p[1], p[2]].map(|v| word(f64::from(v)))
     }
 
     /// Straight-alpha 8-bit RGBA, four interleaved bytes a pixel; each output alpha byte is the input's, copied.
@@ -409,4 +477,32 @@ fn gamut_table(input: &Model, proof: &Model, print: TransformOptions) -> Clut16 
 
 fn delta_e_76(a: Lab, b: Lab) -> f64 {
     ((a.l - b.l).powi(2) + (a.a - b.a).powi(2) + (a.b - b.b).powi(2)).sqrt()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{RgbProfileSpec, assumed_srgb};
+
+    fn tabled(transform: &Transform) -> bool {
+        let mut out = [[0u16; 4]];
+        transform.apply_rgba16(&[[1, 2, 3, 4]], &mut out).expect("RGB to RGB");
+        transform.tables16.get().expect("built on the first call").is_some()
+    }
+
+    #[test]
+    fn the_16_bit_path_is_tabled_for_matrix_shapers_and_nothing_else() {
+        let (srgb, canvas) = (assumed_srgb(), Profile::display_p3_canvas());
+        let display = Profile::matrix_shaper(&RgbProfileSpec::DISPLAY_RGB_P3).expect("the display");
+        for options in [TransformOptions::default(), TransformOptions::new(Intent::Perceptual, false)] {
+            assert!(tabled(&Transform::new(&srgb, &canvas, options).expect("sRGB to the canvas")));
+            assert!(tabled(&Transform::new(&srgb, &srgb, options).expect("sRGB to itself")));
+            assert!(tabled(&Transform::new(&display, &srgb, options).expect("the display to sRGB")));
+        }
+        let (working, press) = (Profile::working_linear_srgb(), Profile::synthetic_press());
+        let print = TransformOptions::default();
+        let proof = Transform::proofing(&working, &display, &press, print, Intent::RelativeColorimetric, None)
+            .expect("the proof");
+        assert!(!tabled(&proof), "a proof runs through the press's tables, not curves and matrices");
+    }
 }

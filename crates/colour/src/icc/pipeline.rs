@@ -49,16 +49,8 @@ impl Stage {
                 }
             }
             Self::Matrix { m, offset } => {
-                for (i, row) in m.iter().enumerate() {
-                    let mut sum = 0.0;
-                    for (j, c) in row.iter().enumerate() {
-                        sum += f64::from(input[j]) * c;
-                    }
-                    if let Some(offset) = offset {
-                        sum += offset[i];
-                    }
-                    output[i] = sum as f32;
-                }
+                let [x, y, z] = matrix_stage(m, offset.as_ref(), [input[0], input[1], input[2]]);
+                output[..3].copy_from_slice(&[x, y, z]);
             }
             Self::Clut(table, interpolation) => {
                 table.eval_float(*interpolation, &input[..table.inputs()], &mut output[..table.outputs()]);
@@ -75,6 +67,22 @@ impl Stage {
             }
         }
     }
+}
+
+/// A matrix stage on three channels: each output summed in `f64` from the first input on, the offset added last,
+/// handed on as `f32`. The one place this arithmetic is written, so a tabled path computes it to the bit.
+#[inline]
+pub(crate) fn matrix_stage(m: &[[f64; 3]; 3], offset: Option<&[f64; 3]>, input: [f32; 3]) -> [f32; 3] {
+    std::array::from_fn(|i| {
+        let mut sum = 0.0;
+        for (j, c) in m[i].iter().enumerate() {
+            sum += f64::from(input[j]) * c;
+        }
+        if let Some(offset) = offset {
+            sum += offset[i];
+        }
+        sum as f32
+    })
 }
 
 /// Lab as ICC v4 encodes it onto 0 to 1: L over 0 to 100, a and b over -128 to 127.

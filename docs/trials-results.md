@@ -4,6 +4,48 @@ What the trials in [trials](trials.md) measured, on this machine (AMD Ryzen 9 79
 Linux 6.6 under WSL2, glibc 2.43, g++ 15.2) and on the Windows host it runs in. The kernels' exact definitions are in
 [the brief](../trials/BRIEF.md).
 
+## Colour M1's 16-bit image path (2026-12-14, later)
+
+The first of the three things the re-run below named: a 16-bit image path in `rocketfactory-colour`, the curves as
+tables as the trial's `colour` does it (card rocketfactory-18). `Convert16` takes encoded RGBA16 between working
+spaces; `Transform::apply_rgba16` takes it through an ICC transform, tabled where the transform is curves, matrices and
+inverse curves (two matrix-shaper profiles, with or without black point compensation) and per pixel otherwise.
+
+**How it keeps the crate's numbers.** The table going in holds, for each of the 65,536 words, exactly what the curve
+gives, so the linear values and the matrix after them (the same function as the values path, `f32` for working spaces
+and Little CMS's `f64`-in-`f32`-out stage for ICC) are the values path's to the bit. Only the table coming out
+approximates: 4,096 intervals of linear light, interpolated. An interval whose interpolation strays more than a
+quarter of a step from the curve at any of seven points inside it is not tabled; colours landing there are computed by
+the curve. That is sRGB's 22 intervals around its knee (linear 0.003 to 0.008), HLG's 37 and PQ's 56 at their steep
+feet. ICC values outside 0 to 1 are computed by the curve as well. So every channel is the values path's word or the
+next one. The crate's tests hold this for all 16 pairs of transfer functions and eight ICC transforms, on about
+56,000 colours each, natively and in WebAssembly. About 1% of channels move a word, 1.25% at worst.
+
+**Checked first, all passing** (`trials/results/checks.jsonl`): `crate-colour16` is within 1 step of the reference
+(held to 4) and `crate-icc16` within 18 (held to 24), as their values-path kernels are. Against those kernels' own
+outputs, every value of the 8192 image natively and the 4096 image in WebAssembly is within one word.
+
+**Speed.** `trials/bench/rerun-colour.sh`, two passes with the same setup as below (processors 16–31, load 1.7 to
+2.9), median of the two; all 72 runs are in `trials/results/runs.jsonl`, noted `rocketfactory-18 16-bit path`. Every
+cell's passes agree within 5%, except Rust's `colour` and `crate-colour16` on 16 threads (12% and 9%).
+
+| kernel | native 8192, 1 thread | Rust ÷ C++ | 16 threads | Rust ÷ C++ | WebAssembly 4096 | Rust ÷ C++ |
+|---|---|---|---|---|---|---|
+| C++ `colour` | 252 | | 38.8 | | 105 | |
+| the trial's Rust `colour` | 385 | 1.53× | 43.7 | 1.13× | 182 | 1.73× |
+| `crate-colour` (values) | 2,410 | 9.58× | 198 | 5.10× | 3,394 | 32.3× |
+| **`crate-colour16`** | **519** | **2.06×** | **48.7** | **1.26×** | **247** | **2.35×** |
+| `crate-icc` (values) | 6,018 | 23.9× | 502 | 12.9× | 5,184 | 49.3× |
+| **`crate-icc16`** | **700** | **2.78×** | **63.0** | **1.62×** | **338** | **3.21×** |
+
+The tables make the crate's colour 4.6 times faster natively and 13.7 times in WebAssembly, and its ICC transform 8.6
+and 15.4 times. WebAssembly gains most because the tables take `powf` out of the hot loop, and Rust's WebAssembly
+`powf` is the slow one (below). The path is still scalar, as the trial's Rust `colour` is. It is 1.35× that
+kernel's time natively, for three reasons: it keeps the crate's `f32` sum where the trial fuses multiply and add, it
+holds each value to 0 to 1 with NaN in mind, and it checks each interval's mark. `crate-icc16` adds the stage's `f64`
+matrix. What is left between Rust and C++ is for the explicit-vector layer, the second thing the re-run below asks
+for: C++ works eight pixels at a time with gathers.
+
 ## Re-run on colour M1 (2026-12-14)
 
 The first production kernels, `rocketfactory-colour` (colour M1), put through the trial's harness against the C++
@@ -126,7 +168,8 @@ machine the colour gap is narrower than the full trial measured (1.94× and 2.32
 What would let the reversal point be read:
 
 1. A 16-bit image path in colour M1: the transfer and conversion through tables, as the trial's kernel does, and the
-   ICC transform's matrix-shaper case through the same tables, keeping the crate's numbers.
+   ICC transform's matrix-shaper case through the same tables, keeping the crate's numbers. Done since (above):
+   2.06× and 2.78× natively, 2.35× and 3.21× in WebAssembly.
 2. The explicit-vector layer, and colour's hot loop on it (gathers for its tables).
 3. In WebAssembly, `powf`, `pow`, `cbrt` and `hypot` as fast as musl's, or out of the hot loop altogether.
 

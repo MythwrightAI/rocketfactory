@@ -15,6 +15,8 @@ enum Input {
     Path(path::Scene),
     CrateColour(Vec<u16>, production::CrateColour),
     CrateIcc(Vec<u16>, production::CrateIcc),
+    CrateColour16(Vec<u16>, production::CrateColour16),
+    CrateIcc16(Vec<u16>, production::CrateIcc16),
     Hdr(Vec<u16>),
     DeltaE,
 }
@@ -45,6 +47,8 @@ pub fn prepare(kernel: &str, size: usize, threads: usize, scene: &[u8]) -> Resul
         "colour-lut" => Input::ColourLut(image(), colour::ColourLut::new()),
         "crate-colour" => Input::CrateColour(image(), production::CrateColour::new()),
         "crate-icc" => Input::CrateIcc(image(), production::CrateIcc::new()),
+        "crate-colour16" => Input::CrateColour16(image(), production::CrateColour16::new()),
+        "crate-icc16" => Input::CrateIcc16(image(), production::CrateIcc16::new()),
         "hdr" => Input::Hdr(image()),
         "delta-e" => Input::DeltaE,
         "path" => {
@@ -76,6 +80,8 @@ pub fn run() {
         Input::Path(scene) => path::fill(&p.exec, scene, &mut p.out),
         Input::CrateColour(src, c) => c.run(&p.exec, p.size, src, &mut p.out),
         Input::CrateIcc(src, c) => c.run(&p.exec, p.size, src, &mut p.out),
+        Input::CrateColour16(src, c) => c.run(&p.exec, p.size, src, &mut p.out),
+        Input::CrateIcc16(src, c) => c.run(&p.exec, p.size, src, &mut p.out),
         Input::Hdr(src) => production::hdr(&p.exec, p.size, src, &mut p.out),
         Input::DeltaE => production::delta_e(&p.exec, p.size, &mut p.out),
     }
@@ -92,6 +98,8 @@ pub fn output() -> Vec<u16> {
         | Input::ColourLut(..)
         | Input::CrateColour(..)
         | Input::CrateIcc(..)
+        | Input::CrateColour16(..)
+        | Input::CrateIcc16(..)
         | Input::Hdr(..)
         | Input::DeltaE => p.out.clone(),
         // Tiled, as the kernels write them.

@@ -6,8 +6,9 @@
 //! between them ([`Profile`], [`Transform`], [`LabProbe`]), soft proofing with a gamut alarm
 //! ([`Transform::proofing`]), the import policy for untagged images, and the display as a 33³ lookup table onto a
 //! display-p3 canvas for a GPU to sample ([`DisplayLut`]); all to Little CMS 2.19's numbers, which Argo's fixtures
-//! hold. Reading a profile from a file is a parser, which waits for the fuzzing tool. Argo's three rules hold here as
-//! they did in `argo-colour`:
+//! hold. Reading a profile from a file is a parser, which waits for the fuzzing tool. And for images, a 16-bit path
+//! through tables, keeping those numbers to a word: [`Convert16`] between working spaces, and
+//! [`Transform::apply_rgba16`] for the ICC transforms. Argo's three rules hold here as they did in `argo-colour`:
 //!
 //! 1. **The working space is linear.** A [`WorkingSpace`] is linear light on a set of primaries and a white: linear
 //!    sRGB (the document's, unless it names another), Display P3, Rec.2020 and ACEScg. Its matrices are derived by
@@ -31,6 +32,7 @@ mod icc;
 mod lab;
 mod matrix;
 mod space;
+mod table16;
 mod transfer;
 
 pub use alpha::{Premultiplied, premultiply_slice, unpremultiply_slice};
@@ -44,4 +46,5 @@ pub use icc::{
 pub use lab::{ICC_D50, Lab, delta_e_2000};
 pub use matrix::{Chromaticity, Matrix3};
 pub use space::{ACES_WHITE, Conversion, D65, WorkingSpace};
+pub use table16::Convert16;
 pub use transfer::{PQ_PEAK_NITS, TransferFunction, hlg_to_linear, linear_to_hlg, linear_to_pq, pq_to_linear};

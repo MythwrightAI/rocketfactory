@@ -1,5 +1,5 @@
 //! The trials' runner:
-//!   rf-trial <composite|composite-rows|blur|colour|colour-lut|path|crate-colour|crate-icc|hdr|delta-e> --size S --threads N [--reps R] [--out FILE] [--scene FILE]
+//!   rf-trial <composite|composite-rows|blur|colour|colour-lut|path|crate-colour|crate-icc|crate-colour16|crate-icc16|hdr|delta-e> --size S --threads N [--reps R] [--out FILE] [--scene FILE]
 //! Makes the kernel's inputs, runs it R times timing only the kernel, prints one JSON line a run, and writes the
 //! last run's output as raw RGBA16, little-endian and row-major.
 
@@ -105,7 +105,7 @@ fn run(args: &Args) -> Result<(), String> {
             true
         }
         // The re-run on rocketfactory-colour (card rocketfactory-2): see production.rs.
-        "crate-colour" | "crate-icc" | "hdr" => {
+        "crate-colour" | "crate-icc" | "crate-colour16" | "crate-icc16" | "hdr" => {
             let mut src = vec![0u16; size * size * 4];
             test_image::make(&exec, size, &mut src);
             match args.kernel.as_str() {
@@ -115,6 +115,15 @@ fn run(args: &Args) -> Result<(), String> {
                 }
                 "crate-icc" => {
                     let icc = production::CrateIcc::new();
+                    timed(args, || icc.run(&exec, size, &src, &mut out));
+                }
+                // The crate's 16-bit image path (card rocketfactory-18).
+                "crate-colour16" => {
+                    let colour = production::CrateColour16::new();
+                    timed(args, || colour.run(&exec, size, &src, &mut out));
+                }
+                "crate-icc16" => {
+                    let icc = production::CrateIcc16::new();
                     timed(args, || icc.run(&exec, size, &src, &mut out));
                 }
                 _ => timed(args, || production::hdr(&exec, size, &src, &mut out)),

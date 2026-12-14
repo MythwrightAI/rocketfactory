@@ -23,6 +23,7 @@ mod pipeline;
 mod press;
 mod probe;
 mod profile;
+mod shaper16;
 mod transform;
 mod write;
 

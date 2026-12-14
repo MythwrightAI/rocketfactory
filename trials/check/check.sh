@@ -23,11 +23,15 @@ failed=0
 for k in "$@"; do
   # The re-run's kernels on rocketfactory-colour: crate-colour is held to the colour kernel's reference; crate-icc to
   # it too, though the ICC profiles' s15.16 colorants put it up to about 18 steps off; hdr and delta-e have no
-  # reference and are held to their C++ twins' outputs (RF_TWINS, a folder of <kernel>-<size>.raw), exactly.
+  # reference and are held to their C++ twins' outputs (RF_TWINS, a folder of <kernel>-<size>.raw), exactly. The
+  # 16-bit image path's two (crate-colour16, crate-icc16) are held as their values-path kernels are; rerun-colour.sh
+  # also holds each to its values-path kernel's output, within a word.
   ref=$GD/${k%-rows}-$size.raw
   case $k in composite|composite-rows) tol=8 ;; blur) tol=2 ;; colour|colour-lut) tol=4 ;; path) tol=64 ;;
     crate-colour) tol=4; ref=$GD/colour-$size.raw ;;
     crate-icc) tol=24; ref=$GD/colour-$size.raw ;;
+    crate-colour16) tol=4; ref=$GD/colour-$size.raw ;;
+    crate-icc16) tol=24; ref=$GD/colour-$size.raw ;;
     hdr|delta-e) tol=0; ref=${RF_TWINS:?hdr and delta-e need RF_TWINS}/$k-$size.raw ;;
     *) echo "unknown kernel $k"; exit 2 ;; esac
   f=$out/$k-$size$( [ "${WASM:-0}" = 1 ] && echo -wasm )$( [ "${WINDOWS:-0}" = 1 ] && echo -windows ).raw; rm -f "$f"
