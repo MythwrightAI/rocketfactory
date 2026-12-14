@@ -1,6 +1,6 @@
 [package]
 name = "rocketfactory-core"
-description = "What every rocketfactory engine shares at its edges: the allowlist of formats, known by their magic bytes, and the limits a file is held to before anything is allocated."
+description = "What every rocketfactory engine shares at its edges: the allowlist of formats, known by their magic bytes, and the limits a file is held to before anything is allocated; values, RationalTime, ContentHash and requests; and the handle registry and its manifest."
 edition.workspace = true
 version.workspace = true
 license.workspace = true

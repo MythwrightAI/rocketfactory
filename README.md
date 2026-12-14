@@ -18,7 +18,9 @@ The name is a working name (the owner, 2026-12-13: "name may change in the futur
 
 ## Status
 
-Nothing is built. The language is chosen by trials, not taste (decision 0002). The trials are done
-([results](docs/trials-results.md)), and decision 0003 proposes Rust for the owner's word: see
-[docs/decisions](docs/decisions/README.md).
+No engine is built yet. The language was chosen by trials, not taste (decisions 0002 and 0003: Rust, with explicit
+vectors; [results](docs/trials-results.md)). `rocketfactory-core` holds what every engine shares: the allowlist of
+formats and their limits; values, `RationalTime`, `ContentHash` and requests; and the handle registry and its
+manifest, which `rocketfactory handles` (the `cli` crate) writes out as TOML or, with `--json`, as JSON. With no
+engine built in, the manifest has no handles yet.
 Ideas are taken from the owner's earlier project Argo (read only, as contracts, without its history).
