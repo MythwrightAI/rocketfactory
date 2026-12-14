@@ -165,9 +165,10 @@ cases = ["cases/curves-s.toml"]
 
 - `manifest` is the version of this shape; a reader refuses one it does not know. Handles come in the order of their
   ids, so the same handles are the same bytes, and the JSON form's content hash says whether two builds offer the same.
-- `id` is stable and namespaced, never a label: lowercase words joined by dots, at least two. `kind` is one of `tool`,
-  `adjustment`, `filter`, `command` or `node`. `title` is what a person reads in a palette, `summary` one sentence
-  for the `?` sheet and for an agent.
+- `id` is stable and namespaced, never a label: two or more words joined by dots, at most 96 bytes in all, each word
+  of 1 to 64 bytes of `a` to `z`, `0` to `9` and hyphens, starting with a letter and not ending in a hyphen
+  (`raster.adjust.curves`, `vector.boolean.union-2`). `kind` is one of `tool`, `adjustment`, `filter`, `command` or
+  `node`. `title` is what a person reads in a palette, `summary` one sentence for the `?` sheet and for an agent.
 - `takes` is the values it takes, in order, each a port with a `name`, the namespaced `type` it accepts, and
   `optional = true` when it may be left unjoined. `gives` is the kind of value it gives, and is left out when it gives
   none.

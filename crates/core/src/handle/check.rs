@@ -7,6 +7,8 @@ use std::fmt;
 
 /// The longest id or kind of value, in bytes.
 pub(crate) const ID_MAX: usize = 96;
+/// The longest word of an id, a kind of value, a port's or parameter's name, or a choice, in bytes.
+pub(crate) const WORD_MAX: usize = 64;
 /// The longest title or label, in characters.
 pub(crate) const TITLE_MAX: usize = 64;
 /// The longest summary, in characters.
@@ -38,7 +40,8 @@ impl std::error::Error for HandleError {}
 /// What is wrong with a handle. Each names the part at fault, as the handle gave it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Problem {
-    /// The id is not lowercase words joined by dots.
+    /// The id is not two or more words joined by dots, at most 96 bytes in all, each word of 1 to 64 bytes of `a` to
+    /// `z`, `0` to `9` and hyphens, starting with a letter and not ending in a hyphen.
     Id,
     /// Another handle already has the id.
     Duplicate,
@@ -77,9 +80,11 @@ pub enum Problem {
 impl fmt::Display for Problem {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Id => {
-                write!(f, "its id is not lowercase words joined by dots, at least two and at most {ID_MAX} bytes")
-            }
+            Self::Id => write!(
+                f,
+                "its id must be two or more words joined by dots, at most {ID_MAX} bytes in all, each word of 1 to \
+                 {WORD_MAX} bytes of a to z, 0 to 9 and hyphens, starting with a letter and not ending in a hyphen"
+            ),
             Self::Duplicate => f.write_str("a handle with this id is already registered"),
             Self::Title => write!(f, "its title must be one line of 1 to {TITLE_MAX} characters"),
             Self::Summary => write!(f, "its summary must be one line of 1 to {SUMMARY_MAX} characters"),
@@ -195,16 +200,17 @@ fn check_kind(name: &'static str, kind: ParamKind) -> Result<(), Problem> {
     Ok(())
 }
 
-/// Lowercase words of letters, digits and inner hyphens, joined by dots, at least two: `raster.adjust.curves`.
+/// Two or more words joined by dots, at most [`ID_MAX`] bytes in all, each an [`is_word`] with inner hyphens:
+/// `raster.adjust.curves`. [`Problem::Id`]'s refusal says this rule, and the spec's `id` line says it the same.
 fn is_id(id: &str) -> bool {
     id.len() <= ID_MAX && id.split('.').count() >= 2 && id.split('.').all(|word| is_word(word, b'-'))
 }
 
-/// A lowercase letter, then lowercase letters, digits and `inner`, not ending in `inner`, at most 64 bytes.
+/// A lowercase letter, then lowercase letters, digits and `inner`, not ending in `inner`, at most [`WORD_MAX`] bytes.
 fn is_word(word: &str, inner: u8) -> bool {
     let bytes = word.as_bytes();
     matches!(bytes.first(), Some(b'a'..=b'z'))
-        && bytes.len() <= 64
+        && bytes.len() <= WORD_MAX
         && bytes.last() != Some(&inner)
         && bytes.iter().all(|&b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == inner)
 }
@@ -342,6 +348,13 @@ mod tests {
         assert_eq!(
             error.to_string(),
             "The handle \"raster.blur\" was not registered: its parameter \"radius\" has a default it would not accept."
+        );
+        let id = HandleError { id: "Raster.blur", problem: Problem::Id };
+        assert_eq!(
+            id.to_string(),
+            "The handle \"Raster.blur\" was not registered: its id must be two or more words joined by dots, at most \
+             96 bytes in all, each word of 1 to 64 bytes of a to z, 0 to 9 and hyphens, starting with a letter and not \
+             ending in a hyphen."
         );
         let hostile = HandleError { id: "x\n\u{1b}[2J", problem: Problem::Id };
         assert!(!hostile.to_string().contains('\n'), "a hostile id is escaped, not printed raw");
