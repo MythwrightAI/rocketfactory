@@ -12,6 +12,9 @@ publish = false
 rayon = "1.12"
 rf-kernels = { path = "kernels", default-features = false }
 wasm-bindgen = "=0.2.126"
+# rocketfactory's production crates, for the re-run on its first real kernels (card rocketfactory-2).
+rocketfactory-colour = { path = "../../crates/colour" }
+rocketfactory-core = { path = "../../crates/core" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

@@ -1,0 +1,9 @@
+#!/bin/sh
+# Builds the C side of the probe with Emscripten at -O3 (the Rust side is libm_probe in the trial's own module, built
+# by trials/rust/build-wasm). EM_CACHE may point at a writable copy of Emscripten's cache.
+set -e
+here=$(cd "$(dirname "$0")" && pwd)
+export EMSDK=/home/you/mw-2/rocketfactory/target/toolchains/emsdk
+export PATH=$EMSDK/upstream/emscripten:$PATH
+mkdir -p "$here/target"
+emcc -O3 -msimd128 -sSTANDALONE_WASM --no-entry "$here/probe.c" -o "$here/target/probe-c.wasm"

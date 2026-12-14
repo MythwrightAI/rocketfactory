@@ -7,7 +7,10 @@ Run it inside trials/bench/half.sh for the Linux measures, so the processors and
 """
 import argparse, json, os, statistics, subprocess, time
 
-ROOT = "/home/you/mw-2/rocketfactory"
+# RF_ROOT runs the trials of another checkout (a lane), whose logs and results it writes; RF_GOLDEN is where the
+# reference's outputs and scenes are, the main checkout's by default.
+ROOT = os.environ.get("RF_ROOT", "/home/you/mw-2/rocketfactory")
+GOLDEN = os.environ.get("RF_GOLDEN", "/home/you/mw-2/rocketfactory/target/golden")
 
 def commit():
     return subprocess.run(["git", "-C", ROOT, "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
@@ -34,7 +37,7 @@ def main():
             stamp = time.strftime("%Y%m%d-%H%M%S")
             log = f"trials/logs/{stamp}-{o.lang}-{kernel}-{o.target}-{o.size}-t{threads}.log"
             cmd = ["/usr/bin/time", "-f", "PEAK_KB %M", runner, kernel, "--size", str(o.size), "--threads", str(threads),
-                   "--reps", str(o.reps), "--scene", f"{ROOT}/target/golden/scene-{o.size}.bin"]
+                   "--reps", str(o.reps), "--scene", f"{GOLDEN}/scene-{o.size}.bin"]
             load = open("/proc/loadavg").read().split()[0]
             began = time.time()
             p = subprocess.run(cmd, capture_output=True, text=True, env=env)

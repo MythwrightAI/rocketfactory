@@ -4,6 +4,134 @@ What the trials in [trials](trials.md) measured, on this machine (AMD Ryzen 9 79
 Linux 6.6 under WSL2, glibc 2.43, g++ 15.2) and on the Windows host it runs in. The kernels' exact definitions are in
 [the brief](../trials/BRIEF.md).
 
+## Re-run on colour M1 (2026-12-14)
+
+The first production kernels, `rocketfactory-colour` (colour M1), put through the trial's harness against the C++
+trial, as decision [0003](decisions/0003-rust-with-explicit-vectors.md) asks as the engines grow (card
+rocketfactory-2). Path has no production kernel yet and was not re-run.
+
+**What ran.** Four kernels in the Rust trial call the crate's public API and nothing of the trial's own colour code
+(`trials/rust/kernels/src/production.rs`):
+
+- `crate-colour`: the brief's kernel 3, made of the crate's sRGB `TransferFunction` and its `WorkingSpace`
+  conversion (linear sRGB to Display P3), clamped and rounded as the brief says. It is held to the reference, so it
+  stands beside the C++ trial's `colour`.
+- `crate-icc`: the same colours through the crate's ICC `Transform`, from the assumed sRGB profile onto the
+  display-p3 canvas: the path a tagged import takes.
+- `hdr`: the PQ and HLG transfer functions (each channel a PQ signal, decoded, 1,000 cd/m² scaled to 1.0, encoded as
+  HLG). The C++ trial has its twin, the crate's f64 arithmetic written out line for line (`trials/cpp/src/twins.cpp`).
+- `delta-e`: the crate's ΔE2000 on a pair of Lab colours a pixel, made from the brief's hash; its C++ twin likewise.
+
+The trial's own Rust and C++ `colour` and `colour-lut` were timed again beside them, in the same passes.
+`trials/bench/rerun-colour.sh` runs the whole thing: the checks, then two passes, each timing Rust native, C++ native,
+Rust WebAssembly and C++ WebAssembly in turn. Every figure is the median of five runs, and a cell gives the median of
+the two passes (all 60 runs are in `trials/results/runs.jsonl`, noted `rocketfactory-2 re-run`). The runs were held
+to processors 16–31 with `taskset`; `half.sh`'s locks and memory cap were not reachable from the lane that ran them.
+**The machine was quiet this time**: load 1.9 to 6.3, against the full trial's 15 to 39. Most cells agree between the
+two passes within 5%. Six do not: Rust's `hdr` on 16 threads differs by 20% (409 and 340 ms) and on one thread by
+10%; Rust's `colour-lut` on 16 threads by 10%, `crate-icc` on 16 threads by 7%, C++'s `delta-e` in WebAssembly by 7%,
+and Rust's `crate-colour` on 16 threads by just over 5% (196 and 206 ms). WebAssembly is the build with no threads, the one every browser runs.
+
+**Checked first, all passing.** At 8192 natively (16 threads) and at 4096 in WebAssembly (`trials/results/checks.jsonl`):
+
+- `crate-colour` is within 1 step in 65,535 of the reference, where 4 are allowed.
+- `hdr` and `delta-e` match their C++ twins exactly, natively and in WebAssembly.
+- `crate-icc` is within 18 steps of the brief's reference, held to 24. Those 18 steps are not a fault. The profiles
+  store their colorants in s15.16, as Little CMS does and as the crate copies on purpose to match Argo's fixtures. That
+  rounding leaks about 1.5 × 10⁻⁵ of blue into P3's red and green. Only dark reds and greens show it, where the sRGB
+  curve's slope magnifies it; blue is never more than 4 steps off.
+
+### Speed: one thread, against C++
+
+| kernel | native 8192: Rust | C++ | Rust ÷ C++ | WebAssembly 4096: Rust | C++ | Rust ÷ C++ |
+|---|---|---|---|---|---|---|
+| the trial's `colour` (tables) | 380 | 252 | 1.51× | 181 | 104 | 1.74× |
+| the trial's `colour-lut` | 545 | 250 | 2.18× | 234 | 93 | 2.52× |
+| **`crate-colour`** (against C++ `colour`) | **2,407** | 252 | **9.55×** | **3,448** | 104 | **33.2×** |
+| **`crate-icc`** (against C++ `colour`) | **6,084** | 252 | **24.1×** | **5,111** | 104 | **49.1×** |
+| `hdr` (against its C++ twin) | 4,132 | 6,559 | **0.63×** | 5,006 | 1,796 | 2.79× |
+| `delta-e` (against its C++ twin) | 8,089 | 7,898 | **1.02×** | 3,965 | 2,219 | 1.79× |
+
+### Speed: 16 threads, native 8192
+
+| kernel | Rust | C++ | Rust ÷ C++ |
+|---|---|---|---|
+| the trial's `colour` | 42 | 40 | 1.05× |
+| the trial's `colour-lut` | 49 | 39 | 1.26× |
+| `crate-colour` (against C++ `colour`) | 201 | 40 | 5.0× |
+| `crate-icc` (against C++ `colour`) | 513 | 40 | 12.8× |
+| `hdr` | 374 | 480 | 0.78× |
+| `delta-e` | 640 | 599 | 1.07× |
+
+Every kernel scales: from one thread to sixteen, `crate-colour` gains 12.0×, `crate-icc` 11.9×, `hdr` 11.0×
+(C++ 13.7×) and `delta-e` 12.6× (C++ 13.2×). The production kernels spend their time computing, not waiting on memory,
+so they scale further than the table kernels (the trial's own `colour` gains 9.0×, C++'s 6.3×).
+
+### Where the WebAssembly gap on the same code comes from
+
+`hdr` and `delta-e` are the same arithmetic in both languages. Natively, Rust is level with C++ on `delta-e` (1.02×) and
+not slower on `hdr`. In WebAssembly it is 1.8 to 2.8 times slower. wasm32-unknown-unknown has no C library, so Rust uses its own math library there
+(compiler-builtins' `libm`), while Emscripten links musl's. A probe of each function both kernels call
+(`libm_probe` in `trials/rust/wasm/src/lib.rs`, `trials/libm/probe.c` and `trials/libm/run.mjs`) times 4 million calls
+in each. The two sums agree, so both did the same work.
+
+| function | Rust ns a call | Emscripten ns a call | Rust ÷ Emscripten |
+|---|---|---|---|
+| `pow` (f64) | 28.0 | 10.4 | 2.70× |
+| `powf` (f32) | 25.8 | 4.9 | 5.31× |
+| `exp` | 6.6 | 3.2 | 2.04× |
+| `ln` | 6.2 | 3.6 | 1.73× |
+| `cbrt` | 28.9 | 5.4 | 5.39× |
+| `hypot` | 27.7 | 4.8 | 5.82× |
+| `sqrt` | 2.4 | 2.4 | 1.01× |
+| `atan2` | 8.2 | 8.1 | 1.02× |
+| `cos` | 6.4 | 6.4 | 1.00× |
+| `sin` | 6.1 | 6.2 | 0.99× |
+
+The gap is in six functions: `pow`, `powf`, `cbrt`, `hypot`, `exp` and `ln`. The compiler and the language are level
+with C on the rest. These six are a library, and a faster one (or tables, which avoid the calls) can be written in
+safe Rust; no `unsafe` or other language is needed.
+
+**This is a real gap in the product as it ships, not an artefact of the trial.** Rust's WebAssembly is what runs in a
+browser's worker, and its `libm` is what Rust ships for that target. Four functions show it worst: `powf` (5.3×),
+`pow` (2.7×), `cbrt` (5.4×) and `hypot` (5.8×). colour M1 calls each of them. The sRGB curve is `powf`, PQ is `pow`,
+Lab is `cbrt` and ΔE2000 is `hypot`. In the browser every one of those runs at that cost until the library is
+replaced or the call leaves the hot loop. `crate-colour` makes six `powf` calls a pixel, which is why it is 33 times
+C++'s time in WebAssembly against 9.6 natively.
+
+### What it says about decision 0003's reversal point
+
+**Colour does not stay within 1.25× of C++ on one thread, on any measure.** The production kernels are 9.6× (native)
+and 33× (WebAssembly) behind; the trial's own tabled kernels 1.5× to 2.5×. But the reversal point is not reached,
+because its condition is not met: it asks whether colour *rewritten on the explicit-vector layer* stays past 1.25×.
+That layer (`rocketfactory-simd`) does not exist yet. Colour M1 was written as an API of values, not as an image
+kernel. Two things show the gap is design, not language:
+
+- **The production gap is design.** `crate-colour` computes `powf` twice a channel where the C++ kernel looks up a
+  table of 65,536 entries going in and 4,096 coming out, eight pixels at a time with gathers. `crate-icc` evaluates
+  Little CMS's float pipeline stage by stage for every pixel, which C++'s `colour` does not attempt. Neither is
+  written for 16-bit images in bulk; the trial's tabled Rust kernel, also scalar, is already 6.3 times faster than
+  `crate-colour`.
+- **The language, held to one design, is level natively.** Parity rests on `delta-e`: 1.02× on the same code, its
+  passes within 3%. `hdr` is not slower in Rust (0.63×), but that is no win for Rust. The two builds differ: C++ is
+  g++ with `-ffp-contract=fast` and Rust is rustc with fat LTO, both calling glibc's `pow` and `log`. That
+  asymmetry was not traced, and Rust's `hdr` moved 10% between passes. The WebAssembly gap on the same code is the
+  math library above, not the compiler.
+
+The gap that remains on the trial's own kernels (1.5× and 2.2× natively) is the one 0003 already named: C++ works
+eight pixels at a time with gathers, and Rust works one. It is for the explicit-vector layer to close. On this quiet
+machine the colour gap is narrower than the full trial measured (1.94× and 2.32×), and at 16 threads `colour` is level
+(1.05×).
+
+What would let the reversal point be read:
+
+1. A 16-bit image path in colour M1: the transfer and conversion through tables, as the trial's kernel does, and the
+   ICC transform's matrix-shaper case through the same tables, keeping the crate's numbers.
+2. The explicit-vector layer, and colour's hot loop on it (gathers for its tables).
+3. In WebAssembly, `powf`, `pow`, `cbrt` and `hypot` as fast as musl's, or out of the hot loop altogether.
+
+The figures are drawn in `trials/results/rerun-colour-m1.html`.
+
 ## The full trial (2026-12-13, evening)
 
 All five kernels in all three languages on every target each reaches; build times; both ways of joining each to

@@ -1,5 +1,5 @@
 //! The trials' runner:
-//!   rf-trial <composite|composite-rows|blur|colour|colour-lut|path> --size S --threads N [--reps R] [--out FILE] [--scene FILE]
+//!   rf-trial <composite|composite-rows|blur|colour|colour-lut|path|crate-colour|crate-icc|hdr|delta-e> --size S --threads N [--reps R] [--out FILE] [--scene FILE]
 //! Makes the kernel's inputs, runs it R times timing only the kernel, prints one JSON line a run, and writes the
 //! last run's output as raw RGBA16, little-endian and row-major.
 
@@ -8,7 +8,7 @@ use std::io::{BufWriter, Write};
 use std::process::ExitCode;
 use std::time::Instant;
 
-use rf_kernels::{Exec, TILE, blur, colour, composite, composite_rows, path, test_image};
+use rf_kernels::{Exec, TILE, blur, colour, composite, composite_rows, path, production, test_image};
 
 struct Args {
     kernel: String,
@@ -102,6 +102,27 @@ fn run(args: &Args) -> Result<(), String> {
                 let lut = colour::ColourLut::new();
                 timed(args, || lut.run(&exec, size, &src, &mut out));
             }
+            true
+        }
+        // The re-run on rocketfactory-colour (card rocketfactory-2): see production.rs.
+        "crate-colour" | "crate-icc" | "hdr" => {
+            let mut src = vec![0u16; size * size * 4];
+            test_image::make(&exec, size, &mut src);
+            match args.kernel.as_str() {
+                "crate-colour" => {
+                    let colour = production::CrateColour::new();
+                    timed(args, || colour.run(&exec, size, &src, &mut out));
+                }
+                "crate-icc" => {
+                    let icc = production::CrateIcc::new();
+                    timed(args, || icc.run(&exec, size, &src, &mut out));
+                }
+                _ => timed(args, || production::hdr(&exec, size, &src, &mut out)),
+            }
+            true
+        }
+        "delta-e" => {
+            timed(args, || production::delta_e(&exec, size, &mut out));
             true
         }
         "path" => {

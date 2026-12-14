@@ -121,6 +121,15 @@ typedef struct rf_path {
 RF_API rf_status rf_fill_paths(rf_pool *pool, uint32_t width, uint32_t height, const rf_path *paths, size_t count,
                                const uint16_t background[4], uint16_t *out);
 
+/* ---- the re-run's twins of rocketfactory-colour (card rocketfactory-2) ---- */
+
+/* Each channel of a row-major S x S RGBA16 image read as a PQ signal, decoded, 1,000 cd/m2 scaled to 1.0, HLG
+ * encoded; alpha passes through. */
+RF_API rf_status rf_twin_hdr(rf_pool *pool, uint32_t size, const uint16_t *in, uint16_t *out);
+
+/* CIEDE2000 of each pixel's hashed pair of Lab colours, as grey RGBA16 of dE / 10. */
+RF_API rf_status rf_twin_delta_e(rf_pool *pool, uint32_t size, uint16_t *out);
+
 #ifdef __cplusplus
 }
 #endif

@@ -150,6 +150,16 @@ int main(int argc, char **argv) {
                 timed(a, [&] { check(rf_lut3d_apply(pool.get(), lut.data(), 33, S, S, in.get(), out.get())); });
             }
             if (!a.out.empty()) write_rows(a.out, out.get(), S);
+        } else if (a.kernel == "hdr" || a.kernel == "delta-e") {
+            // The twins of rocketfactory-colour's scalar kernels (card rocketfactory-2).
+            auto out = output(S);
+            if (a.kernel == "hdr") {
+                auto in = trial::make_test_image(S, std::max(a.threads, 8u));
+                timed(a, [&] { check(rf_twin_hdr(pool.get(), S, in.get(), out.get())); });
+            } else {
+                timed(a, [&] { check(rf_twin_delta_e(pool.get(), S, out.get())); });
+            }
+            if (!a.out.empty()) write_rows(a.out, out.get(), S);
         } else if (a.kernel == "path") {
             if (a.scene.empty()) fail("path needs --scene FILE");
             const trial::Scene scene = trial::read_scene(a.scene.c_str());
@@ -160,7 +170,7 @@ int main(int argc, char **argv) {
                                                out.get())); });
             if (!a.out.empty()) write_rows(a.out, out.get(), S);
         } else {
-            fail("no kernel " + a.kernel + ": composite, blur, colour, colour-lut or path");
+            fail("no kernel " + a.kernel + ": composite, blur, colour, colour-lut, path, hdr or delta-e");
         }
     } catch (const std::bad_alloc &) {
         fail("out of memory making the inputs");

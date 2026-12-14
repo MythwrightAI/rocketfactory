@@ -3,7 +3,7 @@
 
 use std::sync::Mutex;
 
-use rf_kernels::{Exec, blur, colour, composite, composite_rows, path, test_image};
+use rf_kernels::{Exec, blur, colour, composite, composite_rows, path, production, test_image};
 use wasm_bindgen::prelude::*;
 
 enum Input {
@@ -13,6 +13,10 @@ enum Input {
     Colour(Vec<u16>, colour::Colour),
     ColourLut(Vec<u16>, colour::ColourLut),
     Path(path::Scene),
+    CrateColour(Vec<u16>, production::CrateColour),
+    CrateIcc(Vec<u16>, production::CrateIcc),
+    Hdr(Vec<u16>),
+    DeltaE,
 }
 
 struct Prepared {
@@ -39,6 +43,10 @@ pub fn prepare(kernel: &str, size: usize, threads: usize, scene: &[u8]) -> Resul
         "blur" => Input::Blur(image(), blur::Blur::new()),
         "colour" => Input::Colour(image(), colour::Colour::new()),
         "colour-lut" => Input::ColourLut(image(), colour::ColourLut::new()),
+        "crate-colour" => Input::CrateColour(image(), production::CrateColour::new()),
+        "crate-icc" => Input::CrateIcc(image(), production::CrateIcc::new()),
+        "hdr" => Input::Hdr(image()),
+        "delta-e" => Input::DeltaE,
         "path" => {
             let scene = path::Scene::parse(scene)?;
             if scene.size != size {
@@ -66,6 +74,10 @@ pub fn run() {
         Input::Colour(src, c) => c.run(&p.exec, p.size, src, &mut p.out),
         Input::ColourLut(src, c) => c.run(&p.exec, p.size, src, &mut p.out),
         Input::Path(scene) => path::fill(&p.exec, scene, &mut p.out),
+        Input::CrateColour(src, c) => c.run(&p.exec, p.size, src, &mut p.out),
+        Input::CrateIcc(src, c) => c.run(&p.exec, p.size, src, &mut p.out),
+        Input::Hdr(src) => production::hdr(&p.exec, p.size, src, &mut p.out),
+        Input::DeltaE => production::delta_e(&p.exec, p.size, &mut p.out),
     }
 }
 
@@ -75,7 +87,13 @@ pub fn output() -> Vec<u16> {
     let guard = PREPARED.lock().unwrap();
     let p = guard.as_ref().expect("prepare comes before output");
     match p.input {
-        Input::Blur(..) | Input::Colour(..) | Input::ColourLut(..) => p.out.clone(),
+        Input::Blur(..)
+        | Input::Colour(..)
+        | Input::ColourLut(..)
+        | Input::CrateColour(..)
+        | Input::CrateIcc(..)
+        | Input::Hdr(..)
+        | Input::DeltaE => p.out.clone(),
         // Tiled, as the kernels write them.
         Input::Composite(_) | Input::CompositeRows(_) | Input::Path(_) => {
             let mut rows = vec![0u16; p.out.len()];
@@ -143,5 +161,28 @@ mod pool {
             }
         };
         thread.run();
+    }
+}
+
+/// The math library's cost in WebAssembly (card rocketfactory-2): `name`'s function `n` times over a spread of
+/// arguments, summed. The same loops as `trials/libm/probe.c`, argument for argument; `trials/libm/run.mjs` times both.
+#[wasm_bindgen]
+pub fn libm_probe(name: &str, n: u32) -> f64 {
+    fn run(n: u32, f: impl Fn(f64) -> f64) -> f64 {
+        // 0.001 to 1.0, never zero, the same in both languages.
+        (0..n).map(|i| f(f64::from(i % 1000 + 1) / 1000.0)).sum()
+    }
+    match name {
+        "pow" => run(n, |x| x.powf(2.4)),
+        "powf32" => run(n, |x| f64::from((x as f32).powf(1.0 / 2.4))),
+        "exp" => run(n, |x| (x * 4.0).exp()),
+        "ln" => run(n, f64::ln),
+        "sqrt" => run(n, f64::sqrt),
+        "cbrt" => run(n, f64::cbrt),
+        "atan2" => run(n, |x| x.atan2(1.0 - x)),
+        "cos" => run(n, |x| (x * 6.0).cos()),
+        "sin" => run(n, |x| (x * 6.0).sin()),
+        "hypot" => run(n, |x| x.hypot(1.0 - x)),
+        _ => f64::NAN,
     }
 }

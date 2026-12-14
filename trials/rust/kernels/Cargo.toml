@@ -1,6 +1,6 @@
 [package]
 name = "rf-kernels"
-description = "rocketfactory's image kernels: the composite of tiled layers and the separable blur."
+description = "rocketfactory's image kernels: the composite of tiled layers and the separable blur, and the re-run's kernels on rocketfactory-colour."
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -19,6 +19,8 @@ vector-round = []
 
 [dependencies]
 rayon = { workspace = true, optional = true }
+rocketfactory-colour = { workspace = true }
+rocketfactory-core = { workspace = true }
 
 [lints]
 workspace = true

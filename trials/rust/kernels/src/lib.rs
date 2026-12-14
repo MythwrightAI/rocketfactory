@@ -14,6 +14,7 @@ pub mod composite_rows;
 mod exec;
 pub mod numbers;
 pub mod path;
+pub mod production;
 pub mod test_image;
 
 pub use exec::Exec;

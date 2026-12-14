@@ -4,6 +4,7 @@
 #include "path.hpp"
 #include "composite.hpp"
 #include "pool.hpp"
+#include "twins.hpp"
 #include "rocketfactory/rf.h"
 
 #include <cmath>
@@ -112,3 +113,13 @@ rf_status rf_fill_paths(rf_pool *pool, uint32_t width, uint32_t height, const rf
 }
 
 } // extern "C"
+
+rf_status rf_twin_hdr(rf_pool *pool, uint32_t size, const uint16_t *in, uint16_t *out) {
+    if (!pool || !in || !out || size == 0) return RF_INVALID_ARGUMENT;
+    return guarded([&] { rf::twin_hdr(pool->pool, size, in, out); });
+}
+
+rf_status rf_twin_delta_e(rf_pool *pool, uint32_t size, uint16_t *out) {
+    if (!pool || !out || size == 0) return RF_INVALID_ARGUMENT;
+    return guarded([&] { rf::twin_delta_e(pool->pool, size, out); });
+}

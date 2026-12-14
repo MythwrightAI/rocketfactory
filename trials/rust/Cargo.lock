@@ -101,6 +101,8 @@ name = "rf-kernels"
 version = "0.1.0"
 dependencies = [
  "rayon",
+ "rocketfactory-colour",
+ "rocketfactory-core",
 ]
 
 [[package]]
@@ -118,6 +120,17 @@ dependencies = [
  "rf-kernels",
  "wasm-bindgen",
 ]
+
+[[package]]
+name = "rocketfactory-colour"
+version = "0.1.0"
+dependencies = [
+ "rocketfactory-core",
+]
+
+[[package]]
+name = "rocketfactory-core"
+version = "0.1.0"
 
 [[package]]
 name = "rustversion"
