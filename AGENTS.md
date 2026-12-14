@@ -3,7 +3,8 @@
 How to work on this repository. [README.md](README.md) says what rocketfactory is, [docs/spec.md](docs/spec.md) what
 it is to become, and [docs/decisions/](docs/decisions/README.md) what has been decided and why. Read the entries that
 touch an area before you propose new structure there. The trials in `trials/` chose the language (decision 0003);
-the workspace and its gate stand, and the first engine, `rocketfactory-colour`, has colour M1 in two slices.
+the workspace and its gate stand, and the first engine, `rocketfactory-colour`, has colour M1 in two slices. Raster
+M1 has begun with `rocketfactory-gpu`, on wgpu, the workspace's first outside dependency (`docs/dependencies.md`).
 
 ## The workspace and its gate
 
@@ -17,6 +18,16 @@ the workspace and its gate stand, and the first engine, `rocketfactory-colour`, 
   `jq`, and Node.js 22 or later (checked with 24.15.0). Node 22 is the oldest line still maintained, and the gate
   refuses an older one or none. Node only runs the WebAssembly test binaries: nothing is fetched for it (no npm, no
   package, no `node_modules`), and each binary is given an empty import object, so it reaches nothing.
+- And a software GPU adapter, which the GPU tests run every shader on: on Linux, Mesa's llvmpipe through Vulkan
+  (lavapipe, in Debian's, Ubuntu's and Fedora's `mesa-vulkan-drivers`); on Windows, WARP, through Direct3D 12, which
+  comes with the system. A machine with none fails those tests, each saying so and what to install; none is skipped.
+  macOS has no software adapter for Metal, so the gate cannot pass there: the owner accepted that (2026-12-14), and
+  `./check` says so in a sentence when it runs on macOS.
+- **wgpu's WebGPU backend is untested.** It is built for WebAssembly (decision 0005), but nothing runs it until card
+  rocketfactory-32 lands, which runs every shader through it in headless Chromium's software WebGPU as a step of
+  `./check`. Until then the gpu crate's WebAssembly test binaries are built and run with no tests (`test-counts`
+  keeps 0 for each): a binary that links the crate links the backend, which imports from the browser, and the runner
+  gives a test nothing to import (and node has no WebGPU). Those 0s are the gap, not a pass.
 - The WebAssembly tests have a canary, `crates/core/tests/wasm_canary.rs`: a test that always fails, left out of
   `cargo test` (`test = false`) and run by the gate exactly as it runs the others. It must come out failed; if it
   passes, the runner runs nothing (or a failure does not reach its exit status), and the gate fails.
@@ -56,6 +67,13 @@ layer, and holds nothing: no credential, no session, no key, and no rule of its 
   fetched only with the owner's word.
 - **The cost, measured.** What WebAssembly costs in speed is measured for each codec and written beside it. It is
   weighed, never a reason to run a codec unwalled.
+- **The graphics driver, in the process.** The GPU rung runs the system's graphics driver inside the engine's
+  process: the Vulkan loader and its driver on Linux, Direct3D 12 (and Vulkan) on Windows, Metal on macOS, the
+  browser's WebGPU in a worker, unlike the system's codecs, which run in a sandboxed helper. The owner's word,
+  2026-12-14: yes.
+- **Outside crates from the cargo cache.** Admitted crates are built from the cargo cache, held by the lock's
+  checksums, and not vendored into the repository, even those that ship in an engine (wgpu); the owner's word,
+  2026-12-14 (`docs/dependencies.md`).
 - **No network.** No engine opens a connection or fetches anything. Mythwright runs its work as walled pipeline
   steps, and moonglass shows what it computes; whatever needs a factory goes through them.
 - **The native helper, when it comes.** `rocketfactory host` proves who is calling and decides nothing else. It
@@ -77,6 +95,14 @@ layer, and holds nothing: no credential, no session, no key, and no rule of its 
     a format told by its extension or media type anywhere, a table of signatures outside that module, and a
     dependency on a crate that guesses formats.
   - A socket outside `rocketfactory-host` (none yet), in source or through a networking crate among the dependencies.
+    tokio counts as one when its `net` feature is on anywhere in the tree, or when cargo cannot say: its sockets are
+    all behind `net` (with mio and socket2, refused by name). wgpu brings it without, for one target nothing builds.
+  - A shader left off `rocketfactory-gpu`'s list. Every shader the crates ship is WGSL whose first line names it,
+    `// rocketfactory shader: <crate>.<shader>`, and is on `SHADERS` in `crates/gpu/src/shaders.rs`, which that
+    crate's tests load on the software device (`create_shader_module`) and run against its CPU oracle, within a named
+    tolerance, so a shader that does not compile, or computes other than its oracle, fails. Every name a shader gives
+    must be on the list, and every name there a shader's; WGSL in a crate's sources outside a named shader is refused;
+    and a set of bad sources, kept in `./check`, must each be refused.
   - The build with no threads for WebAssembly (decision 0003) must build, and its tests must pass there too: each test
     binary for wasm32-unknown-unknown is run under node (22 or later, above), and the canary must fail there first.
     Every test binary, native and WebAssembly, must run the number of tests `test-counts` keeps for it.

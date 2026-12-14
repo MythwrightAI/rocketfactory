@@ -1,0 +1,25 @@
+//! The GPU rung (docs/spec.md, The architecture): wgpu passes, one WGSL source for native and the browser, each held
+//! to its CPU oracle within a named tolerance.
+//!
+//! Raster M1 begins here (card rocketfactory-31). What there is so far:
+//!
+//! - [`Gpu`]: a device from an [`Adapter`]: a software one, run on the processor (Mesa's llvmpipe, WARP), which
+//!   `./check` runs every shader on, or the fastest there is. A machine with no software adapter is told so in a
+//!   sentence, never passed over: the GPU tests fail there.
+//! - [`SHADERS`]: every shader the crates ship, each named by its first line, held to the sources by `./check`, and
+//!   each loaded on the software device and run against its oracle by this crate's tests.
+//! - [`DisplayLutPass`]: the display table's lookup, `DisplayLut::WGSL`, as a compute pass over a list of colours.
+//!
+//! The backends are one a platform: Vulkan on Linux, Vulkan and Direct3D 12 on Windows, Metal on macOS, and the
+//! browser's WebGPU in WebAssembly, where a device is awaited from the worker. wgpu came in by the owner's word
+//! (decision 0004); `docs/dependencies.md` says what it brings.
+
+mod device;
+mod display;
+mod shaders;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub use device::block_on;
+pub use device::{Adapter, Gpu, GpuError};
+pub use display::{DisplayLutPass, MOST_COLOURS, SAMPLE_WGSL, Texels};
+pub use shaders::{SHADERS, Shader, marker, shader};

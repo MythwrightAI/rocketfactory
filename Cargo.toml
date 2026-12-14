@@ -16,6 +16,11 @@ publish = false
 rocketfactory-core = { path = "crates/core" }
 rocketfactory-colour = { path = "crates/colour" }
 
+# Outside crates, each admitted by the owner's word (decision 0004) and written in docs/dependencies.md with what it
+# brings into the lock. wgpu (card rocketfactory-31): its default set off, so every feature is named. `std` and
+# `wgsl` here; each platform's backend is turned on by rocketfactory-gpu for that platform alone.
+wgpu = { version = "31.0.1", default-features = false, features = ["std", "wgsl"] }
+
 # `unsafe_code` is forbidden in every crate that inherits these lints, and every crate but the explicit-vector crate
 # (`crates/simd`, none yet) must inherit them. A lint is never silenced in source: ./check refuses `#[allow]`.
 [workspace.lints.rust]
