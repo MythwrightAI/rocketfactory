@@ -31,14 +31,17 @@ below 0 or above 1 among them; a value beyond what the canvas can show is held t
 profiles are Argo's byte for byte, and the transforms give Little CMS 2.19's numbers to the receipt's last decimal.
 Reading a profile from a file is a parser, and waits for the fuzzing tool. No engine offers a handle yet, so the
 manifest has none.
+Raster M1 has begun: `rocketfactory-gpu` acquires a wgpu device (wgpu 31, the first outside dependency, by the owner's
+word: [docs/dependencies.md](docs/dependencies.md)), lists every shader the crates ship, and runs each on a software
+device against its CPU oracle; the first is the display table, within 1e-5 of `DisplayLut::sample`.
 Ideas are taken from the owner's earlier project Argo (read only, as contracts, without its history).
 
 ## Building and checking
 
 `./check` is the gate (AGENTS.md says what it holds). It needs the Rust toolchain `rust-toolchain.toml` names, with
-its `wasm32-unknown-unknown` target; `jq`; and Node.js 22 or later (checked with 24.15.0), which runs the WebAssembly
-tests. Nothing is fetched: every cargo run is `--offline --locked`, and node needs no npm and no package; it only
-runs the test binaries cargo built, each given nothing to import. A canary test, made to fail, shows the WebAssembly
+its `wasm32-unknown-unknown` target; `jq`; Node.js 22 or later (checked with 24.15.0), which runs the WebAssembly
+tests; and a software GPU adapter for the GPU tests (Mesa's lavapipe on Linux, WARP on Windows). Nothing is
+fetched: every cargo run is `--offline --locked`, and node needs no npm and no package; it only runs the test binaries cargo built, each given nothing to import. A canary test, made to fail, shows the WebAssembly
 runner reports a failure; the gate fails if it does not. Each test binary's count of tests is kept in `test-counts`,
 and a binary that runs any other number fails the gate, so one that silently stops running its tests is seen. Before
 anything runs cargo, `rust-toolchain.toml` is held to stable with no path, as decision 0003 says.

@@ -71,8 +71,11 @@ fn decode(u: f32) -> f32 {
 impl DisplayLut {
     /// The lookup as a WGSL function: `lut` is the table as a 3D texture, `trilinear` a linear, clamp-to-edge sampler,
     /// and `lo` and `hi` the table's [`DisplayLut::encoded_domain`] (uniforms, the same for every pixel). It returns
-    /// the canvas's colour, held to 0 to 1, and in `a` the gamut flag (above one half: out of gamut).
+    /// the canvas's colour, held to 0 to 1, and in `a` the gamut flag (above one half: out of gamut). Its first line
+    /// names it, as every shader the crates ship is named, so that `rocketfactory-gpu`'s list of shaders, which runs
+    /// each against its oracle, cannot miss it.
     pub const WGSL: &str = r"
+// rocketfactory shader: colour.display-lut
 fn rocketfactory_display_lut(
     lut: texture_3d<f32>, trilinear: sampler, linear: vec3<f32>, lo: vec3<f32>, hi: vec3<f32>,
 ) -> vec4<f32> {

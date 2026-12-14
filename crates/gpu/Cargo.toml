@@ -1,0 +1,40 @@
+[package]
+name = "rocketfactory-gpu"
+description = "The GPU rung: a wgpu device (a software one for ./check), every shader the crates ship loaded on it, and each pass held to its CPU oracle."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# What the crate is, for ./check: `boundary`, `engine`, `parser` (needs fuzz targets and a kept corpus), `simd`
+# (the one crate allowed `unsafe`), `host` (the one crate allowed a socket), `wasm` or `cli`.
+[package.metadata.rocketfactory]
+role = "engine"
+
+# The library has no tests of its own: in WebAssembly, its test binary would link wgpu's WebGPU backend, which
+# imports from the browser, and the runner gives a test nothing to import. Its tests are in tests/, built there with
+# none.
+[lib]
+test = false
+
+[dependencies]
+rocketfactory-core = { workspace = true }
+rocketfactory-colour = { workspace = true }
+wgpu = { workspace = true }
+
+# One backend for each platform, and only there (card rocketfactory-31): Vulkan on Linux and Windows, Direct3D 12 on
+# Windows, Metal on macOS, the browser's WebGPU for WebAssembly. No OpenGL, no other.
+[target.'cfg(any(target_os = "linux", windows))'.dependencies]
+wgpu = { workspace = true, features = ["vulkan"] }
+
+[target.'cfg(windows)'.dependencies]
+wgpu = { workspace = true, features = ["dx12"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+wgpu = { workspace = true, features = ["metal"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wgpu = { workspace = true, features = ["webgpu"] }
+
+[lints]
+workspace = true

@@ -4,7 +4,7 @@
 #
 #   ./check            everything (the WebAssembly tests run under node)
 #   ./check --fast     the source gates alone, no cargo build (fmt, sizes, ledger, unsafe, fuzz, formats, sockets,
-#                      .cargo/ configuration, rust-toolchain.toml, the form of test-counts, local paths)
+#                      shaders, .cargo/ configuration, rust-toolchain.toml, the form of test-counts, local paths)
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -68,6 +68,14 @@ dependencies() {
   # dev included, since a dev-dependency is built and run on the machine too (decision 0004).
   out=$("${CARGO[@]}" tree "${OFFLINE[@]}" -p "$1" -e normal,build,dev --target all --prefix none) || return 1
   awk '{ print $1 }' <<< "$out" | sort -u
+}
+
+# The features `$2` is built with in `$1`'s tree, on every target and through every kind of edge, one a line (of every
+# version of it there, together). It fails when cargo tree does.
+crate_features() {
+  local out
+  out=$("${CARGO[@]}" tree "${OFFLINE[@]}" -p "$1" -e normal,build,dev,features --target all --prefix none) || return 1
+  sed -nE "s/^$2 feature \"([^\"]+)\".*/\\1/p" <<< "$out" | sort -u
 }
 
 # The workspace's members, from cargo itself: name, directory and role, one a line.
@@ -194,7 +202,7 @@ gate_formats() {
 
 # AGENTS.md: no engine opens a connection; only rocketfactory-host listens, and only on a local socket or pipe.
 gate_sockets() {
-  local host_dir hits name dir role deps
+  local host_dir hits name dir role deps features
   host_dir=$(awk -F'\t' -v n="$HOST_CRATE" '$1 == n { print $2 }' <<< "$MEMBERS")
   hits=$(rust_files | { if [[ -n "$host_dir" ]]; then grep -v "^$(rel "$host_dir")/"; else cat; fi; } |
     xargs -r grep -nE '\bstd::net\b|std::\{[^}]*\bnet\b|\bstd::os::unix::net\b|\b(TcpStream|TcpListener|UdpSocket|UnixStream|UnixListener|UnixDatagram|NamedPipe|WebSocket|XmlHttpRequest)\b|\b(tokio|async_std|socket2|mio)::net\b|\bnamed_pipe\b|\bweb_sys::Request\b|\bfetch_with_' || true)
@@ -203,8 +211,104 @@ gate_sockets() {
     [[ "$name" == "$HOST_CRATE" ]] && continue
     deps=$(dependencies "$name") || { fail sockets "cargo tree failed for $name, so its dependencies are unchecked"; continue; }
     hits=$(grep -xE "$NET_CRATES" <<< "$deps" || true)
+    # tokio's sockets are all behind its `net` feature, which brings mio and socket2 (refused by name as well). Built
+    # without it, tokio is a runtime and nothing more: wgpu's WebGPU backend brings it so, through wasm-bindgen-futures,
+    # for one target alone (emscripten with an unstable cfg), with `rt` and `time`. So tokio is refused when its `net`
+    # feature is on anywhere in the tree, or when cargo cannot say which features it has.
+    if grep -qx tokio <<< "$hits"; then
+      features=$(crate_features "$name" tokio) || { fail sockets "cargo tree failed for $name, so tokio's features are unchecked"; continue; }
+      [[ -n "$features" ]] && ! grep -qx net <<< "$features" && hits=$(grep -vx tokio <<< "$hits" || true)
+    fi
     [[ -z "$hits" ]] || fail sockets "$name depends on a networking crate: $(tr '\n' ' ' <<< "$hits")"
   done <<< "$MEMBERS"
+}
+
+# Every shader the crates ship is on rocketfactory-gpu's list, which that crate's tests load on the software device
+# and run against each one's CPU oracle (card rocketfactory-31), so a shader that does not compile, or computes other
+# than its oracle, fails the gate, and none can be shipped off the list. A shader is WGSL whose first line names it,
+# `// rocketfactory shader: <name>`, at the start of the line: in a crate's sources, a raw string closed by a line
+# that begins with `"`; or a .wgsl file under crates/. Every name a shader gives must be on the list, once
+# (`name: "<name>"` in $SHADER_LIST), and every name there a shader's; and a line of a crate's sources that looks like
+# WGSL (outside a comment) and is not inside a named shader is refused, so a shader cannot ship without its name. It
+# matches patterns, not meaning, as the other source gates do. Its canaries must each be refused. (The pattern has no
+# backslash: awk -v would take it for an escape.)
+SHADER_LIST=crates/gpu/src/shaders.rs
+WGSL_LOOK='vec[234]<(f32|f16|i32|u32|bool)>|mat[234]x[234]<|texture_(1d|2d|3d|cube|storage_|depth_|multisampled_)|texture(Sample|Load|Store|Dimensions|Gather)[A-Za-z]*[(]|@(compute|vertex|fragment|group|binding|workgroup_size|builtin|location)|var<(uniform|storage|workgroup|private|function)'
+# shader_problems <list> <file>...: the shaders the files hold, held to the list; what is wrong, one a line, and a
+# status of 1 when anything is.
+shader_problems() {
+  local list=$1 found listed name where bad=0; shift
+  found=$(awk -v look="$WGSL_LOOK" '
+    function open_at_end() { if (inside) print "open\t" at }
+    FNR == 1 { open_at_end(); inside = 0 }
+    FILENAME ~ /\.[Ww][Gg][Ss][Ll]$/ {
+      if (FNR == 1) { if (match($0, /^\/\/ rocketfactory shader: [a-z0-9.-]+$/)) print "name\t" substr($0, 26) "\t" FILENAME ":1"; else print "unnamed\t" FILENAME }
+      next }
+    /^\/\/ rocketfactory shader: / {
+      if (inside) print "nested\t" FILENAME ":" FNR
+      if ($0 !~ /^\/\/ rocketfactory shader: [a-z0-9.-]+$/) print "badname\t" FILENAME ":" FNR ": " $0
+      else print "name\t" substr($0, 26) "\t" FILENAME ":" FNR
+      inside = 1; at = FILENAME ":" FNR; next }
+    inside && /^"/ { inside = 0; next }
+    inside { next }
+    /^[[:space:]]*\/\// { next }
+    $0 ~ look { print "loose\t" FILENAME ":" FNR ": " $0 }
+    END { open_at_end() }' "$@" /dev/null) || { printf 'the search for shaders failed, so none is shown listed\n'; return 1; }
+  listed=$(grep -oE 'name: "[^"]*"' "$list" 2>/dev/null | sed -E 's/name: "(.*)"/\1/' || true)
+  while IFS=$'\t' read -r kind name where; do
+    case $kind in
+      name)
+        grep -qxF -- "$name" <<< "$listed" || { printf '%s: the shader %s is not on the list in %s\n' "$where" "$name" "$list"; bad=1; } ;;
+      loose) printf '%s (WGSL outside a named shader)\n' "$name"; bad=1 ;;
+      unnamed) printf '%s: a .wgsl file whose first line does not name it\n' "$name"; bad=1 ;;
+      open) printf '%s: a shader not closed by a line that begins with a quote\n' "$name"; bad=1 ;;
+      nested) printf '%s: a shader named inside another\n' "$name"; bad=1 ;;
+      badname) printf '%s (a shader name is lowercase words joined by dots)\n' "$name"; bad=1 ;;
+    esac
+  done <<< "$found"
+  while read -r name; do
+    [[ -n "$name" ]] || continue
+    (( $(awk -F'\t' -v n="$name" '$1 == "name" && $2 == n' <<< "$found" | wc -l) == 1 )) ||
+      { printf '%s: the name %s is on the list, and %s shaders in the sources give it (one must)\n' "$list" "$name" \
+          "$(awk -F'\t' -v n="$name" '$1 == "name" && $2 == n' <<< "$found" | wc -l)"; bad=1; }
+  done <<< "$listed"
+  [[ -z "$(sort <<< "$listed" | uniq -d)" ]] || { printf '%s: a name listed twice: %s\n' "$list" "$(sort <<< "$listed" | uniq -d | tr '\n' ' ')"; bad=1; }
+  return "$bad"
+}
+# The shader gate's canaries, each held to a list of its own that names one shader, `canary.named`. The control, the
+# shader named, closed and listed, must pass, so that each case after it is refused for its own fault: one file each,
+# its name, a tab, then its text ($'\n' between lines; a name ending .wgsl makes a .wgsl file).
+SHADER_NAMED=$'pub const WGSL: &str = r"\n// rocketfactory shader: canary.named\nfn f(x: vec3<f32>) -> vec3<f32> { return x; }\n";'
+SHADER_CANARIES=(
+  $'unnamed.rs\tpub const WGSL: &str = r"\nfn f(x: vec3<f32>) -> vec3<f32> { return x; }\n";'
+  $'unlisted.rs\t'"$SHADER_NAMED"$'\npub const MORE: &str = r"\n// rocketfactory shader: canary.unlisted\nfn g() {}\n";'
+  $'unclosed.rs\tpub const WGSL: &str = r"\n// rocketfactory shader: canary.named\nfn f() {}'
+  $'one-line.rs\t'"$SHADER_NAMED"$'\npub const MORE: &str = "@compute @workgroup_size(1) fn main() {}";'
+  $'hashed.rs\t'"$SHADER_NAMED"$'\nconst S: &str = r#"\n@group(0) @binding(0) var<uniform> u: f32;\n"#;'
+  $'twice.rs\t'"$SHADER_NAMED"$'\n'"$SHADER_NAMED"
+  $'gone.rs\tconst NOTHING: u32 = 0;'
+  $'unnamed.wgsl\tfn f(x: vec3<f32>) -> vec3<f32> { return x; }'
+)
+gate_shaders() {
+  local problems case name files=() before=${#failures[@]}
+  mapfile -t files < <( { find crates -name target -prune -o -path 'crates/*/src/*' -name '*.rs' -type f -print
+    find crates -name target -prune -o -iname '*.wgsl' -type f -print; } | sort)
+  problems=$(shader_problems "$SHADER_LIST" "${files[@]}") ||
+    { printf '%s\n' "$problems"; fail shaders "every shader is named by its first line and on rocketfactory-gpu's list, so that its oracle test runs it, and the list names only shaders there are"; }
+  mkdir -p "$TMP/shaders"
+  printf 'Shader { name: "canary.named" }\n' > "$TMP/shaders/list.rs"
+  printf '%s\n' "$SHADER_NAMED" > "$TMP/shaders/control.rs"
+  shader_problems "$TMP/shaders/list.rs" "$TMP/shaders/control.rs" > /dev/null ||
+    fail shaders 'the canaries'"'"' control, a shader named, closed and listed, was refused: no canary can show what the gate refuses'
+  for case in "${SHADER_CANARIES[@]}"; do
+    name=${case%%$'\t'*}
+    printf '%s\n' "${case#*$'\t'}" > "$TMP/shaders/$name"
+    if shader_problems "$TMP/shaders/list.rs" "$TMP/shaders/$name" > /dev/null; then
+      fail shaders "the canary '$name' was let through: the shader gate would pass what it is there to refuse"
+    fi
+  done
+  (( ${#failures[@]} > before )) ||
+    printf '  ok every shader in the sources is on the list, and the %d canaries were each refused\n' "${#SHADER_CANARIES[@]}"
 }
 
 # docs/decisions: entries numbered from 0001 with no gap, each with its sections and a status the index repeats; an
@@ -660,6 +764,7 @@ step unsafe gate_unsafe
 step fuzz gate_fuzz
 step formats gate_formats
 step sockets gate_sockets
+step shaders gate_shaders
 step ledger gate_ledger
 step config gate_config
 step counts gate_counts
