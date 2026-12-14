@@ -39,4 +39,5 @@ its `wasm32-unknown-unknown` target; `jq`; and Node.js 22 or later (checked with
 tests. Nothing is fetched: every cargo run is `--offline --locked`, and node needs no npm and no package; it only
 runs the test binaries cargo built, each given nothing to import. A canary test, made to fail, shows the WebAssembly
 runner reports a failure; the gate fails if it does not. Each test binary's count of tests is kept in `test-counts`,
-and a binary that runs any other number fails the gate, so one that silently stops running its tests is seen.
+and a binary that runs any other number fails the gate, so one that silently stops running its tests is seen. Before
+anything runs cargo, `rust-toolchain.toml` is held to stable with no path, as decision 0003 says.

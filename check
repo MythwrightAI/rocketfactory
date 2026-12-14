@@ -4,7 +4,7 @@
 #
 #   ./check            everything (the WebAssembly tests run under node)
 #   ./check --fast     the source gates alone, no cargo build (fmt, sizes, ledger, unsafe, fuzz, formats, sockets,
-#                      .cargo/ configuration, the form of test-counts)
+#                      .cargo/ configuration, rust-toolchain.toml, the form of test-counts)
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -74,7 +74,6 @@ members() {
   "${CARGO[@]}" metadata "${OFFLINE[@]}" --no-deps --format-version 1 |
     jq -r '.packages[] | [.name, (.manifest_path | sub("/Cargo.toml$"; "")), (.metadata.rocketfactory.role // "")] | @tsv'
 }
-MEMBERS=$(members)
 ROOT=$(pwd)
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
@@ -240,17 +239,118 @@ gate_ledger() {
   done < <(grep -oE '^\| \[[0-9]{4}\]\([^)]+\)' "$index" | sed -E 's/.*\(([^)]+)\)/\1/')
 }
 
+# The repository's own files, as find sees them (find's tests after `--`), leaving out what is not the repository's:
+# target/ (built), trials/ (the language trials, kept as they were run), .git/, and .lanes/, the factory's lane
+# worktrees, each a checkout of its own whose files are gated by its own ./check, in its lane.
+repo_find() { find . \( -path ./target -o -path ./trials -o -path ./.git -o -path ./.lanes \) -prune -o "$@"; }
+
+# The lanes' worktrees are left out, but not the folder that holds them: cargo reads a .cargo in every folder above
+# where it is run, and rustup takes the nearest toolchain file above it, so a .cargo, rust-toolchain or
+# rust-toolchain.toml directly in .lanes/ would change every lane's build. `lanes_find <find tests>` looks at what is
+# directly in that folder (find -H, so a .lanes that is a link is looked into): ./.lanes in the main checkout, and the
+# folder above when this checkout is itself a lane. Its other entries (the lanes, its .gitignore) are left alone.
+# A checkout is a lane when the folder above it, as the system has it (pwd -P, as cargo and rustup walk up), is
+# named .lanes; then ../.. is the main checkout's root.
+in_lane() { [[ "$(basename "$(dirname "$(pwd -P)")")" == .lanes ]]; }
+lanes_find() {
+  [[ -d ./.lanes ]] && find -H ./.lanes -mindepth 1 -maxdepth 1 "$@"
+  if in_lane; then find -H .. -mindepth 1 -maxdepth 1 "$@"; fi
+}
+
 # Cargo's own configuration in the repository could change how every build is made, past any list of keys: flags to
 # the compiler (they could cap lints or turn on atomics), a wrapper around rustc (`build.rustc-workspace-wrapper`
 # can undo forbid(unsafe_code)), or a runner (`target.<triple>.runner = "true"` lets the tests pass running
-# nothing). So no entry named .cargo is let in outside target/, trials/ and .git/ until a decision admits one: not a
-# folder, not a file, not a link (find does not follow links, so a link is named, not looked through), and in any
-# case, since on macOS and Windows a .CARGO or .Cargo is the same folder cargo opens. The threaded WebAssembly build,
-# when it comes, is asked for apart.
+# nothing). So no entry named .cargo is let in, in the repository, in .lanes/, or in the main checkout's root when this
+# is a lane, until a decision admits one: not a folder, not a file, not a link (find does not follow links, so a link
+# is named, not looked through), and in any case, since on macOS and Windows a .CARGO or .Cargo is the same folder
+# cargo opens. The threaded WebAssembly build, when it comes, is asked for apart.
 gate_config() {
   local hits
-  hits=$(find . \( -path ./target -o -path ./trials -o -path ./.git \) -prune -o -iname .cargo -print)
+  hits=$(repo_find -iname .cargo -print)
   [[ -z "$hits" ]] || { printf '%s\n' "$hits"; fail config 'an entry named .cargo in the repository; none is let in until a decision admits one'; }
+  hits=$(lanes_find -iname .cargo -print)
+  [[ -z "$hits" ]] || { printf '%s\n' "$hits"; fail config "an entry named .cargo in .lanes/, the folder that holds the lanes; cargo reads it in every lane's build, and none is let in"; }
+  # In a lane, cargo walks up past .lanes/ to the main checkout's root, ../..: a .cargo there is read by every lane's
+  # build, and the main checkout's own gate does not run here, so it is refused here too. (The root's
+  # rust-toolchain.toml is the main checkout's own, and rustup takes the lane's, the nearer, before it.) Folders above
+  # the repository, a home's ~/.cargo among them, are outside what the repository can hold, and are not looked at.
+  if in_lane; then
+    hits=$(find -H ../.. -mindepth 1 -maxdepth 1 -iname .cargo -print)
+    [[ -z "$hits" ]] || { printf '%s\n' "$hits"; fail config "an entry named .cargo in the main checkout's root (../.. from this lane); cargo reads it in every lane's build, and none is let in"; }
+  fi
+}
+
+# toolchain_problems <file>: what in a rust-toolchain.toml would point the build at a compiler other than rustup's
+# stable (decision 0003), one a line on stdout, and a status of 1 when there is any. The file must be a form the gate
+# knows, line by line, so that no spelling of TOML slips a key past it: comments and blank lines, then `[toolchain]`
+# and nothing else, holding `channel = "stable"` once and, at most once each, `components` and `targets` as arrays of
+# plain strings on one line and `profile`. Anything else is refused: a `path` (a toolchain outside rustup's), another
+# channel (nightly, beta, a pinned version), a quoted or dotted key, another table, a value that spans lines.
+toolchain_problems() {
+  awk -v f="$1" '
+    function no(why) { print f ":" FNR ": " $0 " (" why ")"; bad = 1 }
+    function once(key) { if (seen[key]++) no("a second " key) }
+    BEGIN { end = "[[:space:]]*(#.*)?$"; str = "\"[A-Za-z0-9_.-]+\""
+      list = "\\[[[:space:]]*(" str "([[:space:]]*,[[:space:]]*" str ")*[[:space:]]*,?[[:space:]]*)?\\]" }
+    /^[[:space:]]*(#.*)?$/ { next }
+    !table { if ($0 ~ "^\\[toolchain\\]" end) table = 1; else no("only comments come before [toolchain]"); next }
+    /^[[:space:]]*\[/ { no("a table other than [toolchain]"); next }
+    $0 ~ "^[[:space:]]*channel[[:space:]]*=[[:space:]]*\"stable\"" end { once("channel"); next }
+    $0 ~ "^[[:space:]]*(components|targets)[[:space:]]*=[[:space:]]*" list end { match($0, /[a-z]+/); once(substr($0, RSTART, RLENGTH)); next }
+    $0 ~ "^[[:space:]]*profile[[:space:]]*=[[:space:]]*\"(minimal|default|complete)\"" end { once("profile"); next }
+    /^[[:space:]]*path[[:space:]]*=/ { no("a path points the build at a toolchain outside rustup'"'"'s; decision 0003 holds it to stable"); next }
+    /^[[:space:]]*channel[[:space:]]*=/ { other = 1; no("the channel is \"stable\", as decision 0003 says, and nothing else"); next }
+    { no("not a line the gate knows: channel = \"stable\", components, targets or profile, each on one line") }
+    END {
+      if (!table) { print f ": no [toolchain] table"; bad = 1 }
+      else if (!seen["channel"] && !other) { print f ": no channel = \"stable\" (with none, rustup falls back to whatever toolchain is its default)"; bad = 1 }
+      exit bad }' "$1"
+}
+
+# Toolchain files the gate must refuse, one case a line: its name, a tab, then its text ($'\n' between lines). Each
+# must come out refused, or the gate is shown to pass what it is there to stop.
+TOOLCHAIN_CANARIES=(
+  $'path\t[toolchain]\npath = "/opt/another-rust"'
+  $'path-beside-stable\t[toolchain]\nchannel = "stable"\npath = "/opt/another-rust"'
+  $'nightly\t[toolchain]\nchannel = "nightly"'
+  $'beta\t[toolchain]\nchannel = "beta"'
+  $'pinned\t[toolchain]\nchannel = "1.85.0"'
+  $'escaped-stable\t[toolchain]\nchannel = "st\\u0061ble"'
+  $'no-channel\t[toolchain]\ncomponents = ["rustfmt"]'
+  $'channel-twice\t[toolchain]\nchannel = "stable"\nchannel = "nightly"'
+  $'dotted-path\ttoolchain.path = "/opt/another-rust"\n[toolchain]\nchannel = "stable"'
+  $'quoted-path\t[toolchain]\nchannel = "stable"\n"path" = "/opt/another-rust"'
+  $'inline-table\ttoolchain = { channel = "nightly" }'
+  $'another-table\t[toolchain]\nchannel = "stable"\n[toolchain.extra]\npath = "/opt/another-rust"'
+  $'no-table\tchannel = "stable"'
+)
+
+# Decision 0003: the build is made by stable Rust, through rustup, from rust-toolchain.toml at the root. The file is
+# held to the form above, and is a file, not a link (a link's text is wherever it points, and differs from machine to
+# machine). No other toolchain file is let in (outside repo_find's leavings, and directly in .lanes/ too: lanes_find): a
+# `rust-toolchain` beside it, or either one in a folder below (rustup takes the nearest to where cargo is run), in any
+# case, since on macOS and Windows a Rust-Toolchain.toml is the same file. Then each canary must be refused, as the
+# wasm-test gate's canary must fail.
+gate_toolchain() {
+  local hits case name before=${#failures[@]}
+  if [[ -L rust-toolchain.toml || ! -f rust-toolchain.toml ]]; then
+    fail toolchain 'rust-toolchain.toml is not a file at the root; decision 0003 holds the build to stable, and the file says so'
+  else
+    toolchain_problems rust-toolchain.toml || fail toolchain 'rust-toolchain.toml would point the build at a compiler other than stable (decision 0003)'
+  fi
+  hits=$(repo_find \( -iname rust-toolchain -o -iname rust-toolchain.toml \) ! -path ./rust-toolchain.toml -print)
+  [[ -z "$hits" ]] || { printf '%s\n' "$hits"; fail toolchain 'a toolchain file other than ./rust-toolchain.toml; rustup would take it, so none is let in'; }
+  hits=$(lanes_find \( -iname rust-toolchain -o -iname rust-toolchain.toml \) -print)
+  [[ -z "$hits" ]] || { printf '%s\n' "$hits"; fail toolchain "a toolchain file in .lanes/, the folder that holds the lanes; rustup would take it for a lane without its own, so none is let in"; }
+  for case in "${TOOLCHAIN_CANARIES[@]}"; do
+    name=${case%%$'\t'*}
+    printf '%s\n' "${case#*$'\t'}" > "$TMP/rust-toolchain.toml"
+    if toolchain_problems "$TMP/rust-toolchain.toml" > /dev/null; then
+      fail toolchain "the canary '$name' was let through: the toolchain gate would pass what it is there to refuse"
+    fi
+  done
+  (( ${#failures[@]} > before )) ||
+    printf '  ok rust-toolchain.toml is stable with no path, and the %d canaries were each refused\n' "${#TOOLCHAIN_CANARIES[@]}"
 }
 
 # $COUNTS is well formed: after comments (#) and blank lines, `<native|wasm> <package> <target> <count>`, the package
@@ -492,7 +592,26 @@ gate_wasm_test() {
   (( ran_all )) && hold_counts wasm "$TMP/counted-wasm"
 }
 
+# The build-times line (AGENTS.md): one line, the same shape every run, for a pipeline step to read. Then what failed.
+finish() {
+  printf 'build-times: %s total=%s\n' "${times[*]}" "$(awk -v a="$start" -v b="$(now)" 'BEGIN { printf "%.1fs", b - a }')"
+  if (( ${#failures[@]} )); then
+    printf '\ncheck failed, %d problem(s):\n' "${#failures[@]}"
+    printf '  %s\n' "${failures[@]}"
+    exit 1
+  fi
+  printf 'check passed\n'
+}
+
 start=$(now)
+# The toolchain first, before anything runs cargo: rustup makes the build with whatever compiler rust-toolchain.toml
+# names, and would fetch one it does not have. When the file is refused, nothing else is run.
+step toolchain gate_toolchain
+if (( ${#failures[@]} )); then
+  printf '  the other gates are not run: each runs cargo, which would build with the compiler the file names\n'
+  finish
+fi
+MEMBERS=$(members)
 step fmt gate_fmt
 step no-allow gate_no_allow
 step manifests gate_manifests
@@ -511,13 +630,4 @@ if (( ! FAST )); then
   step wasm gate_wasm
   step wasm-test gate_wasm_test
 fi
-total=$(awk -v a="$start" -v b="$(now)" 'BEGIN { printf "%.1fs", b - a }')
-
-# The build-times line (AGENTS.md): one line, the same shape every run, for a pipeline step to read.
-printf 'build-times: %s total=%s\n' "${times[*]}" "$total"
-if (( ${#failures[@]} )); then
-  printf '\ncheck failed, %d problem(s):\n' "${#failures[@]}"
-  printf '  %s\n' "${failures[@]}"
-  exit 1
-fi
-printf 'check passed\n'
+finish

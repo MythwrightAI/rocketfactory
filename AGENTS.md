@@ -81,9 +81,24 @@ layer, and holds nothing: no credential, no session, no key, and no rule of its 
     binary for wasm32-unknown-unknown is run under node (22 or later, above), and the canary must fail there first.
     Every test binary, native and WebAssembly, must run the number of tests `test-counts` keeps for it.
     No entry named `.cargo` (a folder, a file or a link, in any case: on macOS and Windows a `.CARGO` or `.Cargo` is
-    the same folder cargo opens) is let in anywhere outside `target/`, `trials/` and `.git/` until a decision admits
-    one: its configuration could change how every build is made (compiler flags that cap lints or turn on atomics, a
-    rustc wrapper that undoes `forbid(unsafe_code)`, a runner that lets the tests pass running nothing).
+    the same folder cargo opens) is let in anywhere outside `target/`, `trials/`, `.git/` and `.lanes/` until a
+    decision admits one: its configuration could change how every build is made (compiler flags that cap lints or
+    turn on atomics, a rustc wrapper that undoes `forbid(unsafe_code)`, a runner that lets the tests pass running
+    nothing). `.lanes/` holds the factory's lane worktrees, each a checkout of its own that its own `./check` gates;
+    the folder itself is not left out: a `.cargo`, `rust-toolchain` or `rust-toolchain.toml` directly in it, which
+    cargo or rustup would take for every lane's build, is refused, whether `./check` runs in the main checkout or in a
+    lane (where `.lanes/` is the folder above). In a lane, a `.cargo` in the main checkout's root (`../..`), which
+    cargo walks up to from every lane, is refused too; the root's `rust-toolchain.toml` is the main checkout's own.
+    Folders above the repository, a home's `~/.cargo` among them, are outside what the repository can hold, and the
+    gate does not look there: what cargo reads from them is the machine's, not the repository's.
+  - `rust-toolchain.toml` held to stable with no path (decision 0003), checked first, before anything runs cargo
+    (rustup would build with, and fetch, whatever compiler the file names), and when it is refused nothing else runs.
+    It is a file at the root, not a link, in a form the gate knows line by line: `[toolchain]` alone, holding
+    `channel = "stable"` once and at most `components`, `targets` (each on one line) and `profile`. A `path`, another
+    channel or a pinned version, a quoted or dotted key, another table, and any other toolchain file (a
+    `rust-toolchain` beside it, or either in a folder below, in any case) outside `target/`, `trials/`, `.git/` and
+    `.lanes/` are refused. A set of bad files, kept in `./check`, must each be refused, as the WebAssembly canary must
+    fail.
   - Also: rustfmt, clippy with `-D warnings`, the tests, 1,000 lines a file and 25,000 a crate, the layers, and the
     decisions ledger (entries numbered with no gap, each with its sections, and its status and date as the index has
     them).
