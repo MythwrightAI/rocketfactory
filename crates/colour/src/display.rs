@@ -35,14 +35,14 @@ impl std::fmt::Debug for DisplayLut {
 }
 
 impl DisplayLut {
-    /// The lookup as a WGSL function: `lut` is the table as a 3D texture and `filter` a linear, clamp-to-edge
+    /// The lookup as a WGSL function: `lut` is the table as a 3D texture and `trilinear` a linear, clamp-to-edge
     /// sampler. It returns the canvas's colour and, in `a`, the gamut flag (above one half: out of gamut).
     pub const WGSL: &str = r"
-fn rocketfactory_display_lut(lut: texture_3d<f32>, filter: sampler, linear: vec3<f32>) -> vec4<f32> {
+fn rocketfactory_display_lut(lut: texture_3d<f32>, trilinear: sampler, linear: vec3<f32>) -> vec4<f32> {
     let x = clamp(linear, vec3<f32>(0.0), vec3<f32>(1.0));
     let encoded = select(1.055 * pow(x, vec3<f32>(1.0 / 2.4)) - 0.055, x * 12.92, x <= vec3<f32>(0.0031308));
     let uvw = (encoded * 32.0 + 0.5) / 33.0;
-    return textureSampleLevel(lut, filter, uvw, 0.0);
+    return textureSampleLevel(lut, trilinear, uvw, 0.0);
 }
 ";
 
