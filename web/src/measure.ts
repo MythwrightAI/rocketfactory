@@ -9,6 +9,10 @@
 // frame, 90 of them 6 pixels apart, pressure and tilt changing as they go. A stroke's latency is from a pointer
 // event's time to the animation frame that put the first frame showing it on the canvas, read from the oldest sample a
 // frame is the first to show. Then the brush again at Fit, the view the page opens in. The strokes are undone after.
+//
+// Then the selection drawn (card rocketfactory-50): an ellipse as large as the view, then the whole picture's, each
+// timed from the command to its picture on the page, and a pan of 120 frames with its marching ants, then its tinted
+// mask; a feather of the large one timed the same way. Each is undone after.
 
 import { canvasFrames, shownFrames, strokesShown } from './canvas.tsx';
 
@@ -43,7 +47,7 @@ export interface PhaseFigures {
   workerFrameP50: number;
 }
 
-export type Figures = Record<string, PhaseFigures | StrokeFigures | number | string>;
+export type Figures = Record<string, PhaseFigures | StrokeFigures | SelectionFigures | number | string>;
 
 type Step = { kind: 'pan'; by: number } | { kind: 'zoom'; by: number } | { kind: 'at'; view: View2D };
 
@@ -192,6 +196,69 @@ export async function strokes(): Promise<Record<string, StrokeFigures>> {
   return figures;
 }
 
+export interface SelectionFigures {
+  /** From the command to the selection's picture on the page, and what finding the picture took the worker. */
+  shownMs: number;
+  pictureMs: number;
+  runs: number;
+  cells: number;
+  step: number;
+  dense: boolean;
+}
+
+type Engine = { command(line: string): Promise<{ ok: boolean; said: string }>; selection: { picture: { outline: string; width: number; height: number; step: number; dense: boolean }; ms: number } | null; selectionAt: number };
+
+/** Runs `line` and waits for the selection's picture it makes; its figures. */
+async function selected(engine: Engine, line: string): Promise<SelectionFigures> {
+  const started = performance.now();
+  const before = engine.selectionAt;
+  const done = await engine.command(line);
+  if (!done.ok) throw new Error(done.said);
+  while (engine.selectionAt === before) {
+    if (performance.now() - started > 60_000) throw new Error(`no picture of the selection within 60 s of ${line}`);
+    await frame();
+  }
+  const drawn = engine.selection!;
+  return {
+    shownMs: engine.selectionAt - started,
+    pictureMs: drawn.ms,
+    runs: drawn.picture.outline.split('M').length - 1,
+    cells: drawn.picture.width * drawn.picture.height,
+    step: drawn.picture.step,
+    dense: drawn.picture.dense,
+  };
+}
+
+/** The selection drawn: its pictures timed, and pans with its ants and with its tint. */
+export async function selections(view: ViewHandle): Promise<Figures> {
+  const w = window as unknown as { rocketfactory: { engine: Engine & { state: { width: number; height: number } } }; moonglassDemo: { app: { run(id: string): void } } };
+  const engine = w.rocketfactory.engine;
+  const host = document.querySelector('.ic-host')!.getBoundingClientRect();
+  const now = view.get();
+  const [x0, y0] = [Math.round(now.x), Math.round(now.y)];
+  const [x1, y1] = [Math.round(now.x + host.width / now.scale), Math.round(now.y + host.height / now.scale)];
+  const figures: Figures = {};
+  const there = () => phase(view, Array.from({ length: 120 }, (_, i) => ({ kind: 'pan' as const, by: i < 60 ? 6 : -6 })));
+  // The strokes just undone left their tiles to be made again: the view is let become sharp first, so the pans are
+  // not sharing the processor with that work.
+  figures['sharp: after the strokes are undone, ms'] = await sharp();
+  // The same pan with nothing selected, before and after, beside which the overlays' pans are read.
+  figures['pan with nothing selected'] = await there();
+  figures['selection: the view\'s ellipse'] = await selected(engine, `raster.select.marquee x0=${x0} y0=${y0} x1=${x1} y1=${y1} shape=ellipse`);
+  figures['pan with ants'] = await phase(view, Array.from({ length: 120 }, (_, i) => ({ kind: 'pan' as const, by: i < 60 ? 6 : -6 })));
+  w.moonglassDemo.app.run('rf.selection.mask');
+  for (let i = 0; i < 5; i++) await frame();
+  figures['pan with the tint'] = await phase(view, Array.from({ length: 120 }, (_, i) => ({ kind: 'pan' as const, by: i < 60 ? 6 : -6 })));
+  w.moonglassDemo.app.run('rf.selection.mask');
+  const [width, height] = [engine.state.width, engine.state.height];
+  figures['selection: the whole picture\'s ellipse'] = await selected(engine, `raster.select.marquee x0=0 y0=0 x1=${width} y1=${height} shape=ellipse`);
+  figures['selection: feather 20 px of it'] = await selected(engine, 'raster.select.feather radius=20');
+  for (let i = 0; i < 3; i++) await engine.command('raster.history.undo');
+  for (let i = 0; i < 10; i++) await frame();
+  figures['pan with nothing selected, after'] = await there();
+  return figures;
+}
+
 /** Runs the path on the open picture; its figures. */
 export async function measure(): Promise<Figures> {
   const view = (window as unknown as { rocketfactoryView: ViewHandle }).rocketfactoryView;
@@ -208,5 +275,6 @@ export async function measure(): Promise<Figures> {
   figures['to actual size again'] = await phase(view, [{ kind: 'at', view: { x: side / 2 - host.width / 2, y: side / 2 - host.height / 2, scale: 1 } }]);
   figures['sharp: at actual size again, ms'] = await sharp();
   Object.assign(figures, await strokes());
+  Object.assign(figures, await selections(view));
   return figures;
 }

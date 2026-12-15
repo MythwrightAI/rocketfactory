@@ -63,6 +63,19 @@ impl Engine {
         replied(self.session.stroke_end())
     }
 
+    /// The selection as the page draws it, as JSON (its grid, its edge as an SVG path, whether the edge was too dense to
+    /// draw), or `null` where nothing is selected. Its cells are [`Self::selection_cells`].
+    #[must_use]
+    pub fn selection_picture(&self) -> String {
+        self.session.selection_picture().map_or_else(|| "null".to_owned(), rocketfactory_session::Picture::json)
+    }
+
+    /// How much of each cell of the selection's grid is selected, 0 to 255, row by row; empty where nothing is.
+    #[must_use]
+    pub fn selection_cells(&self) -> Vec<u8> {
+        self.session.selection_picture().map(|picture| picture.cells.clone()).unwrap_or_default()
+    }
+
     /// The session as JSON: the document's size, its layers top first, and what undo and redo would do.
     #[must_use]
     pub fn state(&self) -> String {

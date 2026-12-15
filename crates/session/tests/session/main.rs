@@ -5,6 +5,7 @@ use rocketfactory_core::{HandleRegistry, Rect};
 use rocketfactory_raster::view::{View, render};
 use rocketfactory_session::{HANDLES, Session, display_word, register};
 
+mod drawn;
 mod tools;
 
 fn opened(side: u32) -> Session {
@@ -33,10 +34,13 @@ fn the_sessions_handles_register_in_the_order_of_their_ids_and_each_answers_a_co
             "raster.layer.choose",
             "raster.select.all",
             "raster.select.feather",
+            "raster.select.grow",
             "raster.select.invert",
             "raster.select.lasso",
             "raster.select.marquee",
             "raster.select.none",
+            "raster.select.shrink",
+            "raster.select.transform",
             "raster.select.wand",
         ]
     );

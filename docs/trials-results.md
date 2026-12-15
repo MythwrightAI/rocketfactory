@@ -4,6 +4,29 @@ What the trials in [trials](trials.md) measured, on this machine (AMD Ryzen 9 79
 Linux 6.6 under WSL2, glibc 2.43, g++ 15.2) and on the Windows host it runs in. The kernels' exact definitions are in
 [the brief](../trials/BRIEF.md).
 
+## The selection drawn: marching ants, a tint, a transform (2026-12-15)
+
+Decision next-the-selection-is-drawn-from-a-picture-found-as-it-changes (card rocketfactory-50) draws the selection from a picture the session finds as it changes.
+Measured on this machine (Ryzen 9 7950X, WSL2), 2026-12-15, the 8192 × 8192 test picture at 100% in headless
+Chromium (`web/check.mjs`), a page of 1440 × 900, with other work on the machine (load average 12 to 15 of 32).
+From a command to the selection's picture on the page (the selection made, its picture found and handed over):
+
+| Rung | An ellipse the size of the view (393,216 cells of 2 px, 1,178 runs) | The whole picture's (1,048,576 cells of 8 px, 2,398 runs) | Feather 20 px of that | Late of 120: nothing selected | ants | tint | nothing selected, after |
+|---|---|---|---|---|---|---|---|
+| WebGPU (SwiftShader) | not taken: the rung fell behind and the run stopped |  |  |  |  |  |  |
+| WebGL2 (SwiftShader) | 26 ms | 118 ms | 288 ms | 0 | 0 | 0 | 0 |
+| Canvas 2D | 25 ms | 123 ms | 294 ms | 0 | 0 | 0 | 0 |
+
+- Handing the picture over took under 1 ms. The feather's time is mostly the feather's own.
+- **A pan of 120 frames** over the view's ellipse, 6 pixels a frame, is read beside the same pan with nothing selected
+  just before and after. On WebGL2 and the 2D canvas neither the ants nor the tint makes a frame late.
+- **WebGPU's row waits.** On SwiftShader's WebGPU, held to 8 processors, the same pan with nothing selected had 59 and
+  87 frames late of 120, the ants' 73 and the tint's 87, and the run stopped at a screenshot. So the lateness is not
+  the overlays': the canvas asked for frames faster than that GPU finished them. It now keeps to the GPU's pace (host
+  M1's fence), and the three rungs are to be taken again with it.
+- The ants are on the marks' plane, so a pan moves only the plane's transform, and their dashes step four times a cycle
+  rather than moving each frame.
+
 ## The photo editor's tools: a stroke's latency in the browser (2026-12-15)
 
 Decision 0028 (card rocketfactory-49) makes paint's brushes and selection's tools handles of the session. In

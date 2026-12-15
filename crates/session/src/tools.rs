@@ -12,9 +12,12 @@ use std::sync::Arc;
 use rocketfactory_core::Rect;
 use rocketfactory_paint::{Brush, Painting, Response, Sample, Stroke, Tool};
 use rocketfactory_raster::view::{VIEW_TILE, remake_region};
-use rocketfactory_raster::{Combine, Entry, LayerId, Sample as WandSample, Shape, Stack, Wand};
+use rocketfactory_raster::{Affine, Combine, Entry, LayerId, Sample as WandSample, Shape, Stack, Wand};
 
-use crate::handles::{ALL, BRUSH, ERASER, FEATHER, HANDLES, INVERT, LASSO, LAYER_CHOOSE, MARQUEE, NONE, SMUDGE, WAND};
+use crate::handles::{
+    ALL, BRUSH, ERASER, FEATHER, GROW, HANDLES, INVERT, LASSO, LAYER_CHOOSE, MARQUEE, NONE, SHRINK, SMUDGE, TRANSFORM,
+    WAND,
+};
 use crate::{Params, Reply, Session, display_word};
 
 /// The numbers of one pointer sample, in order: x and y in the document's pixels, pressure (0 to 1), tilt across and
@@ -170,6 +173,27 @@ impl Session {
             FEATHER => {
                 let radius = params.scalar("radius") as f32;
                 ("Feather", document.select("Feather", |selection, _| selection.feather(radius)))
+            }
+            GROW => {
+                let radius = params.scalar("radius") as f32;
+                ("Grow", document.select("Grow", |selection, _| selection.grow(radius)))
+            }
+            SHRINK => {
+                let radius = params.scalar("radius") as f32;
+                ("Shrink", document.select("Shrink", |selection, _| selection.shrink(radius)))
+            }
+            TRANSFORM => {
+                let about = (params.scalar("cx"), params.scalar("cy"));
+                let (sx, sy) = (params.scalar("sx"), params.scalar("sy"));
+                if sx == 0.0 || sy == 0.0 {
+                    return Err(
+                        "A transform that scales by 0 flattens the selection to nothing: scale by more.".to_owned()
+                    );
+                }
+                let affine = Affine::scale(sx, sy, about)
+                    .then(Affine::rotate(params.scalar("angle").to_radians(), about))
+                    .then(Affine::translate(params.scalar("dx"), params.scalar("dy")));
+                ("Transform", document.select("Transform", |selection, _| selection.transform(affine)))
             }
             INVERT => ("Invert selection", document.select("Invert selection", |selection, _| selection.invert())),
             ALL => ("Select all", document.select("Select all", |selection, _| Ok(selection.select_all()))),

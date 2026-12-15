@@ -141,6 +141,21 @@ try {
     said(!atDefault || one.drawn >= one.frames / 2, `${name}: the canvas drew in ${one.drawn} of ${one.frames} animation frames, at least half`);
   }
   said(true, `sharp again ${Math.round(measured['sharp: after the zoom, ms'])} ms after the zoom ended`);
+  for (const name of ["selection: the view's ellipse", "selection: the whole picture's ellipse", 'selection: feather 20 px of it']) {
+    const one = measured[name];
+    said(one.shownMs < 10_000, `${name}: on the page ${one.shownMs.toFixed(0)} ms after its command (the selection made and its picture found), handed over in ${one.pictureMs.toFixed(1)} ms; ${one.cells} cells of ${one.step} px, ${one.runs} runs of ants${one.dense ? ', too dense to draw' : ''}`);
+  }
+  // The overlays' pans are read beside the same pan with nothing selected, before and after. Where those are on time
+  // the overlays' must be too; where the rung is late with nothing selected (SwiftShader's WebGPU, sharing the
+  // processor), the overlays' are said, not held, since what they would cost cannot be told from what the rung does.
+  const plain = [measured['pan with nothing selected'], measured['pan with nothing selected, after']];
+  const plainOnTime = plain.every((one) => one.p95 <= 1000 / 60 + 2);
+  for (const name of ['pan with nothing selected', 'pan with ants', 'pan with the tint', 'pan with nothing selected, after']) {
+    const one = measured[name];
+    const held = name.includes('nothing') || !atDefault || !plainOnTime || one.p95 <= 1000 / 60 + 2;
+    const note = !name.includes('nothing') && !plainOnTime ? ' (not held: the same pan is late with nothing selected)' : '';
+    said(held, `${name}: ${one.frames} animation frames, p50 ${one.p50.toFixed(1)} ms, p95 ${one.p95.toFixed(1)} ms, worst ${one.worst.toFixed(1)} ms, ${one.over} late (over 18.7 ms); drawn in ${one.drawn}, held in ${one.held}${note}`);
+  }
   for (const tool of ['brush', 'eraser', 'smudge', 'at Fit: brush']) {
     const one = measured[`stroke: ${tool}`] ?? measured[`stroke ${tool}`];
     said(one.shown > one.events / 2 && one.p95 <= 3 * (1000 / 60), `${tool.startsWith('at') ? `stroke ${tool}` : `stroke: ${tool}`}: ${one.events} pen events, ${one.shown} frames showing them, ${one.held} held, latency p50 ${one.p50.toFixed(1)} ms, p95 ${one.p95.toFixed(1)} ms, worst ${one.worst.toFixed(1)} ms; laid and made again p50 ${one.laidP50.toFixed(1)} ms, p95 ${one.laidP95.toFixed(1)} ms; frames p95 ${one.frameP95.toFixed(1)} ms, ${one.over} late (over 18.7 ms)`);
@@ -390,6 +405,9 @@ try {
   // A click of the brush, let go at once, while nothing of the picture is selected: the refusal is the one thing said,
   // and no step is added.
   await run(`raster.select.marquee x0=${-3000} y0=${-3000} x1=${-1000} y1=${-1000}`);
+  // First nothing is being said: a sentence of a step before (an undo's) stays at the foot for 2.6 s, and would be
+  // counted as the click's.
+  await page.waitForFunction(() => !document.querySelector('.tpl-said')?.textContent?.trim(), null, { timeout: 10_000 });
   await page.evaluate(() => {
     window.rfSaid = [];
     const words = () => document.querySelector('.tpl-said')?.textContent?.trim();
@@ -432,12 +450,93 @@ try {
   await run('raster.history.undo');
   await steps(before);
 
+  // Card rocketfactory-50: marching ants and the tint by Q, the transform by its box and handles, grow and shrink,
+  // the polygonal lasso, and a lasso past what a command holds refused in a sentence.
+  const steps50 = () => page.evaluate(() => [...document.querySelectorAll('[aria-label="History"] [data-step="done"]')].map((one) => one.textContent));
+  await page.keyboard.press('m');
+  await page.mouse.move(host.x - 200, host.y - 120);
+  await page.mouse.down();
+  await page.mouse.move(host.x + 200, host.y + 120, { steps: 6 });
+  await page.mouse.up();
+  await steps(before + 1);
+  await page.waitForFunction(() => document.querySelector('[data-ants] .rf-ants-over')?.getAttribute('d')?.length > 0, null, { timeout: 10_000 });
+  const ants = await page.evaluate(() => document.querySelector('[data-ants] .rf-ants-over').getAttribute('d'));
+  said(/^M/.test(ants) && ants.split('M').length - 1 === 4, `the marquee's selection is drawn as marching ants along its four sides: ${ants}`);
+  await picture('ants');
+  await page.keyboard.press('q');
+  await page.waitForFunction(() => document.querySelector('[data-tint]') && !document.querySelector('[data-ants]'), null, { timeout: 10_000 });
+  await picture('tint');
+  await page.keyboard.press('q');
+  await page.waitForFunction(() => !document.querySelector('[data-tint]') && document.querySelector('[data-ants]'), null, { timeout: 10_000 });
+  said(true, 'Q shows the selection as a tinted mask, and Q again as marching ants');
+  // The transform: Ctrl+T, the bottom right handle dragged out, the box dragged across, Enter.
+  await page.keyboard.press('Control+T');
+  await page.waitForFunction(() => document.querySelectorAll('[data-marked="transform"] [data-handle]').length === 8, null, { timeout: 10_000 });
+  const handle = await page.evaluate(() => {
+    const box = document.querySelector('[data-marked="transform"] [data-handle="se"]').getBoundingClientRect();
+    return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  });
+  await page.mouse.move(handle.x, handle.y);
+  await page.mouse.down();
+  await page.mouse.move(handle.x + 100, handle.y + 80, { steps: 5 });
+  await page.mouse.up();
+  await page.mouse.move(host.x, host.y);
+  await page.mouse.down();
+  await page.mouse.move(host.x - 60, host.y - 30, { steps: 5 });
+  await page.mouse.up();
+  const named = await page.evaluate(() => document.querySelector('[data-marked="transform"]')?.textContent ?? '');
+  await picture('transform');
+  await page.keyboard.press('Enter');
+  await steps(before + 2);
+  const moved = (await state()).selection;
+  said(/Transform 500 × 320/.test(named) && (await steps50()).at(-1) === 'Transform' && Math.abs(moved[2] - moved[0] - 500) <= 2 && Math.abs(moved[3] - moved[1] - 320) <= 2, `Ctrl+T, a handle and the box dragged, then Enter: "${named}", one step in History, the selection ${JSON.stringify(moved)}`);
+  await page.keyboard.press('Control+Alt+=');
+  await steps(before + 3);
+  await page.keyboard.press('Control+Alt+-');
+  await steps(before + 4);
+  said((await steps50()).slice(-2).join(', ') === 'Grow, Shrink', 'Ctrl+Alt+= grows the selection and Ctrl+Alt+- shrinks it, a step each');
+  // The polygonal lasso: four clicks, then a click on the first point.
+  await page.keyboard.press('p');
+  const corners = [[-150, -100], [150, -90], [120, 110], [-130, 90], [-150, -100]];
+  for (const [dx, dy] of corners) await page.mouse.click(host.x + dx, host.y + dy);
+  await steps(before + 5);
+  said((await tool()) === 'polygon' && (await steps50()).at(-1) === 'Lasso', 'P, four clicks and a click on the first: the polygonal lasso selects, one step');
+  await page.keyboard.press('p');
+  for (const [dx, dy] of [[-100, -50], [100, -50]]) await page.mouse.click(host.x + dx, host.y + dy);
+  await page.keyboard.press('Escape');
+  await page.mouse.click(host.x, host.y + 80);
+  await page.keyboard.press('Escape');
+  said((await state()).undo.length === before + 5, 'Esc lets a polygon go: nothing selected by it');
+  // Another tool chosen in the middle of a polygon lets it go, and that tool draws at once.
+  await page.keyboard.press('p');
+  for (const [dx, dy] of [[-100, -50], [100, -50]]) await page.mouse.click(host.x + dx, host.y + dy);
+  await page.keyboard.press('b');
+  await page.mouse.move(host.x - 80, host.y);
+  await page.mouse.down();
+  await page.mouse.move(host.x + 80, host.y, { steps: 8 });
+  await page.mouse.up();
+  await steps(before + 6);
+  const brushed = await page.evaluate(() => window.rocketfactory.engine.lastSaid);
+  said(/^Brush stroke of (9|[1-9]\d) samples/.test(brushed) && !(await page.evaluate(() => document.querySelector('.rf-lasso'))), `the brush chosen in the middle of a polygon lets it go and draws at once: "${brushed}"`);
+  await page.keyboard.press('Control+Z');
+  await steps(before + 5);
+  // A lasso of 400 turns a screen pixel apart and more: past what a command holds, refused in a sentence.
+  await page.keyboard.press('l');
+  await page.mouse.move(host.x - 300, host.y);
+  await page.mouse.down();
+  for (let i = 0; i <= 300; i++) await page.mouse.move(host.x - 300 + i * 2, host.y + (i % 2 ? 40 : -40));
+  await page.mouse.up();
+  const refusedSaid = await page.waitForFunction(() => /more than the 1024/.test(document.body.innerText) && document.body.innerText, null, { timeout: 10_000 }).then((one) => one.jsonValue());
+  said((await state()).undo.length === before + 5 && /Shift/.test(refusedSaid), 'a lasso past what a command holds is refused in a sentence, nothing selected');
+  for (let i = 0; i < 5; i++) await page.keyboard.press('Control+Z');
+  await steps(before);
+
   // Every tool in the ? sheet with its key.
   await page.keyboard.press('Shift+?');
   await page.waitForTimeout(300);
   const toolSheet = await page.evaluate(() => document.body.innerText);
   await page.keyboard.press('Escape');
-  const tools = ['Brush', 'Eraser', 'Smudge', 'Marquee', 'Lasso', 'Magic wand', 'Hand'];
+  const tools = ['Brush', 'Eraser', 'Smudge', 'Marquee', 'Lasso', 'Polygonal lasso', 'Magic wand', 'Hand'];
   said(tools.every((name) => toolSheet.includes(`Tool: ${name}`)), 'every tool is in the ? sheet with its key');
   const missing = await unreachable(page);
   said(missing.length === 0, `every command has keys or is palette-only${missing.length ? `: ${missing.join(', ')}` : ''}`);

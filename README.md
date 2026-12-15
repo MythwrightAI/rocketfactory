@@ -80,6 +80,10 @@ The photo editor's tools are handles of the session: paint's brush, eraser and s
 samples with their pressure and tilt, and selection's marquee, lasso, wand, feather and invert, each an undo step.
 In the page they are moon glass's tools, keyed and in the `?` sheet, the selection's bounds drawn as its marks; a
 pen's sample shows about a frame after it came on WebGL2 and the 2D canvas, and later on software WebGPU (decision 0028).
+The selection is drawn from a picture the session finds as it changes: marching ants along its edge, or a tinted mask
+by Q. Grow, shrink and transform are handles too, the transform set by its box and moon glass's handles; the
+polygonal lasso closes on a click on its first point, and a lasso past what a command holds is refused in a sentence
+(decision next-the-selection-is-drawn-from-a-picture-found-as-it-changes).
 
 `rocketfactory-timeline` begins timeline M1: an edit list as plain values. A track holds clips and gaps with lengths
 and no places, on a clock where the sequence's frames and samples are both whole, so nothing overlaps and nothing

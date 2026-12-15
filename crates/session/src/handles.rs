@@ -19,6 +19,9 @@ pub(crate) const FEATHER: &str = "raster.select.feather";
 pub(crate) const INVERT: &str = "raster.select.invert";
 pub(crate) const ALL: &str = "raster.select.all";
 pub(crate) const NONE: &str = "raster.select.none";
+pub(crate) const GROW: &str = "raster.select.grow";
+pub(crate) const SHRINK: &str = "raster.select.shrink";
+pub(crate) const TRANSFORM: &str = "raster.select.transform";
 
 /// How a new selection meets the one standing: the marquee's, the lasso's and the wand's `combine`.
 const COMBINE: Param = Param::choice("combine", "Combine", &["replace", "add", "subtract", "intersect"], 0);
@@ -166,6 +169,13 @@ pub const HANDLES: &[Handle] = &[
         "Softens the selection's edge by a Gaussian blur of the radius given.",
         &[Param::scalar("radius", "Radius", 0.0, 250.0, 0.5, 8.0)],
     ),
+    handle(
+        GROW,
+        Kind::Filter,
+        "Grow the selection",
+        "Selects as far again as the radius past the selection's edge, round its corners.",
+        &[Param::scalar("radius", "Radius", 0.0, 500.0, 0.5, 4.0)],
+    ),
     handle(INVERT, Kind::Command, "Invert the selection", "Selects what was not selected, and the reverse.", &[]),
     handle(
         LASSO,
@@ -189,6 +199,28 @@ pub const HANDLES: &[Handle] = &[
         ],
     ),
     handle(NONE, Kind::Command, "Select none", "Lets the selection go: nothing selected.", &[]),
+    handle(
+        SHRINK,
+        Kind::Filter,
+        "Shrink the selection",
+        "Lets go of the selection as far as the radius in from its edge.",
+        &[Param::scalar("radius", "Radius", 0.0, 500.0, 0.5, 4.0)],
+    ),
+    handle(
+        TRANSFORM,
+        Kind::Command,
+        "Transform the selection",
+        "Scales the selection about a point, turns it about the same point, then moves it, resampling its edge.",
+        &[
+            Param::scalar("sx", "Scale across", -64.0, 64.0, 0.001, 1.0),
+            Param::scalar("sy", "Scale down", -64.0, 64.0, 0.001, 1.0),
+            Param::scalar("angle", "Turn (degrees, clockwise)", -360.0, 360.0, 0.01, 0.0),
+            Param::scalar("cx", "About x", -16_777_216.0, 16_777_216.0, 0.01, 0.0),
+            Param::scalar("cy", "About y", -16_777_216.0, 16_777_216.0, 0.01, 0.0),
+            Param::scalar("dx", "Move across", -16_777_216.0, 16_777_216.0, 0.01, 0.0),
+            Param::scalar("dy", "Move down", -16_777_216.0, 16_777_216.0, 0.01, 0.0),
+        ],
+    ),
     handle(
         WAND,
         Kind::Tool,

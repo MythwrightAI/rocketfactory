@@ -18,6 +18,8 @@ import { CanvasMarks } from 'moonglass/src/preact/index.ts';
 import type { Frame, RfEngine } from './engine.ts';
 import { present } from './present.ts';
 import type { ViewAsk } from './protocol.ts';
+import { SelectionAnts, SelectionTint } from './selection.tsx';
+import type { Transforming } from './selection.tsx';
 import { attachTools } from './tools.ts';
 import type { Drag, Settings } from './tools.ts';
 
@@ -67,13 +69,35 @@ export interface CanvasStatus {
   kept: number;
 }
 
-export function CanvasView({ app, engine, settings, say }: { app: MoonGlass; engine: RfEngine; settings: Settings; say: (text: string) => void }) {
+export function CanvasView({ app, engine, settings, transform, say }: { app: MoonGlass; engine: RfEngine; settings: Settings; transform: Transforming; say: (text: string) => void }) {
   const holder = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<CanvasStatus>({ zoom: 1, rung: 'opening graphics…', sharp: false, coarser: 0, kept: 0 });
   const [plane, setPlane] = useState<View2D>({ x: 0, y: 0, scale: 1 });
   const [size, setSize] = useState({ width: engine.state.width, height: engine.state.height });
   const [selection, setSelection] = useState(engine.state.selection);
   const [drag, setDrag] = useState<Drag>(null);
+  const [drawn, setDrawn] = useState(engine.selection);
+  const [, setTick] = useState(0);
+  const viewNow = useRef<View2D>({ x: 0, y: 0, scale: 1 });
+  /** A point of the page as the document's pixel under it. */
+  const inDocument = (event: PointerEvent) => {
+    const box = holder.current!.getBoundingClientRect();
+    const view = viewNow.current;
+    return { x: view.x + (event.clientX - box.left) / view.scale, y: view.y + (event.clientY - box.top) / view.scale };
+  };
+  /** Follows the pointer that pressed until it is let go, wherever it goes: another adds nothing and ends nothing. */
+  const follow = (pressed: PointerEvent, moved: (event: PointerEvent) => void) => {
+    const move = (event: PointerEvent) => event.pointerId === pressed.pointerId && moved(event);
+    const up = (event: PointerEvent) => {
+      if (event.pointerId !== pressed.pointerId) return;
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  };
 
   useEffect(() => {
     const into = holder.current!;
@@ -97,6 +121,7 @@ export function CanvasView({ app, engine, settings, say }: { app: MoonGlass; eng
     };
     const look = (next: View2D) => {
       view = next;
+      viewNow.current = next;
       setPlane(view);
       invalidate();
     };
@@ -196,6 +221,7 @@ export function CanvasView({ app, engine, settings, say }: { app: MoonGlass; eng
       setStatus((now) => ({ ...now }));
       setSize({ width: engine.state.width, height: engine.state.height });
       setSelection(engine.state.selection);
+      setDrawn(engine.selection);
       if (!fitted && engine.state.open) {
         fitted = true;
         fit();
@@ -208,7 +234,24 @@ export function CanvasView({ app, engine, settings, say }: { app: MoonGlass; eng
       fit,
       actualSize: () => look(zoomAbout(view, 1 / view.scale, middle(), LIMITS)),
     }, { leftPans: false });
-    const untool = attachTools({ app, element: into, engine, settings, view: () => view, panBy: (dx, dy) => look(panBy(view, dx, dy)), drag: setDrag, say });
+    // While a transform is set, a press inside its box moves it; elsewhere the tools hear the pointer.
+    const intercept = (event: PointerEvent) => {
+      const box = transform.box();
+      if (!box) return false;
+      const start = inDocument(event);
+      if (start.x < box.x0 || start.x > box.x1 || start.y < box.y0 || start.y > box.y1) return true;
+      const [dx, dy] = [transform.now!.dx, transform.now!.dy];
+      follow(event, (moved) => {
+        const at = inDocument(moved);
+        transform.now!.dx = dx + at.x - start.x;
+        transform.now!.dy = dy + at.y - start.y;
+        transform.tell();
+      });
+      return true;
+    };
+    const untool = attachTools({ app, element: into, engine, settings, view: () => view, panBy: (dx, dy) => look(panBy(view, dx, dy)), drag: setDrag, say, intercept });
+    const unsettings = settings.listen(() => setTick((n) => n + 1));
+    const untransform = transform.listen(() => setTick((n) => n + 1));
     const watch = new ResizeObserver(([entry]) => {
       if (!entry || entry.contentRect.width <= 0 || entry.contentRect.height <= 0) return;
       css = { width: entry.contentRect.width, height: entry.contentRect.height };
@@ -236,25 +279,39 @@ export function CanvasView({ app, engine, settings, say }: { app: MoonGlass; eng
       watch.disconnect();
       unnav();
       untool();
+      unsettings();
+      untransform();
       unhear();
       unframe();
       surface.dispose();
     };
   }, []);
 
-  const marks = selection
+  const box = transform.box();
+  const marks = box
+    ? [{ id: 'transform', box: { x: box.x0, y: box.y0, width: box.x1 - box.x0, height: box.y1 - box.y0 }, name: `Transform ${Math.round(box.x1 - box.x0)} × ${Math.round(box.y1 - box.y0)}${transform.now!.angle ? `, ${Math.round(transform.now!.angle * 10) / 10}°` : ''}` }]
+    : selection
     ? [{ id: 'selection', box: { x: selection[0], y: selection[1], width: selection[2] - selection[0], height: selection[3] - selection[1] }, name: `Selection ${selection[2] - selection[0]} × ${selection[3] - selection[1]}` }]
     : size.width
       ? [{ id: 'document', box: { x: 0, y: 0, width: size.width, height: size.height }, name: `${size.width} × ${size.height}` }]
       : [];
   const dragged = drag?.kind === 'marquee' ? { box: { x: drag.x0, y: drag.y0, width: drag.x1 - drag.x0, height: drag.y1 - drag.y0 }, name: `${drag.ellipse ? 'Ellipse' : 'Box'} ${Math.round(drag.x1 - drag.x0)} × ${Math.round(drag.y1 - drag.y0)}` } : null;
   const path = drag?.kind === 'lasso' ? drag.points.map((p) => `${p.x},${p.y}`).join(' ') : '';
+  // A handle of the transform's box pressed: that side follows the pointer, the far side staying.
+  const onHandle = (side: string, _id: string, event: PointerEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    follow(event, (moved) => transform.pull(side, inDocument(moved)));
+  };
   return (
     <div class="ic rf-canvas">
       <div class="ic-host" ref={holder} aria-label="Canvas: the document" role="img" />
       <div class="rf-marks" aria-hidden="true">
         <div class="rf-plane" style={{ transform: `translate(${-plane.x * plane.scale}px, ${-plane.y * plane.scale}px) scale(${plane.scale})`, transformOrigin: '0 0' }}>
-          <CanvasMarks zoom={plane.scale} selected={marks} hover={dragged} handles={false}>
+          {settings.mask && drawn && <SelectionTint drawn={drawn} size={size} />}
+          {settings.mask && !drawn && engine.state.selected && <div class="rf-tint-band" data-tint="" style={{ left: '0px', top: '0px', width: `${size.width}px`, height: `${size.height}px` }} />}
+          {!settings.mask && drawn && <SelectionAnts drawn={drawn} zoom={plane.scale} size={size} preview={transform.svg()} />}
+          <CanvasMarks zoom={plane.scale} selected={marks} hover={dragged} handles={!!box} onHandle={onHandle}>
             {/* Nothing, not an empty text: that would be written again at every render. */}
             {path ? (
               <svg class="rf-lasso" width={size.width} height={size.height} aria-hidden="true">

@@ -15,7 +15,8 @@ import { CanvasView } from './canvas.tsx';
 import type { RfEngine } from './engine.ts';
 import { OptionsBar, ToolsRail } from './options.tsx';
 import type { HandleInfo } from './protocol.ts';
-import { Settings, TOOLS } from './tools.ts';
+import { Transforming } from './selection.tsx';
+import { gesture, Settings, TOOLS } from './tools.ts';
 
 /** The keys each handle the page knows is given, as image editors key them; a handle not here is palette-only. */
 export const HANDLE_KEYS: Record<string, string> = {
@@ -28,6 +29,9 @@ export const HANDLE_KEYS: Record<string, string> = {
   'raster.select.none': 'mod+d',
   'raster.select.invert': 'mod+shift+i',
   'raster.select.feather': 'shift+f6',
+  'raster.select.grow': 'mod+alt+=',
+  'raster.select.shrink': 'mod+alt+-',
+  'raster.select.transform': 'mod+t',
 };
 
 /** Which menu each handle is in, by the first word after the engine's; a tool's handle is in none, the rail has it. */
@@ -85,7 +89,8 @@ export function editorTemplate(engine: RfEngine): Template<ImageOptions> {
 
 function parts(app: MoonGlass, kit: Kit, engine: RfEngine): Parts {
   const settings = new Settings();
-  app.views.add({ id: 'canvas', title: 'Canvas', home: 'main', body: { kind: 'custom', component: () => <CanvasView app={app} engine={engine} settings={settings} say={kit.say} /> } });
+  const transform = new Transforming();
+  app.views.add({ id: 'canvas', title: 'Canvas', home: 'main', body: { kind: 'custom', component: () => <CanvasView app={app} engine={engine} settings={settings} transform={transform} say={kit.say} /> } });
   app.views.add({ id: 'layers', title: 'Layers', home: 'upper', body: { kind: 'custom', component: () => <LayersView engine={engine} /> } });
   app.views.add({ id: 'history', title: 'History', home: 'lower', body: { kind: 'custom', component: () => <HistoryView engine={engine} /> } });
   for (const tool of TOOLS) app.tools.add({ id: tool.id, name: tool.name, key: tool.key });
@@ -94,7 +99,13 @@ function parts(app: MoonGlass, kit: Kit, engine: RfEngine): Parts {
   for (const handle of engine.handles) {
     const key = HANDLE_KEYS[handle.id];
     const tool = TOOLS.find((one) => one.handle === handle.id);
-    const runs = tool ? () => app.useTool(tool.id) : () => void run(engine, handle, kit, settings);
+    // The transform's handle begins one to set by its box and handles; Enter applies it.
+    const begin = () => {
+      const bounds = engine.state.selection;
+      if (!bounds) return void kit.say('Nothing is selected to transform: select something first.');
+      transform.begin({ x0: bounds[0], y0: bounds[1], x1: bounds[2], y1: bounds[3] });
+    };
+    const runs = tool ? () => app.useTool(tool.id) : handle.id === 'raster.select.transform' ? begin : () => void run(engine, handle, kit, settings);
     app.commands.add({ id: handle.id, name: handle.title, run: runs, paletteOnly: !key });
     if (key) kit.bind({ [key]: handle.id }, 'not-typing');
     if (!tool) menus.get(MENUS[handle.id.split('.')[1] ?? ''] ?? 'Edit')?.push(handle.id);
@@ -106,17 +117,41 @@ function parts(app: MoonGlass, kit: Kit, engine: RfEngine): Parts {
   app.commands.add({ id: 'rf.brush.bigger', name: 'Bigger brush', run: resize(1.2) });
   app.commands.add({ id: 'rf.brush.smaller', name: 'Smaller brush', run: resize(1 / 1.2) });
   kit.bind({ ']': 'rf.brush.bigger', '[': 'rf.brush.smaller' }, 'not-typing');
+  // Enter, Esc and Backspace act on the gesture under way: the transform being set, else the polygonal lasso.
+  let applying = false;
+  const apply = () => {
+    if (transform.now) {
+      if (applying) return true;
+      applying = true;
+      // The box and the ants stay as set until the command is answered, so nothing jumps back first.
+      void engine.command(transform.line()).then((done) => {
+        applying = false;
+        transform.end();
+        if (!done.ok) kit.say(done.said);
+      });
+      return true;
+    }
+    return gesture.apply?.() ?? false;
+  };
+  const cancel = () => (transform.now ? (transform.end(), true) : (gesture.cancel?.() ?? false));
+  app.commands.add({ id: 'rf.apply', name: 'Apply the transform, or close the polygon', run: apply });
+  app.commands.add({ id: 'rf.cancel', name: 'Cancel the transform, or let the polygon go', run: cancel });
+  app.commands.add({ id: 'rf.back', name: "Take back the polygon's last point", run: () => gesture.back?.() ?? false });
+  app.commands.add({ id: 'rf.selection.mask', name: 'Show the selection as a tinted mask, or as marching ants', run: () => ((settings.mask = !settings.mask), settings.tell()) });
+  kit.bind({ enter: 'rf.apply', escape: 'rf.cancel', backspace: 'rf.back', q: 'rf.selection.mask' }, 'not-typing');
+  menus.get('Select')?.push('-', 'rf.selection.mask');
   return {
     menus: [...menus].map(([name, items]) => ({ name, items })),
     tools: () => <ToolsRail app={app} />,
-    options: () => <OptionsBar app={app} settings={settings} />,
+    options: () => <OptionsBar app={app} settings={settings} transform={transform} />,
   };
 }
 
 /** Runs a handle, the feather with the options bar's radius and the rest with their parameters' defaults, and says
  *  what it did. */
 async function run(engine: RfEngine, handle: HandleInfo, kit: Kit, settings: Settings): Promise<void> {
-  const line = handle.id === 'raster.select.feather' ? `${handle.id} radius=${settings.feather}` : handle.id;
+  const by: Record<string, number> = { 'raster.select.feather': settings.feather, 'raster.select.grow': settings.by, 'raster.select.shrink': settings.by };
+  const line = handle.id in by ? `${handle.id} radius=${by[handle.id]}` : handle.id;
   const done = await engine.command(line);
   kit.say(done.said);
 }

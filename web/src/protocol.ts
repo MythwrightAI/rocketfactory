@@ -42,6 +42,21 @@ export interface SessionState {
   redo: string[];
 }
 
+/** The selection as the page draws it (card rocketfactory-50): a grid over `rect` of cells `step` pixels a side, how
+ *  much of each is selected handed beside it as bytes, and its edge as an SVG path in the document's pixels. */
+export interface SelectionPicture {
+  rect: Region;
+  step: number;
+  width: number;
+  height: number;
+  /** How much of everything outside `rect` is selected: 0 or 255. */
+  background: number;
+  outline: string;
+  outline_step: number;
+  /** Whether the edge had too many runs to draw even on coarse cells. */
+  dense: boolean;
+}
+
 /** A handle of the manifest (docs/spec.md, How agents see the handles), as much of it as the page reads. */
 export interface HandleInfo {
   id: string;
@@ -79,6 +94,8 @@ export type FromWorker =
   /** What the engine refused, said once on the canvas's foot: a view past its limits, or a stroke's samples (the
    *  stroke goes on without them). */
   | { kind: 'refused'; said: string }
+  /** The selection changed: how to draw it, its cells, or `null` with none selected. */
+  | { kind: 'selection'; picture: SelectionPicture | null; cells: ArrayBuffer; ms: number }
   /** A frame; `idle` once nothing is left to make for its view (it is sharp, or as sharp as what is kept allows);
    *  `strokeAt` the page's time of the newest pointer sample it is the first to show, `laidMs` what laying and making
    *  it again took the worker. */

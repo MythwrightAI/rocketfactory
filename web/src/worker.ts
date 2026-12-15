@@ -9,7 +9,7 @@
 // page's times of the oldest and newest samples it is the first to show, which is how the page measures latency.
 
 import init, { Engine, manifest } from '../dist/pkg/rocketfactory_wasm.js';
-import type { FromWorker, HandleInfo, Region, SessionState, ToWorker, ViewAsk } from './protocol.ts';
+import type { FromWorker, HandleInfo, Region, SelectionPicture, SessionState, ToWorker, ViewAsk } from './protocol.ts';
 
 /** How long the worker makes tiles before it hands over a frame, in milliseconds. */
 const BUDGET_MS = 12;
@@ -106,8 +106,23 @@ function die(error: unknown): void {
 
 type Reply = { ok: boolean; said: string; changed: Region | null; selection: boolean };
 
+/** The selection's picture last handed to the page, so a change is handed once. */
+let pictured = 'null';
+
+/** Hands the page the selection's picture: where the selection changed, or its picture did (a document opened). */
+function picture(changed: boolean): void {
+  if (!engine) return;
+  const at = performance.now();
+  const said = engine.selection_picture();
+  if (!changed && said === pictured) return;
+  pictured = said;
+  const cells = engine.selection_cells();
+  post({ kind: 'selection', picture: JSON.parse(said) as SelectionPicture | null, cells: cells.buffer as ArrayBuffer, ms: performance.now() - at }, [cells.buffer as ArrayBuffer]);
+}
+
 function done(id: number, at: number, reply: Reply): void {
   post({ kind: 'done', id, ...reply, state: stateOf(), ms: performance.now() - at });
+  picture(reply.ok && reply.selection);
   owed = true;
   schedule();
 }

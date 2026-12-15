@@ -2,6 +2,11 @@
 // eraser, smudge) sends the engine its pointer samples as the pointer moves, with the pen's pressure and tilt and every
 // coalesced event; the marquee and the lasso draw their shape as moon glass's marks while dragged and select it when
 // let go; the wand selects at a click; the hand pans. Each tool's settings are the options bar's (`settings`).
+//
+// The polygonal lasso (card rocketfactory-50) puts a point at each click, its next side following the pointer, and
+// closes on a double click, a click on its first point or Enter; Backspace takes back a point, Esc lets it go. A lasso
+// is simplified to within a screen pixel and never more loosely: one that needs more than a command holds is
+// refused in a sentence, not drawn as something else.
 
 import type { MoonGlass } from 'moonglass/src/core/app.ts';
 import type { View2D } from 'moonglass/src/core/navigate.ts';
@@ -14,6 +19,7 @@ export const TOOLS = [
   { id: 'smudge', name: 'Smudge', key: 'r', handle: 'paint.smudge' },
   { id: 'marquee', name: 'Marquee', key: 'm', handle: 'raster.select.marquee' },
   { id: 'lasso', name: 'Lasso', key: 'l', handle: 'raster.select.lasso' },
+  { id: 'polygon', name: 'Polygonal lasso', key: 'p', handle: '' },
   { id: 'wand', name: 'Magic wand', key: 'w', handle: 'raster.select.wand' },
   { id: 'hand', name: 'Hand', key: 'h', handle: '' },
 ] as const;
@@ -36,6 +42,10 @@ export class Settings {
   tolerance = 0.12;
   contiguous = true;
   feather = 8;
+  /** How far grow and shrink reach, in pixels. */
+  by = 4;
+  /** Whether the selection shows as a tinted mask rather than marching ants. */
+  mask = false;
   private heard = new Set<() => void>();
 
   listen(heard: () => void): () => void {
@@ -68,7 +78,12 @@ export interface ToolsHost {
   panBy(dx: number, dy: number): void;
   drag(drag: Drag): void;
   say(text: string): void;
+  /** Whether something else takes this press first (a transform being set); the tools then hear none of it. */
+  intercept?(event: PointerEvent): boolean;
 }
+
+/** What Enter, Esc and Backspace do to the gesture under way, set by whoever has one (`null` where none is). */
+export const gesture: { apply: (() => boolean) | null; cancel: (() => boolean) | null; back: (() => boolean) | null } = { apply: null, cancel: null, back: null };
 
 type Point = { x: number; y: number };
 
@@ -97,14 +112,11 @@ function simplified(points: Point[], tolerance: number): Point[] {
 }
 
 /** A lasso's points as the command takes them, `x,y;x,y;…`: the path simplified to within `tolerance` (a screen
- *  pixel, in the document's pixels), and more loosely, a doubling at a time, until it fits the parameter's text. */
-export function lassoText(points: Point[], tolerance: number, most = 1000): string {
-  for (let within = tolerance; ; within *= 2) {
-    const text = simplified(points, within)
-      .map((p) => `${Math.round(p.x)},${Math.round(p.y)}`)
-      .join(';');
-    if (text.length <= most) return text;
-  }
+ *  pixel, in the document's pixels), never more loosely. One past what a parameter holds is the session's to refuse. */
+export function lassoText(points: Point[], tolerance: number): string {
+  return simplified(points, tolerance)
+    .map((p) => `${Math.round(p.x)},${Math.round(p.y)}`)
+    .join(';');
 }
 
 /** How a selection meets the one standing: Shift adds, Alt takes away, both intersect; else the options bar's. */
@@ -159,6 +171,33 @@ export function attachTools(host: ToolsHost): () => void {
     stroke = null;
     said(engine.strokeEnd(id));
   };
+  /** The polygonal lasso's points, in the document's pixels, and how it meets the selection. */
+  let polygon: { points: Point[]; combine: CombineWord } | null = null;
+  const showPolygon = (cursor?: Point) => host.drag(polygon ? { kind: 'lasso', points: cursor ? [...polygon.points, cursor] : [...polygon.points] } : null);
+  const closePolygon = () => {
+    const was = polygon;
+    polygon = null;
+    host.drag(null);
+    if (!was || was.points.length < 3) return false;
+    said(engine.command(`raster.select.lasso points=${lassoText(was.points, 1 / host.view().scale)} combine=${was.combine}`));
+    return true;
+  };
+  const owned = {
+    apply: () => (polygon ? closePolygon() : false),
+    cancel: () => (polygon ? ((polygon = null), host.drag(null), true) : false),
+    back: () => {
+      if (!polygon) return false;
+      polygon.points.pop();
+      if (!polygon.points.length) polygon = null;
+      showPolygon();
+      return true;
+    },
+  };
+  Object.assign(gesture, owned);
+  // Another tool chosen lets an unfinished polygon go: it would otherwise take that tool's moves as its own.
+  const unchosen = app.listen(() => {
+    if (polygon && app.tool !== 'polygon') owned.cancel();
+  });
 
   const onDown = (event: PointerEvent) => {
     // A press navigate took (Space held, the middle button) is a pan, not a tool's.
@@ -166,7 +205,27 @@ export function attachTools(host: ToolsHost): () => void {
     pointer = event.pointerId;
     const tool = app.tool as ToolId | null;
     if (!tool || !engine.state.open) return;
+    if (host.intercept?.(event)) {
+      event.preventDefault();
+      return;
+    }
     event.preventDefault();
+    if (tool === 'polygon') {
+      const at = inDocument(local(event));
+      if (!polygon) {
+        polygon = { points: [at], combine: combineOf(event, settings) };
+      } else {
+        const first = polygon.points[0]!;
+        const near = Math.hypot(first.x - at.x, first.y - at.y) * host.view().scale < 6;
+        if (event.detail >= 2 || near) {
+          closePolygon();
+          return;
+        }
+        polygon.points.push(at);
+      }
+      showPolygon();
+      return;
+    }
     try {
       element.setPointerCapture(event.pointerId);
     } catch {
@@ -190,6 +249,10 @@ export function attachTools(host: ToolsHost): () => void {
 
   const onMove = (event: PointerEvent) => {
     if ((stroke || drag) && event.pointerId !== pointer) return;
+    if (polygon) {
+      showPolygon(inDocument(local(event)));
+      return;
+    }
     if (stroke) {
       draw(event);
       return;
@@ -245,6 +308,8 @@ export function attachTools(host: ToolsHost): () => void {
   return () => {
     // The canvas closed with the pointer down: no pointer is heard from here on, so its stroke ends where it is.
     endStroke();
+    unchosen();
+    if (gesture.apply === owned.apply) Object.assign(gesture, { apply: null, cancel: null, back: null });
     element.removeEventListener('pointerdown', onDown);
     element.removeEventListener('pointermove', onMove);
     element.removeEventListener('pointerup', onUp);

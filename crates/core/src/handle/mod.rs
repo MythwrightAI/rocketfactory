@@ -21,6 +21,9 @@ pub use check::{HandleError, Problem};
 pub use manifest::Manifest;
 pub use registry::HandleRegistry;
 
+/// The most bytes a text parameter's value holds.
+pub const MOST_TEXT: usize = check::TEXT_MAX;
+
 use crate::colour::Rgba;
 use crate::curve::Curve;
 use crate::time::RationalTime;

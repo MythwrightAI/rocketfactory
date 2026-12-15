@@ -14,6 +14,7 @@
 //!   drawn, standing in, until its replacement is made, so an edit never shows a hole.
 
 mod handles;
+mod outline;
 mod picture;
 mod tools;
 
@@ -30,6 +31,7 @@ use rocketfactory_raster::view::{
 use rocketfactory_raster::{Document, Format, Stack, StackError, TileSize};
 
 pub use handles::HANDLES;
+pub use outline::{MOST_CELLS, MOST_RUNS, Picture};
 pub use picture::{display_word, test_picture};
 pub use tools::{SAMPLE_FIELDS, Stroking};
 
@@ -101,6 +103,8 @@ pub struct Session {
     active: Option<rocketfactory_raster::LayerId>,
     /// The tight bounds of what is selected, found as the selection changes: a host draws them over the canvas.
     marked: Option<Rect>,
+    /// The selection as a host draws it, found as the selection changes.
+    drawn: Option<Picture>,
 }
 
 impl Default for Session {
@@ -123,6 +127,7 @@ impl Session {
             stroke: None,
             active: None,
             marked: None,
+            drawn: None,
         }
     }
 
@@ -273,7 +278,15 @@ impl Session {
     /// Says the selection changed in `changed`: no tile is let go, since a selection is not drawn into the picture.
     fn selected(&mut self, changed: Rect, said: &str) -> Reply {
         self.marked = self.find_selection_bounds();
+        self.drawn = self.document.as_ref().and_then(|document| Picture::of(document.selection(), self.size));
         Reply { said: said.to_owned(), changed, selection: true }
+    }
+
+    /// The selection as a host draws it over the canvas (marching ants, a tinted mask), or `None` where nothing is
+    /// selected.
+    #[must_use]
+    pub const fn selection_picture(&self) -> Option<&Picture> {
+        self.drawn.as_ref()
     }
 
     /// The stack a frame shows: the document's, or the stroke being drawn on it.
@@ -301,6 +314,7 @@ impl Session {
         self.used.clear();
         self.active = None;
         self.marked = None;
+        self.drawn = None;
         Ok(Reply {
             said: format!("Opened a test picture, {width} × {height}."),
             changed: Rect::new(0, 0, width as i32, height as i32),
@@ -552,6 +566,18 @@ impl<'h> Params<'h> {
                     .filter(|v| step < 1.0 || step.fract() != 0.0 || (v / step).fract() == 0.0)
                     .map(Value::Scalar),
                 ParamKind::Bool { .. } => text.parse::<bool>().ok().map(Value::Bool),
+                ParamKind::Text { .. } if text.len() > rocketfactory_core::handle::MOST_TEXT => {
+                    let most = rocketfactory_core::handle::MOST_TEXT;
+                    let what = if name == "points" {
+                        "draw it with fewer turns, or in parts, adding each with Shift"
+                    } else {
+                        "give a shorter one"
+                    };
+                    return Err(format!(
+                        "{id}'s {name} is {} characters, more than the {most} a parameter holds: {what}.",
+                        text.len()
+                    ));
+                }
                 ParamKind::Text { .. } | ParamKind::Choice { .. } => Some(Value::Text(text.into())),
                 ParamKind::Colour { .. } => picture::colour(text).map(Value::Colour),
                 _ => None,

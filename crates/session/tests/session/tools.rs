@@ -5,7 +5,7 @@ use rocketfactory_colour::TransferFunction;
 use rocketfactory_core::{Rect, Rgba};
 use rocketfactory_paint::{Brush, Painting, Response, Sample, Stroke, Tool};
 use rocketfactory_raster::view::{View, render};
-use rocketfactory_raster::{Combine, Document, LayerId, Sample as WandSample, Shape, Wand};
+use rocketfactory_raster::{Affine, Combine, Document, LayerId, Sample as WandSample, Shape, Wand};
 use rocketfactory_session::{SAMPLE_FIELDS, Session, display_word};
 
 use super::opened;
@@ -145,7 +145,7 @@ fn each_selection_tool_is_selections_own_and_one_undo_step() {
     let mut session = opened(300);
     let mut oracle = session.document().expect("open").clone();
     let whole = Rect::new(0, 0, 300, 300);
-    let steps: [Step; 7] = [
+    let steps: [Step; 10] = [
         (
             "raster.select.marquee x0=40 y0=30 x1=200 y1=180 shape=ellipse",
             "Marquee",
@@ -182,6 +182,30 @@ fn each_selection_tool_is_selections_own_and_one_undo_step() {
             "Feather",
             Box::new(|d: &mut Document| {
                 d.select("Feather", |s, _| s.feather(6.0)).expect("feathered");
+            }),
+        ),
+        (
+            "raster.select.grow radius=5",
+            "Grow",
+            Box::new(|d: &mut Document| {
+                d.select("Grow", |s, _| s.grow(5.0)).expect("grown");
+            }),
+        ),
+        (
+            "raster.select.shrink radius=3.5",
+            "Shrink",
+            Box::new(|d: &mut Document| {
+                d.select("Shrink", |s, _| s.shrink(3.5)).expect("shrunk");
+            }),
+        ),
+        (
+            "raster.select.transform sx=1.25 sy=0.8 angle=15 cx=150 cy=150 dx=10 dy=-5",
+            "Transform",
+            Box::new(|d: &mut Document| {
+                let affine = Affine::scale(1.25, 0.8, (150.0, 150.0))
+                    .then(Affine::rotate(15f64.to_radians(), (150.0, 150.0)))
+                    .then(Affine::translate(10.0, -5.0));
+                d.select("Transform", |s, _| s.transform(affine)).expect("transformed");
             }),
         ),
         (

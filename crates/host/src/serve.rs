@@ -74,6 +74,14 @@ fn answer(session: &mut Session, request: Request) -> Result<Vec<u8>, String> {
         Request::StrokeBegin(line) => session.stroke_begin(&line).map(|done| done.said.into_bytes()),
         Request::StrokeTo(samples) => session.stroke_to(&samples).map(|done| done.said.into_bytes()),
         Request::StrokeEnd => session.stroke_end().map(|done| done.said.into_bytes()),
+        Request::Selection => Ok(session.selection_picture().map_or_else(
+            || b"null\n".to_vec(),
+            |picture| {
+                let mut out = format!("{}\n", picture.json()).into_bytes();
+                out.extend_from_slice(&picture.cells);
+                out
+            },
+        )),
         Request::Make([x, y, scale], [width, height], most) => session
             .make(&View { x, y, scale, width, height }, most as usize)
             .map(|made| made.to_string().into_bytes())

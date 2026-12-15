@@ -31,6 +31,9 @@ pub enum Request {
     StrokeTo(Vec<f32>),
     /// End the stroke, one undo step.
     StrokeEnd,
+    /// The selection as a host draws it: its numbers and edge as a line of JSON (`null` where nothing is selected),
+    /// then its cells, a byte each.
+    Selection,
     /// Stop serving.
     Stop,
 }
@@ -55,6 +58,7 @@ impl Request {
                 line
             }
             Self::StrokeEnd => "stroke-end".to_owned(),
+            Self::Selection => "selection".to_owned(),
             Self::Stop => "stop".to_owned(),
         }
     }
@@ -88,6 +92,7 @@ impl Request {
             "command" if !rest.is_empty() => Ok(Self::Command(rest.to_owned())),
             "stroke-begin" if !rest.is_empty() => Ok(Self::StrokeBegin(rest.to_owned())),
             "stroke-end" if rest.is_empty() => Ok(Self::StrokeEnd),
+            "selection" if rest.is_empty() => Ok(Self::Selection),
             "stroke-to" => {
                 let found: Option<Vec<f32>> =
                     rest.split_whitespace().map(|word| word.parse::<f32>().ok().filter(|v| v.is_finite())).collect();

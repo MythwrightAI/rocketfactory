@@ -46,3 +46,47 @@
   background: rgb(232 131 58 / 0.14);
   box-shadow: inset 2px 0 0 var(--mg-accent, #e8833a);
 }
+/* Marching ants: the selection's edge on the marks' plane, in the document's pixels; lines and dashes a screen pixel at
+   the plane's zoom (--rf-px, a screen pixel in the document's). White dashes step over black four times a cycle, so the
+   dashes are drawn again a few times a second, not every frame; they stand still where motion is calm. */
+.rf-ants {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+.rf-ants path {
+  fill: none;
+  stroke-width: calc(1px * var(--rf-px, 1));
+}
+.rf-ants-under {
+  stroke: #000;
+}
+.rf-ants-over {
+  stroke: #fff;
+  stroke-dasharray: calc(4px * var(--rf-px, 1)) calc(4px * var(--rf-px, 1));
+  animation: rf-march 0.8s steps(4) infinite;
+}
+@keyframes rf-march {
+  to {
+    stroke-dashoffset: calc(-8px * var(--rf-px, 1));
+  }
+}
+[data-motion='calm'] .rf-ants-over {
+  animation: none;
+}
+/* The tinted mask: what is not selected under a red tint, on the marks' plane. */
+.rf-tint,
+.rf-tint-band,
+.rf-tint-cells {
+  position: absolute;
+  pointer-events: none;
+}
+.rf-tint {
+  left: 0;
+  top: 0;
+}
+.rf-tint-band {
+  background: rgb(220 40 40 / 0.55);
+}

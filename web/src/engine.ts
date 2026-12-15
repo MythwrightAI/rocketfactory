@@ -1,7 +1,14 @@
 // The page's side of the engine (host M1): starts the worker, sends it commands, strokes and the view, and hears its
 // frames.
 
-import type { FrameStats, FromWorker, HandleInfo, Region, SessionState, ToWorker, ViewAsk } from './protocol.ts';
+import type { FrameStats, FromWorker, HandleInfo, Region, SelectionPicture, SessionState, ToWorker, ViewAsk } from './protocol.ts';
+
+/** The selection as the page draws it: its picture and cells, and what finding them took the worker. */
+export interface SelectionDrawn {
+  picture: SelectionPicture;
+  cells: Uint8Array;
+  ms: number;
+}
 
 export interface Frame {
   view: ViewAsk;
@@ -45,6 +52,9 @@ export class RfEngine {
   doneAt = 0;
   /** What the engine said last, done or refused. */
   lastSaid = '';
+  /** The selection as the page draws it, `null` with none, and when it came. */
+  selection: SelectionDrawn | null = null;
+  selectionAt = 0;
 
   /** Starts the worker at `script`, which loads the module at `wasm`; resolves once it is ready, and fails in a
    *  sentence where the worker cannot start. `faults` lets a check ask the worker for a fault. */
@@ -85,6 +95,10 @@ export class RfEngine {
         const frame = { view: said.view, pixels: new Uint8ClampedArray(said.pixels), stats: said.stats, made: said.made, idle: said.idle, makeMs: said.makeMs, frameMs: said.frameMs, strokeAt: said.strokeAt, strokeFirst: said.strokeFirst, laidMs: said.laidMs };
         this.refused = '';
         for (const one of this.framed) one(frame);
+      } else if (said.kind === 'selection') {
+        this.selection = said.picture ? { picture: said.picture, cells: new Uint8Array(said.cells), ms: said.ms } : null;
+        this.selectionAt = performance.now();
+        for (const one of this.heard) one();
       } else if (said.kind === 'refused') {
         this.refused = said.said;
         for (const one of this.heard) one();

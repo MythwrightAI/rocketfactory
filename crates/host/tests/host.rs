@@ -112,7 +112,20 @@ fn the_host_answers_commands_and_frames_as_the_session_does() {
     let bytes: Vec<u8> = pixels.iter().flat_map(|p| p.to_le_bytes()).collect();
     assert!(frame[at + 1..] == bytes[..], "the host's stroke differs from the session's");
     assert!(Request::parse(&Request::StrokeTo(samples.clone()).line()) == Ok(Request::StrokeTo(samples)));
-    for line in ["stroke-to", "stroke-to 1 x", "stroke-end now", "stroke-begin"] {
+    // The selection as a host draws it: its numbers and edge, then its cells, as the session's own.
+    let none = starter.ask(&Request::Selection).expect("asked").expect("done").to_vec();
+    assert_eq!(none, b"null\n");
+    starter
+        .ask(&Request::Command("raster.select.marquee x0=10 y0=20 x1=110 y1=70".to_owned()))
+        .expect("asked")
+        .expect("done");
+    here.command("raster.select.marquee x0=10 y0=20 x1=110 y1=70").expect("selected here");
+    let drawn = starter.ask(&Request::Selection).expect("asked").expect("done").to_vec();
+    let picture = here.selection_picture().expect("drawn here");
+    let mut want = format!("{}\n", picture.json()).into_bytes();
+    want.extend_from_slice(&picture.cells);
+    assert!(drawn == want, "the host's selection differs from the session's");
+    for line in ["stroke-to", "stroke-to 1 x", "stroke-end now", "stroke-begin", "selection now"] {
         assert!(Request::parse(line).is_err(), "{line}");
     }
     // Its input closed, the host ends, and well.

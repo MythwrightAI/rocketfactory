@@ -42,7 +42,7 @@ native rocketfactory-readers test:fuzz        6
 native rocketfactory-readers test:readers    41
 native rocketfactory-readers doc              0
 native rocketfactory-session lib              0
-native rocketfactory-session test:session    18
+native rocketfactory-session test:session    21
 native rocketfactory-session doc              0
 native rocketfactory-gpu    test:list         3
 native rocketfactory-gpu    test:viewer      24
@@ -84,7 +84,7 @@ wasm   rocketfactory-readers lib              10
 wasm   rocketfactory-readers test:fuzz        6
 wasm   rocketfactory-readers test:readers    41
 wasm   rocketfactory-session lib              0
-wasm   rocketfactory-session test:session    18
+wasm   rocketfactory-session test:session    21
 # The gpu crate's examples hold no test, link nothing of the browser's, and run under node.
 wasm   rocketfactory-gpu    example:frames    0
 wasm   rocketfactory-gpu    example:strokes   0
