@@ -37,8 +37,9 @@ impl std::error::Error for GpuError {}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Adapter {
     /// A software adapter, one the system runs on the processor (Mesa's llvmpipe through Vulkan, WARP through
-    /// Direct3D 12): the same numbers on every machine, which `./check` holds every shader to. None is a failure,
-    /// said in a sentence: it never falls back to another adapter.
+    /// Direct3D 12, and in a browser its fallback adapter, SwiftShader in Chromium): the same numbers on every
+    /// machine, which `./check` holds every shader to. None is a failure, said in a sentence: it never falls back to
+    /// another adapter.
     Software,
     /// The most powerful adapter there is: what the engine draws with.
     ///
@@ -69,7 +70,9 @@ impl std::fmt::Debug for Gpu {
 }
 
 fn describe(info: &wgpu::AdapterInfo) -> String {
-    format!("{} ({:?}, {:?})", info.name, info.backend, info.device_type)
+    // A browser's WebGPU may give an adapter no name (its `description` is often empty).
+    let name = if info.name.is_empty() { "an adapter with no name" } else { &info.name };
+    format!("{name} ({:?}, {:?})", info.backend, info.device_type)
 }
 
 /// The most a device is asked for its largest storage binding and buffer: 2 GiB.
@@ -113,7 +116,11 @@ impl Gpu {
                 .map_err(|e| GpuError::new("no_adapter", format!("no graphics adapter was found ({e})")))?,
         };
         let info = adapter.get_info();
-        let name = format!("{}, driver {} {}", describe(&info), info.driver, info.driver_info);
+        let driver = format!("{} {}", info.driver, info.driver_info);
+        let name = match driver.trim() {
+            "" => describe(&info),
+            driver => format!("{}, driver {driver}", describe(&info)),
+        };
         let float32_filterable = adapter.features().contains(wgpu::Features::FLOAT32_FILTERABLE);
         // WebGPU's defaults but for the two sizes the tile cache is held to, which are asked of the adapter, not assumed
         // (held to 2 GiB, as far as one cache needs).
@@ -212,8 +219,10 @@ impl Gpu {
                 waker.wake();
             }
         });
-        // Natively the map is made when the device is polled; in a browser, polling does nothing, and the map is
-        // made when the browser's own loop gets to it.
+        // Natively the map is made when the device is polled. A browser's WebGPU makes it when the browser's own loop
+        // gets to it, and cannot be waited on: asked to, wgpu says so as an error (found by the browser tests, card
+        // rocketfactory-32), so there the map is only awaited.
+        #[cfg(not(target_arch = "wasm32"))]
         self.device
             .poll(wgpu::PollType::Wait { submission_index: None, timeout: None })
             .map_err(|e| GpuError::new("readback_failed", format!("waiting for {} failed: {e}", self.adapter)))?;

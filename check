@@ -2,7 +2,8 @@
 # rocketfactory's gate. Every step must pass before work lands. Nothing is downloaded: every cargo run is --offline
 # and --locked, and no fuzzing tool is fetched (that waits for the owner's word).
 #
-#   ./check            everything (the WebAssembly tests run under node)
+#   ./check            everything (the WebAssembly tests run under node, and the GPU tests in headless Chromium's
+#                      software WebGPU)
 #   ./check --fast     the source gates alone, no cargo build (the platform, fmt, sizes, ledger, unsafe, fuzz, formats,
 #                      sockets, shaders, every Cargo.lock, .cargo/ configuration, rust-toolchain.toml, the form of
 #                      test-counts, local paths)
@@ -23,6 +24,11 @@ HOST_CRATE=rocketfactory-host
 # The oldest node the WebAssembly tests are run under (AGENTS.md, The workspace and its gate): the oldest line of
 # node still maintained. The gate refuses an older one.
 NODE_MIN=22
+# The crates whose WebAssembly tests run in a browser, not under node (card rocketfactory-32, decision 0006): a test
+# binary linking one links wgpu's WebGPU backend, which imports from the browser. The browser step builds them, makes
+# each a page's module with wasm-bindgen (the lock's version, a tool the gate uses like node) and runs every test in
+# headless Chromium's software WebGPU (tools/browser-tests.mjs); the wasm-test step leaves them to it.
+BROWSER_PACKAGES=(rocketfactory-gpu)
 # Each test binary's count of tests, kept in the repository: the test and wasm-test gates fail when a binary runs any
 # other number, so one that stops running its tests (all of them, or some) is seen.
 COUNTS=test-counts
@@ -1191,7 +1197,7 @@ gate_toolchain() {
     printf '  ok rust-toolchain.toml is stable with no path, and the %d canaries were each refused\n' "${#TOOLCHAIN_CANARIES[@]}"
 }
 
-# $COUNTS is well formed: after comments (#) and blank lines, `<native|wasm> <package> <target> <count>`, the package
+# $COUNTS is well formed: after comments (#) and blank lines, `<native|wasm|browser> <package> <target> <count>`, the package
 # a member of the workspace, the target `lib`, `doc` or `<kind>:<name>`, and no binary given two counts. The counts
 # themselves are held by the test and wasm-test gates.
 gate_counts() {
@@ -1199,16 +1205,24 @@ gate_counts() {
   awk -v m="$(cut -f 1 <<< "$MEMBERS" | tr '\n' ' ')" -v f="$COUNTS" '
     BEGIN { n = split(m, list, " "); for (i = 1; i <= n; i++) member[list[i]] = 1 }
     /^[[:space:]]*(#|$)/ { next }
-    NF != 4 || $1 !~ /^(native|wasm)$/ || !($2 in member) || $3 !~ /^(lib|doc|[a-z-]+:[A-Za-z0-9_-]+)$/ || $4 !~ /^[0-9]+$/ {
-      print f ":" FNR ": " $0 " (want <native|wasm> <package> <target> <count>, the package a member)"; bad = 1; next }
+    NF != 4 || $1 !~ /^(native|wasm|browser)$/ || !($2 in member) || $3 !~ /^(lib|doc|[a-z-]+:[A-Za-z0-9_-]+)$/ || $4 !~ /^[0-9]+$/ {
+      print f ":" FNR ": " $0 " (want <native|wasm|browser> <package> <target> <count>, the package a member)"; bad = 1; next }
     seen[$1 " " $2 " " $3]++ { print f ":" FNR ": a second count for " $1 " " $2 " " $3; bad = 1 }
     END { exit bad }' "$COUNTS" || fail counts "$COUNTS is not well formed"
 }
 
-# --all-targets leaves out a test whose manifest says `test = false`, so the wasm-test gate's canary is named too.
+# --all-targets leaves out a test whose manifest says `test = false`, so the wasm-test gate's canary is named too. The
+# browser packages' tests are linted for WebAssembly as well, the browser step's canary among them, since what they
+# export to the page is built only there (--no-deps: the crates below them are linted natively above).
 gate_clippy() {
+  local package wasm=()
+  for package in "${BROWSER_PACKAGES[@]}"; do wasm+=(-p "$package"); done
   "${CARGO[@]}" clippy "${OFFLINE[@]}" --workspace --all-targets -- -D warnings &&
-    "${CARGO[@]}" clippy "${OFFLINE[@]}" -p rocketfactory-core --test wasm_canary -- -D warnings
+    "${CARGO[@]}" clippy "${OFFLINE[@]}" -p rocketfactory-core --test wasm_canary -- -D warnings &&
+    { (( ! ${#wasm[@]} )) || env -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS -u RUSTC_BOOTSTRAP "${CARGO[@]}" clippy "${OFFLINE[@]}" \
+      --target wasm32-unknown-unknown "${wasm[@]}" --tests --no-deps -- -D warnings; } &&
+    env -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS -u RUSTC_BOOTSTRAP "${CARGO[@]}" clippy "${OFFLINE[@]}" \
+      --target wasm32-unknown-unknown -p rocketfactory-gpu --test browser_canary --no-deps -- -D warnings
 }
 # The tests, native. Then each test binary's count of tests passed is held to $COUNTS (hold_counts): a library's doc
 # tests are counted as its package's target `doc`.
@@ -1418,6 +1432,10 @@ gate_wasm_test() {
   [[ -n "$bins" ]] || { fail wasm-test 'no WebAssembly test binary was built'; return; }
   : > "$TMP/counted-wasm"
   while IFS=$'\t' read -r bin package target; do
+    if [[ " ${BROWSER_PACKAGES[*]} " == *" $package "* ]]; then
+      printf '  -- %s (%s %s) runs in the browser step\n' "$(basename "$bin")" "$package" "$target"
+      continue
+    fi
     status=0; n=$(wasm_run "$bin") || status=$?
     case $status in
       0) printf '  ok %s (%s %s, %s tests)\n' "$(basename "$bin")" "$package" "$target" "$n"
@@ -1428,6 +1446,70 @@ gate_wasm_test() {
   done <<< "$bins"
   # Counts are held only when every binary ran to the end: one that failed has no count to hold.
   (( ran_all )) && hold_counts wasm "$TMP/counted-wasm"
+}
+
+# The browser packages' tests, in headless Chromium's software WebGPU (card rocketfactory-32, decision 0006): each test
+# binary built for wasm32-unknown-unknown, made a page's module by wasm-bindgen, the lock's version and no other (its
+# glue must match the wasm-bindgen crate compiled in), and run by tools/browser-tests.mjs, each test in a page of its
+# own, against its CPU oracle at the same bounds as natively. First the canary (crates/gpu/tests/browser_canary.rs),
+# a test that fails after waiting once on the page's loop, must come out failed, counted as one, with its panic's words
+# read back. A machine with no browser, no wasm-bindgen or another version of it fails here, saying so in a sentence:
+# nothing is skipped.
+BROWSER_CANARY_SAYS="the browser step's canary fails on purpose"
+gate_browser() {
+  local packages=() files=() package wanted have out bins bin target name status said ignored ran failed
+  (( ${#BROWSER_PACKAGES[@]} )) || return 0
+  command -v node >/dev/null || { fail browser "node is not installed, so the GPU tests cannot run in a browser; install node $NODE_MIN or later"; return; }
+  wanted=$(awk '/^name = "wasm-bindgen"$/ { getline; gsub(/version = |"/, ""); print }' Cargo.lock)
+  [[ -n "$wanted" && "$wanted" != *$'\n'* ]] || { fail browser 'Cargo.lock holds no one version of wasm-bindgen, so the glue the browser tests need cannot be matched to it'; return; }
+  if ! command -v wasm-bindgen >/dev/null; then
+    fail browser "wasm-bindgen $wanted is not installed, so the GPU tests cannot be made into a page and run in a browser; it is a tool the gate uses, like node (decision 0006): with the owner's word, install wasm-bindgen-cli $wanted, the lock's version"
+    return
+  fi
+  have=$(wasm-bindgen --version 2>/dev/null | awk '{ print $2 }')
+  [[ "$have" == "$wanted" ]] || { fail browser "wasm-bindgen $have is installed, and the lock holds $wanted: its glue would not match the crate compiled in; install wasm-bindgen-cli $wanted (decision 0006)"; return; }
+  for package in "${BROWSER_PACKAGES[@]}"; do packages+=(-p "$package"); done
+  out=$(env -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS -u RUSTC_BOOTSTRAP \
+    "${CARGO[@]}" test "${OFFLINE[@]}" --target wasm32-unknown-unknown "${packages[@]}" --no-run --message-format json) ||
+    { fail browser "the browser packages' WebAssembly tests did not build"; return; }
+  bins=$(test_binaries <<< "$out")
+  out=$(env -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS -u RUSTC_BOOTSTRAP \
+    "${CARGO[@]}" test "${OFFLINE[@]}" --target wasm32-unknown-unknown -p rocketfactory-gpu --test browser_canary --no-run --message-format json) ||
+    { fail browser 'the browser canary did not build'; return; }
+  bin=$(test_binaries <<< "$out" | cut -f 1)
+  [[ -n "$bins" && -n "$bin" && "$bin" != *$'\n'* ]] || { fail browser 'the browser tests, or their canary, were not built as WebAssembly test binaries'; return; }
+  mkdir -p "$TMP/browser"
+  # Each binary's module is named <package>__<kind>__<name>, so its count is held to its line in $COUNTS.
+  bins=$(printf '%s\trocketfactory-gpu\ttest:browser_canary\n%s' "$bin" "$bins")
+  while IFS=$'\t' read -r bin package target; do
+    name="${package}__${target/:/__}"
+    wasm-bindgen --target web --no-typescript --out-dir "$TMP/browser" --out-name "$name" "$bin" ||
+      { fail browser "wasm-bindgen could not make $(basename "$bin") a page's module"; return; }
+  done <<< "$bins"
+  status=0; said=$(node tools/browser-tests.mjs --counts "$TMP/browser/canary" "$TMP/browser/rocketfactory-gpu__test__browser_canary.js" 2>&1) || status=$?
+  printf '%s\n' "$said"
+  case $status in
+    1)
+      read -r ignored ran failed < "$TMP/browser/canary"
+      [[ "$ran $failed" == "1 1" ]] || { fail browser "the canary is one test that fails, and the runner counted $ran run and $failed failed: no count of browser tests can be believed"; return; }
+      [[ "$said" == *"$BROWSER_CANARY_SAYS"* ]] || { fail browser "the canary failed without its panic's words read back, so a failing test's reason cannot be shown"; return; }
+      printf '  ok the canary failed, as it must, counted as one test run, its panic read back\n' ;;
+    0) fail browser 'the canary, a test that always fails, passed in the browser: the runner runs nothing, so no browser test it passes can be believed'; return ;;
+    *) said=$(tail -n 1 <<< "$said"); fail browser "the GPU tests cannot run in a browser here, so they are not passed: ${said#browser tests cannot run: }"; return ;;
+  esac
+  while IFS=$'\t' read -r bin package target; do
+    [[ "$target" == test:browser_canary ]] || files+=("$TMP/browser/${package}__${target/:/__}.js")
+  done <<< "$bins"
+  status=0
+  node tools/browser-tests.mjs --counts "$TMP/browser/counts" "${files[@]}" || status=$?
+  case $status in
+    0) ;;
+    1) fail browser 'a test failed in the browser (above)'; return ;;
+    *) fail browser 'the browser tests could not run (above), so they are not passed'; return ;;
+  esac
+  awk '{ n = index($1, "__"); target = substr($1, n + 2); sub("__", ":", target); print substr($1, 1, n - 1), target, $2 }' \
+    "$TMP/browser/counts" > "$TMP/counted-browser"
+  hold_counts browser "$TMP/counted-browser"
 }
 
 # AGENTS.md: rocketfactory is written as if public, so no file of it names a folder of this machine: no absolute path
@@ -1517,5 +1599,6 @@ if (( ! FAST )); then
   step test gate_test
   step wasm gate_wasm
   step wasm-test gate_wasm_test
+  step browser gate_browser
 fi
 finish

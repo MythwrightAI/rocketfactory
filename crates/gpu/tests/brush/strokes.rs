@@ -3,7 +3,7 @@
 
 use rocketfactory_colour::{WorkingSpace, half};
 use rocketfactory_core::{Rect, Rgba};
-use rocketfactory_gpu::{DabPass, Gpu, MOST_DABS, PaintCanvas, block_on};
+use rocketfactory_gpu::{DabPass, Gpu, MOST_DABS, PaintCanvas};
 use rocketfactory_paint::{Brush, Dab, Painting, Response, Sample, Stroke, Tool};
 use rocketfactory_raster::{Document, F16_TOLERANCE, Format, LayerId, Mask, MaskDepth, Stack, TileSize};
 
@@ -83,13 +83,12 @@ struct Apart {
 }
 
 /// The stroke on the device and on the CPU, frame by frame, and how far apart they came.
-fn run(gpu: &Gpu, pass: &DabPass, brush: &Brush, masked: bool) -> Result<Apart, String> {
+async fn run(gpu: &Gpu, pass: &DabPass, brush: &Brush, masked: bool) -> Result<Apart, String> {
     let (stack, id, mask) = document();
     let tool = brush.tool;
     let mask = masked.then_some(&mask);
     let mut painting = Painting::begin(&stack, id, brush, mask, REGION).map_err(|e| e.to_string())?;
-    let mut canvas =
-        block_on(PaintCanvas::new(gpu, pass, &stack, id, brush, mask, REGION)).map_err(|e| e.to_string())?;
+    let mut canvas = PaintCanvas::new(gpu, pass, &stack, id, brush, mask, REGION).await.map_err(|e| e.to_string())?;
     let (mut dabs, mut reached) = (0, vec![false; REGION.area() as usize]);
     for frame in frames(brush) {
         painting.apply(&frame).map_err(|e| e.to_string())?;
@@ -104,7 +103,7 @@ fn run(gpu: &Gpu, pass: &DabPass, brush: &Brush, masked: bool) -> Result<Apart, 
         }
     }
     let cpu = painting.pixels(REGION).map_err(|e| e.to_string())?;
-    let device = block_on(canvas.read(gpu, REGION)).map_err(|e| e.to_string())?;
+    let device = canvas.read(gpu, REGION).await.map_err(|e| e.to_string())?;
     let before = stack.read(id, REGION).map_err(|e| e.to_string())?;
     let (mut worst, mut strays, mut differ) = (0.0f32, 0, 0);
     for (i, (c, g)) in cpu.iter().zip(&device).enumerate() {
@@ -129,13 +128,13 @@ fn run(gpu: &Gpu, pass: &DabPass, brush: &Brush, masked: bool) -> Result<Apart, 
 /// rounds as the CPU does (llvmpipe came out equal, to the word), so there at most one pixel in a thousand may
 /// differ, by a half's step at most: a device that fuses a multiply and an add may round a last bit the other way,
 /// and a fault of a part in a thousand changes far more.
-pub(crate) fn strokes(gpu: &Gpu) -> Result<String, String> {
-    let pass = block_on(DabPass::new(gpu)).map_err(|e| e.to_string())?;
+pub(crate) async fn strokes(gpu: &Gpu) -> Result<String, String> {
+    let pass = DabPass::new(gpu).await.map_err(|e| e.to_string())?;
     let mut found = Vec::new();
     let smudge = Tool::Smudge { strength: 0.7 };
     for (tool, radius) in [(Tool::Paint, 11.0), (Tool::Erase, 11.0), (smudge, 11.0), (smudge, 30.0)] {
         for masked in [false, true] {
-            let Apart { worst, differ, strays, dabs } = run(gpu, &pass, &brush(tool, radius), masked)?;
+            let Apart { worst, differ, strays, dabs } = run(gpu, &pass, &brush(tool, radius), masked).await?;
             if strays > 0 {
                 return Err(format!("{tool:?}, masked {masked}: {strays} pixels no dab reached changed"));
             }
@@ -153,75 +152,6 @@ pub(crate) fn strokes(gpu: &Gpu) -> Result<String, String> {
     Ok(found.join("; "))
 }
 
-#[test]
-fn a_frame_at_a_time_paints_what_one_submission_of_every_dab_does() {
-    let gpu = crate::gpu();
-    let pass = block_on(DabPass::new(gpu)).expect("the pass");
-    let (stack, id, mask) = document();
-    for (tool, radius) in [(Tool::Paint, 11.0), (Tool::Smudge { strength: 0.9 }, 30.0)] {
-        let brush = brush(tool, radius);
-        let frames = frames(&brush);
-        let all: Vec<Dab> = frames.concat();
-        let mut framed = block_on(PaintCanvas::new(gpu, &pass, &stack, id, &brush, Some(&mask), REGION)).expect("made");
-        for frame in &frames {
-            framed.apply(gpu, &pass, frame).expect("applied");
-        }
-        let mut whole = block_on(PaintCanvas::new(gpu, &pass, &stack, id, &brush, Some(&mask), REGION)).expect("made");
-        whole.apply(gpu, &pass, &all).expect("applied");
-        block_on(framed.finish(gpu)).expect("finished");
-        let (a, b) = (block_on(framed.read(gpu, REGION)), block_on(whole.read(gpu, REGION)));
-        assert_eq!(a.expect("read"), b.expect("read"), "{tool:?}");
-        assert_eq!(framed.touched(), whole.touched());
-    }
-}
-
-#[test]
-fn a_stroke_on_the_device_is_written_back_as_one_undo_step_as_the_cpus_is() {
-    let gpu = crate::gpu();
-    let pass = block_on(DabPass::new(gpu)).expect("the pass");
-    let (stack, id, _) = document();
-    let brush = brush(Tool::Paint, 11.0);
-    let mut canvas = block_on(PaintCanvas::new(gpu, &pass, &stack, id, &brush, None, REGION)).expect("made");
-    let mut painting = Painting::begin(&stack, id, &brush, None, REGION).expect("begun");
-    for frame in frames(&brush) {
-        canvas.apply(gpu, &pass, &frame).expect("applied");
-        painting.apply(&frame).expect("applied");
-    }
-    let (mut on_device, mut on_cpu) = (Document::new(stack.clone()), Document::new(stack.clone()));
-    let written = block_on(canvas.commit(gpu, &mut on_device, "Brush")).expect("committed");
-    assert_eq!(written, painting.commit(&mut on_cpu, "Brush").expect("committed"));
-    assert_eq!(on_device.undo_labels().count(), 1);
-    let (a, b) = (on_device.stack().read(id, REGION).expect("read"), on_cpu.stack().read(id, REGION).expect("read"));
-    let worst = a
-        .iter()
-        .zip(&b)
-        .flat_map(|(p, q)| (0..4).map(|k| (p.to_array()[k] - q.to_array()[k]).abs()))
-        .fold(0.0, f32::max);
-    assert!(worst <= F16_TOLERANCE, "{worst}");
-    on_device.undo().expect("undone");
-    assert!(on_device.stack() == &stack);
-}
-
-#[test]
-fn a_canvas_too_large_a_layer_held_by_a_lock_or_too_many_dabs_is_refused_before_anything_is_made() {
-    let gpu = crate::gpu();
-    let pass = block_on(DabPass::new(gpu)).expect("the pass");
-    let (mut stack, id, _) = document();
-    let brush = brush(Tool::Paint, 11.0);
-    let large = Rect::new(0, 0, 4096, 4096);
-    let refused = block_on(PaintCanvas::new(gpu, &pass, &stack, id, &brush, None, large)).expect_err("too large");
-    assert_eq!(refused.code(), "too_large", "{refused}");
-    stack.set_locked(id, true).expect("locked");
-    let refused = block_on(PaintCanvas::new(gpu, &pass, &stack, id, &brush, None, REGION)).expect_err("locked");
-    assert_eq!(refused.code(), "paint_refused");
-    assert!(refused.to_string().contains("locked"), "{refused}");
-    stack.set_locked(id, false).expect("unlocked");
-    let mut canvas = block_on(PaintCanvas::new(gpu, &pass, &stack, id, &brush, None, REGION)).expect("made");
-    let many = vec![Dab::new((0.0, 0.0), 1.0, 1.0, 0.0, 0.0, 1.0, 1.0); MOST_DABS + 1];
-    assert_eq!(canvas.apply(gpu, &pass, &many).expect_err("too many").code(), "too_large");
-    assert_eq!(canvas.touched(), Rect::EMPTY);
-}
-
 /// The region of the strokes coming in from outside, its edges set against the paint crate's patches of 64 as its
 /// own tests set them.
 const INSIDE: Rect = Rect { x0: 60, y0: 60, x1: 257, y1: 193 };
@@ -229,9 +159,9 @@ const INSIDE: Rect = Rect { x0: 60, y0: 60, x1: 257, y1: 193 };
 /// A smudge stroke heading `way` from 240 pixels outside `INSIDE` in, at the usual spacing and at a spacing of 2,
 /// whose first dab inside reads from 120 pixels beyond the edge (the council's finding on ed20747): the device held
 /// to the CPU, every stored word equal on the software device.
-fn coming_in(way: (f32, f32)) {
-    let gpu = crate::gpu();
-    let pass = block_on(DabPass::new(gpu)).expect("the pass");
+async fn coming_in(way: (f32, f32)) {
+    let gpu = crate::gpu().await;
+    let pass = DabPass::new(gpu).await.expect("the pass");
     let mut stack = Stack::new(Format::F16, TileSize::new(64).expect("64"), WorkingSpace::LinearSrgb);
     let id = stack.insert(0, "photo").expect("a layer");
     let around = Rect::new(-200, -200, 500, 450);
@@ -259,10 +189,10 @@ fn coming_in(way: (f32, f32)) {
         dabs.extend(stroke.push(Sample::at(first.0 + 60.0 * ux, first.1 + 60.0 * uy, 40.0)).expect("inside"));
         let mut painting = Painting::begin(&stack, id, &brush, None, INSIDE).expect("begun");
         painting.apply(&dabs).expect("applied");
-        let mut canvas = block_on(PaintCanvas::new(gpu, &pass, &stack, id, &brush, None, INSIDE)).expect("made");
+        let mut canvas = PaintCanvas::new(gpu, &pass, &stack, id, &brush, None, INSIDE).await.expect("made");
         canvas.apply(gpu, &pass, &dabs).expect("applied");
         let cpu = painting.pixels(INSIDE).expect("shown");
-        let device = block_on(canvas.read(gpu, INSIDE)).expect("read");
+        let device = canvas.read(gpu, INSIDE).await.expect("read");
         let (mut worst, mut differ) = (0.0f32, 0);
         for (c, g) in cpu.iter().zip(&device) {
             let (c, g) = (stored(*c), g.to_array());
@@ -280,42 +210,124 @@ fn coming_in(way: (f32, f32)) {
     }
 }
 
-#[test]
-fn a_smudge_coming_in_across_the_left_side_is_the_cpus_on_the_device() {
-    coming_in((1.0, 0.0));
-}
+crate::browser::tests! {
+    /// A frame at a time paints what one submission of every dab does.
+    async fn a_frame_at_a_time_paints_what_one_submission_of_every_dab_does() {
+        let gpu = crate::gpu().await;
+        let pass = DabPass::new(gpu).await.expect("the pass");
+        let (stack, id, mask) = document();
+        for (tool, radius) in [(Tool::Paint, 11.0), (Tool::Smudge { strength: 0.9 }, 30.0)] {
+            let brush = brush(tool, radius);
+            let frames = frames(&brush);
+            let all: Vec<Dab> = frames.concat();
+            let mut framed = PaintCanvas::new(gpu, &pass, &stack, id, &brush, Some(&mask), REGION).await.expect("made");
+            for frame in &frames {
+                framed.apply(gpu, &pass, frame).expect("applied");
+            }
+            let mut whole = PaintCanvas::new(gpu, &pass, &stack, id, &brush, Some(&mask), REGION).await.expect("made");
+            whole.apply(gpu, &pass, &all).expect("applied");
+            framed.finish(gpu).await.expect("finished");
+            let (a, b) = (framed.read(gpu, REGION).await, whole.read(gpu, REGION).await);
+            assert_eq!(a.expect("read"), b.expect("read"), "{tool:?}");
+            assert_eq!(framed.touched(), whole.touched());
+        }
+        String::new()
+    }
 
-#[test]
-fn a_smudge_coming_in_across_the_right_side_is_the_cpus_on_the_device() {
-    coming_in((-1.0, 0.0));
-}
+    /// A stroke on the device is written back as one undo step as the cpus is.
+    async fn a_stroke_on_the_device_is_written_back_as_one_undo_step_as_the_cpus_is() {
+        let gpu = crate::gpu().await;
+        let pass = DabPass::new(gpu).await.expect("the pass");
+        let (stack, id, _) = document();
+        let brush = brush(Tool::Paint, 11.0);
+        let mut canvas = PaintCanvas::new(gpu, &pass, &stack, id, &brush, None, REGION).await.expect("made");
+        let mut painting = Painting::begin(&stack, id, &brush, None, REGION).expect("begun");
+        for frame in frames(&brush) {
+            canvas.apply(gpu, &pass, &frame).expect("applied");
+            painting.apply(&frame).expect("applied");
+        }
+        let (mut on_device, mut on_cpu) = (Document::new(stack.clone()), Document::new(stack.clone()));
+        let written = canvas.commit(gpu, &mut on_device, "Brush").await.expect("committed");
+        assert_eq!(written, painting.commit(&mut on_cpu, "Brush").expect("committed"));
+        assert_eq!(on_device.undo_labels().count(), 1);
+        let (a, b) = (on_device.stack().read(id, REGION).expect("read"), on_cpu.stack().read(id, REGION).expect("read"));
+        let worst = a
+            .iter()
+            .zip(&b)
+            .flat_map(|(p, q)| (0..4).map(|k| (p.to_array()[k] - q.to_array()[k]).abs()))
+            .fold(0.0, f32::max);
+        assert!(worst <= F16_TOLERANCE, "{worst}");
+        on_device.undo().expect("undone");
+        assert!(on_device.stack() == &stack);
+        String::new()
+    }
 
-#[test]
-fn a_smudge_coming_in_across_the_top_is_the_cpus_on_the_device() {
-    coming_in((0.0, 1.0));
-}
+    /// A canvas too large a layer held by a lock or too many dabs is refused before anything is made.
+    async fn a_canvas_too_large_a_layer_held_by_a_lock_or_too_many_dabs_is_refused_before_anything_is_made() {
+        let gpu = crate::gpu().await;
+        let pass = DabPass::new(gpu).await.expect("the pass");
+        let (mut stack, id, _) = document();
+        let brush = brush(Tool::Paint, 11.0);
+        let large = Rect::new(0, 0, 4096, 4096);
+        let refused = PaintCanvas::new(gpu, &pass, &stack, id, &brush, None, large).await.expect_err("too large");
+        assert_eq!(refused.code(), "too_large", "{refused}");
+        stack.set_locked(id, true).expect("locked");
+        let refused = PaintCanvas::new(gpu, &pass, &stack, id, &brush, None, REGION).await.expect_err("locked");
+        assert_eq!(refused.code(), "paint_refused");
+        assert!(refused.to_string().contains("locked"), "{refused}");
+        stack.set_locked(id, false).expect("unlocked");
+        let mut canvas = PaintCanvas::new(gpu, &pass, &stack, id, &brush, None, REGION).await.expect("made");
+        let many = vec![Dab::new((0.0, 0.0), 1.0, 1.0, 0.0, 0.0, 1.0, 1.0); MOST_DABS + 1];
+        assert_eq!(canvas.apply(gpu, &pass, &many).expect_err("too many").code(), "too_large");
+        assert_eq!(canvas.touched(), Rect::EMPTY);
+        String::new()
+    }
 
-#[test]
-fn a_smudge_coming_in_across_the_bottom_is_the_cpus_on_the_device() {
-    coming_in((0.0, -1.0));
-}
+    /// A smudge coming in across the left side is the cpus on the device.
+    async fn a_smudge_coming_in_across_the_left_side_is_the_cpus_on_the_device() {
+        coming_in((1.0, 0.0)).await;
+        String::new()
+    }
 
-#[test]
-fn a_smudge_coming_in_across_the_top_left_corner_is_the_cpus_on_the_device() {
-    coming_in((1.0, 1.0));
-}
+    /// A smudge coming in across the right side is the cpus on the device.
+    async fn a_smudge_coming_in_across_the_right_side_is_the_cpus_on_the_device() {
+        coming_in((-1.0, 0.0)).await;
+        String::new()
+    }
 
-#[test]
-fn a_smudge_coming_in_across_the_top_right_corner_is_the_cpus_on_the_device() {
-    coming_in((-1.0, 1.0));
-}
+    /// A smudge coming in across the top is the cpus on the device.
+    async fn a_smudge_coming_in_across_the_top_is_the_cpus_on_the_device() {
+        coming_in((0.0, 1.0)).await;
+        String::new()
+    }
 
-#[test]
-fn a_smudge_coming_in_across_the_bottom_left_corner_is_the_cpus_on_the_device() {
-    coming_in((1.0, -1.0));
-}
+    /// A smudge coming in across the bottom is the cpus on the device.
+    async fn a_smudge_coming_in_across_the_bottom_is_the_cpus_on_the_device() {
+        coming_in((0.0, -1.0)).await;
+        String::new()
+    }
 
-#[test]
-fn a_smudge_coming_in_across_the_bottom_right_corner_is_the_cpus_on_the_device() {
-    coming_in((-1.0, -1.0));
+    /// A smudge coming in across the top left corner is the cpus on the device.
+    async fn a_smudge_coming_in_across_the_top_left_corner_is_the_cpus_on_the_device() {
+        coming_in((1.0, 1.0)).await;
+        String::new()
+    }
+
+    /// A smudge coming in across the top right corner is the cpus on the device.
+    async fn a_smudge_coming_in_across_the_top_right_corner_is_the_cpus_on_the_device() {
+        coming_in((-1.0, 1.0)).await;
+        String::new()
+    }
+
+    /// A smudge coming in across the bottom left corner is the cpus on the device.
+    async fn a_smudge_coming_in_across_the_bottom_left_corner_is_the_cpus_on_the_device() {
+        coming_in((1.0, -1.0)).await;
+        String::new()
+    }
+
+    /// A smudge coming in across the bottom right corner is the cpus on the device.
+    async fn a_smudge_coming_in_across_the_bottom_right_corner_is_the_cpus_on_the_device() {
+        coming_in((-1.0, -1.0)).await;
+        String::new()
+    }
 }

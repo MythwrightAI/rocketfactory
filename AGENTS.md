@@ -26,17 +26,27 @@ and `rocketfactory-raster`, its tiles, layer stack and undo (decision 0006). Pai
   comes with the system. A machine with none fails those tests, each saying so and what to install; none is skipped.
   macOS has no software adapter for Metal, so the gate cannot pass there: the owner accepted that (2026-12-14), and
   `./check` says so in a sentence when it runs on macOS.
-- **wgpu's WebGPU backend is untested.** It is built for WebAssembly (decision 0005), but nothing runs it until card
-  rocketfactory-32 lands, which runs every shader through it in headless Chromium's software WebGPU as a step of
-  `./check`. Until then the gpu crate's WebAssembly test binaries are built and run with no tests (`test-counts`
-  keeps 0 for each): a binary that links the crate links the backend, which imports from the browser, and the runner
-  gives a test nothing to import (and node has no WebGPU). Those 0s are the gap, not a pass.
+- And, for the GPU tests in a browser (decision 0006), wasm-bindgen's command line at the version of the
+  `wasm-bindgen` package in `Cargo.lock` (0.2.130; the gate refuses any other), and a Chromium that offers WebGPU:
+  the one `RF_BROWSER` names, else the newest headless shell in Playwright's cache (`RF_BROWSER_LIBS` names folders of
+  libraries it needs). Both are tools, like node, installed with the owner's word and never fetched by the gate. A
+  machine without either fails the `browser` step, saying so in a sentence.
+- **wgpu's WebGPU backend runs in the browser step** (card rocketfactory-32, decision 0006). A test binary of
+  `rocketfactory-gpu` links the backend, which imports from the browser, so in WebAssembly its binaries run in headless
+  Chromium's software WebGPU (SwiftShader), never under node: each built, made a page's module by wasm-bindgen, and
+  each test run in a page of its own by `tools/browser-tests.mjs`, which speaks the DevTools protocol over node's own
+  WebSocket. Every shader is held to its CPU oracle there at the same bounds as natively. libtest cannot await the
+  browser's loop, so each test of the crate is written once in `tests!` (`crates/gpu/tests/browser/mod.rs`): natively
+  a libtest test, and in WebAssembly an async function exported to the page. The step has its own canary,
+  `crates/gpu/tests/browser_canary.rs`, a test that fails after waiting once on the page's loop: it must come out
+  failed, counted as one, with its panic's words read back.
 - The WebAssembly tests have a canary, `crates/core/tests/wasm_canary.rs`: a test that always fails, left out of
   `cargo test` (`test = false`) and run by the gate exactly as it runs the others. It must come out failed; if it
   passes, the runner runs nothing (or a failure does not reach its exit status), and the gate fails.
-- Each test binary's count of tests is kept in `test-counts`, native (doc tests as the target `doc`) and WebAssembly
-  apart, and a binary that runs any other number fails the gate: one that stops running its tests (cfg'd out,
-  ignored, lost) is seen, even when everything left passes. A native binary that runs and says no sum of its tests
+- Each test binary's count of tests is kept in `test-counts`, native (doc tests as the target `doc`), WebAssembly
+  under node and WebAssembly in the browser (`browser`, counted by the browser runner as the tests it ran) apart, and
+  a binary that runs any other number fails the gate: one that stops running its tests (cfg'd out, ignored, lost) is
+  seen, even when everything left passes. A native binary that runs and says no sum of its tests
   (a test target with `harness = false`) cannot be counted, and fails. A WebAssembly test prints nothing, so the runner counts
   for it: it puts an exported counter in the binary, added to on entry to libtest's
   `test::__rust_begin_short_backtrace`, once for each test run, and the canary must be counted as one. The gate
@@ -128,8 +138,9 @@ layer, and holds nothing: no credential, no session, no key, and no rule of its 
     must be on the list, and every name there a shader's; WGSL in a crate's sources outside a named shader is refused;
     and a set of bad sources, kept in `./check`, must each be refused.
   - The build with no threads for WebAssembly (decision 0003) must build, and its tests must pass there too: each test
-    binary for wasm32-unknown-unknown is run under node (22 or later, above), and the canary must fail there first.
-    Every test binary, native and WebAssembly, must run the number of tests `test-counts` keeps for it.
+    binary for wasm32-unknown-unknown is run under node (22 or later, above), and the canary must fail there first;
+    the gpu crate's in headless Chromium instead (above), where its own canary must fail first. Every test binary,
+    native and WebAssembly, must run the number of tests `test-counts` keeps for it.
     No entry named `.cargo` (a folder, a file or a link, in any case: on macOS and Windows a `.CARGO` or `.Cargo` is
     the same folder cargo opens) is let in anywhere outside `target/`, `trials/`, `.git/` and `.lanes/` until a
     decision admits one: its configuration could change how every build is made (compiler flags that cap lints or
@@ -154,7 +165,8 @@ layer, and holds nothing: no credential, no session, no key, and no rule of its 
     untracked and not ignored): rocketfactory is written as if public, and names no folder of one machine. A script
     finds the repository from its own place and takes what is outside it from an environment variable (the trials':
     `RF_ROOT`, `RF_GOLDEN`, `RF_CAPPED`, `RF_LOCKS`, `RF_ZIGBUILD`, `RF_MOONGLASS`, `RF_WINDOWS_SCRATCH`, `EMSDK`),
-    with no machine's default, failing in a sentence where it is needed and unset.
+    with no machine's default, failing in a sentence where it is needed and unset. The browser step's `RF_BROWSER`
+    falls back to Playwright's cache, found from the home folder the system names, never a path written down.
   - Also: rustfmt, clippy with `-D warnings`, the tests, 1,000 lines a file and 25,000 a crate, the layers, and the
     decisions ledger (entries numbered with no gap, each with its sections, and its status and date as the index has
     them). In a lane, a new entry is a draft, `next-<words>.md`, checked whole but for its number and named by its

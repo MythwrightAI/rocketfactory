@@ -11,9 +11,9 @@ publish.workspace = true
 [package.metadata.rocketfactory]
 role = "engine"
 
-# The library has no tests of its own: in WebAssembly, its test binary would link wgpu's WebGPU backend, which
-# imports from the browser, and the runner gives a test nothing to import. Its tests are in tests/, built there with
-# none.
+# The library has no tests of its own: in WebAssembly a test binary of the crate runs in a browser (./check's browser
+# step), where libtest's tests cannot await the device. Its tests are in tests/, each written once in `tests!`
+# (tests/browser/mod.rs), a libtest test natively and a function exported to the page in WebAssembly.
 [lib]
 test = false
 
@@ -38,6 +38,13 @@ wgpu = { workspace = true, features = ["metal"] }
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wgpu = { workspace = true, features = ["webgpu"] }
 
+# The browser tests (card rocketfactory-32): each test of tests/shaders.rs is exported to the page as an async function,
+# which needs wasm-bindgen's macro and its futures. Both are already in the lock through wgpu's `webgpu` backend, at the
+# same versions and features (decision 0006).
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen = { workspace = true }
+wasm-bindgen-futures = { workspace = true }
+
 [lints]
 workspace = true
 
@@ -53,3 +60,9 @@ test = true
 [[example]]
 name = "strokes"
 test = true
+
+# The browser step's canary (./check): a test that always fails, built only when the gate names it, so that the gate can
+# show its browser runner reports a failing test as failed. `cargo test` and clippy's --all-targets leave it out.
+[[test]]
+name = "browser_canary"
+test = false

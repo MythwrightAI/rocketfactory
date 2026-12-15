@@ -24,7 +24,8 @@
 //!   made into their parent let go first (card rocketfactory-46).
 //!
 //! The backends are one a platform: Vulkan on Linux, Vulkan and Direct3D 12 on Windows, Metal on macOS, and the
-//! browser's WebGPU in WebAssembly, where a device is awaited from the worker. wgpu came in by the owner's word
+//! browser's WebGPU in WebAssembly, where a device is awaited from the worker. The crate's tests run on each:
+//! natively, and in headless Chromium's software WebGPU in `./check`'s browser step (card rocketfactory-32). wgpu came in by the owner's word
 //! (decision 0004); `docs/dependencies.md` says what it brings.
 
 mod blend;

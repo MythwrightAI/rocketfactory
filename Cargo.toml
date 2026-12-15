@@ -22,6 +22,11 @@ rocketfactory-paint = { path = "crates/paint" }
 # brings into the lock. wgpu (card rocketfactory-31): its default set off, so every feature is named. `std` and
 # `wgsl` here; each platform's backend is turned on by rocketfactory-gpu for that platform alone.
 wgpu = { version = "31.0.1", default-features = false, features = ["std", "wgsl"] }
+# Two of the packages wgpu's `webgpu` backend brings, named directly by rocketfactory-gpu's browser tests alone (card
+# rocketfactory-32, decision 0006): at the versions the lock holds, with the features wgpu builds them with, so the lock's
+# packages and their features are unchanged.
+wasm-bindgen = { version = "0.2.130", default-features = false, features = ["std"] }
+wasm-bindgen-futures = { version = "0.4.80", default-features = false, features = ["std"] }
 
 # `unsafe_code` is forbidden in every crate that inherits these lints, and every crate but the explicit-vector crate
 # (`crates/simd`, none yet) must inherit them. A lint is never silenced in source: ./check refuses `#[allow]`.
