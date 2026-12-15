@@ -23,12 +23,21 @@ export interface FrameStats {
   kept: number;
 }
 
-/** The session as the worker says it: the document's size, its layers top first, undo's and redo's steps. */
+/** A region of the document: `[x0, y0, x1, y1]`, in its pixels. */
+export type Region = [number, number, number, number];
+
+/** The session as the worker says it: the document's size, its layers top first, the layer strokes paint, the bounds
+ *  of what is selected, whether a stroke is being drawn, undo's and redo's steps. */
 export interface SessionState {
   open: boolean;
   width: number;
   height: number;
   layers: { id: number; name: string }[];
+  active: number | null;
+  /** Whether a selection stands, and the bounds of what of the document it selects (`null` where none of it). */
+  selected: boolean;
+  selection: Region | null;
+  stroking: boolean;
   undo: string[];
   redo: string[];
 }
@@ -47,6 +56,11 @@ export type ToWorker =
   | { kind: 'open'; wasm: string; kept: number; faults: boolean }
   | { kind: 'fault'; at: 'command' | 'work' }
   | { kind: 'command'; id: number; line: string }
+  | { kind: 'stroke-begin'; id: number; line: string }
+  /** Pointer samples, six numbers each (x, y, pressure, tilt across, tilt down, time); `at` the page's time of the
+   *  newest, which the frame that first shows them carries back. */
+  | { kind: 'stroke-to'; samples: Float32Array<ArrayBuffer>; at: number }
+  | { kind: 'stroke-end'; id: number }
   /** The view frames are to show; `null` once nothing shows them (the canvas closed): the worker stops. */
   | { kind: 'view'; view: ViewAsk | null }
   | { kind: 'shown' };
@@ -56,8 +70,11 @@ export type FromWorker =
   | { kind: 'failed'; why: string }
   /** The engine trapped: it is gone, and every command after is refused. */
   | { kind: 'dead'; why: string }
-  | { kind: 'done'; id: number; ok: boolean; said: string; changed: [number, number, number, number] | null; state: SessionState; ms: number }
-  /** What the engine refused of the view (a view past its limits), said once each time it changes. */
+  | { kind: 'done'; id: number; ok: boolean; said: string; changed: Region | null; selection: boolean; state: SessionState; ms: number }
+  /** What the engine refused, said once on the canvas's foot: a view past its limits, or a stroke's samples (the
+   *  stroke goes on without them). */
   | { kind: 'refused'; said: string }
-  /** A frame; `idle` once nothing is left to make for its view (it is sharp, or as sharp as what is kept allows). */
-  | { kind: 'frame'; view: ViewAsk; pixels: ArrayBuffer; stats: FrameStats; made: number; makeMs: number; frameMs: number; idle: boolean };
+  /** A frame; `idle` once nothing is left to make for its view (it is sharp, or as sharp as what is kept allows);
+   *  `strokeAt` the page's time of the newest pointer sample it is the first to show, `laidMs` what laying and making
+   *  it again took the worker. */
+  | { kind: 'frame'; view: ViewAsk; pixels: ArrayBuffer; stats: FrameStats; made: number; makeMs: number; frameMs: number; idle: boolean; strokeAt: number | null; strokeFirst: number | null; laidMs: number };

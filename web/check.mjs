@@ -1,6 +1,8 @@
 // The editor's end-to-end check and its frame times (host M1), in a headless Chromium: the page opens the 8k test
-// picture in the engine's worker, is panned and zoomed a frame at a time, has a layer added and undone, and lists
-// every handle in the palette and the `?` sheet. Each step a line, the figures at the end.
+// picture in the engine's worker, is panned and zoomed a frame at a time, has a stroke of each brush drawn by a pen's
+// events and its latency measured, has a layer added and undone, a pen stroke with pressure and tilt and each selection
+// tool used by its key and the pointer, and lists every handle and tool in the palette and the `?` sheet. Each step a
+// line, the figures at the end.
 //
 //   node web/check.mjs [--webgpu] [--gpu webgl2|canvas2d] [--size WxH] [--json FILE]   after web/build
 //
@@ -12,9 +14,10 @@
 // The browser is moon glass's check's (`src/check/browser.mjs`): the newest headless shell, its software rungs
 // (SwiftShader's WebGL2, and its WebGPU with --webgpu). Frame times are the page's own: the gap between one
 // animation frame and the next while the view moves, the animation frames the canvas drew in and held (the GPU behind),
-// and the frames the worker handed over.
+// and the frames the worker handed over. Beside each pan is what other work took of this run's processors meanwhile.
 
 import { createServer } from 'node:http';
+import { readFileSync, readdirSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { dirname, extname, join, resolve } from 'node:path';
@@ -48,6 +51,59 @@ const server = createServer(async (ask, answer) => {
 await new Promise((up) => server.listen(0, '127.0.0.1', up));
 const address = `http://127.0.0.1:${server.address().port}`;
 
+// What other work takes of the processors this run may use (Linux alone says): a software rung draws on them, and falls
+// behind when they are shared (host M1's decision). It is said beside each pan, and excuses nothing.
+const others = await (async () => {
+  const read = (path) => readFileSync(path, 'utf8');
+  const mine = [];
+  try {
+    for (const part of /^Cpus_allowed_list:\s*(\S+)/m.exec(read('/proc/self/status'))[1].split(',')) {
+      const [from, to = from] = part.split('-').map(Number);
+      for (let one = from; one <= to; one++) mine.push(one);
+    }
+  } catch {
+    return { said: () => '', stop() {} };
+  }
+  // Processor time in hundredths of a second: of those processors, and of this process with all it started.
+  const sample = () => {
+    const lines = read('/proc/stat').split('\n').slice(1);
+    const busy = mine.reduce((sum, one) => {
+      const [user, nice, system, , , irq, soft] = lines[one].split(' ').slice(1).map(Number);
+      return sum + user + nice + system + irq + soft;
+    }, 0);
+    const all = new Map();
+    for (const entry of readdirSync('/proc')) {
+      if (!/^\d+$/.test(entry)) continue;
+      try {
+        const stat = read(`/proc/${entry}/stat`);
+        const rest = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+        all.set(Number(entry), { parent: Number(rest[1]), took: Number(rest[11]) + Number(rest[12]) });
+      } catch {} // It ended as it was read.
+    }
+    const own = new Map();
+    for (const [pid, one] of all) {
+      let up = pid;
+      for (let deep = 0; up && up !== process.pid && deep < 16; deep++) up = all.get(up)?.parent;
+      if (up === process.pid) own.set(pid, one.took);
+    }
+    return { at: Date.now(), busy, own };
+  };
+  const samples = [sample()];
+  const timer = setInterval(() => samples.push(sample()), 100);
+  return {
+    stop: () => clearInterval(timer),
+    said({ began, ended }) {
+      const within = samples.filter((one) => one.at >= began && one.at <= ended);
+      if (within.length < 2) return '';
+      const [first, last] = [within[0], within.at(-1)];
+      let own = 0;
+      for (const [pid, took] of last.own) own += took - (first.own.get(pid) ?? 0);
+      const took = Math.max(0, last.busy - first.busy - own) / ((last.at - first.at) / 10);
+      return `; other work took ${took.toFixed(1)} of its ${mine.length} processors`;
+    },
+  };
+})();
+
 const browser = await launch({ webgpu });
 const { said, end } = reporter();
 const figures = { webgpu, forced, size: `${pageWidth} × ${pageHeight}` };
@@ -79,21 +135,31 @@ try {
   said(true, `the whole picture is ${figures.openingCoarser ? 'made as far as the tiles kept allow' : 'sharp'} ${figures.wholeMs} ms after it opened`);
   for (const name of ['pan at 100%', 'zoom out', 'zoom in']) {
     const one = measured[name];
-    said(!atDefault || one.p95 <= 1000 / 60 + 2, `${name}: ${one.frames} animation frames, p50 ${one.p50.toFixed(1)} ms, p95 ${one.p95.toFixed(1)} ms, worst ${one.worst.toFixed(1)} ms, ${one.over} late (over 18.7 ms); drawn in ${one.drawn}, held in ${one.held}; ${one.handed} frames from the worker, ${one.sharp} sharp, ${one.made} tiles made`);
+    said(!atDefault || one.p95 <= 1000 / 60 + 2, `${name}: ${one.frames} animation frames, p50 ${one.p50.toFixed(1)} ms, p95 ${one.p95.toFixed(1)} ms, worst ${one.worst.toFixed(1)} ms, ${one.over} late (over 18.7 ms); drawn in ${one.drawn}, held in ${one.held}; ${one.handed} frames from the worker, ${one.sharp} sharp, ${one.made} tiles made${others.said(one)}`);
     // A floor, not a rate: a pan that skips up to half its draws, the GPU being behind, still passes. What makes
     // software WebGPU skip them is not known yet (host M1's decision).
     said(!atDefault || one.drawn >= one.frames / 2, `${name}: the canvas drew in ${one.drawn} of ${one.frames} animation frames, at least half`);
   }
   said(true, `sharp again ${Math.round(measured['sharp: after the zoom, ms'])} ms after the zoom ended`);
+  for (const tool of ['brush', 'eraser', 'smudge', 'at Fit: brush']) {
+    const one = measured[`stroke: ${tool}`] ?? measured[`stroke ${tool}`];
+    said(one.shown > one.events / 2 && one.p95 <= 3 * (1000 / 60), `${tool.startsWith('at') ? `stroke ${tool}` : `stroke: ${tool}`}: ${one.events} pen events, ${one.shown} frames showing them, ${one.held} held, latency p50 ${one.p50.toFixed(1)} ms, p95 ${one.p95.toFixed(1)} ms, worst ${one.worst.toFixed(1)} ms; laid and made again p50 ${one.laidP50.toFixed(1)} ms, p95 ${one.laidP95.toFixed(1)} ms; frames p95 ${one.frameP95.toFixed(1)} ms, ${one.over} late (over 18.7 ms)`);
+  }
   const sharpAfter = async () => page.waitForFunction(() => window.rocketfactoryView.settled(), null, { timeout: 120_000, polling: 50 });
 
   // A layer added and undone, by their keys, in the Layers and History panels.
   const rows = () => page.evaluate(() => document.querySelectorAll('[aria-label="Layers"] [data-layer]').length);
-  await page.click('.ic-host');
+  await page.evaluate(() => document.querySelector('.ic-host').focus());
   await page.keyboard.press('Alt+Shift+N');
   await page.waitForFunction(() => document.querySelectorAll('[aria-label="Layers"] [data-layer]').length === 2, null, { timeout: 10_000 });
   const history = await page.evaluate(() => document.querySelector('[aria-label="History"] [data-step="done"]')?.textContent);
   said((await rows()) === 2 && history === 'New layer', `Alt+Shift+N adds a layer (Ctrl+Shift+N is a browser's own): two in Layers, "New layer" in History`);
+  await page.click('[aria-label="Layers"] [data-layer="1"]');
+  await page.waitForFunction(() => window.rocketfactory.engine.state.active === 1, null, { timeout: 10_000 });
+  const current = await page.evaluate(() => document.querySelector('[aria-label="Layers"] [aria-current="true"]')?.textContent);
+  await page.click('[aria-label="Layers"] [data-layer="2"]');
+  await page.waitForFunction(() => window.rocketfactory.engine.state.active === 2, null, { timeout: 10_000 });
+  said(current === 'Test picture', 'a click on a layer chooses the one strokes paint, and Layers marks it');
   await page.keyboard.press('Control+Z');
   await page.waitForFunction(() => document.querySelectorAll('[aria-label="Layers"] [data-layer]').length === 1, null, { timeout: 10_000 });
   const undone = await page.evaluate(() => document.querySelector('[aria-label="History"] [data-step="undone"]')?.textContent);
@@ -130,16 +196,22 @@ try {
     said(restored && before.equals(after), 'the WebGL2 context lost and given back, the view still: the canvas shows the same picture');
   }
   // The canvas closed while tiles are being made, then opened again: frames come again, sharp.
-  await page.evaluate(() => {
+  const viewBefore = await page.evaluate(() => {
     const view = window.rocketfactoryView.get();
     window.rocketfactoryView.set({ x: view.x + 2000, y: view.y + 1500, scale: view.scale });
     window.moonglassDemo.app.closeTab('canvas');
+    return view;
   });
   await page.waitForFunction(() => !document.querySelector('.ic-host'), null, { timeout: 10_000 });
   const handed = await page.evaluate(() => window.rocketfactory.shownFrames.length);
   await page.evaluate(() => window.moonglassDemo.app.openView('canvas'));
   await page.waitForFunction((n) => window.rocketfactory.shownFrames.length > n && window.rocketfactoryView.settled(), handed, { timeout: 60_000, polling: 100 });
   said(true, 'the canvas closed while tiles were made and opened again: its frames come again, sharp');
+  // The panels as they began, the canvas where it was, for what follows.
+  await page.evaluate(() => window.moonglassTemplate.reset());
+  await page.waitForFunction(() => document.querySelector('.ic-host')?.getBoundingClientRect().width > 600, null, { timeout: 10_000 });
+  await page.evaluate((view) => window.rocketfactoryView.set(view), viewBefore);
+  await page.waitForFunction(() => window.rocketfactoryView.settled(), null, { timeout: 60_000, polling: 100 });
 
   // Every handle in the palette and the ? sheet.
   const titles = await page.evaluate(() => window.rocketfactory.engine.handles.map((one) => one.title));
@@ -154,6 +226,136 @@ try {
   const sheet = await page.evaluate(() => document.body.innerText);
   await page.keyboard.press('Escape');
   said(titles.every((title) => sheet.includes(title)), 'every handle is in the ? sheet with its keys');
+
+  // The tools, each by its key, on the pointer. A pen's stroke, as the browser gives it (trusted, with its pressure
+  // and tilt), is one step in History.
+  const state = () => page.evaluate(() => window.rocketfactory.engine.state);
+  const tool = () => page.evaluate(() => window.moonglassDemo.app.tool);
+  const steps = (n) => page.waitForFunction((n) => window.rocketfactory.engine.state.undo.length === n, n, { timeout: 30_000 });
+  const host = await page.evaluate(() => {
+    const box = document.querySelector('.ic-host').getBoundingClientRect();
+    return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  });
+  await page.evaluate(() => document.querySelector('.ic-host').focus());
+  const keyed = [];
+  for (const [key, id] of [['m', 'marquee'], ['l', 'lasso'], ['w', 'wand'], ['h', 'hand'], ['r', 'smudge'], ['e', 'eraser'], ['b', 'brush']]) {
+    await page.keyboard.press(key);
+    keyed.push((await tool()) === id);
+  }
+  said(keyed.every(Boolean), 'M, L, W, H, R, E and B choose the marquee, lasso, wand, hand, smudge, eraser and brush');
+  const cdp = await page.context().newCDPSession(page);
+  const pen = (type, x, y, force) => cdp.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, pointerType: 'pen', force, tiltX: 25, tiltY: -10 });
+  const before = (await state()).undo.length;
+  await pen('mousePressed', host.x - 200, host.y, 0.3);
+  for (let i = 1; i <= 40; i++) await pen('mouseMoved', host.x - 200 + i * 10, host.y + 30 * Math.sin(i / 6), 0.3 + 0.6 * (i / 40));
+  await pen('mouseReleased', host.x + 200, host.y, 0);
+  await steps(before + 1);
+  const sent = await page.evaluate(() => window.rocketfactory.engine.state.undo.at(-1));
+  said(sent === 'Brush', `a pen's stroke (its pressure and tilt from the browser's pointer events) is one step in History: "${sent}"`);
+  await sharpAfter();
+  await page.screenshot({ path: join(here, 'dist', `stroke${webgpu ? '-webgpu' : ''}.png`) });
+  await page.keyboard.press('Control+Z');
+  await steps(before);
+  // The marquee: a box dragged, drawn as moon glass's marks while dragged and the selection's bounds after.
+  await page.keyboard.press('m');
+  await page.mouse.move(host.x - 150, host.y - 100);
+  await page.mouse.down();
+  await page.mouse.move(host.x, host.y, { steps: 5 });
+  const hovering = await page.evaluate(() => !!document.querySelector('.rf-marks .mg-marks-hover'));
+  await page.mouse.move(host.x + 150, host.y + 100, { steps: 5 });
+  await page.mouse.up();
+  await steps(before + 1);
+  const marked = await page.waitForFunction(() => document.querySelector('.rf-marks [data-marked="selection"]')?.textContent, null, { timeout: 10_000 }).then((one) => one.jsonValue());
+  said(hovering && /Selection 300 × 200/.test(marked) && (await state()).selection !== null, `the marquee's box is a mark while dragged, and the selection's bounds after: ${marked}`);
+  await sharpAfter();
+  await page.screenshot({ path: join(here, 'dist', `selection${webgpu ? '-webgpu' : ''}.png`) });
+  // The lasso with Shift adds; the wand with Alt takes away.
+  await page.keyboard.press('l');
+  await page.keyboard.down('Shift');
+  await page.mouse.move(host.x + 100, host.y);
+  await page.mouse.down();
+  for (const [dx, dy] of [[200, 20], [260, 160], [150, 220], [90, 120]]) await page.mouse.move(host.x + dx, host.y + dy, { steps: 4 });
+  const path = await page.evaluate(() => !!document.querySelector('.rf-marks .rf-lasso polyline'));
+  await page.mouse.up();
+  await page.keyboard.up('Shift');
+  await steps(before + 2);
+  await page.keyboard.press('w');
+  await page.keyboard.down('Alt');
+  await page.mouse.click(host.x - 100, host.y - 50);
+  await page.keyboard.up('Alt');
+  await steps(before + 3);
+  // Feather, invert and none by their keys.
+  await page.keyboard.press('Shift+F6');
+  await steps(before + 4);
+  await page.keyboard.press('Control+Shift+I');
+  await steps(before + 5);
+  await page.keyboard.press('Control+D');
+  await steps(before + 6);
+  const done = await page.evaluate(() => [...document.querySelectorAll('[aria-label="History"] [data-step="done"]')].map((one) => one.textContent));
+  const want = ['Marquee', 'Lasso', 'Magic wand', 'Feather', 'Invert selection', 'Select none'];
+  said(path && want.every((one, i) => done[i] === one), `the lasso's path is a mark while dragged; History: ${done.join(', ')}`);
+  said((await state()).selection === null && !(await page.evaluate(() => document.querySelector('.rf-marks [data-marked="selection"]'))), 'Ctrl+D lets the selection go, and its mark with it');
+  for (let i = 0; i < 6; i++) await page.keyboard.press('Control+Z');
+  await steps(before);
+
+  // A selection's bounds are what of the picture it selects: the left half inverted is the right half; the whole
+  // picture inverted, or a box wholly off it, selects nothing of it, said, and a stroke is refused; a click of the
+  // marquee lets it go all the same.
+  const run = (line) => page.evaluate((line) => window.rocketfactory.engine.command(line), line);
+  const side = (await state()).width;
+  await run(`raster.select.marquee x0=0 y0=0 x1=${side / 2} y1=${side}`);
+  await run('raster.select.invert');
+  const right = (await state()).selection;
+  await run(`raster.select.marquee x0=0 y0=0 x1=${side} y1=${side}`);
+  await run('raster.select.invert');
+  const inverted = await state();
+  const refusedStroke = await page.evaluate(() => window.rocketfactory.engine.strokeBegin('paint.brush'));
+  await run(`raster.select.marquee x0=${-3000} y0=${-3000} x1=${-1000} y1=${-1000}`);
+  const off = await state();
+  const said49 = await page.evaluate(() => document.querySelector('[data-selected-nothing]')?.textContent ?? '');
+  await page.keyboard.press('m');
+  await page.mouse.click(host.x, host.y);
+  await page.waitForFunction(() => !window.rocketfactory.engine.state.selected, null, { timeout: 10_000 });
+  said(
+    JSON.stringify(right) === JSON.stringify([side / 2, 0, side, side]) && inverted.selected && inverted.selection === null && !refusedStroke.ok && /Nothing in the picture/.test(refusedStroke.said) && off.selected && off.selection === null && /Ctrl\+D/.test(said49),
+    `bounds: the left half inverted is ${JSON.stringify(right)}; the whole inverted and a box off the picture select nothing of it, said ("${said49}"), a stroke refused ("${refusedStroke.said}"), and a click of the marquee lets it go`,
+  );
+  for (let i = 0; i < 6; i++) await page.keyboard.press('Control+Z');
+  await steps(before);
+  // Two pointers: a pen's stroke, a finger put down, moved and lifted in the middle of it: the stroke is the pen's
+  // alone, and ends when the pen lifts.
+  await page.keyboard.press('b');
+  const two = await page.evaluate(async () => {
+    const host = document.querySelector('.ic-host');
+    const box = host.getBoundingClientRect();
+    const frame = () => new Promise(requestAnimationFrame);
+    const event = (type, id, kind, x, y) => new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: id, pointerType: kind, isPrimary: id === 7, button: type === 'pointermove' ? -1 : 0, buttons: type === 'pointerup' ? 0 : 1, clientX: box.left + x, clientY: box.top + y, pressure: 0.6 });
+    host.dispatchEvent(event('pointerdown', 7, 'pen', 100, 200));
+    for (let i = 1; i <= 10; i++) { await frame(); host.dispatchEvent(event('pointermove', 7, 'pen', 100 + i * 10, 200)); }
+    host.dispatchEvent(event('pointerdown', 8, 'touch', 300, 300));
+    for (let i = 1; i <= 5; i++) { await frame(); host.dispatchEvent(event('pointermove', 8, 'touch', 300 + i * 10, 300)); }
+    host.dispatchEvent(event('pointerup', 8, 'touch', 350, 300));
+    const stroking = window.rocketfactory.engine.state.stroking;
+    for (let i = 11; i <= 20; i++) { await frame(); host.dispatchEvent(event('pointermove', 7, 'pen', 100 + i * 10, 200)); }
+    host.dispatchEvent(event('pointerup', 7, 'pen', 300, 200));
+    const started = performance.now();
+    while (window.rocketfactory.engine.state.undo.length === 0 || window.rocketfactory.engine.state.stroking) {
+      if (performance.now() - started > 10_000) break;
+      await frame();
+    }
+    return { stroking, said: window.rocketfactory.engine.lastSaid, undo: window.rocketfactory.engine.state.undo };
+  });
+  said(two.stroking && /of 21 samples/.test(two.said) && two.undo.length === before + 1, `a second pointer neither adds to a pen's stroke nor ends it: "${two.said}"`);
+  await page.keyboard.press('Control+Z');
+  await steps(before);
+
+  // Every tool in the ? sheet with its key.
+  await page.keyboard.press('Shift+?');
+  await page.waitForTimeout(300);
+  const toolSheet = await page.evaluate(() => document.body.innerText);
+  await page.keyboard.press('Escape');
+  const tools = ['Brush', 'Eraser', 'Smudge', 'Marquee', 'Lasso', 'Magic wand', 'Hand'];
+  said(tools.every((name) => toolSheet.includes(`Tool: ${name}`)), 'every tool is in the ? sheet with its key');
   const missing = await unreachable(page);
   said(missing.length === 0, `every command has keys or is palette-only${missing.length ? `: ${missing.join(', ')}` : ''}`);
   said(errors.length === 0, `no error on the page${errors.length ? `: ${errors.join(' | ')}` : ''}`);
@@ -176,6 +378,7 @@ try {
   said(/did not load/.test(failed), `a worker whose script does not load is said on the page: "${failed}"`);
   await unloaded.close();
 } finally {
+  others.stop();
   await browser.close();
   server.close();
 }

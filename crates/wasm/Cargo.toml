@@ -11,9 +11,9 @@ publish.workspace = true
 [package.metadata.rocketfactory]
 role = "wasm"
 
-# A module for the worker (cdylib), and a library (rlib). It has no tests of its own: what it answers is the raster
-# crate's session, whose tests hold it, and its exports are driven by `web/check.mjs` in a browser, outside ./check
-# (whose browser step runs the GPU tests, not the page). Built for WebAssembly it imports what wasm-bindgen's
+# A module for the worker (cdylib), and a library (rlib). It has no tests of its own: what it answers is the session
+# crate's (`rocketfactory-session`), whose tests hold it, and its exports are driven by `web/check.mjs` in a browser,
+# outside ./check (whose browser step runs the GPU tests, not the page). Built for WebAssembly it imports what wasm-bindgen's
 # JavaScript gives it, which the gate's runner does not, so its library has no WebAssembly test binary.
 [lib]
 crate-type = ["cdylib", "rlib"]
@@ -25,6 +25,7 @@ doctest = false
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 rocketfactory-core = { workspace = true }
 rocketfactory-raster = { workspace = true }
+rocketfactory-session = { workspace = true }
 wasm-bindgen = { workspace = true }
 
 [lints]

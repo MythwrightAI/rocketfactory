@@ -27,6 +27,7 @@ path = "tests/host.rs"
 [dependencies]
 rocketfactory-core = { workspace = true }
 rocketfactory-raster = { workspace = true }
+rocketfactory-session = { workspace = true }
 
 [lints]
 workspace = true

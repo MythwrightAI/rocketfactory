@@ -1,5 +1,5 @@
 //! rocketfactory in a browser's worker (host M1, card rocketfactory-44, decision 0024): a document's session
-//! ([`rocketfactory_raster::session`]) behind wasm-bindgen's exports. The worker (`web/worker.ts`) sends commands as
+//! ([`rocketfactory_session`]) behind wasm-bindgen's exports. The worker (`web/worker.ts`) sends commands as
 //! data, each a handle's id and its parameters, asks for tiles to be made between frames, and takes frames of a view
 //! as pixels to hand to the page's surface. Nothing here reaches outside: no clock, no file, no network.
 //!
@@ -7,8 +7,8 @@
 #![cfg(target_arch = "wasm32")]
 
 use rocketfactory_core::{HandleRegistry, Rect};
-use rocketfactory_raster::session::{FrameStats, Session, register};
 use rocketfactory_raster::view::View;
+use rocketfactory_session::{FrameStats, Reply, Session, register};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 /// The manifest of every handle the worker's engine offers, as JSON (`rocketfactory handles --json`'s form).
@@ -43,12 +43,24 @@ impl Engine {
     /// Runs a command, a handle's id and its parameters as `name=value` words. JSON: whether it was done, the
     /// sentence it said, and the region that looks different (`[x0, y0, x1, y1]`).
     pub fn command(&mut self, line: &str) -> String {
-        match self.session.command(line) {
-            Ok(reply) => {
-                format!("{{\"ok\":true,\"said\":{},\"changed\":{}}}", quoted(&reply.said), rect(reply.changed))
-            }
-            Err(refused) => format!("{{\"ok\":false,\"said\":{},\"changed\":null}}", quoted(&refused)),
-        }
+        replied(self.session.command(line))
+    }
+
+    /// Begins a stroke of a brush (`paint.brush`, `paint.eraser` or `paint.smudge`) and its parameters as
+    /// `name=value` words, on the active layer inside the selection. JSON as [`Self::command`]'s.
+    pub fn stroke_begin(&mut self, line: &str) -> String {
+        replied(self.session.stroke_begin(line))
+    }
+
+    /// Lays the pointer samples since the last call, six numbers each (x, y, pressure, tilt across, tilt down, time
+    /// in milliseconds). JSON as [`Self::command`]'s, `changed` the region whose tiles are to be made again.
+    pub fn stroke_to(&mut self, samples: &[f32]) -> String {
+        replied(self.session.stroke_to(samples))
+    }
+
+    /// Ends the stroke, one undo step. JSON as [`Self::command`]'s.
+    pub fn stroke_end(&mut self) -> String {
+        replied(self.session.stroke_end())
     }
 
     /// The session as JSON: the document's size, its layers top first, and what undo and redo would do.
@@ -105,6 +117,20 @@ impl Engine {
     #[must_use]
     pub fn said(&self) -> String {
         self.said.clone()
+    }
+}
+
+/// A reply as JSON: whether it was done, the sentence it said, the region that looks different (`[x0, y0, x1, y1]`)
+/// and whether it was the selection that changed.
+fn replied(reply: Result<Reply, String>) -> String {
+    match reply {
+        Ok(reply) => format!(
+            "{{\"ok\":true,\"said\":{},\"changed\":{},\"selection\":{}}}",
+            quoted(&reply.said),
+            rect(reply.changed),
+            reply.selection
+        ),
+        Err(refused) => format!("{{\"ok\":false,\"said\":{},\"changed\":null,\"selection\":false}}", quoted(&refused)),
     }
 }
 

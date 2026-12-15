@@ -6,7 +6,7 @@ import './editor.css';
 import { mountTemplate } from 'moonglass/src/templates/kit.tsx';
 import { RfEngine } from './engine.ts';
 import { editorTemplate } from './editor.tsx';
-import { shownFrames } from './canvas.tsx';
+import { shownFrames, strokesShown } from './canvas.tsx';
 import { measure } from './measure.ts';
 
 const query = new URLSearchParams(location.search);
@@ -19,7 +19,7 @@ try {
   const handle = mountTemplate(editorTemplate(engine), root, { options: { title: 'rocketfactory', document: { name: 'test picture', width: 8192, height: 8192 } }, keep: false });
   (window as unknown as Record<string, unknown>).moonglassTemplate = handle;
   (window as unknown as Record<string, unknown>).moonglassDemo = { app: handle.app };
-  (window as unknown as Record<string, unknown>).rocketfactory = { engine, shownFrames, measure };
+  (window as unknown as Record<string, unknown>).rocketfactory = { engine, shownFrames, strokesShown, measure };
   if (query.get('open') !== '0') {
     const side = Number(query.get('side') ?? 8192);
     const done = await engine.command(`raster.document.open-test-image width=${side} height=${side}`);

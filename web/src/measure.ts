@@ -4,8 +4,13 @@
 // The path, as `frames.rs`'s: the whole picture made sharp, actual size at its middle, a pan of 120 frames 24 pixels
 // each, a zoom out 6% a frame for 70 frames and back in, each animation frame moving the view. A frame's time is the
 // gap between one animation frame and the next while the view moves.
+//
+// Then a stroke of each brush at actual size (card rocketfactory-49): a pen's pointer events, one each animation
+// frame, 90 of them 6 pixels apart, pressure and tilt changing as they go. A stroke's latency is from a pointer
+// event's time to the animation frame that put the first frame showing it on the canvas, read from the oldest sample a
+// frame is the first to show. Then the brush again at Fit, the view the page opens in. The strokes are undone after.
 
-import { canvasFrames, shownFrames } from './canvas.tsx';
+import { canvasFrames, shownFrames, strokesShown } from './canvas.tsx';
 
 interface View2D {
   x: number;
@@ -17,9 +22,13 @@ interface ViewHandle {
   get(): View2D;
   set(view: View2D): void;
   settled(): boolean;
+  fit(): void;
 }
 
 export interface PhaseFigures {
+  /** When it began and ended, in milliseconds since 1970, for what is measured of the machine beside it. */
+  began: number;
+  ended: number;
   frames: number;
   over: number;
   p50: number;
@@ -34,7 +43,7 @@ export interface PhaseFigures {
   workerFrameP50: number;
 }
 
-export type Figures = Record<string, PhaseFigures | number | string>;
+export type Figures = Record<string, PhaseFigures | StrokeFigures | number | string>;
 
 type Step = { kind: 'pan'; by: number } | { kind: 'zoom'; by: number } | { kind: 'at'; view: View2D };
 
@@ -54,6 +63,7 @@ async function sharp(limit = 120_000): Promise<number> {
 async function phase(view: ViewHandle, steps: Step[]): Promise<PhaseFigures> {
   const before = shownFrames.length;
   const { drawn, held } = canvasFrames;
+  const began = Date.now();
   const gaps: number[] = [];
   let last = await frame();
   const host = document.querySelector('.ic-host')!.getBoundingClientRect();
@@ -73,6 +83,8 @@ async function phase(view: ViewHandle, steps: Step[]): Promise<PhaseFigures> {
   const sorted = [...gaps].sort((a, b) => a - b);
   const pick = (values: number[], q: number) => values[Math.round((values.length - 1) * q)] ?? 0;
   return {
+    began,
+    ended: Date.now(),
     frames: gaps.length,
     over: gaps.filter((gap) => gap > 1000 / 60 + 2).length,
     p50: pick(sorted, 0.5),
@@ -85,6 +97,99 @@ async function phase(view: ViewHandle, steps: Step[]): Promise<PhaseFigures> {
     made: shown.reduce((sum, one) => sum + one.made, 0),
     workerFrameP50: pick(shown.map((one) => one.frameMs).sort((a, b) => a - b), 0.5),
   };
+}
+
+export interface StrokeFigures {
+  events: number;
+  shown: number;
+  /** Animation frames the canvas held its drawing in while the stroke went on, the GPU being behind. */
+  held: number;
+  p50: number;
+  p95: number;
+  worst: number;
+  laidP50: number;
+  laidP95: number;
+  frameP95: number;
+  over: number;
+}
+
+const pick = (values: number[], q: number) => [...values].sort((a, b) => a - b)[Math.round((values.length - 1) * q)] ?? 0;
+
+/** A pen's stroke of `tool` across the middle of the canvas, an event each animation frame; its figures. */
+async function stroke(tool: string): Promise<StrokeFigures> {
+  const w = window as unknown as { moonglassDemo: { app: { useTool(id: string): void } }; rocketfactory: { engine: { state: { undo: string[] } } } };
+  w.moonglassDemo.app.useTool(tool);
+  const host = document.querySelector<HTMLElement>('.ic-host')!;
+  const box = host.getBoundingClientRect();
+  const before = strokesShown.length;
+  const { held } = canvasFrames;
+  const undone = w.rocketfactory.engine.state.undo.length;
+  const count = 90;
+  const [x0, y] = [box.left + box.width / 2 - (count * 6) / 2, box.top + box.height / 2];
+  const pen = (type: string, i: number) =>
+    new PointerEvent(type, {
+      bubbles: true,
+      cancelable: true,
+      pointerId: 7,
+      pointerType: 'pen',
+      isPrimary: true,
+      button: type === 'pointermove' ? -1 : 0,
+      buttons: type === 'pointerup' ? 0 : 1,
+      clientX: x0 + i * 6,
+      clientY: y + 40 * Math.sin(i / 9),
+      pressure: 0.2 + 0.8 * Math.abs(Math.sin(i / 20)),
+      tiltX: -30 + (i * 60) / count,
+      tiltY: 15,
+    });
+  const gaps: number[] = [];
+  let last = await frame();
+  host.dispatchEvent(pen('pointerdown', 0));
+  for (let i = 1; i < count; i++) {
+    const at = await frame();
+    gaps.push(at - last);
+    last = at;
+    host.dispatchEvent(pen('pointermove', i));
+  }
+  host.dispatchEvent(pen('pointerup', count - 1));
+  const started = performance.now();
+  while (w.rocketfactory.engine.state.undo.length === undone) {
+    if (performance.now() - started > 30_000) throw new Error(`the ${tool}'s stroke did not end within 30 s`);
+    await frame();
+  }
+  for (let i = 0; i < 10; i++) await frame();
+  const shown = strokesShown.slice(before);
+  const latency = shown.map((one) => one.drawn - one.sampled);
+  return {
+    events: count,
+    shown: shown.length,
+    held: canvasFrames.held - held,
+    p50: pick(latency, 0.5),
+    p95: pick(latency, 0.95),
+    worst: pick(latency, 1),
+    laidP50: pick(shown.map((one) => one.laidMs), 0.5),
+    laidP95: pick(shown.map((one) => one.laidMs), 0.95),
+    frameP95: pick(gaps, 0.95),
+    over: gaps.filter((gap) => gap > 1000 / 60 + 2).length,
+  };
+}
+
+/** A stroke of each brush, then each undone; their figures. */
+export async function strokes(): Promise<Record<string, StrokeFigures>> {
+  const engine = (window as unknown as { rocketfactory: { engine: { command(line: string): Promise<unknown> } } }).rocketfactory.engine;
+  const figures: Record<string, StrokeFigures> = {};
+  for (const tool of ['brush', 'eraser', 'smudge']) figures[`stroke: ${tool}`] = await stroke(tool);
+  // The same brush at Fit, the view the page opens in, where each tile under the stroke stands for many of the
+  // document's: its kept tiles are made again in place, a part each, not whole from the finer tiles under them.
+  const view = (window as unknown as { rocketfactoryView: ViewHandle }).rocketfactoryView;
+  const was = view.get();
+  view.fit();
+  await sharp();
+  figures['stroke at Fit: brush'] = await stroke('brush');
+  view.set(was);
+  await sharp();
+  for (let i = 0; i < 4; i++) await engine.command('raster.history.undo');
+  (window as unknown as { moonglassDemo: { app: { useTool(id: string): void } } }).moonglassDemo.app.useTool('brush');
+  return figures;
 }
 
 /** Runs the path on the open picture; its figures. */
@@ -100,5 +205,8 @@ export async function measure(): Promise<Figures> {
   figures['zoom out'] = await phase(view, Array.from({ length: 70 }, () => ({ kind: 'zoom' as const, by: 1 / 1.06 })));
   figures['zoom in'] = await phase(view, Array.from({ length: 70 }, () => ({ kind: 'zoom' as const, by: 1.06 })));
   figures['sharp: after the zoom, ms'] = await sharp();
+  figures['to actual size again'] = await phase(view, [{ kind: 'at', view: { x: side / 2 - host.width / 2, y: side / 2 - host.height / 2, scale: 1 } }]);
+  figures['sharp: at actual size again, ms'] = await sharp();
+  Object.assign(figures, await strokes());
   return figures;
 }

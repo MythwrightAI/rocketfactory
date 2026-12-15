@@ -5,7 +5,7 @@
 //! - **Commands are data**: a handle's id and its parameters as `name=value` words, one line
 //!   (`raster.document.open-test-image width=8192 height=8192`). Every command is a handle of the manifest
 //!   ([`register`]), checked against it: an unknown id, parameter or value is refused in a sentence.
-//! - **Frames are pixels**: a view drawn from tiles of the composite at mip levels, as [`crate::view::render`] draws
+//! - **Frames are pixels**: a view drawn from tiles of the composite at mip levels, as [`rocketfactory_raster::view::render`] draws
 //!   it, each pixel 8-bit sRGB with straight alpha, for a canvas. A tile not made yet is drawn from the nearest coarser
 //!   level made, or left transparent; [`Session::make`] makes a few more of what a view wants, nearest its centre
 //!   first, so a host makes tiles between frames and draws whatever is made.
@@ -15,6 +15,7 @@
 
 mod handles;
 mod picture;
+mod tools;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -23,11 +24,14 @@ use rocketfactory_colour::WorkingSpace;
 use rocketfactory_core::handle::{Handle, ParamKind};
 use rocketfactory_core::{HandleError, HandleRegistry, Rect, Value};
 
-use crate::view::{MOST_LEVEL, TileKey, TileWords, VIEW_TILE, View, composite_tile, content, downsample};
-use crate::{Document, Format, Stack, StackError, TileSize};
+use rocketfactory_raster::view::{
+    MOST_LEVEL, TileKey, TileWords, VIEW_TILE, View, composite_tile, content, downsample,
+};
+use rocketfactory_raster::{Document, Format, Stack, StackError, TileSize};
 
 pub use handles::HANDLES;
 pub use picture::{display_word, test_picture};
+pub use tools::{SAMPLE_FIELDS, Stroking};
 
 /// The tiles a session keeps unless told another number: 256, 192 MiB (each 512 KiB of half floats and 256 KiB of
 /// pixels as a canvas shows them).
@@ -50,8 +54,11 @@ pub fn register(registry: &mut HandleRegistry) -> Result<(), HandleError> {
 pub struct Reply {
     /// What was done, for the foot of the editor.
     pub said: String,
-    /// What looks different now; the whole document when one was opened.
+    /// What looks different now; the whole document when one was opened. For a change to the selection, the region
+    /// whose selection changed.
     pub changed: Rect,
+    /// Whether the selection changed rather than the picture: a view draws its marks again, not its pixels.
+    pub selection: bool,
 }
 
 /// What a frame showed: tiles drawn from their own level, from a coarser one, or as nothing.
@@ -88,6 +95,12 @@ pub struct Session {
     used: HashMap<TileKey, u64>,
     tick: u64,
     most: usize,
+    /// A stroke being drawn: the picture shown is the document's with it on, until it ends as one step.
+    stroke: Option<Stroking>,
+    /// The layer strokes paint on: the top pixel layer unless one is added.
+    active: Option<rocketfactory_raster::LayerId>,
+    /// The tight bounds of what is selected, found as the selection changes: a host draws them over the canvas.
+    marked: Option<Rect>,
 }
 
 impl Default for Session {
@@ -100,7 +113,17 @@ impl Session {
     /// A session with no document, keeping at most `most` tiles (at least 16).
     #[must_use]
     pub fn new(most: usize) -> Self {
-        Self { document: None, size: (0, 0), tiles: HashMap::new(), used: HashMap::new(), tick: 0, most: most.max(16) }
+        Self {
+            document: None,
+            size: (0, 0),
+            tiles: HashMap::new(),
+            used: HashMap::new(),
+            tick: 0,
+            most: most.max(16),
+            stroke: None,
+            active: None,
+            marked: None,
+        }
     }
 
     /// The document's size in pixels, `(0, 0)` with none open.
@@ -121,8 +144,9 @@ impl Session {
         self.tiles.len()
     }
 
-    /// The session as JSON, for a host's panels: the document's size, its layers top first, and what undo and redo
-    /// would do.
+    /// The session as JSON, for a host's panels: the document's size, its layers top first, the layer strokes paint,
+    /// whether a selection stands (`selected`) and the bounds of what of the document it selects (`selection`, `null`
+    /// where none of it), whether a stroke is being drawn, and what undo and redo would do.
     #[must_use]
     pub fn state_json(&self) -> String {
         let quote = |text: &str| {
@@ -140,7 +164,8 @@ impl Session {
         };
         let list = |items: Vec<String>| format!("[{}]", items.join(","));
         let Some(document) = &self.document else {
-            return r#"{"open":false,"width":0,"height":0,"layers":[],"undo":[],"redo":[]}"#.to_owned();
+            return r#"{"open":false,"width":0,"height":0,"layers":[],"active":null,"selected":false,"selection":null,"stroking":false,"undo":[],"redo":[]}"#
+                .to_owned();
         };
         let layers = document
             .stack()
@@ -151,11 +176,17 @@ impl Session {
             .collect();
         let undo = document.undo_labels().map(quote).collect();
         let redo = document.redo_labels().map(quote).collect();
+        let active = self.active_layer().map_or_else(|| "null".to_owned(), |id| id.0.to_string());
+        let selection = self
+            .selection_bounds()
+            .map_or_else(|| "null".to_owned(), |r| format!("[{},{},{},{}]", r.x0, r.y0, r.x1, r.y1));
         format!(
-            "{{\"open\":true,\"width\":{},\"height\":{},\"layers\":{},\"undo\":{},\"redo\":{}}}",
+            "{{\"open\":true,\"width\":{},\"height\":{},\"layers\":{},\"active\":{active},\"selected\":{},\"selection\":{selection},\"stroking\":{},\"undo\":{},\"redo\":{}}}",
             self.size.0,
             self.size.1,
             list(layers),
+            !document.selection().is_none(),
+            self.stroke.is_some(),
             list(undo),
             list(redo)
         )
@@ -173,39 +204,11 @@ impl Session {
         let Some(handle) = HANDLES.iter().find(|handle| handle.id == id) else {
             return Err(format!("{id} is no handle of this session's: the manifest lists what it offers."));
         };
-        let mut values: Vec<Value> = handle.params.iter().map(|param| param.default_value()).collect();
-        let mut given = vec![false; values.len()];
-        for word in words {
-            let Some((name, text)) = word.split_once('=') else {
-                return Err(format!("{word:?} is not a parameter: write it as name=value."));
-            };
-            let Some(at) = handle.params.iter().position(|param| param.name == name) else {
-                return Err(format!("{id} has no parameter {name:?}."));
-            };
-            if std::mem::replace(&mut given[at], true) {
-                return Err(format!("{id}'s {name} is given twice: give it once."));
-            }
-            let param = &handle.params[at];
-            let value = match param.kind {
-                // A parameter stepped by whole numbers takes whole numbers alone: 100.7 is not a width.
-                ParamKind::Scalar { step, .. } => text
-                    .parse::<f64>()
-                    .ok()
-                    .filter(|v| step < 1.0 || step.fract() != 0.0 || (v / step).fract() == 0.0)
-                    .map(Value::Scalar),
-                ParamKind::Bool { .. } => text.parse::<bool>().ok().map(Value::Bool),
-                ParamKind::Text { .. } | ParamKind::Choice { .. } => Some(Value::Text(text.into())),
-                _ => None,
-            };
-            match value {
-                Some(value) if param.accepts(&value) => values[at] = value,
-                _ => return Err(format!("{text:?} is not a value {id}'s {name} takes.")),
-            }
+        if self.stroke.is_some() {
+            return Err("A stroke is being drawn: end it first.".to_owned());
         }
-        let scalar = |name: &str| {
-            let at = handle.params.iter().position(|param| param.name == name).expect("the handle's own parameter");
-            values[at].as_scalar().expect("a scalar parameter holds a number")
-        };
+        let params = Params::parse(handle, words)?;
+        let scalar = |name: &str| params.scalar(name);
         match id {
             handles::OPEN_TEST => {
                 let (width, height) = (scalar("width") as u32, scalar("height") as u32);
@@ -222,19 +225,32 @@ impl Session {
                         Ok(stack.affected(id))
                     })
                     .map_err(|e| e.to_string())
-                    .map(|changed| self.changed(changed, "Added a layer."))
+                    .map(|changed| {
+                        self.active = added;
+                        self.changed(changed, "Added a layer.")
+                    })
             }
             handles::UNDO => {
                 let document = self.open_document()?;
                 let undone = document.undo().ok_or_else(|| "There is nothing to undo.".to_owned())?;
-                Ok(self.changed(undone.dirty, &format!("Undid {}.", undone.label)))
+                let said = format!("Undid {}.", undone.label);
+                Ok(if undone.selection {
+                    self.selected(undone.dirty, &said)
+                } else {
+                    self.changed(undone.dirty, &said)
+                })
             }
             handles::REDO => {
                 let document = self.open_document()?;
                 let redone = document.redo().ok_or_else(|| "There is nothing to redo.".to_owned())?;
-                Ok(self.changed(redone.dirty, &format!("Redid {}.", redone.label)))
+                let said = format!("Redid {}.", redone.label);
+                Ok(if redone.selection {
+                    self.selected(redone.dirty, &said)
+                } else {
+                    self.changed(redone.dirty, &said)
+                })
             }
-            _ => unreachable!("every handle of the session is answered above"),
+            _ => self.tool(id, &params),
         }
     }
 
@@ -251,7 +267,18 @@ impl Session {
                 }
             }
         }
-        Reply { said: said.to_owned(), changed }
+        Reply { said: said.to_owned(), changed, selection: false }
+    }
+
+    /// Says the selection changed in `changed`: no tile is let go, since a selection is not drawn into the picture.
+    fn selected(&mut self, changed: Rect, said: &str) -> Reply {
+        self.marked = self.find_selection_bounds();
+        Reply { said: said.to_owned(), changed, selection: true }
+    }
+
+    /// The stack a frame shows: the document's, or the stroke being drawn on it.
+    fn shown_stack(&self) -> Option<&Stack> {
+        self.stroke.as_ref().map(Stroking::live).or_else(|| self.document.as_ref().map(Document::stack))
     }
 
     /// Opens the test picture, `width` by `height`, as a document of one layer.
@@ -272,9 +299,12 @@ impl Session {
         self.size = (width, height);
         self.tiles.clear();
         self.used.clear();
+        self.active = None;
+        self.marked = None;
         Ok(Reply {
             said: format!("Opened a test picture, {width} × {height}."),
             changed: Rect::new(0, 0, width as i32, height as i32),
+            selection: false,
         })
     }
 
@@ -287,8 +317,7 @@ impl Session {
     ///
     /// As [`View::check`], and as [`composite_tile`].
     pub fn make(&mut self, view: &View, most: usize) -> Result<usize, StackError> {
-        let Some(document) = &self.document else { return Ok(0) };
-        let stack = document.stack().clone();
+        let Some(stack) = self.shown_stack().cloned() else { return Ok(0) };
         view.check()?;
         let (keys, _) = self.fitted(view, &stack);
         let bounds = content(&stack);
@@ -398,9 +427,9 @@ impl Session {
         let (width, height) = (view.width as usize, view.height as usize);
         out.clear();
         out.resize(width * height, 0);
-        let Some(document) = &self.document else { return Ok(FrameStats { sharp: true, ..FrameStats::default() }) };
-        let bounds = content(document.stack());
-        let (_, coarser) = self.fitted(view, document.stack());
+        let Some(stack) = self.shown_stack() else { return Ok(FrameStats { sharp: true, ..FrameStats::default() }) };
+        let bounds = content(stack);
+        let (_, coarser) = self.fitted(view, stack);
         let level = view.level();
         let side = VIEW_TILE as i32;
         let mut stats = FrameStats::default();
@@ -488,4 +517,72 @@ fn by_nearness(view: &View, level: u32, mut keys: Vec<TileKey>) -> Vec<TileKey> 
     let far = |k: &TileKey| ((f64::from(k.x) + 0.5) * side - cx).powi(2) + ((f64::from(k.y) + 0.5) * side - cy).powi(2);
     keys.sort_by(|a, b| far(a).total_cmp(&far(b)));
     keys
+}
+
+/// A command's parameters: each the value given, or its default.
+pub(crate) struct Params<'h> {
+    handle: &'h Handle,
+    values: Vec<Value>,
+}
+
+impl<'h> Params<'h> {
+    /// `words`, each `name=value`, read against `handle`'s parameters.
+    fn parse<'w>(handle: &'h Handle, words: impl Iterator<Item = &'w str>) -> Result<Self, String> {
+        let id = handle.id;
+        let mut values: Vec<Value> = handle.params.iter().map(|param| param.default_value()).collect();
+        let mut given = vec![false; values.len()];
+        for word in words {
+            let Some((name, text)) = word.split_once('=') else {
+                return Err(format!("{word:?} is not a parameter: write it as name=value."));
+            };
+            let Some(at) = handle.params.iter().position(|param| param.name == name) else {
+                return Err(format!("{id} has no parameter {name:?}."));
+            };
+            if std::mem::replace(&mut given[at], true) {
+                return Err(format!("{id}'s {name} is given twice: give it once."));
+            }
+            let param = &handle.params[at];
+            let value = match param.kind {
+                // A parameter stepped by whole numbers takes whole numbers alone: 100.7 is not a width.
+                ParamKind::Scalar { step, .. } => text
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|v| step < 1.0 || step.fract() != 0.0 || (v / step).fract() == 0.0)
+                    .map(Value::Scalar),
+                ParamKind::Bool { .. } => text.parse::<bool>().ok().map(Value::Bool),
+                ParamKind::Text { .. } | ParamKind::Choice { .. } => Some(Value::Text(text.into())),
+                ParamKind::Colour { .. } => picture::colour(text).map(Value::Colour),
+                _ => None,
+            };
+            match value {
+                Some(value) if param.accepts(&value) => values[at] = value,
+                _ => return Err(format!("{text:?} is not a value {id}'s {name} takes.")),
+            }
+        }
+        Ok(Self { handle, values })
+    }
+
+    fn at(&self, name: &str) -> &Value {
+        let at = self.handle.params.iter().position(|param| param.name == name).expect("the handle's own parameter");
+        &self.values[at]
+    }
+
+    pub(crate) fn scalar(&self, name: &str) -> f64 {
+        self.at(name).as_scalar().expect("a scalar parameter holds a number")
+    }
+
+    pub(crate) fn flag(&self, name: &str) -> bool {
+        matches!(self.at(name), Value::Bool(true))
+    }
+
+    pub(crate) fn text(&self, name: &str) -> &str {
+        match self.at(name) {
+            Value::Text(text) => text,
+            _ => "",
+        }
+    }
+
+    pub(crate) fn colour(&self, name: &str) -> rocketfactory_core::Rgba {
+        self.at(name).as_colour().expect("a colour parameter holds a colour")
+    }
 }

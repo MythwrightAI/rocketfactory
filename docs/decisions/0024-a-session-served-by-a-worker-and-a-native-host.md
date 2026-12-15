@@ -26,7 +26,8 @@ owner chose otherwise once it was built (below).
 
 ## Decision
 
-- **A session in the raster crate** (`rocketfactory_raster::session`) is what the worker and the native host both run.
+- **A session** is what the worker and the native host both run. It was a module of the raster crate; card
+  rocketfactory-49 made it a crate of its own, `rocketfactory-session`, to use paint (decision next-a-stroke-is-its-pointer-samples-and-the-tools-are-session-handles).
   - **Commands are data**: a handle's id and its parameters as `name=value` words, one line, each checked against the
     handle's manifest entry. The first four handles are the raster engine's: `raster.document.open-test-image`,
     `raster.layer.add`, `raster.history.undo` and `raster.history.redo`, registered in `rocketfactory handles` too.

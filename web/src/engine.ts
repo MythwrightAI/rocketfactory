@@ -1,6 +1,7 @@
-// The page's side of the engine (host M1): starts the worker, sends it commands and the view, and hears its frames.
+// The page's side of the engine (host M1): starts the worker, sends it commands, strokes and the view, and hears its
+// frames.
 
-import type { FrameStats, FromWorker, HandleInfo, SessionState, ToWorker, ViewAsk } from './protocol.ts';
+import type { FrameStats, FromWorker, HandleInfo, Region, SessionState, ToWorker, ViewAsk } from './protocol.ts';
 
 export interface Frame {
   view: ViewAsk;
@@ -10,30 +11,37 @@ export interface Frame {
   idle: boolean;
   makeMs: number;
   frameMs: number;
+  strokeAt: number | null;
+  strokeFirst: number | null;
+  laidMs: number;
 }
 
 export interface Done {
   ok: boolean;
   said: string;
-  changed: [number, number, number, number] | null;
+  changed: Region | null;
+  selection: boolean;
   ms: number;
 }
 
 /** The engine in its worker. */
 export class RfEngine {
   handles: HandleInfo[] = [];
-  state: SessionState = { open: false, width: 0, height: 0, layers: [], undo: [], redo: [] };
+  state: SessionState = { open: false, width: 0, height: 0, layers: [], active: null, selected: false, selection: null, stroking: false, undo: [], redo: [] };
   private worker: Worker;
   private next = 1;
   private waiting = new Map<number, (done: Done) => void>();
   private heard = new Set<() => void>();
   private framed = new Set<(frame: Frame) => void>();
-  /** What the engine last refused of the view, said on the canvas's foot; empty once a frame comes. */
+  /** What the engine last refused (a view past its limits, a stroke's samples), said on the canvas's foot; empty once
+   *  a frame comes. */
   refused = '';
   /** Why the engine is gone, once it is: every command after is refused with it. */
   dead = '';
   /** When the last command was answered: a frame that came before it may not show what it did. */
   doneAt = 0;
+  /** What the engine said last, done or refused. */
+  lastSaid = '';
 
   /** Starts the worker at `script`, which loads the module at `wasm`; resolves once it is ready, and fails in a
    *  sentence where the worker cannot start. `faults` lets a check ask the worker for a fault. */
@@ -63,11 +71,12 @@ export class RfEngine {
       if (said.kind === 'done') {
         this.doneAt = performance.now();
         this.state = said.state;
-        this.waiting.get(said.id)?.({ ok: said.ok, said: said.said, changed: said.changed, ms: said.ms });
+        this.lastSaid = said.said;
+        this.waiting.get(said.id)?.({ ok: said.ok, said: said.said, changed: said.changed, selection: said.selection, ms: said.ms });
         this.waiting.delete(said.id);
         for (const one of this.heard) one();
       } else if (said.kind === 'frame') {
-        const frame = { view: said.view, pixels: new Uint8ClampedArray(said.pixels), stats: said.stats, made: said.made, idle: said.idle, makeMs: said.makeMs, frameMs: said.frameMs };
+        const frame = { view: said.view, pixels: new Uint8ClampedArray(said.pixels), stats: said.stats, made: said.made, idle: said.idle, makeMs: said.makeMs, frameMs: said.frameMs, strokeAt: said.strokeAt, strokeFirst: said.strokeFirst, laidMs: said.laidMs };
         this.refused = '';
         for (const one of this.framed) one(frame);
       } else if (said.kind === 'refused') {
@@ -89,7 +98,7 @@ export class RfEngine {
     if (this.dead) return;
     this.dead = why;
     this.refused = why;
-    for (const [, done] of this.waiting) done({ ok: false, said: why, changed: null, ms: 0 });
+    for (const [, done] of this.waiting) done({ ok: false, said: why, changed: null, selection: false, ms: 0 });
     this.waiting.clear();
     this.worker.terminate();
     for (const one of this.heard) one();
@@ -105,14 +114,35 @@ export class RfEngine {
     this.worker.postMessage(message);
   }
 
-  /** Runs a command: a handle's id and its parameters as `name=value` words. */
-  command(line: string): Promise<Done> {
-    if (this.dead) return Promise.resolve({ ok: false, said: this.dead, changed: null, ms: 0 });
+  private asked(make: (id: number) => ToWorker): Promise<Done> {
+    if (this.dead) return Promise.resolve({ ok: false, said: this.dead, changed: null, selection: false, ms: 0 });
     const id = this.next++;
     return new Promise((done) => {
       this.waiting.set(id, done);
-      this.send({ kind: 'command', id, line });
+      this.send(make(id));
     });
+  }
+
+  /** Runs a command: a handle's id and its parameters as `name=value` words. */
+  command(line: string): Promise<Done> {
+    return this.asked((id) => ({ kind: 'command', id, line }));
+  }
+
+  /** Begins a stroke of a brush: its handle's id and its parameters as `name=value` words. */
+  strokeBegin(line: string): Promise<Done> {
+    return this.asked((id) => ({ kind: 'stroke-begin', id, line }));
+  }
+
+  /** The stroke's pointer samples since the last, six numbers each; `at` the page's time of the newest. */
+  strokeTo(samples: number[], at: number): void {
+    if (this.dead) return;
+    const words = new Float32Array(samples);
+    this.worker.postMessage({ kind: 'stroke-to', samples: words, at } satisfies ToWorker, [words.buffer]);
+  }
+
+  /** Ends the stroke: one undo step. */
+  strokeEnd(): Promise<Done> {
+    return this.asked((id) => ({ kind: 'stroke-end', id }));
   }
 
   /** The view the next frames are to show, or `null` once nothing shows them. */

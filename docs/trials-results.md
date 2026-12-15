@@ -4,25 +4,30 @@ What the trials in [trials](trials.md) measured, on this machine (AMD Ryzen 9 79
 Linux 6.6 under WSL2, glibc 2.43, g++ 15.2) and on the Windows host it runs in. The kernels' exact definitions are in
 [the brief](../trials/BRIEF.md).
 
-## Host M1: the 8k test picture in the browser's worker and through the native host (2026-12-15)
+## The photo editor's tools: a stroke's latency in the browser (2026-12-15)
 
-Decision 0024 (card rocketfactory-44) runs a document's session in a browser's worker as WebAssembly,
-shown by moon glass's image-editor template, and behind a native host over its own pipes. The figures are of the
-8192 × 8192 test picture on this machine, with other work on it.
+Decision next-a-stroke-is-its-pointer-samples-and-the-tools-are-session-handles (card rocketfactory-49) makes paint's brushes and selection's tools handles of the session. In
+headless Chromium (`web/check.mjs`), the 8192 × 8192 test picture on this machine, with other work on it:
+a pen's stroke of each brush at 100%, and the brush again at Fit, 90 pointer events, one each animation frame, 6 pixels apart, pressure and tilt
+changing. A stroke's latency is from a pointer event's time to the animation frame that put the first frame showing
+it on the canvas.
 
-**The engine as WebAssembly, under node:** the picture opened in 2.5 s; a level-0 tile made in 1.5 ms; a
-1920 × 1080 frame drawn in 8 ms; the whole picture, every level, made in 2.4 s.
-
-**In headless Chromium** (`web/check.mjs`), a page of 1440 × 900, the canvas under the panels, on each rung's software
-device. A frame's time is the gap between one animation frame and the next while the view moves each frame: a pan
-of 120 frames at 100%, a zoom out of 70 frames 6% each, and back in.
-
-| Rung | Opened | Whole and sharp after | Pan at 100%, 120 animation frames: p95, worst; from the worker | Zoom out, 70: p95, worst; from the worker | Zoom in, 70: p95, worst; from the worker | Late (over 18.7 ms) | Draws by the canvas |
+| Rung | Brush: p50, p95, worst | Eraser: p50, p95, worst | Smudge: p50, p95, worst | Brush at Fit: p50, p95, worst | Laid and made again, p95 | Frames late (over 18.7 ms) | Frames showing new samples, of 90 events: brush; eraser; smudge; at Fit |
 |---|---|---|---|---|---|---|---|
-| WebGPU (SwiftShader) | 2.4 s | 4.1 s | 16.7, 16.8 ms; 111 | 16.7, 16.8 ms; 53 | 16.7, 16.8 ms; 51 | 0 of 260 | 250 |
-| WebGL2 (SwiftShader) | 2.4 s | 5.0 s | 33.4, 50.0 ms; 118 | 16.8, 16.8 ms; 53 | 16.8, 16.8 ms; 48 | 15 of 260 | 261 |
-| Canvas 2D | 2.5 s | 4.3 s | 16.7, 16.8 ms; 118 | 16.7, 16.8 ms; 57 | 16.8, 16.8 ms; 50 | 0 of 260 | 261 |
+| WebGPU (SwiftShader) | 22.1, 41.2, 50.0 ms | 22.5, 45.8, 75.1 ms | 25.2, 44.0, 49.0 ms | 21.4, 38.7, 62.7 ms | 1.2 to 3.4 ms | 43 of 356 | 83; 78; 79; 82 |
+| WebGL2 (SwiftShader) | 17.4, 20.3, 22.1 ms | 17.4, 19.0, 24.2 ms | 17.5, 19.5, 34.0 ms | 17.4, 18.5, 40.1 ms | 1.0 to 2.7 ms | 0 of 356 | 90; 90; 89; 90 |
+| Canvas 2D | 17.3, 17.8, 18.0 ms | 17.3, 17.7, 18.1 ms | 17.3, 17.8, 18.1 ms | 17.3, 18.3, 33.8 ms | 1.2 to 3.2 ms | 0 of 356 | 90; 90; 90; 90 |
 
+- On WebGL2 and the 2D canvas a sample shows in the next animation frame after the one it came in, at 100% and at Fit
+  alike, read from the oldest sample a frame is the first to show. The worker laid a frame's samples and made their
+  tiles again in under 1 ms at the median at 100%, and 2 ms at Fit.
+- **On software WebGPU the strokes are late, for a cause not yet known** (card rocketfactory-79). In this run they
+  stayed within the check's 50 ms at p95, with 43 of 356 animation frames late; in two runs before it they did not (44
+  to 84 ms, and 45 to 51). In the pans just before the strokes, in the first of those and in this one, no other work
+  was on the processors. The canvas held no draw here, and the worker laid and made again in 3.4 ms at p95, so neither
+  the engine nor the canvas was behind. In both runs of the check a screenshot asked for after the strokes did not come
+  in 30 s, and it stopped there: its later steps, the selection's and the two pointers', have not been seen on
+  WebGPU. With all of the page hidden but the canvas, a screenshot came in 0.3 s.
 - **The figures are the page's cadence**: an animation frame each 16.7 ms, late if it comes more than 2 ms after.
   The canvas draws nothing in an animation frame while the GPU has two of its frames unfinished, and that frame is
   still on time, so its draws are counted too (a pan's can be one over its frames). The worker handed a fresh

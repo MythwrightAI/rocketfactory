@@ -34,3 +34,4 @@ gives it the next free number as the lane lands (decision 0016).
 | [0024](0024-a-session-served-by-a-worker-and-a-native-host.md) | A document's session answers commands as data and draws frames, behind a worker, moon glass's surface and a native host | proposed | 2026-12-15 |
 | [0025](0025-what-a-strip-costs-is-told-apart.md) | What a strip costs is told apart into what every strip pays, what beginning a tile adds and what each row takes | proposed | 2026-12-15 |
 | [0026](0026-an-edit-list-of-lengths-on-one-whole-clock.md) | A timeline is an edit list of lengths on one whole clock, changed by edits that are values and undone by shared snapshots | proposed | 2026-12-15 |
+| [next](next-a-stroke-is-its-pointer-samples-and-the-tools-are-session-handles.md) | Paint's brushes and selection's tools are handles of the session, a stroke sent as its pointer samples | proposed | 2026-12-15 |

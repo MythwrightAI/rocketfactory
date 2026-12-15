@@ -11,7 +11,7 @@ use std::io::Write;
 pub type Register = fn(&mut HandleRegistry) -> Result<(), HandleError>;
 
 /// Every engine built in: the raster engine's session (host M1), the first.
-pub const ENGINES: &[Register] = &[rocketfactory_raster::session::register];
+pub const ENGINES: &[Register] = &[rocketfactory_session::register];
 
 /// The registry of every engine in `engines`, each checked as it registers.
 ///
