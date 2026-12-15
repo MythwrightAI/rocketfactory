@@ -315,3 +315,30 @@ fn a_transform_refuses_what_it_cannot_resample_in_a_sentence() {
     }
     assert_eq!(s, before);
 }
+
+#[test]
+fn the_slow_changes_give_the_same_words_on_any_number_of_threads() {
+    // Where no thread can be started (WebAssembly with none), the work falls back to the calling thread.
+    let (stack, id) = patches();
+    let within = Rect::new(-40, -30, 140, 110);
+    let mut results = Vec::new();
+    for workers in [1, 3, 8] {
+        let mut s = soft(32).with_workers(workers);
+        assert_eq!(s.workers(), workers);
+        let mut steps = Vec::new();
+        s.feather(6.5).expect("feathered");
+        steps.push(s.clone());
+        s.grow(4.2).expect("grown");
+        steps.push(s.clone());
+        s.shrink(7.0).expect("shrunk");
+        steps.push(s.clone());
+        for (sample, contiguous) in [(Sample::Merged, true), (Sample::Layer(id), false)] {
+            let wand = Wand { at: (12, 12), within, tolerance: 0.05, contiguous, sample };
+            s.wand(&stack, &wand, Combine::Add).expect("selected");
+            steps.push(s.clone());
+        }
+        results.push(steps.iter().map(|step| words(step, within)).collect::<Vec<_>>());
+    }
+    assert!(results[1] == results[0] && results[2] == results[0], "every step equal to the word on 1, 3 and 8 threads");
+    assert!(soft(32).workers() >= 1);
+}

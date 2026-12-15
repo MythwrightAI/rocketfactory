@@ -25,7 +25,7 @@ pub use wand::{Sample, Wand};
 
 use std::collections::BTreeSet;
 
-use rocketfactory_core::{Count, Limits, Rect, Refusal};
+use rocketfactory_core::{Count, Limits, Rect, Refusal, parallel};
 
 use crate::{Mask, MaskDepth, TileSize};
 
@@ -52,20 +52,45 @@ pub enum Combine {
     Intersect,
 }
 
-/// A selection. A plain value: cloning it is one shared pointer, two compare by what they select, and a change to one
-/// never shows in another. Undo is [`Document`](crate::Document)'s, which keeps the selection before each change.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// A selection. A plain value: cloning it is one shared pointer, two compare by what they select (and their limits),
+/// and a change to one never shows in another. Undo is [`Document`](crate::Document)'s, which keeps the selection
+/// before each change.
+#[derive(Clone, Debug)]
 pub struct Selection {
     mask: Mask,
     limits: Limits,
+    /// Threads its slow changes (the wand, feather, grow and shrink) spread over; the same answer on any number.
+    workers: usize,
 }
+
+impl PartialEq for Selection {
+    fn eq(&self, other: &Self) -> bool {
+        self.mask == other.mask && self.limits == other.limits
+    }
+}
+
+impl Eq for Selection {}
 
 impl Selection {
     /// Nothing selected, in tiles of `size` and words of `depth`, held to `limits`: the pixels in one change, the
     /// tiles a selection keeps, and the bytes a change may allocate at once.
     #[must_use]
     pub fn new(depth: MaskDepth, size: TileSize, limits: Limits) -> Self {
-        Self { mask: Mask::blank(depth, size, 0), limits }
+        Self { mask: Mask::blank(depth, size, 0), limits, workers: parallel::workers() }
+    }
+
+    /// The same, its slow changes spread over at most `workers` threads (1 works on the calling thread alone). The
+    /// default is the machine's count ([`parallel::workers`]); the answer is the same on any number, and the memory
+    /// a change may hold grows with it, each thread holding its own window or band within the limits.
+    #[must_use]
+    pub fn with_workers(self, workers: usize) -> Self {
+        Self { workers: workers.clamp(1, parallel::MOST_WORKERS), ..self }
+    }
+
+    /// Threads its slow changes spread over.
+    #[must_use]
+    pub const fn workers(&self) -> usize {
+        self.workers
     }
 
     /// How many bits it keeps a pixel.
@@ -206,6 +231,17 @@ impl Selection {
                 most: f64::from(MOST_COORDINATE),
             }),
             _ => Ok(()),
+        }
+    }
+
+    /// The most threads, from `most` down to one, whose change holds (`held` of the count, `None` past counting)
+    /// within the bytes; a change that one thread would pass is refused as one thread's.
+    fn fitting(&self, most: usize, held: impl Fn(usize) -> Option<u64>) -> Result<usize, SelectionError> {
+        let most = most.max(1);
+        let fits = |workers: usize| held(workers).is_some_and(|bytes| bytes <= self.limits.decompressed_bytes);
+        match (1..=most).rev().find(|w| fits(*w)) {
+            Some(workers) => Ok(workers),
+            None => self.within_bytes(held(1)).map(|()| 1),
         }
     }
 

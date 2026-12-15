@@ -7,7 +7,7 @@
 //! space's red, green and blue put through the sRGB curve, since equal steps of linear light are not equal steps to
 //! the eye. And the wand samples one layer as well as the composite.
 
-use rocketfactory_core::{Rect, Refusal, Rgba, linear_to_srgb};
+use rocketfactory_core::{Rect, Refusal, Rgba, linear_to_srgb, parallel};
 
 use super::{Combine, Selection, SelectionError};
 use crate::{Format, LayerId, Mask, Stack, composite};
@@ -79,29 +79,48 @@ impl Selection {
         let reached = size.reached(within);
         self.tiles(reached)?;
         let queue = if wand.contiguous { 4 } else { 0 };
-        let colours = size.pixels() as u64 * 32;
-        let held = pixels
-            .checked_mul(1 + queue)
-            .and_then(|map| map.checked_add(colours))
-            .and_then(|held| held.checked_add(reached.checked_mul(self.tile_bytes())?));
-        self.within_bytes(held)?;
+        // Held at once: a byte a pixel and, contiguous, four more for the queue; the tiles the region reaches; and a
+        // tile's colours, composited and unpremultiplied, for each thread. Threads that would pass the bytes are
+        // fewer, down to one, so threads never refuse what one thread would do.
+        let held = |workers: u64| {
+            pixels
+                .checked_mul(1 + queue)?
+                .checked_add(reached.checked_mul(self.tile_bytes())?)?
+                .checked_add(size.pixels() as u64 * 32 * workers)
+        };
+        let workers = self.fitting(self.workers.min(reached as usize), |w| held(w as u64))?;
 
         let seen = |rgba: Rgba| seen(rgba, stack.format());
         let seed = seen(sampled(stack, wand.sample, Rect::at(wand.at, 1, 1))?[0]);
         let near = |colour: [f32; 4]| colour.iter().zip(&seed).all(|(c, s)| (c - s).abs() <= wand.tolerance);
         let width = within.width() as usize;
         let mut map = vec![FAR; pixels as usize];
+        // The map a band of tile rows at a time, each band's rows its own slice, the bands spread over threads.
+        let mut bands: Vec<(Rect, &mut [u8], Result<(), SelectionError>)> = Vec::new();
+        let mut rest = map.as_mut_slice();
         for ty in size.index(within.y0)..=size.index(within.y1 - 1) {
-            for tx in size.index(within.x0)..=size.index(within.x1 - 1) {
-                let part = size.rect(tx, ty).intersect(within);
+            let row = size.rect(0, ty);
+            let band = Rect::new(within.x0, row.y0.max(within.y0), within.x1, row.y1.min(within.y1));
+            let (this, later) = rest.split_at_mut(band.height() as usize * width);
+            bands.push((band, this, Ok(())));
+            rest = later;
+        }
+        parallel::each_mut(&mut bands, workers, |_, (band, rows, done)| {
+            *done = (size.index(band.x0)..=size.index(band.x1 - 1)).try_for_each(|tx| {
+                let column = size.rect(tx, 0);
+                let part = Rect::new(column.x0.max(band.x0), band.y0, column.x1.min(band.x1), band.y1);
                 let colours = sampled(stack, wand.sample, part)?;
-                let part_width = part.width() as usize;
-                for (i, colour) in colours.into_iter().enumerate() {
-                    let (x, y) = (part.x0 + (i % part_width) as i32, part.y0 + (i / part_width) as i32);
-                    let at = (y - within.y0) as usize * width + (x - within.x0) as usize;
-                    map[at] = if near(seen(colour)) { NEAR } else { FAR };
+                for (i, line) in colours.chunks_exact(part.width() as usize).enumerate() {
+                    let at = i * width + (part.x0 - band.x0) as usize;
+                    for (cell, colour) in rows[at..at + line.len()].iter_mut().zip(line) {
+                        *cell = if near(seen(*colour)) { NEAR } else { FAR };
+                    }
                 }
-            }
+                Ok(())
+            });
+        });
+        if let Some(error) = bands.into_iter().find_map(|(_, _, done)| done.err()) {
+            return Err(error);
         }
         let taken = if wand.contiguous {
             flood(&mut map, width, (wand.at.0 - within.x0) as usize, (wand.at.1 - within.y0) as usize);
@@ -110,21 +129,29 @@ impl Selection {
             NEAR
         };
 
-        let mut fresh = Mask::blank(self.depth(), size, 0);
         let most = self.depth().most();
-        for ty in size.index(within.y0)..=size.index(within.y1 - 1) {
-            for tx in size.index(within.x0)..=size.index(within.x1 - 1) {
-                let part = size.rect(tx, ty).intersect(within);
-                let mut words = vec![0u16; size.pixels()];
-                for y in part.y0..part.y1 {
-                    let row = (y - within.y0) as usize * width;
-                    for x in part.x0..part.x1 {
-                        if map[row + (x - within.x0) as usize] == taken {
-                            words[size.offset(tx, ty, x, y)] = most;
-                        }
+        let keys: Vec<(i32, i32)> = (size.index(within.y0)..=size.index(within.y1 - 1))
+            .flat_map(|ty| (size.index(within.x0)..=size.index(within.x1 - 1)).map(move |tx| (ty, tx)))
+            .collect();
+        let tiles = parallel::map(&keys, workers, |&(ty, tx)| {
+            let part = size.rect(tx, ty).intersect(within);
+            let mut words = vec![0u16; size.pixels()];
+            for y in part.y0..part.y1 {
+                let row = (y - within.y0) as usize * width;
+                for x in part.x0..part.x1 {
+                    if map[row + (x - within.x0) as usize] == taken {
+                        words[size.offset(tx, ty, x, y)] = most;
                     }
                 }
-                fresh.set_tile((ty, tx), words);
+            }
+            // A tile all one word is kept as that word alone while the others are made.
+            if words.iter().all(|w| *w == words[0]) { Err(words[0]) } else { Ok(words) }
+        });
+        let mut fresh = Mask::blank(self.depth(), size, 0);
+        for (key, tile) in keys.into_iter().zip(tiles) {
+            match tile {
+                Err(word) => fresh.set_solid(key, word),
+                Ok(words) => fresh.set_tile(key, words),
             }
         }
         drop(map);

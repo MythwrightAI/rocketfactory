@@ -9,7 +9,7 @@
 
 use std::collections::BTreeSet;
 
-use rocketfactory_core::Rect;
+use rocketfactory_core::{Rect, parallel};
 
 use super::{Selection, SelectionError};
 use crate::Mask;
@@ -70,7 +70,7 @@ impl Selection {
         &mut self,
         what: &'static str,
         radius: f32,
-        pick: impl Fn(u16, u16) -> u16 + Copy,
+        pick: impl Fn(u16, u16) -> u16 + Copy + Sync,
     ) -> Result<Rect, SelectionError> {
         let reach = checked(what, radius, MOST_GROW)?.floor() as i32;
         if reach == 0 {
@@ -106,7 +106,7 @@ fn around(
     selection: &Selection,
     reach: i32,
     window: u64,
-    mut each: impl FnMut(&[u16]) -> Vec<u16>,
+    each: impl Fn(&[u16]) -> Vec<u16> + Sync,
 ) -> Result<Mask, SelectionError> {
     let mask = &selection.mask;
     let size = selection.tile_size();
@@ -144,22 +144,33 @@ fn around(
         });
     }
     selection.tiles(mask.tile_count() as u64 + remade.len() as u64)?;
+    // Each thread reads one window at a time; the tiles made are held until all are, then put in place.
+    // Threads that would pass the bytes are fewer, down to one, so threads never refuse what one thread would do.
     let made = (remade.len() as u64).checked_mul(selection.tile_bytes());
-    selection.within_bytes(made.and_then(|made| made.checked_add(window)))?;
+    let held = |workers: usize| made?.checked_add(window.checked_mul(workers as u64)?);
+    let workers = selection.fitting(selection.workers.min(remade.len()), held)?;
 
-    let mut out = mask.clone();
-    for (ty, tx) in remade {
+    let tiles = parallel::map(&remade, workers, |&(ty, tx)| {
         let tile = size.rect(tx, ty);
         let grown = Rect::new(tile.x0 - reach, tile.y0 - reach, tile.x1 + reach, tile.y1 + reach);
         let words = mask.read_words(grown);
         // A tile whose neighbours are kept pixel by pixel may still read one word within its reach.
-        if words.iter().all(|w| *w == words[0]) {
-            out.set_solid((ty, tx), words[0]);
-        } else {
-            out.set_tile((ty, tx), each(&words));
+        if words.iter().all(|w| *w == words[0]) { Remade::Solid(words[0]) } else { Remade::Words(each(&words)) }
+    });
+    let mut out = mask.clone();
+    for (key, tile) in remade.into_iter().zip(tiles) {
+        match tile {
+            Remade::Solid(word) => out.set_solid(key, word),
+            Remade::Words(words) => out.set_tile(key, words),
         }
     }
     Ok(out)
+}
+
+/// A tile made again: one word throughout, or its words.
+enum Remade {
+    Solid(u16),
+    Words(Vec<u16>),
 }
 
 /// A Gaussian's weights of standard deviation `sigma` from `−reach` to `reach`, summing to 1.
