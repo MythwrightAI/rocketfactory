@@ -1,0 +1,102 @@
+//! Why a file was not read, in a sentence. A file refused leaves nothing behind: no stack is made of part of one.
+
+use std::fmt;
+
+use rocketfactory_core::Refusal;
+use rocketfactory_formats::limits::Refused;
+use rocketfactory_raster::StackError;
+
+/// Why a file was not read. Its [`Display`](fmt::Display) is one sentence, for a person.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ReadError {
+    /// The file begins with no signature on the allowlist.
+    NotAllowed(Refusal),
+    /// A value its format does not allow, one nothing here reads yet, or a limit passed.
+    Refused(Refused),
+    /// The file ends within something it declares.
+    Truncated {
+        /// The format, as a person names it.
+        format: &'static str,
+        /// What it ends within.
+        what: &'static str,
+    },
+    /// The file breaks a rule of its format that no single number shows: a checksum, a stream, an order.
+    Corrupt {
+        /// The format.
+        format: &'static str,
+        /// What is wrong, as the end of a sentence.
+        what: &'static str,
+    },
+    /// A part its format names by four letters, which its format allows and nothing here reads yet.
+    Unread {
+        /// The format.
+        format: &'static str,
+        /// What the part is.
+        what: &'static str,
+        /// Its name, as the file gives it.
+        name: [u8; 4],
+    },
+    /// The stack refused what the file asked of it.
+    Stack(StackError),
+}
+
+impl fmt::Display for ReadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotAllowed(refusal) => write!(f, "{refusal}"),
+            Self::Refused(refused) => write!(f, "{refused}"),
+            Self::Truncated { format, what } => {
+                write!(f, "The file was not read: it ends within its {what}, so it is not a whole {format} file.")
+            }
+            Self::Corrupt { format, what } => write!(f, "The file was not read: in {format}, {what}."),
+            Self::Unread { format, what, name } => write!(
+                f,
+                "The file was not read: it has a {what} named \"{}\", which {format} allows but nothing here reads yet.",
+                name.escape_ascii()
+            ),
+            Self::Stack(error) => write!(f, "The file was not read: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for ReadError {}
+
+impl From<Refused> for ReadError {
+    fn from(refused: Refused) -> Self {
+        Self::Refused(refused)
+    }
+}
+
+impl From<StackError> for ReadError {
+    fn from(error: StackError) -> Self {
+        Self::Stack(error)
+    }
+}
+
+/// A [`ReadError::Corrupt`] of `format`.
+pub(crate) const fn corrupt<T>(format: &'static str, what: &'static str) -> Result<T, ReadError> {
+    Err(ReadError::Corrupt { format, what })
+}
+
+/// A value `format` does not allow.
+pub(crate) fn invalid<T>(format: &'static str, what: &'static str, value: impl Into<u64>) -> Result<T, ReadError> {
+    Err(ReadError::Refused(Refused::Invalid { format, what, value: value.into() }))
+}
+
+/// A value `format` allows that nothing here reads yet.
+pub(crate) fn not_yet<T>(format: &'static str, what: &'static str, value: impl Into<u64>) -> Result<T, ReadError> {
+    Err(ReadError::Refused(Refused::NotYet { format, what, value: value.into() }))
+}
+
+/// A part named `name` that `format` allows and nothing here reads yet.
+pub(crate) const fn unread<T>(format: &'static str, what: &'static str, name: [u8; 4]) -> Result<T, ReadError> {
+    Err(ReadError::Unread { format, what, name })
+}
+
+/// That `asked` stays within `limit`.
+pub(crate) fn within(what: &'static str, asked: Option<u64>, limit: u64) -> Result<u64, ReadError> {
+    match asked {
+        Some(asked) if asked <= limit => Ok(asked),
+        asked => Err(ReadError::Refused(Refused::Limit(Refusal::PastLimit { what, asked, limit }))),
+    }
+}

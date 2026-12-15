@@ -4,9 +4,9 @@
 //! name, extension or media type, so none can be asked. The signatures are unambiguous (no two match the same
 //! bytes), so nothing is guessed at by probing.
 //!
-//! A format on this list is only recognised here, never read: reading it takes a parser, and ./check refuses every
-//! crate whose role is `parser` until the owner approves the fuzzing tool and a real fuzz run is wired into the gate
-//! (AGENTS.md, Fuzzing from the start). Nothing yet joins a format to its parser.
+//! A format on this list is only recognised here, never read: reading it takes a parser, and ./check refuses a crate
+//! whose role is `parser` unless the gate's fuzzer runs it (AGENTS.md, Fuzzing from the start). `rocketfactory-readers`
+//! joins each format to its parser.
 
 use crate::{Limits, Refusal};
 

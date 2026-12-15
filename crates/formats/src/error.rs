@@ -7,7 +7,9 @@ use rocketfactory_core::{Rect, Refusal};
 use rocketfactory_raster::{LayerId, StackError};
 
 /// Why a file was not written. Its [`Display`](fmt::Display) is one sentence, for a person. A refusal is made before
-/// anything is written; only a destination that fails part way ([`WriteError::Io`]) leaves part of a file.
+/// anything is written, and a destination that fails part way gives [`WriteError::Io`] and is left with part of a file.
+/// One thing more can stop a write part way, and it is no `WriteError`: a tile spilled to a disk that cannot be read
+/// back is a panic in the stack (decision 0019), since the disk held the only copy of it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum WriteError {
     /// The region to write holds no pixels.

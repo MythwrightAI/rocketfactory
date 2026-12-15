@@ -1,0 +1,38 @@
+//! The kept seeds and crashes, each listed by name: `./check` holds every file under `fuzz/corpus/` and
+//! `fuzz/crashes/` to its line here, so none is kept and left out of the run. The seeds are files the writers made, and two
+//! layered documents of no layers built by hand, which no writer here makes, each a file its reader reads; a crash, once found, is kept here and read or refused on every run after.
+
+/// PNG's seeds.
+pub(crate) const PNG: &[&[u8]] = &[
+    include_bytes!("../../fuzz/corpus/png/rgb-16.png"),
+    include_bytes!("../../fuzz/corpus/png/rgb-8-stored.png"),
+    include_bytes!("../../fuzz/corpus/png/rgba-16.png"),
+    include_bytes!("../../fuzz/corpus/png/rgba-8.png"),
+];
+/// PNG's kept crashes.
+pub(crate) const PNG_CRASHES: &[&[u8]] =
+    &[include_bytes!("../../fuzz/crashes/png/one-pixel-wide-a-tile-for-every-256-rows.png")];
+/// TIFF's seeds.
+pub(crate) const TIFF: &[&[u8]] = &[
+    include_bytes!("../../fuzz/corpus/tiff/rgb-16-linear-p3-raw.tif"),
+    include_bytes!("../../fuzz/corpus/tiff/rgb-8-deflate.tif"),
+    include_bytes!("../../fuzz/corpus/tiff/rgba-16-deflate.tif"),
+    include_bytes!("../../fuzz/corpus/tiff/rgba-8-raw.tif"),
+];
+/// TIFF's kept crashes.
+pub(crate) const TIFF_CRASHES: &[&[u8]] = &[
+    include_bytes!("../../fuzz/crashes/tiff/a-thousand-strips-over-one-stream-of-nothing.tif"),
+    include_bytes!("../../fuzz/crashes/tiff/four-billion-samples-and-no-depths.tif"),
+];
+/// The layered format's seeds.
+pub(crate) const PSD: &[&[u8]] = &[
+    include_bytes!("../../fuzz/corpus/psd/composite-rgb-8-packed.psd"),
+    include_bytes!("../../fuzz/corpus/psd/composite-rgb-8-raw.psd"),
+    include_bytes!("../../fuzz/corpus/psd/layers-16.psd"),
+    include_bytes!("../../fuzz/corpus/psd/layers-8.psd"),
+];
+/// The layered format's kept crashes.
+pub(crate) const PSD_CRASHES: &[&[u8]] = &[
+    include_bytes!("../../fuzz/crashes/psd/layer-no-wider-than-nothing-and-as-tall-as-the-plane.psd"),
+    include_bytes!("../../fuzz/crashes/psd/mask-edges-the-whole-plane.psd"),
+];

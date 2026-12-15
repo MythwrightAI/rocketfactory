@@ -11,6 +11,9 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 export CARGO_NET_OFFLINE=true
+# The fuzzer's budget and seed are the gate's own: what a longer run by hand sets (RF_FUZZ_BUDGET=0 as much as a
+# million) is not this run's.
+unset RF_FUZZ_BUDGET RF_FUZZ_SEED
 CARGO=(cargo)
 OFFLINE=(--offline --locked)
 FAST=0
@@ -43,7 +46,7 @@ declare -A LAYER=(
   [rocketfactory-raster]=3 [rocketfactory-vector]=3 [rocketfactory-text]=3 [rocketfactory-audio]=3
   [rocketfactory-paint]=4 [rocketfactory-timeline]=4
   [rocketfactory-media]=5 [rocketfactory-formats]=5
-  [rocketfactory-gpu]=6
+  [rocketfactory-gpu]=6 [rocketfactory-readers]=6
   [rocketfactory-wasm]=7 [rocketfactory-host]=7 [rocketfactory-cli]=7
 )
 ROLES="boundary engine parser simd host wasm cli"
@@ -236,25 +239,72 @@ gate_unsafe() {
   [[ -z "$hits" ]] || { printf '%s\n' "$hits"; fail unsafe "unsafe outside $SIMD_CRATE"; }
 }
 
-# AGENTS.md: a parser not yet fuzzed never reads a file from outside. No fuzz run is wired into this gate yet (the
-# fuzzing tool waits for the owner's word), so no parser can be shown fuzzed, and every crate whose role is `parser`
-# is refused. Its fuzz targets and kept corpus are checked as well, so that each is ready when the run comes.
+# AGENTS.md: a parser not yet fuzzed never reads a file from outside. The gate's own fuzzer is what lets one in
+# (decision next-the-gates-own-fuzzer-lets-the-readers-in, superseding the rule that refused every parser until a
+# fuzzing tool was approved): a crate whose role is `parser` names the formats it reads, keeps a seed for each in
+# fuzz/corpus/<format>/, keeps every crash found in fuzz/crashes/<format>/, and has a `fuzz` test binary
+# (tests/fuzz/main.rs) with a fixed budget of mutations a format (`const BUDGET: usize`, 1,000 at least) that names
+# every kept file, so none is kept and left out of the run. The test and wasm-test steps run that binary natively and
+# in WebAssembly, held to its counts like any other. The canaries hold each part of this rule.
+FUZZ_FORMATS="png tiff psd"
+# fuzz_problems <crate folder> <name>: what keeps a parser crate out, a line each; nothing when it is let in.
+fuzz_problems() {
+  local dir=$1 name=$2 reads f file rel budget
+  reads=$(python3 -I -c 'import sys, tomllib
+m = tomllib.load(open(sys.argv[1], "rb"))
+print(" ".join(m.get("package", {}).get("metadata", {}).get("rocketfactory", {}).get("reads", [])))' "$dir/Cargo.toml" 2>&1) ||
+    { printf '%s: its Cargo.toml could not be read as TOML\n' "$name"; return; }
+  [[ -n "$reads" ]] || printf "%s is a parser that names no format it reads ([package.metadata.rocketfactory] reads)\n" "$name"
+  for f in $reads; do
+    [[ " $FUZZ_FORMATS " == *" $f "* ]] || printf '%s reads %s, which is no format of the allowlist (%s)\n' "$name" "$f" "$FUZZ_FORMATS"
+    [[ -n "$(find "$dir/fuzz/corpus/$f" -type f 2>/dev/null | head -n 1)" ]] ||
+      printf '%s reads %s and keeps no seed of it in fuzz/corpus/%s/\n' "$name" "$f" "$f"
+  done
+  [[ -f "$dir/tests/fuzz/main.rs" ]] || { printf '%s is a parser with no fuzz test binary (tests/fuzz/main.rs)\n' "$name"; return; }
+  budget=$(grep -hoE '^const BUDGET: usize = [0-9_]+;' "$dir"/tests/fuzz/*.rs | head -n 1 | grep -oE '[0-9_]+;$' | tr -d '_;')
+  [[ -n "$budget" ]] && (( budget >= 1000 )) ||
+    printf '%s: its fuzzer has no fixed budget of at least 1,000 inputs a format (const BUDGET: usize in tests/fuzz/)\n' "$name"
+  while IFS= read -r file; do
+    rel=${file#"$dir"/}
+    grep -qF "\"../../$rel\"" "$dir"/tests/fuzz/*.rs ||
+      printf '%s keeps %s and its fuzzer does not run it: name it in tests/fuzz/\n' "$name" "$rel"
+  done < <(find "$dir/fuzz/corpus" "$dir/fuzz/crashes" -type f 2>/dev/null | sort)
+}
+FUZZ_CANARIES=(
+  $'names-no-format\tnames no format it reads\tsed -i \'s/^reads = .*//\' $c/Cargo.toml'
+  $'reads-no-allowed-format\twhich is no format of the allowlist\tsed -i \'s/^reads = .*/reads = ["png", "gif"]/\' $c/Cargo.toml'
+  $'keeps-no-seed\tkeeps no seed of it\trm $c/fuzz/corpus/png/seed'
+  $'a-seed-left-out\tits fuzzer does not run it\tprintf x > $c/fuzz/corpus/png/another'
+  $'a-crash-left-out\tits fuzzer does not run it\tmkdir -p $c/fuzz/crashes/png && printf x > $c/fuzz/crashes/png/found'
+  $'no-budget\tno fixed budget\tsed -i \'s/^const BUDGET.*//\' $c/tests/fuzz/main.rs'
+  $'a-budget-too-small\tno fixed budget\tsed -i \'s/^const BUDGET: usize = .*/const BUDGET: usize = 10;/\' $c/tests/fuzz/main.rs'
+  $'no-fuzz-binary\tno fuzz test binary\trm $c/tests/fuzz/main.rs'
+)
 gate_fuzz() {
-  local name dir role d target found
+  local name dir role problems c case expect action before=${#failures[@]} control=$TMP/fuzz/control
   while IFS=$'\t' read -r name dir role; do
     [[ "$role" == parser ]] || continue
-    fail fuzz "$name is a parser, and no parser is let in until the owner approves the fuzzing tool and ./check runs its fuzz targets"
-    d="$(rel "$dir")/fuzz"
-    found=0
-    for target in "$d"/fuzz_targets/*.rs; do
-      [[ -f "$target" ]] || continue
-      found=1
-      target=$(basename "$target" .rs)
-      [[ -n "$(find "$d/corpus/$target" -type f 2>/dev/null | head -n 1)" ]] ||
-        fail fuzz "$name: fuzz target $target has no kept corpus in $d/corpus/$target/"
-    done
-    (( found )) || fail fuzz "$name is a parser with no fuzz target in $d/fuzz_targets/"
+    problems=$(fuzz_problems "$(rel "$dir")" "$name")
+    [[ -z "$problems" ]] || { printf '%s\n' "$problems"; fail fuzz "$name is a parser not yet let in: each line above says what it lacks"; }
   done <<< "$MEMBERS"
+  # The control, a parser crate with all the rule asks, must be let in; each canary, the control with one thing
+  # wrong, must be kept out for its own reason.
+  mkdir -p "$control/fuzz/corpus/png" "$control/tests/fuzz"
+  printf '[package]\nname = "c"\n\n[package.metadata.rocketfactory]\nrole = "parser"\nreads = ["png"]\n' > "$control/Cargo.toml"
+  printf 'x' > "$control/fuzz/corpus/png/seed"
+  printf 'const BUDGET: usize = 2_000;\nconst PNG: &[&[u8]] = &[include_bytes!("../../fuzz/corpus/png/seed")];\n' > "$control/tests/fuzz/main.rs"
+  problems=$(fuzz_problems "$control" control)
+  [[ -z "$problems" ]] || fail fuzz "the fuzz rule's control, a parser crate with all it asks, was kept out: $problems"
+  for case in "${FUZZ_CANARIES[@]}"; do
+    IFS=$'\t' read -r name expect action <<< "$case"
+    c=$TMP/fuzz/$name
+    cp -r "$control" "$c"
+    eval "$action" || { fail fuzz "the fuzz rule's canary '$name' could not be planted"; continue; }
+    problems=$(fuzz_problems "$c" "$name")
+    [[ "$problems" == *"$expect"* ]] || fail fuzz "the fuzz rule's canary '$name' was let in, where it must be kept out ('$expect')"
+  done
+  (( ${#failures[@]} > before )) ||
+    printf '  ok every parser is fuzzed by the gate as the rule asks, and the %d canaries were each kept out\n' "${#FUZZ_CANARIES[@]}"
 }
 
 # AGENTS.md: a format is known by its magic bytes from the allowlist in rocketfactory-core, never by its extension or
