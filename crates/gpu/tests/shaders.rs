@@ -11,9 +11,10 @@ use std::sync::OnceLock;
 
 use rocketfactory_colour::Premultiplied;
 use rocketfactory_colour::{DISPLAY_LUT_SIZE, DisplayLut, Profile, Transform, TransformOptions, WorkingSpace};
+use rocketfactory_core::Rect;
 use rocketfactory_core::Rgba;
-use rocketfactory_gpu::{Adapter, BlendCase, BlendPass, DisplayLutPass, Gpu, SHADERS, Texels, block_on};
-use rocketfactory_raster::{BlendMode, F16_TOLERANCE};
+use rocketfactory_gpu::{Adapter, BlendCase, BlendPass, CompositePass, DisplayLutPass, Gpu, SHADERS, Texels, block_on};
+use rocketfactory_raster::{BlendMode, F16_TOLERANCE, Format, LayerId, MaskDepth, Stack, TileSize, composite, plan};
 
 /// The trial's tolerance between a table on the GPU and its oracle, in the canvas's encoding.
 const TOLERANCE: f32 = 1e-5;
@@ -54,6 +55,7 @@ fn run_for(name: &str) -> Option<(&'static str, Run)> {
         // The table's lookup is a function; the sample pass is the entry point that runs it over a list of colours.
         "colour.display-lut" | "gpu.display-lut-sample" => Some(("the display table", display_tables)),
         "raster.blend" | "gpu.blend-sample" => Some(("the blend modes", blend_modes)),
+        "gpu.composite" => Some(("the composite", composites)),
         _ => None,
     }
 }
@@ -312,4 +314,98 @@ fn blend_modes(gpu: &Gpu) -> Result<String, String> {
         colours.len() * colours.len(),
         found.join(", ")
     ))
+}
+
+/// Documents with everything raster 3 composites: nested groups pass-through and isolated, with opacity and masks
+/// of both depths; layers with masks; clipping sets; every blend mode, on layers, clipped layers and groups; colours
+/// beyond 0 to 1. Each composited on the device by its plan and held to the CPU's run of the same plan within
+/// `F16_TOLERANCE`.
+fn composites(gpu: &Gpu) -> Result<String, String> {
+    let pass = block_on(CompositePass::new(gpu)).map_err(|e| e.to_string())?;
+    let rect = Rect::new(-20, -12, 76, 68);
+    let mut worst = 0.0f32;
+    let mut ops = 0;
+    let mut kinds = std::collections::BTreeSet::new();
+    for seed in 0..6u64 {
+        let stack = document(seed);
+        let plan = plan(&stack, rect).map_err(|e| e.to_string())?;
+        ops += plan.ops().len();
+        kinds.extend(plan.ops().iter().map(|op| format!("{op:?}").split([' ', '{']).next().unwrap_or("").to_owned()));
+        let cpu = composite(&stack, rect).map_err(|e| e.to_string())?;
+        let shown = block_on(pass.run(gpu, &plan)).map_err(|e| e.to_string())?;
+        for (i, (c, g)) in cpu.iter().zip(&shown).enumerate() {
+            let c = c.to_array();
+            let off = (0..4).map(|k| (g[k] - c[k]).abs()).fold(0.0, f32::max);
+            if off.is_nan() || off > F16_TOLERANCE {
+                return Err(format!(
+                    "document {seed}: pixel {i} is {off:e} from the oracle: the device {g:?}, the CPU {c:?}"
+                ));
+            }
+            worst = worst.max(off);
+        }
+    }
+    let every = ["Atop", "Clear", "Copy", "Mix", "Over", "OverBuffer"];
+    if !every.iter().all(|kind| kinds.contains(*kind)) {
+        return Err(format!("the documents ran only {kinds:?} of the operations {every:?}"));
+    }
+    Ok(format!(
+        "6 documents, {ops} operations of every kind, {} pixels each, within {worst:.2e} of the CPU",
+        rect.area()
+    ))
+}
+
+/// A document of `seed`: the same on every run.
+fn document(seed: u64) -> Stack {
+    let mut state = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15).wrapping_add(1);
+    let mut next = move || {
+        state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        (state >> 40) as f32 / (1u64 << 24) as f32
+    };
+    let mut stack =
+        Stack::new(Format::F16, TileSize::new(32).expect("32"), rocketfactory_colour::WorkingSpace::LinearSrgb);
+    let mut modes = BlendMode::ALL.into_iter().cycle().skip(seed as usize * 3);
+    let paint = |stack: &mut Stack, id: LayerId, next: &mut dyn FnMut() -> f32| {
+        let (x, y) = ((next() * 40.0) as i32 - 16, (next() * 40.0) as i32 - 8);
+        let rect = Rect::at((x, y), 24 + (next() * 40.0) as u32, 24 + (next() * 40.0) as u32);
+        let pixels: Vec<_> = (0..rect.area())
+            .map(|_| rocketfactory_core::Rgba { r: next() * 1.3 - 0.1, g: next(), b: next(), a: next() })
+            .collect();
+        stack.write(id, rect, &pixels).expect("painted");
+    };
+    let background = stack.insert(0, "background").expect("inserted");
+    paint(&mut stack, background, &mut next);
+    let outer = stack.insert_group(None, 1, "outer").expect("inserted");
+    let inner = stack.insert_group(Some(outer), 0, "inner").expect("inserted");
+    stack.set_pass_through(inner, seed.is_multiple_of(2)).expect("set");
+    stack.set_pass_through(outer, seed.is_multiple_of(3)).expect("set");
+    for (parent, count) in [(Some(inner), 3), (Some(outer), 3), (None, 2)] {
+        for i in 0..count {
+            let place = match parent {
+                Some(group) => stack.group(group).expect("a group").children().len(),
+                None => stack.entries().len(),
+            };
+            let id = stack.insert_layer(parent, place, "layer").expect("inserted");
+            paint(&mut stack, id, &mut next);
+            stack.set_blend(id, modes.next().expect("cycles")).expect("set");
+            stack.set_opacity(id, 0.4 + 0.6 * next()).expect("set");
+            stack.set_fill(id, 0.5 + 0.5 * next()).expect("set");
+            if i > 0 && next() < 0.5 {
+                stack.set_clipped(id, true).expect("clipped");
+            }
+            if next() < 0.4 {
+                let depth = if next() < 0.5 { MaskDepth::U8 } else { MaskDepth::U16 };
+                stack.add_mask(id, depth, true).expect("a mask");
+                let values: Vec<f32> = (0..40 * 40).map(|_| next()).collect();
+                stack.write_mask(id, Rect::at((0, 0), 40, 40), &values).expect("masked");
+            }
+        }
+    }
+    for group in [inner, outer] {
+        stack.set_opacity(group, 0.5 + 0.5 * next()).expect("set");
+        stack.set_blend(group, modes.next().expect("cycles")).expect("set");
+        let depth = if seed.is_multiple_of(2) { MaskDepth::U8 } else { MaskDepth::U16 };
+        stack.add_mask(group, depth, seed % 4 != 1).expect("a mask");
+        stack.fill_mask(group, Rect::new(10, 10, 50, 40), 0.3 + 0.7 * next()).expect("masked");
+    }
+    stack
 }

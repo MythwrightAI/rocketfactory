@@ -9,10 +9,18 @@ use crate::LayerId;
 /// Why a change to a [`Stack`](crate::Stack) was refused. Its [`Display`](fmt::Display) is one sentence, for a person.
 #[derive(Clone, Debug, PartialEq)]
 pub enum StackError {
-    /// No layer of the stack has this id: it was removed, or it is another stack's.
+    /// No entry of the stack has this id: it was removed, or it is another stack's.
     NoSuchLayer(LayerId),
-    /// The layer is locked, and the change would alter its pixels, its opacity, fill or blend mode, or take it away.
+    /// This entry is locked, the one changed or a group it is in or, for a removal, one in it.
     Locked(LayerId),
+    /// The change is a pixel layer's, and this is a group.
+    NotALayer(LayerId),
+    /// The change is a group's, or puts something in a group, and this is a layer.
+    NotAGroup(LayerId),
+    /// The change is to a mask, and this entry has none.
+    NoMask(LayerId),
+    /// A group cannot be moved into itself or into a group in it.
+    IntoItself(LayerId),
     /// A place in the stack past its top.
     NoSuchPlace {
         /// The place asked for, 0 the bottom.
@@ -50,9 +58,18 @@ impl fmt::Display for StackError {
             Self::NoSuchLayer(id) => write!(f, "Layer {} is not in this stack: it was removed, or is another's.", id.0),
             Self::Locked(id) => write!(
                 f,
-                "Layer {} is locked: unlock it before changing its pixels, opacity, fill or blend mode, or removing it.",
+                "Entry {} is locked: unlock it before changing it or what is in it (showing, hiding, renaming and moving \
+                 aside), or removing it.",
                 id.0
             ),
+            Self::NotALayer(id) => {
+                write!(f, "Entry {} is a group, and only a pixel layer has pixels, fill or clipping.", id.0)
+            }
+            Self::NotAGroup(id) => {
+                write!(f, "Entry {} is a layer, and only a group holds other entries or is pass-through.", id.0)
+            }
+            Self::NoMask(id) => write!(f, "Entry {} has no mask: add one first.", id.0),
+            Self::IntoItself(id) => write!(f, "Group {} cannot be moved into itself or into a group in it.", id.0),
             Self::NoSuchPlace { index, places } => {
                 write!(
                     f,

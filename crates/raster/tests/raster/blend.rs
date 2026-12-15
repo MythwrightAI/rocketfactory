@@ -152,7 +152,8 @@ fn a_layers_mode_is_set_undone_with_the_rest_and_refused_on_a_locked_layer() {
     assert_eq!(stack.set_blend(top, BlendMode::Screen), Err(StackError::Locked(top)));
     assert_eq!(
         StackError::Locked(top).to_string(),
-        "Layer 2 is locked: unlock it before changing its pixels, opacity, fill or blend mode, or removing it."
+        "Entry 2 is locked: unlock it before changing it or what is in it (showing, hiding, renaming and moving aside), \
+         or removing it."
     );
 }
 

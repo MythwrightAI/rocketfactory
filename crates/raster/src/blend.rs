@@ -195,9 +195,36 @@ impl BlendMode {
         }
     }
 
+    /// `pixel` (straight alpha) blended in this mode onto `below` (premultiplied) only where `below` is: how a layer
+    /// clipped to the one below it is drawn onto that layer (W3C's `source-atop` with the general formula, decision
+    /// 0010). `co = Cs' × αs × αb + cb × (1 − αs)`, and the alpha stays `below`'s.
+    #[must_use]
+    pub fn atop(self, below: Premultiplied, pixel: Rgba, strength: f32) -> Premultiplied {
+        let a = pixel.a.clamp(0.0, 1.0) * strength;
+        let ab = below.a;
+        if a == 0.0 || ab <= 0.0 {
+            return below;
+        }
+        let source = [pixel.r, pixel.g, pixel.b];
+        let mixed = if self == Self::Normal {
+            source
+        } else {
+            let blended = self.blend([below.r / ab, below.g / ab, below.b / ab], source);
+            [0, 1, 2].map(|k| (1.0 - ab) * source[k] + ab * blended[k])
+        };
+        let (rest, covers) = (1.0 - a, a * ab);
+        Premultiplied {
+            r: mixed[0] * covers + below.r * rest,
+            g: mixed[1] * covers + below.g * rest,
+            b: mixed[2] * covers + below.b * rest,
+            a: ab,
+        }
+    }
+
     /// The modes as WGSL: `rocketfactory_blend(mode, cb, cs)` is [`BlendMode::blend`] for the mode numbered `mode`
-    /// ([`BlendMode::code`]), and `rocketfactory_blend_over(mode, below, pixel, strength)` is [`BlendMode::over`].
-    /// A number that is no mode blends as normal.
+    /// ([`BlendMode::code`]), `rocketfactory_blend_over(mode, below, pixel, strength)` is [`BlendMode::over`],
+    /// `rocketfactory_blend_atop` is [`BlendMode::atop`], and `rocketfactory_unpremultiply` takes a premultiplied
+    /// colour to its straight one (transparent to all zeros). A number that is no mode blends as normal.
     pub const WGSL: &str = r"
 // rocketfactory shader: raster.blend
 fn rocketfactory_hard_light(b: f32, s: f32) -> f32 {
@@ -339,6 +366,27 @@ fn rocketfactory_blend_over(mode: u32, below: vec4<f32>, pixel: vec4<f32>, stren
     }
     let rest = 1.0 - a;
     return vec4<f32>(mixed * a + below.rgb * rest, a + below.a * rest);
+}
+
+fn rocketfactory_blend_atop(mode: u32, below: vec4<f32>, pixel: vec4<f32>, strength: f32) -> vec4<f32> {
+    let a = clamp(pixel.a, 0.0, 1.0) * strength;
+    let ab = below.a;
+    if a == 0.0 || ab <= 0.0 {
+        return below;
+    }
+    var mixed = pixel.rgb;
+    if mode != 0u && mode <= 16u {
+        mixed = (1.0 - ab) * pixel.rgb + ab * rocketfactory_blend(mode, below.rgb / ab, pixel.rgb);
+    }
+    let rest = 1.0 - a;
+    return vec4<f32>(mixed * (a * ab) + below.rgb * rest, ab);
+}
+
+fn rocketfactory_unpremultiply(c: vec4<f32>) -> vec4<f32> {
+    if c.a > 0.0 {
+        return vec4<f32>(c.rgb / c.a, c.a);
+    }
+    return vec4<f32>(0.0);
 }
 ";
 }

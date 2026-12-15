@@ -1,0 +1,251 @@
+//! A mask: one channel of tiles, 8 or 16 bits a pixel, that says how much of a layer or a group shows.
+//!
+//! It is stored as a layer's pixels are (decision 0008): sparse square tiles of the stack's size, shared until
+//! written, a tile whose pixels are all one value kept as that value. What a tile never written holds is the mask's
+//! own: everything shown (a mask that reveals all, the usual start) or nothing (one that hides all), so a new mask
+//! costs nothing either way, and a tile written back to that value is let go.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use rocketfactory_core::Rect;
+
+use crate::tile::TileSize;
+
+/// How many bits a mask keeps a pixel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum MaskDepth {
+    /// 256 steps from hidden to shown: a byte a pixel.
+    U8,
+    /// 65,536 steps: two bytes a pixel, for a mask a 16-bit document's file brings.
+    U16,
+}
+
+impl MaskDepth {
+    /// The word for `value`, held to 0 to 1 (not a number is 0), rounded to the nearest step.
+    #[must_use]
+    pub fn encode(self, value: f32) -> u16 {
+        let value = if value.is_nan() { 0.0 } else { value.clamp(0.0, 1.0) };
+        (value * f32::from(self.most()) + 0.5) as u16
+    }
+
+    /// The value of `word`, 0 to 1.
+    #[must_use]
+    pub fn decode(self, word: u16) -> f32 {
+        f32::from(word) / f32::from(self.most())
+    }
+
+    /// The word that means shown.
+    #[must_use]
+    pub const fn most(self) -> u16 {
+        match self {
+            Self::U8 => 255,
+            Self::U16 => u16::MAX,
+        }
+    }
+
+    const fn bytes(self) -> usize {
+        match self {
+            Self::U8 => 1,
+            Self::U16 => 2,
+        }
+    }
+}
+
+/// What a mask tile holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum MaskTile {
+    /// Every pixel this word, never the mask's own empty word, which is no tile.
+    Solid(u16),
+    /// An 8-bit mask's pixels, a byte each, row by row.
+    Bytes(Arc<Vec<u8>>),
+    /// A 16-bit mask's pixels, a word each, row by row.
+    Words(Arc<Vec<u16>>),
+}
+
+impl MaskTile {
+    fn word(&self, i: usize) -> u16 {
+        match self {
+            Self::Solid(word) => *word,
+            Self::Bytes(bytes) => u16::from(bytes[i]),
+            Self::Words(words) => words[i],
+        }
+    }
+
+    /// Bytes of its pixels, where it keeps them pixel by pixel.
+    pub(crate) fn bytes(&self) -> Option<(*const (), u64)> {
+        match self {
+            Self::Solid(_) => None,
+            Self::Bytes(bytes) => Some((Arc::as_ptr(bytes).cast(), bytes.len() as u64)),
+            Self::Words(words) => Some((Arc::as_ptr(words).cast(), words.len() as u64 * 2)),
+        }
+    }
+}
+
+/// A mask. A plain value: cloning it is one shared pointer, and a clone written to copies the map once and then each
+/// tile it writes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Mask {
+    depth: MaskDepth,
+    size: TileSize,
+    empty: u16,
+    tiles: Arc<BTreeMap<(i32, i32), MaskTile>>,
+}
+
+impl Mask {
+    /// A mask that shows everything (`reveal`) or nothing, nothing stored.
+    pub(crate) fn new(depth: MaskDepth, size: TileSize, reveal: bool) -> Self {
+        Self { depth, size, empty: if reveal { depth.most() } else { 0 }, tiles: Arc::new(BTreeMap::new()) }
+    }
+
+    /// How many bits it keeps a pixel.
+    #[must_use]
+    pub const fn depth(&self) -> MaskDepth {
+        self.depth
+    }
+
+    /// Whether a pixel never written shows (`true`) or is hidden.
+    #[must_use]
+    pub const fn reveals(&self) -> bool {
+        self.empty != 0
+    }
+
+    /// Tiles stored.
+    #[must_use]
+    pub fn tile_count(&self) -> usize {
+        self.tiles.len()
+    }
+
+    /// How much of the pixel at `(x, y)` shows, 0 to 1.
+    #[must_use]
+    pub fn get(&self, x: i32, y: i32) -> f32 {
+        let (tx, ty) = (self.size.index(x), self.size.index(y));
+        let word = self.tiles.get(&(ty, tx)).map_or(self.empty, |tile| tile.word(self.size.offset(tx, ty, x, y)));
+        self.depth.decode(word)
+    }
+
+    /// How much of each pixel of `rect` shows, row by row. Unchecked: the stack holds `rect` to its limits first
+    /// ([`Stack::read_mask`](crate::Stack::read_mask)).
+    pub(crate) fn read(&self, rect: Rect) -> Vec<f32> {
+        let mut out = vec![self.depth.decode(self.empty); usize::try_from(rect.area()).unwrap_or(usize::MAX)];
+        if rect.is_empty() {
+            return out;
+        }
+        let width = i64::from(rect.width());
+        for (&(ty, tx), tile) in self.tiles_in(rect) {
+            let part = self.size.rect(tx, ty).intersect(rect);
+            for y in part.y0..part.y1 {
+                let row = (i64::from(y) - i64::from(rect.y0)) * width;
+                for x in part.x0..part.x1 {
+                    let i = (row + i64::from(x) - i64::from(rect.x0)) as usize;
+                    out[i] = self.depth.decode(tile.word(self.size.offset(tx, ty, x, y)));
+                }
+            }
+        }
+        out
+    }
+
+    /// The most bytes a change over `rect` may allocate before it is done: each tile it writes pixel by pixel, as a
+    /// word a pixel while it is written and then its own depth. A write (`value` none) writes every tile it reaches;
+    /// a fill, the tiles it covers only in part, or, filling with the mask's empty value, only the stored ones.
+    pub(crate) fn bytes_written(&self, rect: Rect, value: Option<f32>) -> u64 {
+        if rect.is_empty() {
+            return 0;
+        }
+        let tiles = match value {
+            None => self.size.reached(rect),
+            Some(v) if self.depth.encode(v) == self.empty => self
+                .tiles_in(rect)
+                .filter(|((ty, tx), _)| {
+                    let whole = self.size.rect(*tx, *ty);
+                    whole.intersect(rect) != whole
+                        || whole.width() != self.size.side()
+                        || whole.height() != self.size.side()
+                })
+                .count() as u64,
+            Some(_) => self.size.reached(rect) - self.size.whole(rect),
+        };
+        tiles.saturating_mul((self.size.pixels() * (2 + self.depth.bytes())) as u64)
+    }
+
+    /// How many tiles a change over `rect` may add: those it reaches that are not stored, none for one that writes
+    /// only the mask's empty value, which adds no tile.
+    pub(crate) fn new_tiles(&self, rect: Rect, value: Option<f32>) -> u64 {
+        if rect.is_empty() || value.is_some_and(|v| self.depth.encode(v) == self.empty) {
+            return 0;
+        }
+        self.size.reached(rect) - self.tiles_in(rect).count() as u64
+    }
+
+    fn tiles_in(&self, rect: Rect) -> impl Iterator<Item = (&(i32, i32), &MaskTile)> {
+        let (tx0, tx1) = (self.size.index(rect.x0), self.size.index(rect.x1 - 1));
+        let rows = (self.size.index(rect.y0), i32::MIN)..=(self.size.index(rect.y1 - 1), i32::MAX);
+        self.tiles.range(rows).filter(move |((_, tx), _)| (tx0..=tx1).contains(tx))
+    }
+
+    /// Writes `values` (0 to 1, row by row) over `rect`; the stack has checked their number.
+    pub(crate) fn write(&mut self, rect: Rect, values: &[f32]) {
+        let (depth, width) = (self.depth, rect.width() as usize);
+        self.edit(rect, None, |x, y| depth.encode(values[(y - rect.y0) as usize * width + (x - rect.x0) as usize]));
+    }
+
+    /// Sets every pixel of `rect` to `value`.
+    pub(crate) fn fill(&mut self, rect: Rect, value: f32) {
+        let word = self.depth.encode(value);
+        self.edit(rect, Some(word), |_, _| word);
+    }
+
+    /// The map of tiles, for counting what a history holds.
+    pub(crate) fn map(&self) -> &Arc<BTreeMap<(i32, i32), MaskTile>> {
+        &self.tiles
+    }
+
+    fn edit(&mut self, rect: Rect, same: Option<u16>, mut at: impl FnMut(i32, i32) -> u16) {
+        if rect.is_empty() {
+            return;
+        }
+        let (size, depth, empty) = (self.size, self.depth, self.empty);
+        let map = Arc::make_mut(&mut self.tiles);
+        for ty in size.index(rect.y0)..=size.index(rect.y1 - 1) {
+            for tx in size.index(rect.x0)..=size.index(rect.x1 - 1) {
+                let whole = size.rect(tx, ty);
+                let part = whole.intersect(rect);
+                let stored = map.remove(&(ty, tx));
+                let tile = match (same, stored) {
+                    (Some(word), _)
+                        if part == whole && whole.width() == size.side() && whole.height() == size.side() =>
+                    {
+                        MaskTile::Solid(word)
+                    }
+                    (Some(word), None) if word == empty => continue,
+                    (_, stored) => {
+                        let start = stored.unwrap_or(MaskTile::Solid(empty));
+                        let mut words: Vec<u16> = (0..size.pixels()).map(|i| start.word(i)).collect();
+                        for y in part.y0..part.y1 {
+                            for x in part.x0..part.x1 {
+                                words[size.offset(tx, ty, x, y)] = at(x, y);
+                            }
+                        }
+                        let first = words[0];
+                        if words.iter().all(|w| *w == first) {
+                            MaskTile::Solid(first)
+                        } else if depth == MaskDepth::U8 {
+                            MaskTile::Bytes(Arc::new(words.iter().map(|w| *w as u8).collect()))
+                        } else {
+                            MaskTile::Words(Arc::new(words))
+                        }
+                    }
+                };
+                if tile != MaskTile::Solid(empty) {
+                    map.insert((ty, tx), tile);
+                }
+            }
+        }
+    }
+
+    /// Bytes a pixel takes where a tile keeps its pixels.
+    #[must_use]
+    pub const fn bytes_a_pixel(&self) -> usize {
+        self.depth.bytes()
+    }
+}

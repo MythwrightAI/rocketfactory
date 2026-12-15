@@ -1,0 +1,211 @@
+//! A stack's composite on the device: the raster crate's [`Plan`] run there, each operation one compute dispatch of
+//! the same arithmetic in WGSL, so that what the GPU composites (groups, masks, clipping and every blend mode) is
+//! read back and held to the CPU's run of the same plan (card rocketfactory-35).
+
+use rocketfactory_raster::{BlendMode, Op, Plan};
+use wgpu::util::DeviceExt as _;
+
+use crate::device::{Gpu, GpuError};
+use crate::display::le_bytes;
+use crate::shaders::shader;
+
+/// One operation of a plan, on a buffer from a source or a buffer and a mask.
+pub const COMPOSITE_WGSL: &str = r"
+// rocketfactory shader: gpu.composite
+struct Step { kind: u32, mode: u32, strength: f32, masked: u32 }
+
+@group(0) @binding(0) var<uniform> step: Step;
+@group(0) @binding(1) var<storage, read_write> dst: array<vec4<f32>>;
+@group(0) @binding(2) var<storage, read> src: array<vec4<f32>>;
+@group(0) @binding(3) var<storage, read> mask: array<f32>;
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) id: vec3<u32>) {
+    let i = id.x + id.y * 64u * 32768u;
+    if i >= arrayLength(&dst) {
+        return;
+    }
+    var m = 1.0;
+    if step.masked == 1u {
+        m = mask[i];
+    }
+    switch step.kind {
+        case 0u: {
+            var p = src[i];
+            if step.masked == 1u {
+                p.a = clamp(p.a, 0.0, 1.0) * m;
+            }
+            dst[i] = rocketfactory_blend_over(step.mode, dst[i], p, step.strength);
+        }
+        case 1u: {
+            var p = src[i];
+            if step.masked == 1u {
+                p.a = clamp(p.a, 0.0, 1.0) * m;
+            }
+            dst[i] = rocketfactory_blend_atop(step.mode, dst[i], p, step.strength);
+        }
+        case 2u: {
+            var p = rocketfactory_unpremultiply(src[i]);
+            if step.masked == 1u {
+                p.a = clamp(p.a, 0.0, 1.0) * m;
+            }
+            dst[i] = rocketfactory_blend_over(step.mode, dst[i], p, step.strength);
+        }
+        default: {
+            let before = dst[i];
+            dst[i] = before + (src[i] - before) * (step.strength * m);
+        }
+    }
+}
+";
+
+/// The most pixels one [`CompositePass::run`] takes: a buffer of them at most WebGPU's default largest storage
+/// binding (128 MiB), 16 bytes each.
+pub const MOST_PIXELS: usize = (128 << 20) / 16;
+
+/// The composite's operations as a compute pipeline.
+#[derive(Debug)]
+pub struct CompositePass {
+    pipeline: wgpu::ComputePipeline,
+}
+
+impl CompositePass {
+    /// The pipeline, from the shader `gpu.composite` on the list.
+    ///
+    /// # Errors
+    ///
+    /// `shader_refused` when the device will not compile the shader, `pass_refused` when it will not make the
+    /// pipeline.
+    pub async fn new(gpu: &Gpu) -> Result<Self, GpuError> {
+        let module = gpu.load(shader("gpu.composite").expect("the pass's shader is on the list")).await?;
+        let pipeline = gpu
+            .validated("pass_refused", "the composite's pipeline", |device| {
+                device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                    label: Some("composite"),
+                    layout: None,
+                    module: &module,
+                    entry_point: Some("main"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    cache: None,
+                })
+            })
+            .await?;
+        Ok(Self { pipeline })
+    }
+
+    /// `plan` run on the device: buffer 0 at the end, premultiplied, one pixel for each of the plan's.
+    ///
+    /// # Errors
+    ///
+    /// `too_large` past [`MOST_PIXELS`], `pass_refused` when the device refuses the work, and `readback_failed` when
+    /// its result cannot be read.
+    pub async fn run(&self, gpu: &Gpu, plan: &Plan<'_>) -> Result<Vec<[f32; 4]>, GpuError> {
+        let pixels = plan.pixels();
+        if pixels == 0 {
+            return Ok(Vec::new());
+        }
+        if pixels > MOST_PIXELS {
+            return Err(GpuError::new(
+                "too_large",
+                format!("{pixels} pixels are more than the {MOST_PIXELS} one composite takes"),
+            ));
+        }
+        let size = pixels as u64 * 16;
+        let staging = gpu
+            .validated("pass_refused", "the composite", |device| {
+                let storage = |label: &str, contents: &[u8]| {
+                    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                        label: Some(label),
+                        contents,
+                        usage: wgpu::BufferUsages::STORAGE,
+                    })
+                };
+                let buffers: Vec<wgpu::Buffer> = (0..plan.buffers())
+                    .map(|_| {
+                        device.create_buffer(&wgpu::BufferDescriptor {
+                            label: Some("composite buffer"),
+                            size,
+                            usage: wgpu::BufferUsages::STORAGE
+                                | wgpu::BufferUsages::COPY_SRC
+                                | wgpu::BufferUsages::COPY_DST,
+                            mapped_at_creation: false,
+                        })
+                    })
+                    .collect();
+                // Each source and mask is read from the stack as the step that uses it is recorded, and lives on the
+                // device until the work is done.
+                let source = |i: usize| {
+                    let flat: Vec<f32> = plan.source_pixels(i).iter().flat_map(|p| [p.r, p.g, p.b, p.a]).collect();
+                    storage("source", &le_bytes(&flat, f32::to_le_bytes))
+                };
+                let mask_buffer = |i: usize| storage("mask", &le_bytes(&plan.mask_values(i), f32::to_le_bytes));
+                let mut kept = Vec::new();
+                let unmasked = storage("no mask", &[0; 4]);
+                let staging = device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("readback"),
+                    size,
+                    usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                let groups = pixels.div_ceil(64) as u32;
+                let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+                for op in plan.ops() {
+                    let (kind, dst, src, mask, mode, strength) = match *op {
+                        Op::Clear { dst } => {
+                            encoder.clear_buffer(&buffers[dst], 0, None);
+                            continue;
+                        }
+                        Op::Copy { dst, src } => {
+                            encoder.copy_buffer_to_buffer(&buffers[src], 0, &buffers[dst], 0, None);
+                            continue;
+                        }
+                        Op::Over { dst, source: s, mask, mode, strength } => {
+                            (0u32, dst, source(s), mask, mode, strength)
+                        }
+                        Op::Atop { dst, source: s, mask, mode, strength } => (1, dst, source(s), mask, mode, strength),
+                        Op::OverBuffer { dst, src, mask, mode, strength } => {
+                            (2, dst, buffers[src].clone(), mask, mode, strength)
+                        }
+                        Op::Mix { dst, src, mask, amount } => {
+                            (3, dst, buffers[src].clone(), mask, BlendMode::Normal, amount)
+                        }
+                    };
+                    let mut step = Vec::with_capacity(16);
+                    step.extend(kind.to_le_bytes());
+                    step.extend(mode.code().to_le_bytes());
+                    step.extend(strength.to_le_bytes());
+                    step.extend(u32::from(mask.is_some()).to_le_bytes());
+                    let step = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                        label: Some("step"),
+                        contents: &step,
+                        usage: wgpu::BufferUsages::UNIFORM,
+                    });
+                    let mask = mask.map_or_else(|| unmasked.clone(), mask_buffer);
+                    let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some("composite step"),
+                        layout: &self.pipeline.get_bind_group_layout(0),
+                        entries: &[
+                            wgpu::BindGroupEntry { binding: 0, resource: step.as_entire_binding() },
+                            wgpu::BindGroupEntry { binding: 1, resource: buffers[dst].as_entire_binding() },
+                            wgpu::BindGroupEntry { binding: 2, resource: src.as_entire_binding() },
+                            wgpu::BindGroupEntry { binding: 3, resource: mask.as_entire_binding() },
+                        ],
+                    });
+                    let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor::default());
+                    pass.set_pipeline(&self.pipeline);
+                    pass.set_bind_group(0, &bind, &[]);
+                    pass.dispatch_workgroups(groups.min(32768), groups.div_ceil(32768), 1);
+                    drop(pass);
+                    kept.extend([src, mask, step]);
+                }
+                encoder.copy_buffer_to_buffer(&buffers[0], 0, &staging, 0, None);
+                gpu.queue.submit([encoder.finish()]);
+                staging
+            })
+            .await?;
+        let bytes = gpu.read(&staging).await?;
+        let (words, _) = bytes.as_chunks::<4>();
+        let (pixels, _) = words.as_chunks::<4>();
+        Ok(pixels.iter().map(|pixel| pixel.map(f32::from_le_bytes)).collect())
+    }
+}

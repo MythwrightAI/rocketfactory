@@ -6,13 +6,14 @@
 //! here a step keeps the whole stack as it was before, which costs only what the change copied, since a stack shares
 //! every tile and every layer's map of tiles it did not write (decision 0006).
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use rocketfactory_core::Rect;
 
+use crate::mask::MaskTile;
 use crate::tile::Tile;
-use crate::{Stack, StackError};
+use crate::{Entry, Stack, StackError};
 
 /// One step of the history: what it was called, the region it changed, and the stack on its other side.
 #[derive(Clone, Debug)]
@@ -151,9 +152,13 @@ pub struct Memory {
     pub pixel_tiles: usize,
     /// Tiles held as one pixel's words.
     pub solid_tiles: usize,
+    /// Mask tiles held pixel by pixel, each counted once.
+    pub mask_tiles: usize,
+    /// Bytes of those: one or two a pixel, as the mask's depth is.
+    pub mask_bytes: u64,
     /// Bytes of the tiles held pixel by pixel: eight a pixel.
     pub pixel_bytes: u64,
-    /// Entries of the layers' maps of tiles, each map counted once however many stacks share it.
+    /// Entries of the layers' and masks' maps of tiles, each map counted once however many stacks share it.
     pub map_entries: usize,
     /// Bytes of those entries: each a tile's place and what it holds, or a pointer to its pixels (the map's own
     /// nodes add about a fifth more).
@@ -163,29 +168,12 @@ pub struct Memory {
 impl Memory {
     /// What `stacks` hold together.
     pub fn of<'a>(stacks: impl IntoIterator<Item = &'a Stack>) -> Self {
-        let (mut maps, mut tiles) = (HashSet::new(), HashSet::new());
-        let mut memory = Self::default();
+        let mut counting = Counting::default();
         for stack in stacks {
-            memory.stacks += 1;
-            for layer in stack.layers() {
-                let map = layer.pixels().map();
-                if !maps.insert(Arc::as_ptr(map)) {
-                    continue;
-                }
-                memory.map_entries += map.len();
-                for tile in map.values() {
-                    match tile {
-                        Tile::Solid(_) => memory.solid_tiles += 1,
-                        Tile::Pixels(words) => {
-                            if tiles.insert(Arc::as_ptr(words)) {
-                                memory.pixel_tiles += 1;
-                                memory.pixel_bytes += words.len() as u64 * 2;
-                            }
-                        }
-                    }
-                }
-            }
+            counting.memory.stacks += 1;
+            stack.entries().iter().for_each(|entry| counting.entry(entry));
         }
+        let mut memory = counting.memory;
         memory.map_bytes = memory.map_entries as u64 * std::mem::size_of::<((i32, i32), Tile)>() as u64;
         memory
     }
@@ -193,6 +181,59 @@ impl Memory {
     /// Everything counted, in bytes.
     #[must_use]
     pub const fn bytes(&self) -> u64 {
-        self.pixel_bytes + self.map_bytes
+        self.pixel_bytes + self.mask_bytes + self.map_bytes
+    }
+}
+
+/// What has been counted, and what is shared and so not to be counted again.
+#[derive(Default)]
+struct Counting {
+    memory: Memory,
+    maps: HashSet<*const ()>,
+    tiles: HashSet<*const ()>,
+}
+
+impl Counting {
+    fn entry(&mut self, entry: &Entry) {
+        let mask = match entry {
+            Entry::Layer(layer) => {
+                self.pixels(layer.pixels().map());
+                layer.mask()
+            }
+            Entry::Group(group) => {
+                group.children().iter().for_each(|child| self.entry(child));
+                group.mask()
+            }
+        };
+        if let Some(mask) = mask {
+            let map = mask.map();
+            if self.maps.insert(Arc::as_ptr(map).cast()) {
+                self.memory.map_entries += map.len();
+                for (pointer, bytes) in map.values().filter_map(MaskTile::bytes) {
+                    if self.tiles.insert(pointer) {
+                        self.memory.mask_tiles += 1;
+                        self.memory.mask_bytes += bytes;
+                    }
+                }
+            }
+        }
+    }
+
+    fn pixels(&mut self, map: &Arc<BTreeMap<(i32, i32), Tile>>) {
+        if !self.maps.insert(Arc::as_ptr(map).cast()) {
+            return;
+        }
+        self.memory.map_entries += map.len();
+        for tile in map.values() {
+            match tile {
+                Tile::Solid(_) => self.memory.solid_tiles += 1,
+                Tile::Pixels(words) => {
+                    if self.tiles.insert(Arc::as_ptr(words).cast()) {
+                        self.memory.pixel_tiles += 1;
+                        self.memory.pixel_bytes += words.len() as u64 * 2;
+                    }
+                }
+            }
+        }
     }
 }
