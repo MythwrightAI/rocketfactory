@@ -27,3 +27,4 @@ gives it the next free number as the lane lands (decision 0016).
 | [0017](0017-a-sandboxed-codec-helper-on-linux-one-crate-allowed-unsafe.md) | The system's codecs run in a sandboxed helper process on Linux, its own crate allowed `unsafe`, with the dependency ask narrowed to the admitted `libc` | proposed | 2026-12-15 |
 | [0018](0018-the-gpu-tests-run-in-a-browser.md) | The GPU tests run in a browser, with wasm-bindgen's command line as a tool the gate uses | proposed | 2026-12-14 |
 | [0019](0019-tiles-spill-to-a-disk-past-a-budget-and-undo-is-held-to-bytes.md) | A stack's pixel tiles spill to a disk past a budget and are read back when read, and undo is held to bytes as well as steps | proposed | 2026-12-15 |
+| [next](next-the-writers-come-first-streaming-with-a-deflate-of-their-own.md) | The format writers come before the readers, in a formats crate that reads nothing, streaming to their destination with a deflate of their own | proposed | 2026-12-15 |

@@ -606,6 +606,15 @@ name = "rocketfactory-core"
 version = "0.1.0"
 
 [[package]]
+name = "rocketfactory-formats"
+version = "0.1.0"
+dependencies = [
+ "rocketfactory-colour",
+ "rocketfactory-core",
+ "rocketfactory-raster",
+]
+
+[[package]]
 name = "rocketfactory-gpu"
 version = "0.1.0"
 dependencies = [

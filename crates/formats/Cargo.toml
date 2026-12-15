@@ -1,0 +1,27 @@
+[package]
+name = "rocketfactory-formats"
+description = "Formats M1, its writers: PNG (8- and 16-bit, sRGB), 16-bit TIFF, and the layered document format of pixel layers, from a raster stack, with a deflate and checksums of its own; and the limits a reader of each is to be held to, as plain values. It reads no file: the readers come next, with the gate's own fuzzer."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# What the crate is, for ./check: `boundary`, `engine`, `parser` (needs fuzz targets and a kept corpus), `simd`
+# (the one crate allowed `unsafe`), `host` (the one crate allowed a socket), `wasm` or `cli`. It writes files and reads
+# none, so it is no parser; a reader of a file from outside comes as a crate of role `parser` (decision next-the-writers-come-first-streaming-with-a-deflate-of-their-own).
+[package.metadata.rocketfactory]
+role = "engine"
+
+[dependencies]
+rocketfactory-core = { workspace = true }
+rocketfactory-colour = { workspace = true }
+rocketfactory-raster = { workspace = true }
+
+[lints]
+workspace = true
+
+# What writing an 8192-square picture costs, run with `cargo run --release --example write`; built as a test so that
+# cargo test builds it with libtest and runs it as a binary of no tests, natively and in WebAssembly.
+[[example]]
+name = "write"
+test = true
