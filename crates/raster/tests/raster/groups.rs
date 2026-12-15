@@ -5,13 +5,14 @@ use rocketfactory_raster::{BlendMode, Document, Entry, Format, LayerId, MaskDept
 
 use super::{rgba, stack};
 
-/// The stack's entries as names, groups opened in brackets, bottom first.
+/// The stack's entries as names, groups opened in brackets, adjustment layers starred, bottom first.
 fn outline(entries: &[Entry]) -> String {
     let names: Vec<String> = entries
         .iter()
         .map(|entry| match entry {
-            Entry::Layer(layer) => layer.name().to_owned(),
             Entry::Group(group) => format!("{}[{}]", group.name(), outline(group.children())),
+            Entry::Adjustment(adjustment) => format!("{}*", adjustment.name()),
+            Entry::Layer(layer) => layer.name().to_owned(),
         })
         .collect();
     names.join(" ")
@@ -106,12 +107,18 @@ fn a_change_for_the_other_kind_of_entry_or_past_a_limit_is_refused_in_a_sentence
     let inner = stack.insert_group(Some(outer), 0, "inner").expect("inserted");
     let layer = stack.insert_layer(Some(inner), 0, "deep").expect("inserted");
     let cases: Vec<(Result<Rect, StackError>, &str)> = vec![
-        (stack.set_fill(outer, 0.5), "Entry 1 is a group, and only a pixel layer has pixels, fill or clipping."),
+        (
+            stack.set_fill(outer, 0.5),
+            "Entry 1 is not a pixel layer: only a pixel layer has pixels or fill, and only a layer is clipped.",
+        ),
         (
             stack.write(inner, Rect::new(0, 0, 1, 1), &[rgba(1.0, 1.0, 1.0, 1.0)]),
-            "Entry 2 is a group, and only a pixel layer has pixels, fill or clipping.",
+            "Entry 2 is not a pixel layer: only a pixel layer has pixels or fill, and only a layer is clipped.",
         ),
-        (stack.set_clipped(outer, true), "Entry 1 is a group, and only a pixel layer has pixels, fill or clipping."),
+        (
+            stack.set_clipped(outer, true),
+            "Entry 1 is not a pixel layer: only a pixel layer has pixels or fill, and only a layer is clipped.",
+        ),
         (
             stack.set_pass_through(layer, false),
             "Entry 3 is a layer, and only a group holds other entries or is pass-through.",

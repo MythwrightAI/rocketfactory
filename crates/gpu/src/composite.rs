@@ -2,7 +2,7 @@
 //! the same arithmetic in WGSL, so that what the GPU composites (groups, masks, clipping and every blend mode) is
 //! read back and held to the CPU's run of the same plan (card rocketfactory-35).
 
-use rocketfactory_raster::{BlendMode, Op, Plan};
+use rocketfactory_raster::{Adjustment, BlendMode, Curves, Op, Plan, Spline};
 use wgpu::util::DeviceExt as _;
 
 use crate::device::{Gpu, GpuError};
@@ -18,6 +18,47 @@ struct Step { kind: u32, mode: u32, strength: f32, masked: u32 }
 @group(0) @binding(1) var<storage, read_write> dst: array<vec4<f32>>;
 @group(0) @binding(2) var<storage, read> src: array<vec4<f32>>;
 @group(0) @binding(3) var<storage, read> mask: array<f32>;
+@group(0) @binding(4) var<storage, read> params: array<f32>;
+
+fn levels_at(x: f32, o: u32) -> f32 {
+    return rocketfactory_levels(x, params[o], params[o + 1u], params[o + 2u], params[o + 3u], params[o + 4u]);
+}
+
+fn curve_at(x: f32, o: u32) -> f32 {
+    let n = u32(params[o]);
+    let xs = o + 1u;
+    let ys = o + 17u;
+    let ms = o + 33u;
+    if x <= params[xs] {
+        return params[ys];
+    }
+    if x >= params[xs + n - 1u] {
+        return params[ys + n - 1u];
+    }
+    var i = 0u;
+    loop {
+        if i + 1u < n - 1u && x >= params[xs + i + 1u] {
+            i = i + 1u;
+        } else {
+            break;
+        }
+    }
+    return rocketfactory_hermite(x, params[xs + i], params[xs + i + 1u], params[ys + i], params[ys + i + 1u],
+        params[ms + i], params[ms + i + 1u]);
+}
+
+fn adjusted(c: vec3<f32>) -> vec3<f32> {
+    let code = u32(params[0]);
+    if code == 0u {
+        return vec3<f32>(levels_at(levels_at(c.r, 6u), 1u), levels_at(levels_at(c.g, 11u), 1u),
+            levels_at(levels_at(c.b, 16u), 1u));
+    }
+    if code == 1u {
+        return vec3<f32>(curve_at(curve_at(c.r, 50u), 1u), curve_at(curve_at(c.g, 99u), 1u),
+            curve_at(curve_at(c.b, 148u), 1u));
+    }
+    return rocketfactory_hue_saturation(c, params[1], params[2], params[3]);
+}
 
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
@@ -51,6 +92,13 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             }
             dst[i] = rocketfactory_blend_over(step.mode, dst[i], p, step.strength);
         }
+        case 4u: {
+            let below = dst[i];
+            if below.a > 0.0 {
+                let c = clamp(below.rgb / below.a, vec3<f32>(0.0), vec3<f32>(1.0));
+                dst[i] = rocketfactory_blend_atop(step.mode, below, vec4<f32>(adjusted(c), m), step.strength);
+            }
+        }
         default: {
             let before = dst[i];
             dst[i] = before + (src[i] - before) * (step.strength * m);
@@ -68,14 +116,17 @@ pub const MOST_PIXELS: usize = (128 << 20) / 16;
 pub const MOST_BYTES: u64 = 1 << 30;
 
 /// What running `plan` holds at once, at most: on the device its buffers, every source (16 bytes a pixel) and mask
-/// (4) it reads, kept until the work is done, and the readback; on the host one source being made ready (its pixels,
-/// their floats and their bytes: 48 bytes a pixel) and one mask (12).
+/// (4) it reads, kept until the work is done, the readback, and each step's uniform and parameters (1 KiB a step at
+/// most); on the host one source being made ready (its pixels, their floats and their bytes: 48 bytes a pixel) and one
+/// mask (12).
 #[must_use]
 pub fn bytes_held(plan: &Plan<'_>) -> u64 {
     let n = plan.pixels() as u64;
     let device = 16 * (plan.buffers() as u64 + 1 + plan.sources() as u64) + 4 * plan.masks() as u64;
     let host = 48 + 12;
-    n.saturating_mul(device + host)
+    // Each step's own small buffers besides: its uniform, and an adjustment's parameters (under 1 KiB).
+    let steps = plan.ops().len() as u64 * 1024;
+    n.saturating_mul(device + host).saturating_add(steps)
 }
 
 /// The composite's operations as a compute pipeline.
@@ -167,6 +218,9 @@ impl CompositePass {
                 };
                 let mask_buffer = |i: usize| storage("mask", &le_bytes(&plan.mask_values(i), f32::to_le_bytes));
                 let mut kept = Vec::new();
+                // What a step that reads no source or no adjustment is given in their place.
+                let (no_source, no_params) = (storage("no source", &[0; 16]), storage("no adjustment", &[0; 4]));
+                let mut adjusting = None;
                 let unmasked = storage("no mask", &[0; 4]);
                 let staging = device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some("readback"),
@@ -196,7 +250,16 @@ impl CompositePass {
                         Op::Mix { dst, src, mask, amount } => {
                             (3, dst, buffers[src].clone(), mask, BlendMode::Normal, amount)
                         }
+                        Op::Adjust { dst, adjustment, mask, mode, strength } => {
+                            let params = storage(
+                                "adjustment",
+                                &le_bytes(&params_of(plan.adjustment(adjustment)), f32::to_le_bytes),
+                            );
+                            adjusting = Some(params);
+                            (4, dst, no_source.clone(), mask, mode, strength)
+                        }
                     };
+                    let params = adjusting.take().unwrap_or_else(|| no_params.clone());
                     let mut step = Vec::with_capacity(16);
                     step.extend(kind.to_le_bytes());
                     step.extend(mode.code().to_le_bytes());
@@ -216,6 +279,7 @@ impl CompositePass {
                             wgpu::BindGroupEntry { binding: 1, resource: buffers[dst].as_entire_binding() },
                             wgpu::BindGroupEntry { binding: 2, resource: src.as_entire_binding() },
                             wgpu::BindGroupEntry { binding: 3, resource: mask.as_entire_binding() },
+                            wgpu::BindGroupEntry { binding: 4, resource: params.as_entire_binding() },
                         ],
                     });
                     let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor::default());
@@ -223,7 +287,7 @@ impl CompositePass {
                     pass.set_bind_group(0, &bind, &[]);
                     pass.dispatch_workgroups(groups.min(32768), groups.div_ceil(32768), 1);
                     drop(pass);
-                    kept.extend([src, mask, step]);
+                    kept.extend([src, mask, step, params]);
                 }
                 encoder.copy_buffer_to_buffer(&buffers[0], 0, &staging, 0, None);
                 gpu.queue.submit([encoder.finish()]);
@@ -241,4 +305,39 @@ impl CompositePass {
         let (pixels, _) = words.as_chunks::<4>();
         Ok(pixels.iter().map(|pixel| pixel.map(f32::from_le_bytes)).collect())
     }
+}
+
+/// An adjustment's parameters as the shader reads them: its code, then levels' four channels (master, red, green,
+/// blue) of five each, or curves' four splines (master, red, green, blue) of 49 each (their number of points, then
+/// sixteen x, sixteen y and sixteen slopes), or hue, saturation and lightness.
+fn params_of(adjustment: &Adjustment) -> Vec<f32> {
+    let mut params = vec![adjustment.code() as f32];
+    match adjustment {
+        Adjustment::Levels(levels) => {
+            for c in levels.channels() {
+                params.extend([c.input_black, c.input_white, c.gamma, c.output_black, c.output_white]);
+            }
+        }
+        Adjustment::Curves(curves) => {
+            for spline in curves.splines() {
+                params.extend(packed(&spline));
+            }
+        }
+        Adjustment::HueSaturation(hs) => params.extend([hs.hue, hs.saturation, hs.lightness]),
+    }
+    params
+}
+
+/// A spline as 49 numbers: its number of points, then its x, y and slopes, each padded to sixteen.
+fn packed(spline: &Spline) -> Vec<f32> {
+    let pad = |values: &[f32]| {
+        let mut v = values.to_vec();
+        v.resize(Curves::MOST_POINTS, 0.0);
+        v
+    };
+    let mut out = vec![spline.x.len() as f32];
+    out.extend(pad(&spline.x));
+    out.extend(pad(&spline.y));
+    out.extend(pad(&spline.m));
+    out
 }

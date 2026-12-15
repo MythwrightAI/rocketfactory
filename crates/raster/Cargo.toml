@@ -1,6 +1,6 @@
 [package]
 name = "rocketfactory-raster"
-description = "Raster 1 to 3: an image as copy-on-write tiles of 16-bit words (half floats in the working space, or a 16-bit document's own integers), a stack of pixel layers and nested groups with opacity, fill, the 17 blend modes, 8- and 16-bit masks, clipping, visibility and lock, every change an undoable step that keeps only what changed, and a CPU oracle of the composite, natively and in WebAssembly."
+description = "Raster 1 to 4: an image as copy-on-write tiles of 16-bit words (half floats in the working space, or a 16-bit document's own integers), a stack of pixel layers and nested groups with opacity, fill, the 17 blend modes, 8- and 16-bit masks, clipping, visibility and lock, adjustment layers (levels, curves, hue and saturation), every change an undoable step that keeps only what changed, and a CPU oracle of the composite, natively and in WebAssembly."
 edition.workspace = true
 version.workspace = true
 license.workspace = true

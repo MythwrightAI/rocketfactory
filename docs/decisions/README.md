@@ -13,3 +13,4 @@ longer holds is superseded by a later entry, never rewritten or deleted.
 | [0006](0006-tiles-of-16-bit-words-and-undo-by-shared-snapshots.md) | Raster tiles are 256-pixel squares of 16-bit words, and undo keeps the stack before each step, sharing what it did not change | proposed | 2026-12-15 |
 | [0007](0007-blend-modes-are-w3cs-formulas-in-linear-light.md) | The blend modes are W3C's formulas, applied in the linear working space on premultiplied values, with three guards beyond 0 to 1 | proposed | 2026-12-15 |
 | [0008](0008-groups-masks-and-clipping-as-one-plan.md) | Groups, masks and clipping composite as one plan of six operations, run alike on the CPU and the GPU | proposed | 2026-12-15 |
+| [0009](0009-adjustment-layers-adjust-what-is-below-atop-it.md) | Adjustment layers map the colour below them and blend it back atop it, in the working space, held to 0 to 1 | proposed | 2026-12-15 |

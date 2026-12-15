@@ -4,7 +4,7 @@ use std::fmt;
 
 use rocketfactory_core::Refusal;
 
-use crate::LayerId;
+use crate::{AdjustmentError, LayerId};
 
 /// Why a change to a [`Stack`](crate::Stack) was refused. Its [`Display`](fmt::Display) is one sentence, for a person.
 #[derive(Clone, Debug, PartialEq)]
@@ -13,8 +13,12 @@ pub enum StackError {
     NoSuchLayer(LayerId),
     /// This entry is locked, the one changed or a group it is in or, for a removal, one in it.
     Locked(LayerId),
-    /// The change is a pixel layer's, and this is a group.
+    /// The change is a pixel layer's (or, for clipping, any layer's), and this is not one.
     NotALayer(LayerId),
+    /// The change is an adjustment layer's, and this is not one.
+    NotAnAdjustment(LayerId),
+    /// An adjustment's parameters are out of their ranges.
+    Adjustment(AdjustmentError),
     /// The change is a group's, or puts something in a group, and this is a layer.
     NotAGroup(LayerId),
     /// The change is to a mask, and this entry has none.
@@ -62,9 +66,13 @@ impl fmt::Display for StackError {
                  aside), or removing it.",
                 id.0
             ),
-            Self::NotALayer(id) => {
-                write!(f, "Entry {} is a group, and only a pixel layer has pixels, fill or clipping.", id.0)
-            }
+            Self::NotALayer(id) => write!(
+                f,
+                "Entry {} is not a pixel layer: only a pixel layer has pixels or fill, and only a layer is clipped.",
+                id.0
+            ),
+            Self::NotAnAdjustment(id) => write!(f, "Entry {} is not an adjustment layer.", id.0),
+            Self::Adjustment(why) => write!(f, "{why}"),
             Self::NotAGroup(id) => {
                 write!(f, "Entry {} is a layer, and only a group holds other entries or is pass-through.", id.0)
             }

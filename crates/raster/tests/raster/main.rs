@@ -1,10 +1,11 @@
 //! The raster crate's tests, one binary, which ./check runs natively and as WebAssembly.
 //!
-//! `groups` holds the nested stack, its locks and refusals and every change undone; `layering` holds masks,
+//! `adjust` holds levels, curves and hue and saturation, and adjustment layers in the composite; `groups` holds the nested stack, its locks and refusals and every change undone; `layering` holds masks,
 //! clipping and groups in the composite to their arithmetic by hand; `blend` holds the blend modes' oracle to W3C's formulas; `sample` holds the two formats' words to the values they store; `pixels` the tiles over the canvas; `stack` the
 //! layer stack as a plain value and every refusal; `history` undo and redo and what a step costs; `composite` the
 //! CPU oracle to the blend written out by hand.
 
+mod adjust;
 mod blend;
 mod composite;
 mod groups;

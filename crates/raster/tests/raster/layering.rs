@@ -371,7 +371,7 @@ fn clipped_layers_right_above_a_group_have_no_base_there_so_the_first_is_drawn_u
     assert_eq!(right, Premultiplied::TRANSPARENT);
 }
 
-/// A seeded random tree of layers and groups, clipping and masks over a 96 × 64 canvas, and its entries' ids.
+/// A seeded random tree of layers, groups and adjustment layers, clipping and masks over a 96 × 64 canvas.
 fn random_tree(next: &mut dyn FnMut() -> f32) -> Stack {
     let mut stack = stack(Format::F16, 32);
     let pick = |next: &mut dyn FnMut() -> f32, n: usize| ((next() * n as f32) as usize).min(n.saturating_sub(1));
@@ -383,6 +383,18 @@ fn random_tree(next: &mut dyn FnMut() -> f32) -> Stack {
         let groups: Vec<_> = stack_groups(&stack);
         let parent = if !groups.is_empty() && next() < 0.4 { Some(groups[pick(next, groups.len())]) } else { None };
         let place = parent.map_or(stack.entries().len(), |g| stack.group(g).expect("a group").children().len());
+        if next() < 0.15 {
+            let adjustment =
+                stack.insert_adjustment(parent, place, "adjustment", random_adjustment(next)).expect("inserted");
+            stack.set_clipped(adjustment, next() < 0.4).expect("set");
+            stack.set_opacity(adjustment, if next() < 0.5 { 1.0 } else { next() }).expect("set");
+            stack.set_blend(adjustment, BlendMode::ALL[pick(next, 17)]).expect("set");
+            if next() < 0.3 {
+                stack.add_mask(adjustment, MaskDepth::U8, next() < 0.7).expect("a mask");
+                stack.fill_mask(adjustment, rect(next), next()).expect("masked");
+            }
+            continue;
+        }
         if next() < 0.25 {
             let group = stack.insert_group(parent, place, "group").expect("inserted");
             stack.set_pass_through(group, next() < 0.5).expect("set");
@@ -402,6 +414,32 @@ fn random_tree(next: &mut dyn FnMut() -> f32) -> Stack {
         }
     }
     stack
+}
+
+/// An adjustment of a random kind with random parameters within their ranges.
+fn random_adjustment(next: &mut dyn FnMut() -> f32) -> rocketfactory_raster::Adjustment {
+    use rocketfactory_raster::{Adjustment, Curves, HueSaturation, Levels, LevelsChannel};
+    match (next() * 3.0) as u32 {
+        0 => Adjustment::Levels(Levels {
+            master: LevelsChannel {
+                input_black: 0.2 * next(),
+                input_white: 0.8 + 0.2 * next(),
+                gamma: 0.3 + 2.0 * next(),
+                output_black: 0.1 * next(),
+                output_white: 0.9 + 0.1 * next(),
+            },
+            ..Levels::IDENTITY
+        }),
+        1 => Adjustment::Curves(Curves {
+            master: vec![(0.0, next() * 0.2), (0.5, next()), (1.0, 0.8 + next() * 0.2)],
+            ..Curves::identity()
+        }),
+        _ => Adjustment::HueSaturation(HueSaturation {
+            hue: 360.0 * next() - 180.0,
+            saturation: 2.0 * next() - 1.0,
+            lightness: next() - 0.5,
+        }),
+    }
 }
 
 fn stack_groups(stack: &Stack) -> Vec<LayerId> {
@@ -450,7 +488,7 @@ fn over_random_trees_every_change_leaves_every_pixel_outside_its_region_exactly_
             let (x, y) = ((next() * 90.0) as i32 - 4, (next() * 60.0) as i32 - 4);
             let small = Rect::new(x, y, x + 1 + (next() * 30.0) as i32, y + 1 + (next() * 20.0) as i32);
             let colour = rgba(next(), next(), next(), next());
-            let kind = (next() * 15.0) as u32;
+            let kind = (next() * 17.0) as u32;
             let result = match kind {
                 0 => stack.write(id, small, &vec![colour; small.area() as usize]),
                 1 => stack.fill_region(id, small, colour),
@@ -478,6 +516,12 @@ fn over_random_trees_every_change_leaves_every_pixel_outside_its_region_exactly_
                     let place = ((next() * stack.entries().len() as f32) as usize).min(stack.entries().len());
                     stack.insert(place, "new").map(|new| stack.affected(new))
                 }
+                14 => {
+                    let place = ((next() * stack.entries().len() as f32) as usize).min(stack.entries().len());
+                    let adjustment = random_adjustment(&mut next);
+                    stack.insert_adjustment(None, place, "new", adjustment).map(|new| stack.affected(new))
+                }
+                15 => stack.set_adjustment(id, random_adjustment(&mut next)),
                 _ => {
                     let place = ((next() * stack.entries().len() as f32) as usize).min(stack.entries().len());
                     stack.insert_group(None, place, "new").map(|new| stack.affected(new))
