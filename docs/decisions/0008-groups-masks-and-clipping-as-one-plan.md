@@ -74,13 +74,25 @@ once.
     becomes their base, and they no longer show until it has pixels. An empty group put there leaves them with no
     base, so the first of them draws unclipped and is the others' base. Both are what the rules above give, and
     each insert reports the region it changes (below).
-  - A base with no visible clipped layer composites as an ordinary layer, so a stack of layers alone composites as
-    raster 2's did, to the bit (a test).
-- **Every change returns the region it changes**, all of it. That is the entry's stored tiles (a group's: every
-  layer's in it), joined with those of the clipped layers directly above it, whose base it is or decides. A move
-  returns both of its places, and an insert's region is `Stack::affected` of the new entry. A test composites before
-  and after each structural change, each change to a base and each `set_clipped`, and finds every changed pixel
-  within the region returned.
+  - Which way a base composites is decided by the tree alone. A base with clipped layers composites through its
+    set's buffer whether or not any of them shows, has pixels or has opacity. A base with none composites as an
+    ordinary layer, so a stack of layers alone composites as raster 2's did, to the bit (a test).
+  - So showing, hiding, painting or fading a clipped layer changes only its own pixels. The two ways round
+    differently, by up to 1.2e-7, and a base that switched between them as its set came to show or stopped
+    showing changed by that much everywhere it is, outside the region its change returned. The council found it.
+- **Every change returns the region it changes**, all of it.
+  - The composite reads a list of entries in runs: a group alone, or a layer and the clipped entries right above
+    it. One function finds them, for the plan and for the regions alike, so the two cannot drift apart.
+  - A change's region is then the entry's stored tiles (a group's: every layer's in it), joined with those of:
+    - every entry in the run it is read in;
+    - every entry in the run just below its place, whose set it may join, leave or end;
+    - the clipped entries directly above it, which draw unclipped above a group.
+  - A structural change takes this before and after itself: a move at both places, `set_clipped` before and after,
+    and an insert by `Stack::affected` of the new entry.
+  - A seeded random test holds it exactly. It makes 200 random trees of layers and groups, clipping, masks, modes,
+    opacities and fills, and makes 12 random changes of every kind to each. Each change is composited before and
+    after, and every pixel outside the region it returned must be equal to the bit. The rule before this one
+    failed it.
 - **A locked group holds everything in it.** Nothing in it is changed, inserted, reordered, moved in or out, or
   removed. Neither is the group's own opacity, mode, mask or kind. It, and anything in it, may still be shown,
   hidden or renamed, and the group itself moved and unlocked. A group with a locked entry inside is not removed

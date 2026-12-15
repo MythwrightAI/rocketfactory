@@ -5,6 +5,7 @@
 use rocketfactory_colour::Premultiplied;
 use rocketfactory_core::{Rect, Rgba};
 
+use crate::layer::runs;
 use crate::{BlendMode, Entry, Format, Group, Layer, Mask, Stack, StackError};
 
 /// One operation of a [`Plan`], on its buffers (premultiplied pixels of the plan's rect, buffer 0 the result) from
@@ -166,41 +167,35 @@ impl<'a> Planning<'a> {
         self.plan.masks.len() - 1
     }
 
-    /// `entries` composited onto buffer `dst`, bottom first: each layer with the layers clipped to it, each group.
+    /// `entries` composited onto buffer `dst`, bottom first, run by run ([`runs`]): each group, and each layer with
+    /// the layers clipped to it. A base with clipped layers composites through its set's buffer whether or not any
+    /// of them shows, so that showing, hiding or painting one changes nothing but its own pixels.
     fn entries(&mut self, entries: &'a [Entry], dst: usize) {
-        let mut i = 0;
-        while i < entries.len() {
-            let base = match &entries[i] {
+        for run in runs(entries) {
+            let base = match &entries[run.start] {
                 Entry::Group(group) => {
                     self.group(group, dst);
-                    i += 1;
                     continue;
                 }
                 Entry::Layer(layer) => layer,
             };
-            let mut end = i + 1;
-            while end < entries.len() && entries[end].as_layer().is_some_and(Layer::clipped) {
-                end += 1;
+            if !base.visible() {
+                continue;
             }
-            let clipped: Vec<&Layer> =
-                entries[i + 1..end].iter().filter_map(Entry::as_layer).filter(|layer| shows(layer)).collect();
-            if base.visible() {
-                if clipped.is_empty() {
-                    self.layer(base, dst, base.blend(), base.opacity() * base.fill());
-                } else if base.opacity() > 0.0 {
-                    let set = self.buffer(None);
-                    self.layer(base, set, BlendMode::Normal, base.fill());
-                    for layer in clipped {
-                        let (source, mask) = self.source(layer);
-                        let strength = layer.opacity() * layer.fill();
-                        self.plan.ops.push(Op::Atop { dst: set, source, mask, mode: layer.blend(), strength });
-                    }
-                    let strength = base.opacity();
-                    self.plan.ops.push(Op::OverBuffer { dst, src: set, mask: None, mode: base.blend(), strength });
-                    self.free.push(set);
+            if run.len() == 1 {
+                self.layer(base, dst, base.blend(), base.opacity() * base.fill());
+            } else if base.opacity() > 0.0 {
+                let set = self.buffer(None);
+                self.layer(base, set, BlendMode::Normal, base.fill());
+                for layer in entries[run.start + 1..run.end].iter().filter_map(Entry::as_layer).filter(|l| shows(l)) {
+                    let (source, mask) = self.source(layer);
+                    let strength = layer.opacity() * layer.fill();
+                    self.plan.ops.push(Op::Atop { dst: set, source, mask, mode: layer.blend(), strength });
                 }
+                let strength = base.opacity();
+                self.plan.ops.push(Op::OverBuffer { dst, src: set, mask: None, mode: base.blend(), strength });
+                self.free.push(set);
             }
-            i = end;
         }
     }
 

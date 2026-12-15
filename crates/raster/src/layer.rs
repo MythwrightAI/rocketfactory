@@ -226,6 +226,15 @@ impl Entry {
         }
     }
 
+    /// Whether it is a layer clipped to the layer below it (a group never is).
+    #[must_use]
+    pub const fn clipped(&self) -> bool {
+        match self {
+            Self::Layer(layer) => layer.clipped,
+            Self::Group(_) => false,
+        }
+    }
+
     /// The smallest rect holding every stored tile of its pixels (a group's: of every layer in it), whole.
     #[must_use]
     pub fn bounds(&self) -> Rect {
@@ -265,4 +274,24 @@ impl Entry {
             Self::Group(group) => &mut group.mask,
         }
     }
+}
+
+/// How the composite reads a list of entries, bottom first: in runs, each a group alone, or a layer and the clipped
+/// entries right above it, whose base it is (a clipped layer with no layer under it starts a run of its own and is the
+/// base of those above it). The plan composites by these runs and the stack's regions are found by them, one function
+/// for both, so the two cannot drift apart.
+pub(crate) fn runs(entries: &[Entry]) -> Vec<std::ops::Range<usize>> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < entries.len() {
+        let mut end = i + 1;
+        if matches!(entries[i], Entry::Layer(_)) {
+            while end < entries.len() && entries[end].clipped() {
+                end += 1;
+            }
+        }
+        out.push(i..end);
+        i = end;
+    }
+    out
 }

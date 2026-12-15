@@ -370,3 +370,135 @@ fn clipped_layers_right_above_a_group_have_no_base_there_so_the_first_is_drawn_u
     assert!(left.a == 1.0 && (left.r - 0.9).abs() < 1.0e-3, "{left:?}");
     assert_eq!(right, Premultiplied::TRANSPARENT);
 }
+
+/// A seeded random tree of layers and groups, clipping and masks over a 96 × 64 canvas, and its entries' ids.
+fn random_tree(next: &mut dyn FnMut() -> f32) -> Stack {
+    let mut stack = stack(Format::F16, 32);
+    let pick = |next: &mut dyn FnMut() -> f32, n: usize| ((next() * n as f32) as usize).min(n.saturating_sub(1));
+    let rect = |next: &mut dyn FnMut() -> f32| {
+        let (x, y) = ((next() * 90.0) as i32 - 4, (next() * 60.0) as i32 - 4);
+        Rect::new(x, y, x + 2 + (next() * 50.0) as i32, y + 2 + (next() * 40.0) as i32)
+    };
+    for _ in 0..(3 + pick(next, 5)) {
+        let groups: Vec<_> = stack_groups(&stack);
+        let parent = if !groups.is_empty() && next() < 0.4 { Some(groups[pick(next, groups.len())]) } else { None };
+        let place = parent.map_or(stack.entries().len(), |g| stack.group(g).expect("a group").children().len());
+        if next() < 0.25 {
+            let group = stack.insert_group(parent, place, "group").expect("inserted");
+            stack.set_pass_through(group, next() < 0.5).expect("set");
+            stack.set_opacity(group, if next() < 0.5 { 1.0 } else { next() }).expect("set");
+            continue;
+        }
+        let layer = stack.insert_layer(parent, place, "layer").expect("inserted");
+        stack.fill_region(layer, rect(next), rgba(next(), next(), next(), 0.3 + 0.7 * next())).expect("filled");
+        stack.set_blend(layer, BlendMode::ALL[pick(next, 17)]).expect("set");
+        stack.set_opacity(layer, if next() < 0.5 { 1.0 } else { next() }).expect("set");
+        stack.set_fill(layer, if next() < 0.5 { 1.0 } else { next() }).expect("set");
+        stack.set_clipped(layer, next() < 0.4).expect("set");
+        stack.set_visible(layer, next() < 0.85).expect("set");
+        if next() < 0.3 {
+            stack.add_mask(layer, MaskDepth::U8, next() < 0.7).expect("a mask");
+            stack.fill_mask(layer, rect(next), next()).expect("masked");
+        }
+    }
+    stack
+}
+
+fn stack_groups(stack: &Stack) -> Vec<LayerId> {
+    fn walk(entries: &[rocketfactory_raster::Entry], out: &mut Vec<LayerId>) {
+        for entry in entries {
+            if let rocketfactory_raster::Entry::Group(group) = entry {
+                out.push(group.id());
+                walk(group.children(), out);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(stack.entries(), &mut out);
+    out
+}
+
+fn all_ids(stack: &Stack) -> Vec<LayerId> {
+    fn walk(entries: &[rocketfactory_raster::Entry], out: &mut Vec<LayerId>) {
+        for entry in entries {
+            out.push(entry.id());
+            if let rocketfactory_raster::Entry::Group(group) = entry {
+                walk(group.children(), out);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(stack.entries(), &mut out);
+    out
+}
+
+#[test]
+fn over_random_trees_every_change_leaves_every_pixel_outside_its_region_exactly_as_it_was() {
+    let canvas = Rect::new(-8, -8, 104, 72);
+    let mut next = noise(61);
+    let mut changes = 0;
+    for _ in 0..200 {
+        let mut stack = random_tree(&mut next);
+        for _ in 0..12 {
+            let ids = all_ids(&stack);
+            if ids.is_empty() {
+                break;
+            }
+            let id = ids[((next() * ids.len() as f32) as usize).min(ids.len() - 1)];
+            let groups = stack_groups(&stack);
+            let before = stack.clone();
+            let (x, y) = ((next() * 90.0) as i32 - 4, (next() * 60.0) as i32 - 4);
+            let small = Rect::new(x, y, x + 1 + (next() * 30.0) as i32, y + 1 + (next() * 20.0) as i32);
+            let colour = rgba(next(), next(), next(), next());
+            let kind = (next() * 15.0) as u32;
+            let result = match kind {
+                0 => stack.write(id, small, &vec![colour; small.area() as usize]),
+                1 => stack.fill_region(id, small, colour),
+                2 => stack.clear_region(id, small),
+                3 => stack.set_visible(id, next() < 0.5),
+                4 => stack.set_opacity(id, next()),
+                5 => stack.set_fill(id, next()),
+                6 => stack.set_blend(id, BlendMode::ALL[((next() * 17.0) as usize).min(16)]),
+                7 => stack.set_clipped(id, next() < 0.5),
+                8 => stack.set_pass_through(id, next() < 0.5),
+                9 => stack.add_mask(id, MaskDepth::U16, next() < 0.5),
+                10 => stack.fill_mask(id, small, next()),
+                11 => stack.remove(id),
+                12 => {
+                    let parent = if !groups.is_empty() && next() < 0.5 {
+                        Some(groups[((next() * groups.len() as f32) as usize).min(groups.len() - 1)])
+                    } else {
+                        None
+                    };
+                    let places =
+                        parent.map_or(stack.entries().len(), |g| stack.group(g).expect("a group").children().len());
+                    stack.move_into(id, parent, ((next() * places as f32) as usize).min(places.saturating_sub(1)))
+                }
+                13 => {
+                    let place = ((next() * stack.entries().len() as f32) as usize).min(stack.entries().len());
+                    stack.insert(place, "new").map(|new| stack.affected(new))
+                }
+                _ => {
+                    let place = ((next() * stack.entries().len() as f32) as usize).min(stack.entries().len());
+                    stack.insert_group(None, place, "new").map(|new| stack.affected(new))
+                }
+            };
+            let Ok(region) = result else {
+                assert_eq!(stack, before, "a refused change changed nothing");
+                continue;
+            };
+            changes += 1;
+            let (a, b) =
+                (composite(&before, canvas).expect("composited"), composite(&stack, canvas).expect("composited"));
+            let width = canvas.width() as usize;
+            for (i, (p, q)) in a.iter().zip(&b).enumerate() {
+                let (px, py) = (canvas.x0 + (i % width) as i32, canvas.y0 + (i / width) as i32);
+                assert!(
+                    p == q || region.contains(px, py),
+                    "change {kind} to {id:?} moved ({px}, {py}) outside {region:?}: {p:?} to {q:?}"
+                );
+            }
+        }
+    }
+    assert!(changes > 1500, "{changes} changes made");
+}

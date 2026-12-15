@@ -25,7 +25,9 @@ fn layers_are_inserted_moved_and_removed_bottom_first_and_keep_their_ids() {
     assert_eq!(stack.move_to(top, 0), Ok(Rect::new(0, 0, 128, 128)));
     assert_eq!(names(&stack), ["top", "background", "middle"]);
     assert_eq!(stack.move_to(top, 0), Ok(Rect::EMPTY));
-    assert_eq!(stack.move_to(middle, 1), Ok(Rect::EMPTY), "an empty layer has nothing to draw again");
+    // An empty layer moved draws nothing itself, but its region takes in the run below its new place, whose set a
+    // clipped layer would join.
+    assert_eq!(stack.move_to(middle, 1), Ok(Rect::new(0, 0, 128, 128)));
     assert_eq!(names(&stack), ["top", "middle", "background"]);
 
     assert_eq!(stack.remove(top), Ok(Rect::new(0, 0, 128, 128)));

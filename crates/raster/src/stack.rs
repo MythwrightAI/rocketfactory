@@ -3,6 +3,7 @@
 use rocketfactory_colour::WorkingSpace;
 use rocketfactory_core::{Count, Limits, Rect, Refusal, Rgba};
 
+use crate::layer::runs;
 use crate::pixels::Change;
 use crate::{BlendMode, Entry, Format, Group, Layer, LayerId, Mask, MaskDepth, Pixels, StackError, TileSize};
 
@@ -332,8 +333,9 @@ impl Stack {
     ///
     /// [`StackError::NoSuchLayer`], [`StackError::NotALayer`] and [`StackError::Locked`].
     pub fn set_clipped(&mut self, id: LayerId, clipped: bool) -> Result<Rect, StackError> {
+        let before = self.affected(id);
         self.unheld_layer(id)?.clipped = clipped;
-        Ok(self.affected(id))
+        Ok(before.union(self.affected(id)))
     }
 
     /// Gives entry `id` a new mask of `depth` that shows everything (`reveal`) or nothing, in place of any it had.
@@ -473,7 +475,10 @@ impl Stack {
         self.path(id).map_or(Rect::EMPTY, |path| self.dirty(&path))
     }
 
-    /// What looks different when the entry at `path` changes: its tiles, and those of the clipped run above it.
+    /// What looks different when the entry at `path` changes: its tiles; those of the run the composite reads it in
+    /// ([`runs`]: its base and every entry clipped to it) and of the run just below its place, whose set it may join,
+    /// leave or end; and those of the clipped entries directly above it, which draw unclipped above a group. A
+    /// structural change takes this before and after it.
     fn dirty(&self, path: &[usize]) -> Rect {
         let (place, parent) = path.split_last().expect("a path has a place");
         let siblings = if parent.is_empty() {
@@ -484,9 +489,14 @@ impl Stack {
                 _ => unreachable!("a path goes through groups"),
             }
         };
-        siblings[place + 1..]
-            .iter()
-            .take_while(|entry| entry.as_layer().is_some_and(Layer::clipped))
+        let runs = runs(siblings);
+        let holding = |i: usize| runs.iter().find(|run| run.contains(&i)).cloned().unwrap_or(0..0);
+        let below = place.checked_sub(1).map_or(0..0, holding);
+        let above = siblings[place + 1..].iter().take_while(|entry| entry.clipped());
+        holding(*place)
+            .chain(below)
+            .map(|i| &siblings[i])
+            .chain(above)
             .fold(siblings[*place].bounds(), |region, entry| region.union(entry.bounds()))
     }
 
