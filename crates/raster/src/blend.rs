@@ -197,7 +197,7 @@ impl BlendMode {
 
     /// `pixel` (straight alpha) blended in this mode onto `below` (premultiplied) only where `below` is: how a layer
     /// clipped to the one below it is drawn onto that layer (W3C's `source-atop` with the general formula, decision
-    /// 0010). `co = Cs' × αs × αb + cb × (1 − αs)`, and the alpha stays `below`'s.
+    /// 0008). `co = Cs' × αs × αb + cb × (1 − αs)`, and the alpha stays `below`'s.
     #[must_use]
     pub fn atop(self, below: Premultiplied, pixel: Rgba, strength: f32) -> Premultiplied {
         let a = pixel.a.clamp(0.0, 1.0) * strength;

@@ -1,4 +1,4 @@
-# 0010: Groups, masks and clipping composite as one plan of six operations, run alike on the CPU and the GPU
+# 0008: Groups, masks and clipping composite as one plan of six operations, run alike on the CPU and the GPU
 
 ## Status
 
@@ -12,8 +12,8 @@ proposed
 
 Card rocketfactory-35 (raster 3) brings groups (pass-through and isolated, nested), a mask on a layer or a group
 (8- or 16-bit, a channel of tiles), and clipping to the layer below. It asks for a CPU oracle, the GPU held to it
-within F16, and undo for every change. It builds on raster 1 (decision 0008, as corrected after the council) and
-raster 2 (decision 0009). It is numbered 0010; 0006 and 0007 are on lanes not yet merged.
+within F16, and undo for every change. It builds on raster 1 (decision 0006, as corrected after the council) and
+raster 2 (decision 0007), and is numbered after them.
 
 **What the open specifications give.** W3C's Compositing and Blending Level 1 defines isolated groups: a group
 composited on its own and then blended as one. It defines `source-atop`, which draws a source only where the
@@ -21,7 +21,7 @@ backdrop is. The pass-through group, layer and group masks with a value per pixe
 open specification. Professional image editors share their behaviour, and it is written here from that behaviour,
 in our own words. Argo composited groups inside its editor's graph, so no contract was taken from it for these.
 
-**What raster 1's council asked of anything that composites** (decision 0008, corrected): every buffer held to the
+**What raster 1's council asked of anything that composites** (decision 0006, corrected): every buffer held to the
 stack's pixel and byte limits before it is allocated, and each layer read straight from its tiles, never copied
 whole first. A composite that nests groups needs more than one buffer, so the bound is on the buffers it needs at
 once.
@@ -49,10 +49,10 @@ once.
     to after by the group's opacity times its mask's value: `before + (after − before) × t`, every channel.
 - **An isolated group** composites its entries onto a transparent buffer. The buffer, unpremultiplied, is then
   blended over what is below in the group's mode and at its opacity, its alpha times the group mask's value.
-- **A mask** is one channel of tiles, 8 or 16 bits a pixel, stored as pixels are (decision 0008): sparse, shared
+- **A mask** is one channel of tiles, 8 or 16 bits a pixel, stored as pixels are (decision 0006): sparse, shared
   until written, a uniform tile kept as one value. A mask starts revealing everything or hiding everything, and
   costs nothing until written. A tile written back to that start is let go. A change to a mask is held, as one to
-  pixels is (decision 0008), to the bytes of tiles it may write pixel by pixel, before anything is allocated: a
+  pixels is (decision 0006), to the bytes of tiles it may write pixel by pixel, before anything is allocated: a
   write every tile it reaches, a fill the tiles it covers in part, and a fill with the mask's own empty value the
   stored tiles it cuts through, each spread to full size (tests for the thin fill and for that clear).
   - A layer's mask scales each pixel's alpha, held to 0 to 1, before opacity and fill.
@@ -92,7 +92,7 @@ once.
   - A buffer is used again once it has been consumed, so a plan needs one buffer more than the deepest nesting of
     groups and sets.
   - The plan is held to the stack's pixel limit and to its decompressed bytes for the buffers it needs at once, 16
-    bytes a pixel each, before anything is allocated. A stack in U16 is refused, as decision 0008 says.
+    bytes a pixel each, before anything is allocated. A stack in U16 is refused, as decision 0006 says.
 - **The CPU and the GPU run the same plan.**
   - The CPU (`Plan::run`, which `composite` is) reads each layer straight from its tiles, and each mask for the one
     operation that uses it. The plan's bound counts that mask (4 bytes a pixel) beside the buffers.
@@ -134,7 +134,7 @@ once.
   device until the work is done. A device then holds every source of one plan at once, within `MOST_BYTES`, and a
   plan past it is composited a region at a time (a test refuses 300 layers over a 512 square and runs them over a
   64 square). A tile cache on the device, the spec's, is the step after this, and comes with the GPU composite
-  measuring tile sizes (decision 0008).
+  measuring tile sizes (decision 0006).
 - The browser step, which runs the shaders in a browser's WebGPU (card rocketfactory-32), is not on this lane. The
   composite joins it once both are on main. The figures above are llvmpipe's, and a hardware GPU's are a trial's to
   measure.

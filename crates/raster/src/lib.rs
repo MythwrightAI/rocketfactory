@@ -1,7 +1,7 @@
 //! Raster: an image as tiles, a stack of layers and groups, and undo.
 //!
 //! Raster 1 to 3, the first slices of raster M1 (docs/spec.md, Pieces and sizes; cards rocketfactory-33, 34 and 35),
-//! and what their decisions 0008, 0009 and 0010 say of their shape:
+//! and what their decisions 0006, 0007 and 0008 say of their shape:
 //!
 //! - **Tiles of 16-bit words.** A layer's [`Pixels`] are square tiles over an unbounded canvas, 256 pixels a side
 //!   unless the stack asks for another [`TileSize`], each pixel four 16-bit words, straight alpha. What the words mean
@@ -19,7 +19,7 @@
 //!   what the change copied, and counts what it all holds ([`Memory`]).
 //! - **Blend modes.** A layer mixes with what is below it in one of 17 [`BlendMode`]s, W3C's sixteen and add, each a
 //!   CPU oracle and a WGSL function ([`BlendMode::WGSL`]) that `rocketfactory-gpu` holds to it within
-//!   [`F16_TOLERANCE`] (raster 2, decision 0009).
+//!   [`F16_TOLERANCE`] (raster 2, decision 0007).
 //! - **A CPU oracle.** [`composite`] runs the stack's [`Plan`] ([`plan`]): groups, masks, clipping and every mode as
 //!   a few operations on buffers, which `rocketfactory-gpu` runs too and holds to this within [`F16_TOLERANCE`].
 //! - **Bounded before allocating.** Every change, read ([`Stack::read`], [`Stack::read_mask`]) and composite is held

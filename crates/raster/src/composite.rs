@@ -1,6 +1,6 @@
 //! The composite: a stack's entries made a plan of a few operations on buffers of pixels, and the plan run on the
 //! CPU, the oracle. `rocketfactory-gpu` runs the same plan on a device, each operation the same arithmetic in WGSL,
-//! so the two can differ only in that arithmetic, never in how the stack was read (decision 0010).
+//! so the two can differ only in that arithmetic, never in how the stack was read (decision 0008).
 
 use rocketfactory_colour::Premultiplied;
 use rocketfactory_core::{Rect, Rgba};
@@ -91,7 +91,7 @@ pub struct Plan<'a> {
 }
 
 /// The visible entries of `stack` composited over transparency in `rect`, row by row, premultiplied in the stack's
-/// working space: [`plan`] run on the CPU. Decision 0010 says how groups, masks and clipping composite; a stack of
+/// working space: [`plan`] run on the CPU. Decision 0008 says how groups, masks and clipping composite; a stack of
 /// layers alone composites as raster 2's did, to the bit.
 ///
 /// # Errors
@@ -106,7 +106,7 @@ pub fn composite(stack: &Stack, rect: Rect) -> Result<Vec<Premultiplied>, StackE
 /// # Errors
 ///
 /// [`StackError::EncodedWords`] for a stack in [`Format::U16`], whose words are in its file's encoding, which the
-/// stack cannot yet name (decision 0008). [`StackError::PastLimit`] where `rect` passes the stack's pixels in one
+/// stack cannot yet name (decision 0006). [`StackError::PastLimit`] where `rect` passes the stack's pixels in one
 /// change, or what a run holds at once passes its decompressed bytes: the buffers the plan needs at once (16 bytes a
 /// pixel each: one, and one more for each group or clipping set it is inside) and the mask an operation reads (4 bytes
 /// a pixel). Refused before anything is allocated, so a larger document is composited a region at a time.

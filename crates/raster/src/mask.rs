@@ -1,6 +1,6 @@
 //! A mask: one channel of tiles, 8 or 16 bits a pixel, that says how much of a layer or a group shows.
 //!
-//! It is stored as a layer's pixels are (decision 0008): sparse square tiles of the stack's size, shared until
+//! It is stored as a layer's pixels are (decision 0006): sparse square tiles of the stack's size, shared until
 //! written, a tile whose pixels are all one value kept as that value. What a tile never written holds is the mask's
 //! own: everything shown (a mask that reveals all, the usual start) or nothing (one that hides all), so a new mask
 //! costs nothing either way, and a tile written back to that value is let go.

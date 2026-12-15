@@ -70,7 +70,7 @@ impl Layer {
         self.locked
     }
 
-    /// Whether it is clipped to the layer below it: shown only where that layer is, as decision 0010 says.
+    /// Whether it is clipped to the layer below it: shown only where that layer is, as decision 0008 says.
     #[must_use]
     pub const fn clipped(&self) -> bool {
         self.clipped
