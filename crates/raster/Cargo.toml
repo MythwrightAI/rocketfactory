@@ -18,7 +18,7 @@ rocketfactory-colour = { workspace = true }
 [lints]
 workspace = true
 
-# The measurement behind decision 0008, run with `cargo run --release --example memory`. Built as a test as well, so
+# The measurement behind decision 0006, run with `cargo run --release --example memory`. Built as a test as well, so
 # that cargo test builds it with libtest and runs it as a binary of no tests, natively and in WebAssembly, rather than
 # as a program the WebAssembly runner cannot run.
 [[example]]

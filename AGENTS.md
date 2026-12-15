@@ -5,7 +5,7 @@ it is to become, and [docs/decisions/](docs/decisions/README.md) what has been d
 touch an area before you propose new structure there. The trials in `trials/` chose the language (decision 0003);
 the workspace and its gate stand, and the first engine, `rocketfactory-colour`, has colour M1 in two slices. Raster
 M1 has begun with `rocketfactory-gpu`, on wgpu, the workspace's first outside dependency (`docs/dependencies.md`),
-and `rocketfactory-raster`, its tiles, layer stack and undo (decision 0008).
+and `rocketfactory-raster`, its tiles, layer stack and undo (decision 0006).
 
 ## The workspace and its gate
 

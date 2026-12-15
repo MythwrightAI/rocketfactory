@@ -4,7 +4,7 @@
 //! a label and the region it changed, undo and redo each give them back, a new change drops what could have been
 //! redone, and at most 100 steps are kept, the oldest let go first. Argo keeps each step as an edit and its inverse;
 //! here a step keeps the whole stack as it was before, which costs only what the change copied, since a stack shares
-//! every tile and every layer's map of tiles it did not write (decision 0008).
+//! every tile and every layer's map of tiles it did not write (decision 0006).
 
 use std::collections::{HashSet, VecDeque};
 use std::sync::Arc;

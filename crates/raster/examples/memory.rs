@@ -1,4 +1,4 @@
-//! What a document costs in memory: the figures decision 0008 gives, measured.
+//! What a document costs in memory: the figures decision 0006 gives, measured.
 //!
 //! `cargo run --release --offline --locked -p rocketfactory-raster --example memory`
 //!

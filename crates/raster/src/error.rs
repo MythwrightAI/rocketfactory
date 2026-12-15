@@ -40,7 +40,7 @@ pub enum StackError {
     /// one layer, bytes in one buffer).
     PastLimit(Refusal),
     /// A 16-bit integer stack keeps its file's own words in the file's encoding, which the stack cannot yet name, so
-    /// it is not composited (decision 0008).
+    /// it is not composited (decision 0006).
     EncodedWords,
 }
 

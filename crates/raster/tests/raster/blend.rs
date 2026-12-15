@@ -88,7 +88,7 @@ fn the_non_separable_modes_trade_hue_saturation_and_luminosity_as_w3c_says() {
 #[test]
 fn beyond_zero_to_one_the_modes_are_guarded_and_never_give_not_a_number() {
     // A luminosity past white is held to the brightest channel of the colours blended, never turned inside out: a
-    // grey of 2 takes a colour to that grey (decision 0009's trade).
+    // grey of 2 takes a colour to that grey (decision 0007's trade).
     close(BlendMode::Luminosity.blend([0.2, 0.4, 0.6], [2.0; 3]), [2.0; 3]);
     let out = BlendMode::Luminosity.blend([0.2, 0.4, 3.0], [2.0; 3]);
     assert!((lum(out) - 2.0).abs() < 1.0e-5 && out.iter().all(|c| (-1.0e-6..=3.0 + 1.0e-6).contains(c)), "{out:?}");

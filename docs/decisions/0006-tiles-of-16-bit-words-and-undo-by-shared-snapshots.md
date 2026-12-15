@@ -1,4 +1,4 @@
-# 0008: Raster tiles are 256-pixel squares of 16-bit words, and undo keeps the stack before each step, sharing what it did not change
+# 0006: Raster tiles are 256-pixel squares of 16-bit words, and undo keeps the stack before each step, sharing what it did not change
 
 ## Status
 
@@ -13,8 +13,8 @@ proposed
 Card rocketfactory-33 begins raster M1 (docs/spec.md, Pieces and sizes) with its first slice, the `raster` crate.
 That slice holds an image as tiles, a stack of pixel layers and undo. Two shapes chosen here are hard to change once
 the GPU composite, the brush and the formats are built on them: the tile, and the undo step. This entry records both,
-with what was measured. It is numbered 0008 because 0006 is taken on lane rocketfactory-32 and 0007 by the codec
-helper, neither merged yet.
+with what was measured. It was written as 0008 and took 0006 as it landed first; the browser tests (lane
+rocketfactory-32) and the codec helper take the numbers after it.
 
 **What the card and the spec ask.** The card asks for f16 RGBA in the working space, tiles of a measured size (256 to
 start), and copy-on-write tiles, so that an undo step costs only what changed. The spec's Risks say something

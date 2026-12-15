@@ -37,9 +37,9 @@ device against its CPU oracle; the first is the display table, within 1e-5 of `D
 `rocketfactory-raster` holds raster 1: a layer's pixels as copy-on-write tiles of 16-bit words over an unbounded
 canvas (half floats in the working space, or a 16-bit document's own integers), a stack of pixel layers with opacity,
 fill, visibility and lock as a plain value, undo that keeps only what each step changed, and a CPU oracle of the
-composite (decision 0008 gives its shape and what it was measured to cost). Raster 2 adds the 17 blend modes, W3C's
+composite (decision 0006 gives its shape and what it was measured to cost). Raster 2 adds the 17 blend modes, W3C's
 sixteen and add, in the linear working space on premultiplied values, each a CPU oracle and a WGSL function that the
-gpu crate's tests hold to it on the software device (decision 0009).
+gpu crate's tests hold to it on the software device (decision 0007).
 Ideas are taken from the owner's earlier project Argo (read only, as contracts, without its history).
 
 ## Building and checking

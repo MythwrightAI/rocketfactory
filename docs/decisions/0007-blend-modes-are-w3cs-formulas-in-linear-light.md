@@ -1,4 +1,4 @@
-# 0009: The blend modes are W3C's formulas, applied in the linear working space on premultiplied values, with three guards beyond 0 to 1
+# 0007: The blend modes are W3C's formulas, applied in the linear working space on premultiplied values, with three guards beyond 0 to 1
 
 ## Status
 
@@ -13,7 +13,7 @@ proposed
 Card rocketfactory-34 (raster 2) brings the 17 blend modes raster M1 promises (docs/spec.md, Pieces and sizes). It
 asks for each mode defined once, from an open specification, in the working space with premultiplied alpha, with a
 CPU oracle and a WGSL shader, and the GPU held to the oracle within F16 over a grid of inputs. It builds on raster 1
-(decision 0008), and is numbered 0009 after it; 0006 and 0007 are taken on lanes not yet merged.
+(decision 0006), and was written as 0009, taking 0007 as it landed after it.
 
 **Where the formulas come from.** The W3C's Compositing and Blending Level 1 defines sixteen modes, each as a blend
 function `B(Cb, Cs)`. Its general formula mixes the blend with the source by the backdrop's alpha, and then
@@ -23,7 +23,7 @@ compositing operator that clamps; here it is a blend function, not clamped. The 
 CPU only.
 
 **What the specification leaves open.** It defines the modes on colours within 0 to 1, and these colours are not
-held there. The working space is linear, and a 16-bit float layer (decision 0008) holds values below 0 and above 1.
+held there. The working space is linear, and a 16-bit float layer (decision 0006) holds values below 0 and above 1.
 Written as they stand, three formulas misbehave on such values:
 - colour dodge and colour burn test for exactly 0 and 1;
 - `ClipColor` divides by `L − n` and `x − L`, which are 0 for a colour all one value;

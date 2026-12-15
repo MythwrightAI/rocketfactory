@@ -5,7 +5,7 @@ use std::sync::Arc;
 use crate::StackError;
 
 /// The side of a stack's square tiles, in pixels: a power of two from 32 to 1024, chosen when the stack is made and
-/// the same for every layer. 256 unless a stack asks for another (decision 0008 says why, with what was measured).
+/// the same for every layer. 256 unless a stack asks for another (decision 0006 says why, with what was measured).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct TileSize(u32);
 

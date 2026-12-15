@@ -20,7 +20,7 @@ use crate::{Format, Stack, StackError};
 /// [`StackError::PastLimit`] where `rect` passes the stack's pixels in one change or the result's bytes (16 a pixel)
 /// its decompressed bytes, refused before anything is allocated: at the default 1 GiB, an 8192 square is the most
 /// composited at once, and a larger document is composited a region at a time. [`StackError::EncodedWords`] for a
-/// stack in [`Format::U16`], whose words are in its file's encoding, which the stack cannot yet name (decision 0008).
+/// stack in [`Format::U16`], whose words are in its file's encoding, which the stack cannot yet name (decision 0006).
 pub fn composite(stack: &Stack, rect: Rect) -> Result<Vec<Premultiplied>, StackError> {
     if stack.format() == Format::U16 {
         return Err(StackError::EncodedWords);

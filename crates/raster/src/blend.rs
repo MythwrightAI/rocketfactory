@@ -13,7 +13,7 @@
 //! its place.
 //!
 //! The working space is linear, and a 16-bit float layer holds values below 0 and above 1, where the specification
-//! defines nothing. There each formula is evaluated as written, with three guards (decision 0009):
+//! defines nothing. There each formula is evaluated as written, with three guards (decision 0007):
 //!
 //! - colour dodge and colour burn compare with `≤ 0` and `≥ 1` where it says `= 0` and `= 1`, and, as written,
 //!   return within 0 to 1 whatever they are given;

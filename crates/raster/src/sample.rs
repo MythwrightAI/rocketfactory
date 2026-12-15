@@ -13,7 +13,7 @@ pub enum Format {
     F16,
     /// Unsigned integers, 0 to 65535 for 0 to 1: a 16-bit document's own words, kept exactly, every one of the four,
     /// so a 16-bit file read and written again comes back to the word, colour under no alpha included. The words are
-    /// in the file's own encoding, not the linear working space (decision 0008), and a stack in this format is not
+    /// in the file's own encoding, not the linear working space (decision 0006), and a stack in this format is not
     /// composited until it can name that encoding. A colour channel is held to 0 to 1.
     U16,
 }
