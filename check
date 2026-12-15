@@ -833,37 +833,180 @@ gate_locks() {
     "$held" "$LEDGER" "$(awk -F'\t' -v native="^($NATIVE_CRATES)\$" '$1 ~ native { printf " %s %s (builds native code);", $1, $2 } $4 != "" { printf " %s %s (links = \"%s\");", $1, $2, $4 }' "$dir/rows/held" | sed 's/;$//')"
 }
 
-# docs/decisions: entries numbered from 0001 with no gap, each with its sections and a status the index repeats; an
-# entry superseded names one that exists; the index lists every entry and nothing else.
-gate_ledger() {
-  local dir=docs/decisions index=docs/decisions/README.md expect=1 f base num status date row section
-  for f in "$dir"/[0-9][0-9][0-9][0-9]-*.md; do
-    base=$(basename "$f"); num=${base%%-*}
-    (( 10#$num == expect )) || fail ledger "$base: expected entry $(printf '%04d' "$expect"); numbers run from 0001 with no gap"
-    expect=$((10#$num + 1))
-    head -n 1 "$f" | grep -qE "^# $num: " || fail ledger "$base: its title is not '# $num: ...'"
-    for section in Status Date Context Decision 'Alternatives that lost' Consequences; do
-      grep -qx "## $section" "$f" || fail ledger "$base: no '## $section' section"
-    done
-    status=$(awk '/^## Status$/ { s = 1; next } s && NF { print; exit }' "$f")
-    date=$(awk '/^## Date$/ { s = 1; next } s && NF { print; exit }' "$f")
-    [[ "$status" =~ ^(proposed|accepted|rejected|superseded\ by\ \[([0-9]{4})\]\(([0-9]{4}-[a-z0-9-]+\.md)\))$ ]] ||
-      fail ledger "$base: status '$status' is not proposed, accepted, rejected or superseded by [NNNN](file)"
-    if [[ "$status" == superseded* ]]; then
-      [[ -f "$dir/${BASH_REMATCH[3]}" && "${BASH_REMATCH[3]}" == "${BASH_REMATCH[2]}"-* ]] ||
-        fail ledger "$base: superseded by an entry that is not there"
-    fi
-    [[ "$date" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || fail ledger "$base: date '$date' is not YYYY-MM-DD"
-    row=$(grep -F "| [$num]($base) |" "$index" || true)
-    if [[ -z "$row" ]]; then
-      fail ledger "$base is not in $index"
-    else
-      [[ "$row" == *"| $status | $date |" ]] || fail ledger "$index: the row for $num does not end '| $status | $date |'"
-    fi
+# docs/decisions (card rocketfactory-48). An entry is numbered from 0001 with no gap, each with its sections and a status
+# the index repeats; an entry superseded names one that exists; the index lists every entry and nothing else. In a
+# lane, a new entry is a draft: next-<words>.md, titled `# next: ...`, its row `| [next](next-<words>.md) |` after the
+# numbered rows, checked whole but for its number. Text names a draft as `decision next-<words>`, or `decision next`
+# where the lane has one draft. tools/number-decisions gives each draft the next free number as the lane lands, so
+# lanes never hold numbers above one another's. Main holds no draft and names none, so its ledger allows no gap.
+# Text is the repository's .md, .rs, .toml, .txt and .wgsl files, outside `code`; this script and the tools, which
+# spell the convention out, are none of them.
+
+# ledger_text_files <tree>: the files a draft may be named in, and the numbering tool rewrites.
+ledger_text_files() {
+  find "$1" \( -path "$1/target" -o -path "$1/trials" -o -path "$1/.git" -o -path "$1/.lanes" \) -prune -o -type f \
+    \( -name '*.md' -o -name '*.rs' -o -name '*.toml' -o -name '*.txt' -o -name '*.wgsl' \) -print
+}
+
+# ledger_entry_problems <dir> <file> <label>: one entry's sections, title, status, date and index row; the label is its
+# number, or next for a draft.
+ledger_entry_problems() {
+  local f=$1/$2 base=$2 label=$3 index=$1/README.md section status date row
+  head -n 1 "$f" | grep -qE "^# $label: " || printf "%s: its title is not '# %s: ...'\n" "$base" "$label"
+  for section in Status Date Context Decision 'Alternatives that lost' Consequences; do
+    grep -qx "## $section" "$f" || printf "%s: no '## %s' section\n" "$base" "$section"
   done
-  while read -r base; do
-    [[ -f "$dir/$base" ]] || fail ledger "$index lists $base, which is not there"
-  done < <(grep -oE '^\| \[[0-9]{4}\]\([^)]+\)' "$index" | sed -E 's/.*\(([^)]+)\)/\1/')
+  status=$(awk '/^## Status$/ { s = 1; next } s && NF { print; exit }' "$f")
+  date=$(awk '/^## Date$/ { s = 1; next } s && NF { print; exit }' "$f")
+  if [[ ! "$status" =~ ^(proposed|accepted|rejected|superseded\ by\ \[([0-9]{4})\]\(([0-9]{4}-[a-z0-9-]+\.md)\))$ ]]; then
+    printf "%s: status '%s' is not proposed, accepted, rejected or superseded by [NNNN](file)\n" "$base" "$status"
+  elif [[ "$status" == superseded* ]] && [[ ! -f "$1/${BASH_REMATCH[3]}" || "${BASH_REMATCH[3]}" != "${BASH_REMATCH[2]}"-* ]]; then
+    printf '%s: superseded by an entry that is not there\n' "$base"
+  fi
+  [[ "$date" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || printf "%s: date '%s' is not YYYY-MM-DD\n" "$base" "$date"
+  row=$(grep -F "| [$label]($base) |" "$index" || true)
+  if [[ -z "$row" ]]; then
+    printf '%s is not in docs/decisions/README.md\n' "$base"
+  elif [[ "$row" != *"| $status | $date |" ]]; then
+    printf "docs/decisions/README.md: the row for %s does not end '| %s | %s |'\n" "$base" "$status" "$date"
+  fi
+}
+
+# ledger_problems <tree> <lane|main>: what is wrong with the tree's ledger, a line each; nothing where it is whole.
+ledger_problems() {
+  local tree=$1 mode=$2 dir=$1/docs/decisions expect=1 f base num label target file ref slug after_draft=0
+  local -a drafts=()
+  [[ -f "$dir/README.md" ]] || { printf 'docs/decisions/README.md is not there\n'; return; }
+  for f in "$dir"/*; do
+    [[ -e "$f" ]] || continue
+    base=${f##*/}
+    case $base in
+      README.md | [0-9][0-9][0-9][0-9]-*.md) ;;
+      next-*.md)
+        if [[ ! "$base" =~ ^next-[a-z0-9]+(-[a-z0-9]+)*\.md$ ]]; then
+          printf '%s: a draft is named next-<words>.md, its words lower-case letters and digits joined by hyphens\n' "$base"
+        elif [[ "$mode" == main ]]; then
+          printf "%s: a draft, and main holds none: a lane's drafts are numbered as it lands (tools/number-decisions)\n" "$base"
+        else
+          drafts+=("$base")
+          ledger_entry_problems "$dir" "$base" next
+        fi ;;
+      *) printf '%s: an entry is named NNNN-<words>.md, or next-<words>.md while it is a draft in a lane\n' "$base" ;;
+    esac
+  done
+  for f in "$dir"/[0-9][0-9][0-9][0-9]-*.md; do
+    [[ -e "$f" ]] || continue
+    base=${f##*/}; num=${base%%-*}
+    (( 10#$num == expect )) || printf '%s: expected entry %04d; numbers run from 0001 with no gap\n' "$base" "$expect"
+    expect=$((10#$num + 1))
+    ledger_entry_problems "$dir" "$base" "$num"
+  done
+  while IFS=$'\t' read -r label target; do
+    [[ -f "$dir/$target" ]] || printf 'docs/decisions/README.md lists %s, which is not there\n' "$target"
+    if [[ "$label" == next ]]; then
+      after_draft=1
+    elif (( after_draft )); then
+      printf "docs/decisions/README.md: the row for %s comes after a draft's; drafts are listed last\n" "$label"
+    fi
+  done < <(grep -oE '^\| \[([0-9]{4}|next)\]\([^)]+\)' "$dir/README.md" | sed -E 's/^\| \[([^]]+)\]\(([^)]+)\)/\1\t\2/')
+  # What names a draft: outside `code`, the words "decision next" (with -<words> or not) or a draft's file name.
+  while IFS= read -r file; do
+    while IFS= read -r ref; do
+      slug=${ref#next}; slug=${slug#-}
+      if [[ "$mode" == main ]]; then
+        printf '%s: names a draft (%s), and main holds none\n' "${file#"$tree"/}" "$ref"
+      elif [[ -z "$slug" ]]; then
+        (( ${#drafts[@]} == 1 )) || printf '%s: names a draft as decision next, which says which only where a lane has one draft, and it has %d: write decision next-<words>\n' "${file#"$tree"/}" "${#drafts[@]}"
+      elif [[ " ${drafts[*]} " != *" next-$slug.md "* ]]; then
+        printf '%s: names %s, which is not a draft here\n' "${file#"$tree"/}" "$ref"
+      fi
+    done < <(sed -E 's/`[^`]*`//g' "$file" | grep -oE '[Dd]ecision next(-[a-z0-9]+)*|next-[a-z0-9]+(-[a-z0-9]+)*\.md' |
+      sed -E 's/^[Dd]ecision //; s/\.md$//' || true)
+  done < <(ledger_text_files "$tree" | xargs -r grep -lE '[Dd]ecision next|next-[a-z0-9-]+\.md' || true)
+}
+
+# The ledger's canaries (card rocketfactory-48): the control, two entries and a draft named in a note, which a lane's
+# ledger must pass; the same numbered by tools/number-decisions, which main's must pass, with every name rewritten;
+# and trees with one thing wrong each, each of which must be refused for its own reason.
+ledger_entry() {
+  printf '# %s: %s\n\n## Status\n\n%s\n\n## Date\n\n%s\n\n## Context\n\nWhy.\n\n## Decision\n\nWhat.\n\n' "$1" "$2" "$3" "$4"
+  printf '## Alternatives that lost\n\nOthers.\n\n## Consequences\n\nAfter.\n'
+}
+# ledger_index <dir> <row>...: the index, each row `label|file|title|status|date`.
+ledger_index() {
+  local d=$1 row label file title status date; shift
+  printf '# Decisions\n\n| Entry | Decision | Status | Date |\n|---|---|---|---|\n' > "$d/README.md"
+  for row in "$@"; do
+    IFS='|' read -r label file title status date <<< "$row"
+    printf '| [%s](%s) | %s | %s | %s |\n' "$label" "$file" "$title" "$status" "$date" >> "$d/README.md"
+  done
+}
+LEDGER_ROWS=('0001|0001-a.md|A|accepted|2026-01-01' '0002|0002-b.md|B|proposed|2026-01-02' 'next|next-c.md|C|proposed|2026-01-03')
+ledger_control() {
+  local d=$1/docs/decisions
+  mkdir -p "$d"
+  ledger_entry 0001 A accepted 2026-01-01 > "$d/0001-a.md"
+  ledger_entry 0002 B proposed 2026-01-02 > "$d/0002-b.md"
+  ledger_entry next C proposed 2026-01-03 > "$d/next-c.md"
+  ledger_index "$d" "${LEDGER_ROWS[@]}"
+  printf 'After decision 0002 comes decision next ([its entry](docs/decisions/next-c.md)); `decision next` is code.\n' > "$1/notes.md"
+}
+# Each canary: its name, the mode it is checked in, a few words of the problem it must be refused for, and what is
+# done to a copy of the control ($t the tree, $d its decisions).
+LEDGER_CANARIES=(
+  $'gap\tlane\tno gap\tledger_entry 0004 D proposed 2026-01-04 > $d/0004-d.md; ledger_index $d "${LEDGER_ROWS[@]:0:2}" "0004|0004-d.md|D|proposed|2026-01-04" "${LEDGER_ROWS[2]}"'
+  $'draft-without-a-section\tlane\tno \'## Consequences\'\tledger_entry next C proposed 2026-01-03 | head -n -4 > $d/next-c.md'
+  $'draft-titled-with-a-number\tlane\tits title is not\tledger_entry 0003 C proposed 2026-01-03 > $d/next-c.md'
+  $'draft-with-a-bad-status\tlane\tis not proposed\tledger_entry next C pending 2026-01-03 > $d/next-c.md'
+  $'draft-not-in-the-index\tlane\tnot in docs/decisions/README.md\tledger_index $d "${LEDGER_ROWS[@]:0:2}"'
+  $'draft-row-another-status\tlane\tdoes not end\tledger_index $d "${LEDGER_ROWS[@]:0:2}" "next|next-c.md|C|accepted|2026-01-03"'
+  $'draft-row-before-a-number\tlane\tcomes after a draft\tledger_index $d "${LEDGER_ROWS[0]}" "${LEDGER_ROWS[2]}" "${LEDGER_ROWS[1]}"'
+  $'draft-named-otherwise\tlane\ta draft is named\tmv $d/next-c.md $d/next-C.md; ledger_index $d "${LEDGER_ROWS[@]:0:2}" "next|next-C.md|C|proposed|2026-01-03"'
+  $'entry-with-no-number\tlane\tan entry is named\tcp $d/next-c.md $d/c.md'
+  $'index-lists-a-missing-draft\tlane\twhich is not there\tledger_index $d "${LEDGER_ROWS[@]}" "next|next-gone.md|G|proposed|2026-01-04"'
+  $'names-no-draft\tlane\twhich is not a draft here\tprintf \'See decision next-gone.\\n\' >> $t/notes.md'
+  $'links-no-draft\tlane\twhich is not a draft here\tprintf \'See [it](docs/decisions/next-gone.md).\\n\' >> $t/notes.md'
+  $'bare-next-with-two-drafts\tlane\twhich says which only\tledger_entry next D proposed 2026-01-04 > $d/next-d.md; ledger_index $d "${LEDGER_ROWS[@]}" "next|next-d.md|D|proposed|2026-01-04"'
+  $'draft-on-main\tmain\ta draft, and main holds none\t:'
+  $'numbered-gap-on-main\tmain\tno gap\tpython3 -I "$ROOT/tools/number-decisions" $t > /dev/null; mv $d/0003-c.md $d/0004-c.md; sed -i \'s/0003/0004/g\' $d/README.md $d/0004-c.md $t/notes.md'
+  $'name-of-a-draft-on-main\tmain\tnames a draft\tpython3 -I "$ROOT/tools/number-decisions" $t > /dev/null; printf \'And decision next.\\n\' >> $t/notes.md'
+)
+
+gate_ledger() {
+  local before=${#failures[@]} problems checkout=main dir=$TMP/ledger case name mode expect action t d
+  in_lane && checkout=lane
+  problems=$(ledger_problems . "$checkout")
+  [[ -z "$problems" ]] || { printf '%s\n' "$problems"; fail ledger "docs/decisions is not whole (in a $checkout checkout): each line above says how"; }
+  mkdir -p "$dir"
+  ledger_control "$dir/control"
+  problems=$(ledger_problems "$dir/control" lane)
+  [[ -z "$problems" ]] || { printf '%s\n' "$problems"; fail ledger "the canaries' control, a lane's ledger with a draft, was refused: no canary can show what the step refuses"; }
+  # The numbering tool on the control: main's ledger must then pass, every name of the draft rewritten, and a second
+  # run must change nothing.
+  cp -r "$dir/control" "$dir/numbered"
+  if ! python3 -I tools/number-decisions "$dir/numbered" > "$dir/numbered.out" 2>&1; then
+    cat "$dir/numbered.out"; fail ledger "tools/number-decisions refused the canaries' control"
+  else
+    problems=$(ledger_problems "$dir/numbered" main)
+    [[ -z "$problems" ]] || { printf '%s\n' "$problems"; fail ledger "the control numbered by tools/number-decisions is not a whole ledger for main"; }
+    grep -qxF 'After decision 0002 comes decision 0003 ([its entry](docs/decisions/0003-c.md)); `decision next` is code.' "$dir/numbered/notes.md" &&
+      head -n 1 "$dir/numbered/docs/decisions/0003-c.md" | grep -qx '# 0003: C' ||
+      fail ledger "tools/number-decisions numbered the control's draft, but did not rewrite its file, title and every name of it as 0003 (and left code alone)"
+    cp -r "$dir/numbered" "$dir/again"
+    python3 -I tools/number-decisions "$dir/again" > /dev/null 2>&1 && diff -r "$dir/numbered" "$dir/again" > /dev/null ||
+      fail ledger "tools/number-decisions changed a ledger with no draft, or refused it"
+  fi
+  for case in "${LEDGER_CANARIES[@]}"; do
+    IFS=$'\t' read -r name mode expect action <<< "$case"
+    t=$dir/cases/$name; d=$t/docs/decisions
+    mkdir -p "$dir/cases" && cp -r "$dir/control" "$t"
+    (cd "$ROOT" && eval "$action") > /dev/null 2>&1 || { fail ledger "the canary '$name' could not be planted"; continue; }
+    problems=$(ledger_problems "$t" "$mode")
+    [[ "$problems" == *"$expect"* ]] ||
+      fail ledger "the canary '$name' was not refused for what it plants ('$expect'): the ledger would pass what it is there to refuse${problems:+ (it said: ${problems%%$'\n'*})}"
+  done
+  (( ${#failures[@]} > before )) ||
+    printf '  ok the ledger is whole (a %s checkout), tools/number-decisions numbered the control, and the %d canaries were each refused\n' "$checkout" "${#LEDGER_CANARIES[@]}"
 }
 
 # The repository's own files, as find sees them (find's tests after `--`), leaving out what is not the repository's:

@@ -3,6 +3,9 @@
 Each architectural decision, with its reasons, the alternatives that lost and the owner's word. A decision that no
 longer holds is superseded by a later entry, never rewritten or deleted.
 
+A lane's new entry is a draft, `next-<words>.md`, listed after the numbered ones as `[next]`; `tools/number-decisions`
+gives it the next free number as the lane lands (decision next).
+
 | Entry | Decision | Status | Date |
 |---|---|---|---|
 | [0001](0001-a-compute-layer-of-its-own.md) | The compute layer is a repository of its own, beside moonglass and Mythwright | accepted | 2026-12-13 |
@@ -17,3 +20,4 @@ longer holds is superseded by a later entry, never rewritten or deleted.
 | [0010](0010-a-cache-of-composited-tiles-at-mip-levels-drawn-by-lookup.md) | A view is drawn from a cache of composited tiles at mip levels, invalidated by what changed, each pixel looked up nearest | proposed | 2026-12-15 |
 | [0011](0011-a-stroke-builds-coverage-toward-each-dabs-opacity-and-its-dabs-are-binned-into-one-dispatch.md) | A stroke builds coverage toward each dab's opacity over the layer as it was, a smudge drags the layer as it is, and a frame's dabs are binned into one dispatch | proposed | 2026-12-15 |
 | [0012](0012-a-selection-is-a-mask-beside-the-stack-its-background-none-or-all.md) | A selection is a mask channel kept beside the stack in raster, its background selecting nothing or everything, changed by exact operations on its words | proposed | 2026-12-15 |
+| [next](next-a-lanes-decision-is-a-draft-numbered-as-it-lands.md) | A lane's new decision is a draft with no number, checked whole by the ledger, and numbered as it lands | proposed | 2026-12-15 |

@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""Gives each draft decision the next free number, as its lane lands (card rocketfactory-48).
+
+    tools/number-decisions            the repository this tool is in
+    tools/number-decisions <folder>   another tree laid out the same way (./check's canaries)
+
+A draft is docs/decisions/next-<words>.md, titled `# next: ...`, its index row `| [next](next-<words>.md) |`. Text
+names it as `decision next-<words>`, or `decision next` where there is one draft. Run it on the lane once it is
+rebased onto main, before it lands: the drafts take the numbers after the highest there, in the order the index lists
+them. Each draft's file is renamed `NNNN-<words>.md`, its title and index row numbered, and every name of it rewritten
+to the number in the repository's text: its .md, .rs, .toml, .txt and .wgsl files, outside `code`, the trials, target,
+.git and .lanes aside. This tool and ./check, which spell the convention out, are none of them. Run with no draft, it
+changes nothing. It uses Python's standard library alone, as ./check does.
+"""
+
+import os
+import re
+import sys
+
+TEXT = (".md", ".rs", ".toml", ".txt", ".wgsl")
+PRUNED = ("target", "trials", ".git", ".lanes")
+WORDS = r"[a-z0-9]+(?:-[a-z0-9]+)*"
+BARE = re.compile(r"([Dd]ecision) next(?![a-z0-9-])")
+
+
+def refuse(sentence):
+    print(f"Nothing was numbered: {sentence}", file=sys.stderr)
+    sys.exit(1)
+
+
+def text_files(root):
+    """Every text file of the tree, in a fixed order."""
+    for folder, folders, files in os.walk(root):
+        if os.path.samefile(folder, root):
+            folders[:] = [f for f in folders if f not in PRUNED]
+        folders.sort()
+        for name in sorted(files):
+            if name.endswith(TEXT):
+                yield os.path.join(folder, name)
+
+
+def outside_code(line, change):
+    """`line` with `change` applied to what is outside `code` spans."""
+    parts = line.split("`")
+    return "`".join(change(part) if i % 2 == 0 else part for i, part in enumerate(parts))
+
+
+def main(argv):
+    root = argv[1] if len(argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+    folder = os.path.join(root, "docs", "decisions")
+    index = os.path.join(folder, "README.md")
+    if not os.path.isfile(index):
+        refuse(f"{index} is not there.")
+    with open(index, encoding="utf-8") as f:
+        listed = re.findall(rf"^\| \[next\]\(next-({WORDS})\.md\)", f.read(), re.M)
+    held = sorted(name[5:-3] for name in os.listdir(folder) if name.startswith("next-") and name.endswith(".md"))
+    if sorted(listed) != held:
+        refuse(f"the index lists the drafts {sorted(listed)} and the folder holds {held}; ./check says what is amiss.")
+    if not listed:
+        print("No drafts to number.")
+        return 0
+    highest = max((int(name[:4]) for name in os.listdir(folder) if re.match(r"^\d{4}-.*\.md$", name)), default=0)
+    given = {words: f"{highest + i + 1:04d}" for i, words in enumerate(listed)}
+
+    def number(part):
+        for words, n in given.items():
+            w = re.escape(words)
+            part = re.sub(rf"\[next\]\(next-{w}\.md\)", f"[{n}]({n}-{words}.md)", part)
+            part = re.sub(rf"(?<![a-z0-9-])next-{w}\.md", f"{n}-{words}.md", part)
+            part = re.sub(rf"([Dd]ecision) next-{w}(?![a-z0-9-])", rf"\g<1> {n}", part)
+        if len(given) == 1:
+            part = BARE.sub(rf"\g<1> {next(iter(given.values()))}", part)
+        return part
+
+    files = list(text_files(root))
+    if len(given) > 1:
+        for path in files:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                if any(BARE.search(outside_code(line, lambda p: p)) for line in f):
+                    refuse(f"{os.path.relpath(path, root)} names a draft as decision next, and there are {len(given)}.")
+    for path in files:
+        with open(path, encoding="utf-8") as f:
+            before = f.read()
+        after = "".join(outside_code(line, number) for line in before.splitlines(keepends=True))
+        if after != before:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(after)
+    for words, n in given.items():
+        draft = os.path.join(folder, f"next-{words}.md")
+        with open(draft, encoding="utf-8") as f:
+            lines = f.read().splitlines(keepends=True)
+        lines[0] = re.sub(r"^# next: ", f"# {n}: ", lines[0])
+        with open(draft, "w", encoding="utf-8") as f:
+            f.write("".join(lines))
+        os.rename(draft, os.path.join(folder, f"{n}-{words}.md"))
+        print(f"docs/decisions/next-{words}.md is decision {n}: docs/decisions/{n}-{words}.md")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
