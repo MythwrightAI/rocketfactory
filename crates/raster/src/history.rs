@@ -23,6 +23,7 @@ struct Step {
     dirty: Rect,
     stack: Stack,
     selection: Selection,
+    selected: bool,
 }
 
 /// What undo or redo did: the step's label and the region that looks different.
@@ -30,8 +31,10 @@ struct Step {
 pub struct Undone {
     /// The label the change was made with.
     pub label: String,
-    /// The region that looks different again.
+    /// The region that looks different again: the picture's, or the selection's where `selection` says so.
     pub dirty: Rect,
+    /// Whether the step changed the selection rather than the stack, so a view redraws its outline, not its pixels.
+    pub selection: bool,
 }
 
 /// A stack and its selection, with their history.
@@ -98,7 +101,7 @@ impl Document {
         let before = self.selection.clone();
         match change(&mut self.selection, &self.stack) {
             Ok(dirty) => {
-                self.record(label, dirty, self.stack.clone(), before);
+                self.record(label, dirty, self.stack.clone(), before, true);
                 Ok(dirty)
             }
             Err(error) => {
@@ -123,7 +126,7 @@ impl Document {
         let before = self.stack.clone();
         match change(&mut self.stack) {
             Ok(dirty) => {
-                self.record(label, dirty, before, self.selection.clone());
+                self.record(label, dirty, before, self.selection.clone(), false);
                 Ok(dirty)
             }
             Err(error) => {
@@ -133,9 +136,9 @@ impl Document {
         }
     }
 
-    fn record(&mut self, label: &str, dirty: Rect, stack: Stack, selection: Selection) {
+    fn record(&mut self, label: &str, dirty: Rect, stack: Stack, selection: Selection, selected: bool) {
         self.future.clear();
-        self.past.push_back(Step { label: label.to_owned(), dirty, stack, selection });
+        self.past.push_back(Step { label: label.to_owned(), dirty, stack, selection, selected });
         self.trim();
     }
 
@@ -177,10 +180,10 @@ impl Document {
 
     /// Puts the step's stack and selection in place, and gives back the step with those that were there.
     fn swap(&mut self, step: Step) -> (Undone, Step) {
-        let Step { label, dirty, stack, selection } = step;
+        let Step { label, dirty, stack, selection, selected } = step;
         let stack = std::mem::replace(&mut self.stack, stack);
         let selection = std::mem::replace(&mut self.selection, selection);
-        (Undone { label: label.clone(), dirty }, Step { label, dirty, stack, selection })
+        (Undone { label: label.clone(), dirty, selection: selected }, Step { label, dirty, stack, selection, selected })
     }
 
     fn trim(&mut self) {

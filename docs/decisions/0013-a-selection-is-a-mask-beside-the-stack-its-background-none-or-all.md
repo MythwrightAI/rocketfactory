@@ -91,11 +91,26 @@ side; the wand's sky is the merged wand at tolerance 0.15.
     shared, made one word, or let go, never copied.
 - **The shapes.**
   - A rectangle selects its pixels whole.
-  - A polygon, which both lassos make, covers each pixel by the area of it the polygon encloses, its winding counted
-    and held to 1 (the nonzero rule). Signed areas are accumulated along each row, in 64-bit floats, a band of tile
-    rows at a time. A test holds every pixel of six random polygons to its area clipped exactly, within one word.
-  - Without anti-aliasing a pixel is selected whole when its centre is inside, by the same rule.
-  - A tile no edge passes through is one word, read from the band, so a large shape keeps only its edges.
+  - Without anti-aliasing, a polygon (which both lassos make) selects a pixel whole when the path winds around its
+    centre, either way, any number of times: the nonzero rule, exactly.
+  - Anti-aliased, it covers each pixel by the signed area it encloses there, its windings summed and the sum's size
+    held to 1. Signed areas are accumulated along each row, in 64-bit floats, a band of tile rows at a time.
+  - For a path that does not cross itself, that is the area it encloses, exactly. A test holds every pixel of six
+    random polygons to its area clipped exactly, within one word.
+  - **What a lasso that crosses itself selects.** By centres, every region it winds around. Anti-aliased, a pixel
+    wholly inside or outside such a region is the same, and a pixel its edges pass through may not be.
+    - Where the two lobes of a crossing share a pixel, their areas, of opposite windings, cancel. A bow tie crossing
+      at a pixel's centre leaves that pixel at 0, where the area it encloses is a half.
+    - Where an edge is gone over twice, its area counts twice before the hold. A square wound twice with edges at
+      half pixels has its edge pixels at 1, where once round gives a half.
+    - A test pins both. An exact nonzero area at crossings is left for a later card: a drag rarely crosses itself
+      inside a pixel, and the cost would be sorting each row's edges.
+  - A tile no edge passes through is one word, read from the band, so a large shape keeps only its edges. Level
+    edges, which enclose no area, mark the tiles they pass through as the others do. Leaving them out filled tiles a
+    level edge cuts as one value: the council found it (a square of 10 to 300 drawn as a polygon was 7,680 pixels
+    wrong), and two tests now hold it.
+  - Time grows with the rows each edge spans, and without anti-aliasing with the rows times the edges. The limit on
+    points bounds memory, not time: 4,096 edges each 8k rows tall take about a second.
   - An ellipse is that polygon, its points close enough that no edge strays more than 1/1024 of a pixel.
   - A polygon has 3 to 2²⁰ points, finite and within 2³⁰ of the origin (`MOST_COORDINATE`), which every selected
     pixel stays within.

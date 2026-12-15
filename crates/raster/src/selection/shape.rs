@@ -1,12 +1,21 @@
 //! The shapes a marquee and a lasso select: a rectangle, an ellipse, and a polygon, which both lassos make (the
 //! polygon lasso from clicks, the free lasso from a drag's points).
 //!
-//! A polygon's coverage of a pixel is the area of the pixel it encloses, its winding counted and held to 1 (the
-//! nonzero rule), so its edge is exactly as soft as the area it cuts. That is the method of signed areas accumulated
-//! along each row, which Argo's vector filler takes from font-rs; it is written here afresh in 64-bit floats, a band
-//! of tile rows at a time, so memory is a band's whatever the polygon's size. Without anti-aliasing a pixel is
-//! selected whole when its centre is inside, by the same rule. An ellipse is that polygon, its points on the ellipse
-//! close enough that no edge strays more than 1/1024 of a pixel from it.
+//! Without anti-aliasing a pixel is selected whole when the path winds around its centre, either way, any number of
+//! times: the nonzero rule, exactly. Anti-aliased, a pixel is covered by the signed area the path encloses in it, its
+//! windings summed and the sum's size held to 1. That is the method of signed areas accumulated along each row, which
+//! Argo's vector filler takes from font-rs, written here afresh in 64-bit floats, a band of tile rows at a time, so
+//! memory is a band's whatever the polygon's size.
+//!
+//! For a path that does not cross itself the signed area is the area it encloses, exactly. Where a path crosses
+//! itself or goes round twice, a pixel wholly inside or wholly outside is the same as by the nonzero rule. A pixel the
+//! path's edges pass through is not: where the two lobes of a crossing share it their areas, of opposite windings,
+//! cancel, and where an edge is gone over twice its area counts twice before the hold. The tests pin both. An ellipse
+//! is a polygon too, its points close enough that no edge strays more than 1/1024 of a pixel from the ellipse.
+//!
+//! Time grows with the rows each edge spans, and the rows times the edges without anti-aliasing: the limit on points
+//! bounds memory, not time. A dragged path's edges are short, so a drag costs little; a few thousand edges each the
+//! height of an 8k canvas take about a second (the council's measure, a zigzag of 4,096 points).
 
 use std::collections::BTreeSet;
 use std::f64::consts::PI;
@@ -36,7 +45,8 @@ pub enum Shape {
         anti_alias: bool,
     },
     /// A closed polygon, its last point joined to its first: the polygon lasso and the free lasso. A path that crosses
-    /// itself selects every part it winds around, however many times.
+    /// itself selects every part it winds around, either way and however many times; anti-aliased, the pixels its
+    /// crossings and doubled edges pass through differ from that (the module says how).
     Polygon {
         /// Its points in canvas pixels, `(x, y)`, a pixel's edges on whole numbers.
         points: Vec<(f64, f64)>,
@@ -95,6 +105,9 @@ fn ellipse(bounds: Rect) -> Vec<(f64, f64)> {
 /// A closed polygon's edges, each from a higher point to a lower one with the way it ran.
 struct Polygon {
     edges: Vec<Edge>,
+    /// The level edges, `(x0, x1, y)`: they enclose no area, so the cover leaves them out, but a tile one passes
+    /// through is not one value either side of it, so they mark tiles as the others do.
+    level: Vec<(f64, f64, f64)>,
     bounds: Rect,
 }
 
@@ -118,6 +131,7 @@ impl Edge {
 impl Polygon {
     fn new(points: Vec<(f64, f64)>) -> Result<Self, SelectionError> {
         let mut edges = Vec::with_capacity(points.len());
+        let mut level = Vec::new();
         let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
         for (i, &(ax, ay)) in points.iter().enumerate() {
             if !ax.is_finite() || !ay.is_finite() {
@@ -135,14 +149,16 @@ impl Polygon {
                 edges.push(Edge { x0: ax, y0: ay, x1: bx, y1: by, winding: 1.0 });
             } else if by < ay {
                 edges.push(Edge { x0: bx, y0: by, x1: ax, y1: ay, winding: -1.0 });
+            } else {
+                level.push((ax.min(bx), ax.max(bx), ay));
             }
         }
         let bounds = Rect::new(x0.floor() as i32, y0.floor() as i32, x1.ceil() as i32, y1.ceil() as i32);
-        Ok(Self { edges, bounds })
+        Ok(Self { edges, level, bounds })
     }
 
-    /// The tiles an edge passes through or touches, `(row, column)`: every other tile of the bounds is one value
-    /// throughout, the winding at its centre held to 1.
+    /// The tiles an edge passes through or touches, `(row, column)`, level edges among them: every other tile of the
+    /// bounds is one value throughout, the winding at its centre held to 1.
     fn edge_tiles(&self, side: i32) -> BTreeSet<(i32, i32)> {
         let side_f = f64::from(side);
         let mut tiles = BTreeSet::new();
@@ -153,6 +169,15 @@ impl Polygon {
                 let yb = edge.y1.min(f64::from(ty + 1) * side_f);
                 let (xa, xb) = (edge.x_at(ya), edge.x_at(yb));
                 let (left, right) = ((xa.min(xb) / side_f).floor() as i32, (xa.max(xb) / side_f).floor() as i32);
+                tiles.extend((left..=right).map(|tx| (ty, tx)));
+            }
+        }
+        // A level edge marks the row of tiles it runs through, and the row above too where it lies on their edge.
+        for &(x0, x1, y) in &self.level {
+            let row = (y / side_f).floor() as i32;
+            let rows = if f64::from(row) * side_f == y { row - 1..=row } else { row..=row };
+            let (left, right) = ((x0 / side_f).floor() as i32, (x1 / side_f).floor() as i32);
+            for ty in rows {
                 tiles.extend((left..=right).map(|tx| (ty, tx)));
             }
         }

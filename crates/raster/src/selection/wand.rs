@@ -7,7 +7,7 @@
 //! space's red, green and blue put through the sRGB curve, since equal steps of linear light are not equal steps to
 //! the eye. And the wand samples one layer as well as the composite.
 
-use rocketfactory_core::{Rect, Rgba, linear_to_srgb};
+use rocketfactory_core::{Rect, Refusal, Rgba, linear_to_srgb};
 
 use super::{Combine, Selection, SelectionError};
 use crate::{Format, LayerId, Mask, Stack, composite};
@@ -66,6 +66,15 @@ impl Selection {
         }
         self.on_canvas(within)?;
         let pixels = self.region(within)?;
+        // The queue names a pixel in 32 bits, which a region can pass only if the pixel limit is raised that far.
+        if pixels > u64::from(u32::MAX) {
+            let refusal = Refusal::PastLimit {
+                what: "pixels the wand searches",
+                asked: Some(pixels),
+                limit: u64::from(u32::MAX),
+            };
+            return Err(SelectionError::PastLimit(refusal));
+        }
         let size = self.tile_size();
         let reached = size.reached(within);
         self.tiles(reached)?;

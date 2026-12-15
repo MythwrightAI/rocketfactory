@@ -173,6 +173,104 @@ fn a_lasso_that_crosses_itself_selects_every_part_it_winds_around() {
     }
 }
 
+/// A rectangle's corners as a lasso would give them: a point every `step` pixels along each side, clockwise or not.
+fn traced(rect: Rect, step: i32, clockwise: bool) -> Vec<(f64, f64)> {
+    let (x0, y0, x1, y1) = (rect.x0, rect.y0, rect.x1, rect.y1);
+    let mut points = Vec::new();
+    let mut side = |from: (i32, i32), to: (i32, i32)| {
+        let n = ((to.0 - from.0).abs().max((to.1 - from.1).abs()) / step).max(1);
+        for i in 0..n {
+            let t = f64::from(i) / f64::from(n);
+            points.push((
+                f64::from(from.0) + t * f64::from(to.0 - from.0),
+                f64::from(from.1) + t * f64::from(to.1 - from.1),
+            ));
+        }
+    };
+    side((x0, y0), (x1, y0));
+    side((x1, y0), (x1, y1));
+    side((x1, y1), (x0, y1));
+    side((x0, y1), (x0, y0));
+    if !clockwise {
+        points.reverse();
+    }
+    points
+}
+
+#[test]
+fn a_rectangle_drawn_as_a_polygon_across_tiles_is_the_rectangle_marquee_to_the_word() {
+    // The council's case, a square of 10 to 300 over tiles of 32, and one across the origin; level edges along tile
+    // rows, through them and on their edges.
+    for rect in [Rect::new(10, 10, 300, 300), Rect::new(-70, -45, 130, 96), Rect::new(0, 32, 260, 64)] {
+        let mut marquee = selection(32);
+        marquee.select(&Shape::Rectangle(rect), Combine::Replace).expect("selected");
+        let around = Rect::new(rect.x0 - 40, rect.y0 - 40, rect.x1 + 40, rect.y1 + 40);
+        let want = words(&marquee, around);
+        for (step, clockwise) in [(100_000, true), (8, true), (8, false), (1, false)] {
+            for anti_alias in [true, false] {
+                let mut lasso = selection(32);
+                let points = traced(rect, step, clockwise);
+                lasso.select(&Shape::Polygon { points, anti_alias }, Combine::Replace).expect("selected");
+                let got = words(&lasso, around);
+                let wrong = got.iter().zip(&want).filter(|(a, b)| a != b).count();
+                assert_eq!(wrong, 0, "{rect:?} every {step} px, clockwise {clockwise}, anti-aliased {anti_alias}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_long_level_run_of_lasso_points_is_held_to_its_area_and_the_centre_rule() {
+    // A drag along the bottom of the region with a point every 8 px, then up a slope and back: the level edge runs
+    // through 22 tiles no other edge enters.
+    let mut points: Vec<(f64, f64)> = (0..=88).map(|i| (f64::from(i) * 8.0, 300.0)).collect();
+    points.extend([(704.0, 260.0), (350.0, 203.5), (0.0, 211.25)]);
+    for anti_alias in [true, false] {
+        let mut lasso = selection(32);
+        lasso.select(&Shape::Polygon { points: points.clone(), anti_alias }, Combine::Replace).expect("selected");
+        for y in 195..310 {
+            for x in -5..712 {
+                let want = if anti_alias {
+                    MaskDepth::U16.encode(area_in_pixel(&points, x, y) as f32)
+                } else if winding(&points, (f64::from(x) + 0.5, f64::from(y) + 0.5)) != 0 {
+                    u16::MAX
+                } else {
+                    0
+                };
+                let got = lasso.word(x, y);
+                assert!(
+                    (i32::from(got) - i32::from(want)).abs() <= 1,
+                    "({x}, {y}) anti-aliased {anti_alias}: {got} {want}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn what_a_lasso_that_crosses_itself_selects_is_pinned() {
+    // A bow tie crossing at the centre of pixel (10, 10): by centres every region it winds round is selected;
+    // anti-aliased, the two lobes' quarters of that pixel, of opposite windings, cancel, where a half is enclosed.
+    let bow = vec![(0.5, 0.5), (20.5, 20.5), (20.5, 0.5), (0.5, 20.5)];
+    let mut tie = selection(32);
+    tie.select(&Shape::Polygon { points: bow.clone(), anti_alias: true }, Combine::Replace).expect("selected");
+    assert_eq!((tie.get(10, 10), tie.get(4, 10), tie.get(16, 10), tie.get(10, 3)), (0.0, 1.0, 1.0, 0.0));
+    tie.select(&Shape::Polygon { points: bow, anti_alias: false }, Combine::Replace).expect("selected");
+    assert_eq!((tie.get(4, 10), tie.get(16, 10), tie.get(10, 3)), (1.0, 1.0, 0.0));
+    // A square wound twice with edges at half pixels: its edge pixels count twice, 1 where once round gives a half;
+    // inside and outside are as by the nonzero rule.
+    let once = vec![(0.5, 0.5), (10.5, 0.5), (10.5, 10.5), (0.5, 10.5)];
+    let twice: Vec<(f64, f64)> = once.iter().chain(&once).copied().collect();
+    let mut s = selection(32);
+    s.select(&Shape::Polygon { points: once, anti_alias: true }, Combine::Replace).expect("selected");
+    let half = MaskDepth::U16.decode(MaskDepth::U16.encode(0.5));
+    assert_eq!((s.get(0, 5), s.get(5, 5), s.get(11, 5)), (half, 1.0, 0.0));
+    s.select(&Shape::Polygon { points: twice.clone(), anti_alias: true }, Combine::Replace).expect("selected");
+    assert_eq!((s.get(0, 5), s.get(5, 5), s.get(11, 5)), (1.0, 1.0, 0.0));
+    s.select(&Shape::Polygon { points: twice, anti_alias: false }, Combine::Replace).expect("selected");
+    assert_eq!((s.get(1, 5), s.get(5, 5), s.get(11, 5)), (1.0, 1.0, 0.0));
+}
+
 #[test]
 fn an_ellipse_covers_its_area_and_keeps_only_its_edge_tiles_pixel_by_pixel() {
     let bounds = Rect::new(0, 0, 200, 120);
@@ -323,10 +421,11 @@ fn every_change_to_the_selection_is_a_step_undone_and_redone_beside_the_stack() 
     assert_eq!(document.undo_labels().collect::<Vec<_>>(), ["New layer", "Marquee", "Feather", "Paint", "Invert"]);
 
     let feathered = {
-        document.undo().expect("undo invert");
+        let undone = document.undo().expect("undo invert");
+        assert!(undone.selection && undone.dirty == rocketfactory_raster::EVERYWHERE, "the selection's step");
         document.selection().clone()
     };
-    assert_eq!(document.undo().map(|u| u.label), Some("Paint".to_owned()));
+    assert_eq!(document.undo().map(|u| (u.label, u.selection)), Some(("Paint".to_owned(), false)));
     assert_eq!(document.selection(), &feathered, "a change to the stack leaves the selection as it was");
     assert_eq!(document.undo().map(|u| u.label), Some("Feather".to_owned()));
     assert_eq!(document.selection(), &after_marquee);
