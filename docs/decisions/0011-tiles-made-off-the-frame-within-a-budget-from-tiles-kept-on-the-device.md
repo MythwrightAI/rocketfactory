@@ -63,9 +63,11 @@ the document, 23 operations and 20 sources a tile on average):
     last moved, then the level above it, which a zoom out wants next.
   - A tile not yet made is drawn from the nearest coarser level made, its pixels scaled up. Where none is made it is
     blank. A tile being made a strip at a time is started again if a change reaches it.
-  - A tile begun a strip at a time that a frame does not want (a pan has left it) gives its slot back; otherwise it
-    would hold it for good. A piece waits for a slot only if it needs a new one, and a slot both held and being made
-    in is counted once, so a view that fills the cache exactly is still finished.
+  - A tile begun a strip at a time is held from the moment a frame works on it again, as a new slot is, so nothing
+    that frame makes is given its slot. Cached tiles and strips not held share one least-lately-used order, so a strip
+    a frame left behind is let go before a tile made lately, and a strip whose slot is taken starts again. One a frame
+    does not want at all (a pan has left it) gives its slot back at once. A piece waits for a slot only if it needs a
+    new one, so a view that fills the cache exactly is still finished, from any state the cache is in.
 - **As many slots as the device binds.** `Viewer::slots_for` asks the device's largest storage binding and buffer,
   within a figure given, at most 4,096 slots (2 GiB). The device asks the adapter for its own limits on those two,
   where it used to take WebGPU's defaults.

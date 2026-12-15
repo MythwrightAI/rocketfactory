@@ -452,3 +452,118 @@ fn a_run_of_tiles_too_wide_for_the_devices_binding_is_cut_to_fit_on_both_paths()
     until_sharp(&mut budgeted, &stack, &view, Duration::from_secs(5), 10);
     held(&block_on(budgeted.read_frame(gpu)).expect("read"), &render(&stack, &view).expect("oracle"), "budgeted");
 }
+
+/// A photo of noise over `width` by `height` from the origin, in tiles of 256.
+fn photo(width: i32, height: i32) -> Stack {
+    let mut stack = Stack::new(Format::F16, TileSize::DEFAULT, WorkingSpace::LinearSrgb);
+    let id = stack.insert(0, "photo").expect("inserted");
+    let mut next = noise(61);
+    let rect = Rect::new(0, 0, width, height);
+    let pixels: Vec<Rgba> = (0..rect.area()).map(|_| Rgba { r: next(), g: next(), b: next(), a: 1.0 }).collect();
+    stack.write(id, rect, &pixels).expect("written");
+    stack
+}
+
+/// The view of level-0 tile `(x, y)` alone, at actual size.
+fn tile_view(x: i32, y: i32) -> View {
+    View { x: (x * 256) as f32, y: (y * 256) as f32, scale: 1.0, width: 256, height: 256 }
+}
+
+/// Begins tile `(x, y)` a strip at a time: one frame of a budget so small that it makes only its first piece.
+fn begin(viewer: &mut Viewer, stack: &Stack, x: i32, y: i32) {
+    let stats = block_on(viewer.draw_within(gpu(), stack, &tile_view(x, y), Duration::from_nanos(1))).expect("drawn");
+    assert_eq!((stats.strips, stats.composited), (1, 0), "a strip begun at ({x}, {y}), not finished: {stats:?}");
+}
+
+/// The frame drawn last, held to the oracle's.
+fn oracle(viewer: &Viewer, stack: &Stack, view: &View, what: &str) {
+    held(&block_on(viewer.read_frame(gpu())).expect("read"), &render(stack, view).expect("the oracle"), what);
+}
+
+#[test]
+fn a_strip_left_inside_a_full_cache_gives_its_slot_up_in_its_turn_and_the_view_becomes_sharp() {
+    let (gpu, stack) = (gpu(), photo(1024, 768));
+    // Four tiles in four slots: one begun, then the view panned a tile to the right and held there.
+    let mut viewer = block_on(Viewer::new(gpu, 4)).expect("a viewer");
+    let first = View { x: 0.0, y: 0.0, scale: 1.0, width: 512, height: 512 };
+    block_on(viewer.draw_within(gpu, &stack, &first, Duration::from_nanos(1))).expect("drawn");
+    let panned = View { x: 256.0, ..first };
+    until_sharp(&mut viewer, &stack, &panned, Duration::from_secs(1), 20);
+    oracle(&viewer, &stack, &panned, "after a one-tile pan in four slots");
+    // At about one piece a frame, the fewest rows each, the same view in four slots still becomes sharp.
+    let mut slow = block_on(Viewer::new(gpu, 4)).expect("a viewer");
+    block_on(slow.draw_within(gpu, &stack, &first, Duration::from_nanos(1))).expect("drawn");
+    until_sharp(&mut slow, &stack, &panned, Duration::from_nanos(1), 2_000);
+    oracle(&slow, &stack, &panned, "a piece a frame in four slots");
+}
+
+#[test]
+fn a_pan_over_a_view_that_fills_its_cache_leaves_no_strip_holding_a_slot_it_needs() {
+    let (gpu, stack) = (gpu(), photo(2048, 1024));
+    // 6 × 4 tiles in 24 slots, panned a tile at a time back and forth with time for one piece a frame, each frame
+    // beginning a strip and leaving it, then held still.
+    let mut viewer = block_on(Viewer::new(gpu, 24)).expect("a viewer");
+    for step in [0, 1, 2, 1, 0, 1, 2, 2, 1, 0, 0, 1, 2, 1, 2, 0] {
+        let view = View { x: (256 * step) as f32, y: 0.0, scale: 1.0, width: 1536, height: 1024 };
+        block_on(viewer.draw_within(gpu, &stack, &view, Duration::from_nanos(1))).expect("drawn");
+    }
+    // Two strips begun just outside the view held still, inside the level-1 tiles above it that a frame makes next:
+    // raster 6 at first let them hold their slots, and one tile of the view stayed blank for good.
+    begin(&mut viewer, &stack, 0, 0);
+    begin(&mut viewer, &stack, 7, 3);
+    let still = View { x: 256.0, y: 0.0, scale: 1.0, width: 1536, height: 1024 };
+    until_sharp(&mut viewer, &stack, &still, Duration::from_secs(2), 30);
+    oracle(&viewer, &stack, &still, "after the pan in 24 slots");
+}
+
+#[test]
+fn strips_begun_under_a_coarser_tile_never_keep_a_view_from_the_slots_it_holds() {
+    let gpu = gpu();
+    let stack = photo(2048, 1024);
+    // A level-1 view of two tiles holds 2 + 3 + 1 = 6 slots; four strips are begun under its second tile first.
+    let view = View { x: 0.0, y: 0.0, scale: 2.0, width: 512, height: 256 };
+    for budgeted in [false, true] {
+        let mut viewer = block_on(Viewer::new(gpu, 6)).expect("a viewer");
+        for (x, y) in [(2, 0), (3, 0), (2, 1), (3, 1)] {
+            begin(&mut viewer, &stack, x, y);
+        }
+        if budgeted {
+            until_sharp(&mut viewer, &stack, &view, Duration::from_secs(5), 10);
+        } else {
+            block_on(viewer.draw(gpu, &stack, &view)).expect("drawn in the slots it holds");
+        }
+        oracle(&viewer, &stack, &view, if budgeted { "within a budget" } else { "whole" });
+    }
+}
+
+#[test]
+fn a_tile_finished_from_a_strip_is_never_made_over_by_its_parent_and_every_frame_called_sharp_is_the_oracles() {
+    let gpu = gpu();
+    let stack = photo(2048, 1024);
+    // One level-1 tile cached, three level-0 strips begun under the next two; then a view of all three level-1 tiles
+    // in the 3 + 3 + 1 = 7 slots it holds. Raster 6 at first made a parent in a slot its child was still read from.
+    let three = View { x: 0.0, y: 0.0, scale: 2.0, width: 768, height: 256 };
+    let first = View { x: 0.0, y: 0.0, scale: 2.0, width: 256, height: 256 };
+    for budgeted in [false, true] {
+        let mut viewer = block_on(Viewer::new(gpu, 7)).expect("a viewer");
+        block_on(viewer.draw(gpu, &stack, &first)).expect("the first level-1 tile");
+        for (x, y) in [(2, 0), (4, 0), (5, 1)] {
+            begin(&mut viewer, &stack, x, y);
+        }
+        for frame in 0..20 {
+            let stats = if budgeted {
+                block_on(viewer.draw_within(gpu, &stack, &three, Duration::from_millis(200))).expect("drawn")
+            } else {
+                block_on(viewer.draw(gpu, &stack, &three)).expect("drawn")
+            };
+            if stats.sharp {
+                oracle(
+                    &viewer,
+                    &stack,
+                    &three,
+                    &format!("frame {frame}, {}", if budgeted { "budgeted" } else { "whole" }),
+                );
+            }
+        }
+    }
+}

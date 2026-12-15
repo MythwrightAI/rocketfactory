@@ -173,6 +173,7 @@ impl Viewer {
             } else {
                 self.holder[slot as usize] = Some(key);
                 self.building.insert(key, (slot, done + rows));
+                self.touch(slot);
             }
         }
         Ok(count)
@@ -203,11 +204,10 @@ impl Viewer {
         (EMPTY, 0)
     }
 
-    /// Slots that may still be given out this frame: not one it holds, nor one a tile is being made in a strip at a
-    /// time (a slot both is counted once).
+    /// Slots that may still be given out this frame: every one it does not hold. A strip left by an earlier frame
+    /// is let go in its turn, as a cached tile is.
     fn spare(&self) -> usize {
-        let building = self.building.values().filter(|(slot, _)| !self.pinned.contains(slot)).count();
-        self.holder.len().saturating_sub(self.pinned.len() + building)
+        self.holder.len().saturating_sub(self.pinned.len())
     }
 
     /// The tiles of the view's level just past its edge in the direction it last moved: a pan's next tiles.

@@ -66,7 +66,6 @@ impl Kept {
         })
     }
 
-    /// The slots cut for chunks `side` pixels a side: what was kept for another side is let go of.
     /// Lets go of every chunk kept: the next run sends what it reads again.
     pub(crate) fn forget(&mut self) {
         let side = self.side;
@@ -76,6 +75,7 @@ impl Kept {
         }
     }
 
+    /// The slots cut for chunks `side` pixels a side: what was kept for another side is let go of.
     pub(crate) fn cut(&mut self, side: u32) {
         if side == self.side {
             return;

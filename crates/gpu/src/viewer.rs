@@ -382,8 +382,8 @@ impl Viewer {
         Ok(stats)
     }
 
-    /// Lets go of every tile being made a strip at a time outside `area`: one begun for a view since left would
-    /// otherwise hold its slot for good.
+    /// Lets go of every tile being made a strip at a time outside `area`, its slot given back at once rather than in
+    /// its turn: a strip begun for a view the person has since left.
     pub(crate) fn reclaim(&mut self, area: Rect) {
         let left: Vec<TileKey> =
             self.building.keys().filter(|key| key.rect().intersect(area).is_empty()).copied().collect();
@@ -604,7 +604,13 @@ impl Viewer {
         let mut slots = Vec::with_capacity(keys.len());
         for key in keys {
             let slot = match self.building.get(key) {
-                Some(&(slot, _)) => slot,
+                // A strip begun in an earlier frame goes on in its slot, held from now as a new slot is, so nothing
+                // this frame makes is given it.
+                Some(&(slot, _)) => {
+                    self.pinned.insert(slot);
+                    self.touch(slot);
+                    slot
+                }
                 None => {
                     let slot = self.slot()?;
                     // Taken now, so the next tile of the run is given another.
@@ -629,13 +635,15 @@ impl Viewer {
         Ok(keys.iter().copied().zip(slots).collect())
     }
 
-    /// A free slot, or the one least lately used that no tile of this frame holds, its tile let go.
+    /// A free slot, or the one least lately used that no tile of this frame holds, its tile let go: a cached tile or a
+    /// tile being made a strip at a time alike, in one order, so a strip a frame left behind goes before a tile made
+    /// lately.
     fn slot(&mut self) -> Result<u32, GpuError> {
         let free = self.holder.iter().position(Option::is_none);
         let slot = match free {
             Some(slot) => slot,
             None => (0..self.holder.len())
-                .filter(|s| !self.pinned.contains(&(*s as u32)) && !self.building.values().any(|(b, _)| *b == *s as u32))
+                .filter(|s| !self.pinned.contains(&(*s as u32)))
                 .min_by_key(|s| self.used[*s])
                 .ok_or_else(|| {
                     GpuError::new(
@@ -646,6 +654,10 @@ impl Viewer {
         };
         if let Some(old) = self.holder[slot].take() {
             self.cached.remove(&old);
+            // A strip whose slot is taken starts again, so its next rows are never written into another tile.
+            if self.building.get(&old).is_some_and(|(building, _)| *building == slot as u32) {
+                self.building.remove(&old);
+            }
         }
         // Held until the frame is drawn, or its parent made from it.
         self.pinned.insert(slot as u32);
