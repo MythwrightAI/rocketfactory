@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""Gives each draft decision the next free number, as its lane lands (card rocketfactory-48).
+
+    tools/number-decisions                    number the drafts of the repository this tool is in
+    tools/number-decisions <folder>           the same for another tree laid out alike (./check's canaries)
+    tools/number-decisions --names [folder]   list every name of a draft in the tree, a line each: the name, a
+                                              tab, what the file is (text, binary or link), a tab, the file,
+                                              last so a file's name with a tab in it is read whole; ./check
+                                              reads names through this alone
+
+A draft is docs/decisions/next-<words>.md, titled `# next: ...`, its index row `| [next](next-<words>.md) |`. It is
+named by its token alone, `next-<words>`, wherever it stands in any of the tree's text files, code included. A token is
+the word `next-` and lower-case words joined by hyphens, with no letter, digit or hyphen either side, so it is found
+however a line wraps around it; a placeholder such as `next-<words>` is none.
+
+The tree's files are every file git carries there, tracked or untracked and not ignored (`git ls-files -co
+--exclude-standard`), where the tree is a git checkout; elsewhere every file in it, `target`, `.git` and `.lanes`
+aside. This tool and ./check are files like any other. A file is text when its bytes are UTF-8 with no NUL; any other is
+binary, and is searched for tokens byte by byte; a link's target is searched too. Neither can be rewritten, so a name
+of a draft this tool numbers in either is refused. Text in UTF-16 is read as binary, and a name in it, its letters
+apart, is not found: the repository is assumed to hold none.
+
+Run it on the lane once it is rebased onto main, before it lands. The drafts take the numbers after the highest
+there, in the order the index lists them. Each draft's file becomes `NNNN-<words>.md`, its title and index row are
+numbered, `next-<words>.md` becomes `NNNN-<words>.md` and `next-<words>` becomes `NNNN` in every text file. Every change
+is worked out before any is written, and it refuses to write while a name of a draft it numbers would be left, in a
+text file or a binary one. Run with no draft, it changes nothing. It uses Python's standard library alone, and git
+where the tree is a checkout, as ./check does.
+"""
+
+import os
+import re
+import subprocess
+import sys
+
+PRUNED = ("target", ".git", ".lanes")
+WORDS = r"[a-z0-9]+(?:-[a-z0-9]+)*"
+TOKEN = re.compile(rf"(?<![A-Za-z0-9-])next-({WORDS})(?![A-Za-z0-9-])")
+
+
+def refuse(sentence):
+    print(f"Nothing was numbered: {sentence}", file=sys.stderr)
+    sys.exit(1)
+
+
+def files(root):
+    """Every file of the tree, in a fixed order: git's own where the tree is a checkout, else all of them."""
+    if os.path.exists(os.path.join(root, ".git")):
+        listed = subprocess.run(
+            ["git", "-C", root, "ls-files", "-z", "-co", "--exclude-standard"], capture_output=True, check=False
+        )
+        if listed.returncode != 0:
+            refuse(f"git could not list the tree's files: {listed.stderr.decode(errors='replace').strip()}")
+        paths = sorted({p for p in listed.stdout.decode("utf-8").split("\0") if p})
+        return [os.path.join(root, p) for p in paths if os.path.lexists(os.path.join(root, p))]
+    found = []
+    for folder, folders, names in os.walk(root):
+        folders[:] = sorted(f for f in folders if f not in PRUNED)
+        found.extend(os.path.join(folder, name) for name in sorted(names))
+        found.extend(os.path.join(folder, name) for name in folders if os.path.islink(os.path.join(folder, name)))
+    return found
+
+
+def read(path):
+    """The file's text, or None where it is binary (not UTF-8, or holding a NUL) or a link."""
+    if os.path.islink(path) or not os.path.isfile(path):
+        return None
+    with open(path, "rb") as f:
+        data = f.read()
+    if b"\0" in data:
+        return None
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
+def tokens_in(path):
+    """The tokens in the file, and what it is: text, binary, or a link (whose target is searched)."""
+    if os.path.islink(path):
+        return [m.group(0) for m in TOKEN.finditer(os.readlink(path))], "link"
+    text = read(path)
+    if text is not None:
+        return [m.group(0) for m in TOKEN.finditer(text)], "text"
+    if not os.path.isfile(path):
+        return [], "other"
+    with open(path, "rb") as f:
+        found = TOKEN.finditer(f.read().decode("latin-1"))
+    return [m.group(0) for m in found], "binary"
+
+
+def names(root):
+    for path in files(root):
+        found, kind = tokens_in(path)
+        for token in found:
+            print(f"{token}\t{kind}\t{os.path.relpath(path, root)}")
+    return 0
+
+
+def number(root):
+    folder = os.path.join(root, "docs", "decisions")
+    index = os.path.join(folder, "README.md")
+    if not os.path.isfile(index):
+        refuse(f"{index} is not there.")
+    listed = re.findall(rf"^\| \[next\]\(next-({WORDS})\.md\)", read(index) or "", re.M)
+    held = sorted(name[5:-3] for name in os.listdir(folder) if name.startswith("next-") and name.endswith(".md"))
+    if sorted(listed) != held:
+        refuse(f"the index lists the drafts {sorted(listed)} and the folder holds {held}; ./check says what is amiss.")
+    if not listed:
+        print("No drafts to number.")
+        return 0
+    highest = max((int(name[:4]) for name in os.listdir(folder) if re.match(r"^\d{4}-.*\.md$", name)), default=0)
+    given = {words: f"{highest + i + 1:04d}" for i, words in enumerate(listed)}
+
+    def renumbered(text):
+        for words, n in given.items():
+            w = re.escape(words)
+            text = re.sub(rf"\[next\]\(next-{w}\.md\)", f"[{n}]({n}-{words}.md)", text)
+            text = re.sub(rf"(?<![A-Za-z0-9-])next-{w}\.md(?![A-Za-z0-9])", f"{n}-{words}.md", text)
+            text = re.sub(rf"(?<![A-Za-z0-9-])next-{w}(?![A-Za-z0-9-])", n, text)
+        return text
+
+    # Every change worked out first, then held to: no name of a draft numbered left, in text or in a binary file.
+    changed = {}
+    for path in files(root):
+        before = read(path)
+        if before is None:
+            found, kind = tokens_in(path)
+            left = [t for t in found if t[5:] in given]
+            if left:
+                refuse(f"{os.path.relpath(path, root)} is {kind}, and names {left[0]}, which cannot be rewritten.")
+            continue
+        after = renumbered(before)
+        if os.path.dirname(os.path.abspath(path)) == os.path.abspath(folder) and os.path.basename(path)[5:-3] in given:
+            after = re.sub(r"\A# next: ", f"# {given[os.path.basename(path)[5:-3]]}: ", after)
+        left = [m.group(1) for m in TOKEN.finditer(after) if m.group(1) in given]
+        if left:
+            refuse(f"{os.path.relpath(path, root)} would still name next-{left[0]} after numbering.")
+        if after != before:
+            changed[path] = after
+    for path, text in changed.items():
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+    for words, n in given.items():
+        os.rename(os.path.join(folder, f"next-{words}.md"), os.path.join(folder, f"{n}-{words}.md"))
+        print(f"docs/decisions/next-{words}.md is decision {n}: docs/decisions/{n}-{words}.md")
+    return 0
+
+
+def main(argv):
+    args = argv[1:]
+    listing = bool(args) and args[0] == "--names"
+    if listing:
+        args = args[1:]
+    root = args[0] if args else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+    return names(root) if listing else number(root)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
