@@ -97,6 +97,22 @@ layer, and holds nothing: no credential, no session, no key, and no rule of its 
   - A socket outside `rocketfactory-host` (none yet), in source or through a networking crate among the dependencies.
     tokio counts as one when its `net` feature is on anywhere in the tree, or when cargo cannot say: its sockets are
     all behind `net` (with mio and socket2, refused by name). wgpu brings it without, for one target nothing builds.
+  - A `Cargo.lock` that holds what the owner has not admitted (decision 0004). Every lock in the repository is held
+    to `docs/dependencies.md`, the workspace's, a tool's own project's and the trials' (a folder named `target`, and
+    `.git/` and `.lanes/`, aside): each outside package must be a row of an admission there, at its name, version and
+    checksum, and a lock that has any other fails with the row to write. Its source must be crates.io with a checksum:
+    a git source, another registry, a path out of the repository, a `[patch]` and a `[replace]` are refused, in the
+    lock and in every `Cargo.toml`. A crate that builds native code (`cc`, `cmake`, `pkg-config`, `bindgen` and the
+    like) is refused, admitted or not, and a `links` key unless decision 0005 admits the package by name in that file
+    (asked of cargo for the workspace's lock and any other outside `trials/`). A Cargo project outside the workspace
+    with no lock is refused, and so is a lock in a form the gate does not know line by line. A source replacement is
+    not seen here: it lives in cargo's configuration, which the `.cargo` refusal holds inside the repository.
+    **The trials' locks are held, not admitted.** They came in before decision 0004, and the owner's word on them is
+    awaited: 34 of their packages are covered by no admission, `cc` and two `links` keys among them. Until the word
+    comes, those are rows of a section of their own in `docs/dependencies.md`, a lock under `trials/` may have exactly
+    those, and every run says so in a `note`. That note is the gap, not a pass. A trial's lock is held by what the
+    lock shows; cargo is not asked about it, since it cannot describe a trial from every machine or from a lane.
+    Its canaries, each a small tree with one thing wrong, must each be refused.
   - A shader left off `rocketfactory-gpu`'s list. Every shader the crates ship is WGSL whose first line names it,
     `// rocketfactory shader: <crate>.<shader>`, and is on `SHADERS` in `crates/gpu/src/shaders.rs`, which that
     crate's tests load on the software device (`create_shader_module`) and run against its CPU oracle, within a named
@@ -136,5 +152,7 @@ layer, and holds nothing: no credential, no session, no key, and no rule of its 
     them).
   The dependency checks look at every target and every kind of edge, so a dependency built only for WebAssembly or
   one system is seen, and so is a dev-dependency (decision 0004); and they fail when `cargo tree` itself fails. The
+  formats and sockets steps each keep a canary for it: a dev-dependency named `mime`, and one named `mio`, planted in
+  a scratch workspace, which the step's own check must refuse. The
   source gates match patterns, not meaning: they catch the plain forms and are no proof. Each limit a format declares
   (`Limits`) is checked by its parser, which the review of each parser holds.
