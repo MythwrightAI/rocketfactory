@@ -55,10 +55,16 @@ card's change and goes to the council with it.
   off: background networking, component updates, sync, default apps, extensions, domain reliability, safe browsing's
   phishing checks, crash reports and pings. A resolver rule (`--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE
   127.0.0.1`) maps every host name to "not found", and before any test the runner checks that `localhost` does not
-  resolve. It uses no proxy (`--no-proxy-server`) and is given none of the runner's proxy variables
-  (`http_proxy`, `https_proxy`, `all_proxy`, `no_proxy` in either case), so a proxy cannot carry a name past the
-  rule. That stops every connection by name. It does not stop a connection to an address written in numbers,
-  which only a page could ask for; the pages served ask for none but 127.0.0.1's. A browser reached with `--cdp` (a
+  resolve. It uses no proxy (`--proxy-server=direct://`) and is given none of the runner's own proxy variables
+  (`http_proxy`, `https_proxy`, `all_proxy`, `no_proxy`, `ftp_proxy`, `socks_proxy`, in either case), so a proxy
+  cannot carry a name past the rule. `--no-proxy-server` was tried first and does not hold in the headless shell:
+  given a proxy in its environment, the browser went through it. So the runner checks it on every run, with a trap: a
+  listener on 127.0.0.1, which the only proxy variables the browser is given (`http_proxy`, `https_proxy` and
+  `all_proxy`, in either case) all name. Before any test the browser is sent to `http://rf-proxy-canary.invalid/`,
+  which a browser using a proxy would hand to the trap, and any connection to the trap in the run fails the step.
+  With the proxy flag removed and the runner's environment passed whole, the trap caught the browser's request, and
+  the step failed. That stops every connection by name. It does not stop a connection to an address written in
+  numbers, which only a page could ask for; the pages served ask for none but 127.0.0.1's. A browser reached with `--cdp` (a
   trial's) is started by whoever runs the trial, without these flags.
 - **No package drives it.** `tools/browser-tests.mjs` speaks the DevTools protocol over node's own WebSocket (node 22
   and later). Nothing is installed for node, as before.

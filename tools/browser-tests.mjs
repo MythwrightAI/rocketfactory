@@ -36,6 +36,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { appendFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
+import { createServer as createListener } from 'node:net';
 import { homedir, platform, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 
@@ -59,12 +60,17 @@ const QUIET_FLAGS = [
   '--no-service-autorun',
   '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
   // No proxy, whatever the system or the environment says: a proxy would be reached by its address, past the resolver.
-  '--no-proxy-server',
+  // `--no-proxy-server` does not do it in the headless shell: given a proxy in its environment, it went through it
+  // (card rocketfactory-32). `direct://` as the proxy server does, and the proxy trap checks it on every run.
+  '--proxy-server=direct://',
 ];
-// What of the runner's environment the browser is given: never a proxy, in any of the spellings programs read.
+// What of the runner's environment the browser is given: none of its proxy variables, in any of the spellings programs
+// read. In their place, every proxy variable names the runner's own trap (below), so a browser that took a proxy from
+// its environment, past `--proxy-server=direct://`, would be seen to.
 const PROXY_NAMES = /^(https?|all|no|ftp|socks)_proxy$/i;
-function browserEnv(libs) {
+function browserEnv(libs, trap) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !PROXY_NAMES.test(name)));
+  for (const name of ['http_proxy', 'https_proxy', 'all_proxy']) env[name] = env[name.toUpperCase()] = trap;
   if (libs.length) env.LD_LIBRARY_PATH = [...libs, process.env.LD_LIBRARY_PATH].filter(Boolean).join(':');
   return env;
 }
@@ -123,6 +129,19 @@ const server = createServer(async (request, response) => {
 });
 await new Promise((done) => server.listen(0, '127.0.0.1', done));
 const origin = `http://${options.host}:${server.address().port}/`;
+
+// The proxy trap: a listener on 127.0.0.1 that the launched browser's proxy variables all name, and that nothing should
+// ever reach. Before any test the browser is sent to a name nothing resolves (http://rf-proxy-canary.invalid/), which
+// a browser using a proxy would hand to it. Every connection it takes is counted and closed at once; one at any time in
+// the run fails it. With the proxy flag taken away, it caught the browser going through it (card rocketfactory-32).
+const trap = { connections: 0 };
+const trapListener = createListener((socket) => {
+  trap.connections += 1;
+  socket.destroy();
+});
+await new Promise((done) => trapListener.listen(0, '127.0.0.1', done));
+trap.address = `http://127.0.0.1:${trapListener.address().port}`;
+const trapSprung = () => `the browser connected to the proxy its environment named (${trap.connections} connection(s) to ${trap.address}), so it would reach the network through a proxy`;
 
 // The DevTools protocol over node's own WebSocket: a command and its answer, and events by name.
 class Devtools {
@@ -324,7 +343,7 @@ async function launch() {
   }
   const profile = await mkdtemp(join(tmpdir(), 'rf-browser-'));
   const libs = (process.env.RF_BROWSER_LIBS ?? '').split(':').filter(Boolean);
-  const env = browserEnv(libs);
+  const env = browserEnv(libs, trap.address);
   const child = spawn(path, ['--headless', ...WEBGPU_FLAGS, ...QUIET_FLAGS, `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check', 'about:blank'], {
     stdio: ['ignore', 'ignore', 'pipe'],
     env,
@@ -401,6 +420,10 @@ async function resolverHolds(devtools) {
     if (!/NAME_NOT_RESOLVED/.test(errorText ?? '')) {
       throw new Error(`the browser resolved localhost (${errorText || 'the page loaded'}), so its rule that no host name resolves did not hold`);
     }
+    // A name no resolver knows, asked for: through a proxy it would reach the trap, which it must not.
+    const canary = await devtools.send('Page.navigate', { url: 'http://rf-proxy-canary.invalid/' }, sessionId);
+    if (trap.connections) throw new Error(trapSprung());
+    if (!canary.errorText) throw new Error('the browser loaded http://rf-proxy-canary.invalid/, a name nothing resolves');
   } finally {
     await devtools.send('Target.closeTarget', { targetId }).catch(() => {});
   }
@@ -412,7 +435,7 @@ const results = [];
 let status = 0;
 let connected = await connect();
 try {
-  if (connected.browser.launched) await limited(resolverHolds(connected.devtools), 30, 'the resolver check');
+  if (connected.browser.launched) await limited(resolverHolds(connected.devtools), 30, 'the resolver and proxy check');
   const { product } = await limited(connected.devtools.send('Browser.getVersion'), 30, 'asking the browser its version');
   console.log(`  browser: ${product}`);
   // A page ended from outside (its limit, or a crash): its browser stopped and started again, or with --cdp left be.
@@ -475,6 +498,12 @@ try {
   connected.devtools.close();
   await connected.browser.stop();
   server.close();
+  trapListener.close();
+}
+// Any connection to the trap, at any time in the run, fails it, whatever the tests said (said once).
+if (trap.connections && status !== 2) {
+  console.error(`browser tests cannot run: ${trapSprung()}`);
+  status = 2;
 }
 if (options.json) await writeFile(options.json, JSON.stringify(results, null, 2) + '\n');
 process.exit(status);

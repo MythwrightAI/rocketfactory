@@ -53,10 +53,13 @@ and `rocketfactory-raster`, its tiles, layer stack and undo (decision 0006). Pai
   each failing after one wait on the page's loop. One panics, and its words must be read back. The other never
   yields, and must be ended by node's limit. Both must come out failed, counted as two.
 - **The browser is kept off the network, as far as flags can.** Its background services are off (component updates,
-  sync, metrics, crash reports, pings), and a resolver rule maps every host name to "not found", which the runner
-  checks before any test (`localhost` must not resolve). No proxy is used (`--no-proxy-server`), and the browser is
-  given none of the runner's proxy variables. That stops every connection by name. It does not stop a
-  connection to a numeric address, which only a page could ask for; the pages served ask for none but 127.0.0.1.
+  sync, metrics, crash reports, pings), and a resolver rule maps every host name to "not found". It uses no proxy
+  (`--proxy-server=direct://`; `--no-proxy-server` was tried and did not hold in the headless shell), and is given
+  none of the runner's proxy variables. Before any test the runner checks both: `localhost` must not resolve, and a
+  name nothing resolves (`rf-proxy-canary.invalid`), asked for while every proxy variable names a trap the runner
+  listens on, must not reach the trap; any connection to it in the run fails the step. That stops every connection by
+  name. It does not stop a connection to a numeric address, which only a page could ask for; the pages served ask for
+  none but 127.0.0.1.
 - The WebAssembly tests have a canary, `crates/core/tests/wasm_canary.rs`: a test that always fails, left out of
   `cargo test` (`test = false`) and run by the gate exactly as it runs the others. It must come out failed; if it
   passes, the runner runs nothing (or a failure does not reach its exit status), and the gate fails.
