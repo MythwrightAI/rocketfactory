@@ -1,5 +1,5 @@
 //! What the composite keeps on the device between runs: the chunks of the stack's stored tiles it has sent, each in a
-//! slot of one buffer, found again by the tile's place while the tile is unchanged (raster 6, decision 0011).
+//! slot of one buffer, found again by the tile's place while the tile is unchanged (raster 6, decision 0012).
 //!
 //! A chunk is a square of a stored tile, as wide as the tile or 256 pixels, whichever is less, so a slot is the same
 //! size whatever the stack's tiles. A chunk is kept with a [`Held`] of its tile, which keeps its place from being

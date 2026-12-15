@@ -1,6 +1,6 @@
 //! Frames on a budget: tiles made off the frame, a strip at a time, as far as a frame's budget allows; a coarser cached
 //! level standing in for a tile not yet made; tiles ahead of a pan and the level above made when there is time left
-//! (card rocketfactory-40, decision 0011).
+//! (card rocketfactory-40, decision 0012).
 //!
 //! Each piece of work is waited for and timed, and what each kind has cost lately says how much more fits: a strip of
 //! a level-0 tile is as many rows as fit (4 at least, 256 at most), a whole tile that fits takes with it the tiles to

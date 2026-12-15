@@ -1,5 +1,5 @@
 //! A layer's and a mask's stored tiles as they are, for a device to keep a copy of between composites (raster 6,
-//! decision 0011).
+//! decision 0012).
 //!
 //! A device that keeps a tile's pixels needs to know, the next time it is asked for the tile, whether what it kept is
 //! still the tile's. A tile's pixels are shared until written ([`Pixels`](crate::Pixels)), so a tile has a place, the

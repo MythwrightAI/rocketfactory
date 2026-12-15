@@ -1,4 +1,4 @@
-# 0011: Tiles are made off the frame within a budget, coarser tiles standing in, from layers' tiles kept on the device
+# 0012: Tiles are made off the frame within a budget, coarser tiles standing in, from layers' tiles kept on the device
 
 ## Status
 
@@ -87,7 +87,8 @@ the document's tiles are mostly solid fills, so 91 chunks were sent):
 | eight tiles a run | 0.00 | 0.17 to 0.27 | 3.56 to 5.27 | 3.7 to 5.5 |
 
 Frames that make every tile they reach (`Viewer::draw`), the raster 5 path, worst frame making tiles, at this lane's
-head after the council's four fixes (load average 7):
+head after the council's four fixes, at c7b7450 (load average 7); the strip fix since changes only which slot is let
+go when the cache is full:
 
 | Phase | Tiles made | Raster 5 | Now |
 |---|---|---|---|
@@ -113,7 +114,9 @@ blank tile is drawn as nothing, neither it nor a coarser one made yet.
   chunks sent, nearly all of it on the device now. Recording and sending fell from about 12 ms to under 1. The
   document is mostly fills, so what keeping costs on a painted document is not measured.
 - **Within a budget**, 1 of 586 frames past the cold one was over 16.7 ms, at 16.9 ms. Drawing a 1920 × 1080 frame on
-  the processor takes 5 to 10 ms and varies with the load; at 615f83c under a heavier load 8 of 762 passed.
+  the processor takes 5 to 10 ms and varies with the load; at 615f83c under a heavier load 8 of 762 passed. Taken
+  again after the strip fix, at a load of 9 to 10: 57 of 930 over, the worst 29.0 ms, the pan sharp in 64 of 120
+  frames, and the whole document sharp 8.5 s after the zoom out.
 - **The pan at actual size** was sharp in 92 of 120 frames, waiting at most 304 ms; **the whole document** (level 2)
   4.7 s after the zoom out, the processor's pace.
 - **Holes, not blur.** A frame not sharp draws blank tiles: up to 115 in the zoom out. A coarser tile stands in only

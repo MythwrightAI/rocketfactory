@@ -16,7 +16,7 @@
 //! pixels a side, transparent past the canvas; the canvas begins at a tile's edge at every level.
 //!
 //! [`Viewer::draw`] makes every tile its view reaches that is not cached, depth first, then draws: the frame is the
-//! oracle's, however long it takes. [`Viewer::draw_within`] (raster 6, decision 0011) makes only what a budget
+//! oracle's, however long it takes. [`Viewer::draw_within`] (raster 6, decision 0012) makes only what a budget
 //! allows, a level-0 tile a strip at a time, and draws each tile not yet made from the nearest coarser level made.
 
 use std::collections::{HashMap, HashSet};

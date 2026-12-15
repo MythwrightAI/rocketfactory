@@ -1,5 +1,5 @@
 //! Frame times panning and zooming a large document through the viewer (cards rocketfactory-37 and 40, decisions 0010
-//! and 0011).
+//! and 0012).
 //!
 //! `cargo run --release --offline --locked -p rocketfactory-gpu --example frames -- [options]`
 //!

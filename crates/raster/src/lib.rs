@@ -1,7 +1,7 @@
 //! Raster: an image as tiles, a stack of layers, groups and adjustment layers, and undo.
 //!
 //! Raster 1 to 6, the first slices of raster M1 (docs/spec.md, Pieces and sizes; cards rocketfactory-33 to 37 and
-//! 40), and what their decisions 0006 to 0011 say of their shape:
+//! 40), and what their decisions 0006 to 0010 and 0012 say of their shape:
 //!
 //! - **Tiles of 16-bit words.** A layer's [`Pixels`] are square tiles over an unbounded canvas, 256 pixels a side
 //!   unless the stack asks for another [`TileSize`], each pixel four 16-bit words, straight alpha. What the words mean
@@ -29,7 +29,7 @@
 //!   them, which `rocketfactory-gpu`'s viewer is held to (raster 5, decision 0010).
 //! - **Tiles kept on a device.** A layer's and a mask's stored tiles are read as they are ([`Pixels::stored`],
 //!   [`Mask::stored`]), each with a place that stays its pixels for as long as a [`Held`] of it is kept, so a device
-//!   keeps a copy of each and sends it once (raster 6, decision 0011).
+//!   keeps a copy of each and sends it once (raster 6, decision 0012).
 //! - **Bounded before allocating.** Every change, read ([`Stack::read`], [`Stack::read_mask`]) and composite is held
 //!   to the stack's limits, pixels and bytes, and refused in a sentence past them.
 //!

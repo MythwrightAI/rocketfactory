@@ -2,7 +2,7 @@
 //! the GPU composites (groups, masks, clipping and every blend mode) is read back and held to the CPU's run of the same
 //! plan (card rocketfactory-35).
 //!
-//! Raster 6 (decision 0011) made a run cheap. Raster 3's made a buffer, and filled it, for every source of every run,
+//! Raster 6 (decision 0012) made a run cheap. Raster 3's made a buffer, and filled it, for every source of every run,
 //! and a dispatch for every operation. Now every operation of a plan is one dispatch, each invocation taking one pixel
 //! through them all; the stack's stored tiles are sent a chunk at a time and kept on the device ([`kept`]), found again
 //! while they are unchanged, so a run sends only what was not sent before; and the buffers a run works in, and its
