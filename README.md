@@ -43,6 +43,9 @@ gpu crate's tests hold to it on the software device (decision 0007). Raster 3 ad
 nested; 8- and 16-bit masks on layers and groups; and clipping to the layer below, the composite a plan of operations
 the CPU and the GPU both run (decision 0008). Raster 4 adds adjustment layers (levels, curves as monotone splines,
 and hue and saturation) as entries in the tree, masked and clipped like any layer (decision 0009).
+Raster 5 draws the stack for a view on the GPU from a cache of composited tiles at mip levels, invalidated by what
+changed, only the tiles in view made and drawn; its frame times are in [the trials' results](docs/trials-results.md)
+(decision 0010).
 Ideas are taken from the owner's earlier project Argo (read only, as contracts, without its history).
 
 ## Building and checking

@@ -4,6 +4,42 @@ What the trials in [trials](trials.md) measured, on this machine (AMD Ryzen 9 79
 Linux 6.6 under WSL2, glibc 2.43, g++ 15.2) and on the Windows host it runs in. The kernels' exact definitions are in
 [the brief](../trials/BRIEF.md).
 
+## Raster 5: pan and zoom frame times (2026-12-15)
+
+The viewer of decision 0010 (card rocketfactory-37) draws a stack for a view through a cache of composited tiles at
+mip levels. `rocketfactory-gpu`'s `frames` example measures it:
+- **The document.** 8192 × 8192, 20 layers and three adjustments: a photo of noise everywhere, fills over the whole
+  canvas in their modes, painted squares, masked layers in a group, then levels, curves, and hue and saturation.
+- **The view.** 1920 × 1080, with 256 tile slots.
+- **The path.** A cold frame, a pan of 120 frames at actual size, a zoom out 6% a frame to the whole document, a pan
+  of 60 frames there, and the zoom back in.
+
+A frame runs from asking for it until the device has finished it (no presenting). Each frame's own line is written
+with `--tsv`.
+
+**On llvmpipe** (Mesa 26.0.3, LLVM 21, through Vulkan, on this machine under WSL2):
+
+| Phase | Frames | Frames making no tile: p50 | p95 | worst | Frames making tiles | Their worst | Tiles made |
+|---|---|---|---|---|---|---|---|
+| cold | 1 | | | | 1 | 1,037 ms | 48 |
+| pan at 100% | 120 | 4.6 ms | 9.0 ms | 12.3 ms | 11 | 133 ms | 66 |
+| zoom out | 35 | 4.8 ms | 8.1 ms | 8.8 ms | 13 | 17,560 ms | 2,202 |
+| pan zoomed out | 60 | 6.3 ms | 10.9 ms | 13.1 ms | 0 | | 0 |
+| zoom in | 35 | 5.7 ms | 9.2 ms | 11.0 ms | 2 | 14,617 ms | 960 |
+
+- **Cached frames.** Frames drawn from cached tiles are within 16.7 ms even on the processor.
+- **Tile cost.** A level-0 tile costs about 22 ms to composite here.
+- **The frames that make tiles** are the cost to bring down. The decision names the next steps: tiles made off the
+  frame, more slots, and prefetching along a pan.
+
+**Still to run, with the same harness:**
+- **The RTX 4070 Ti, the target (60 frames a second).** On the Windows host, from a checkout of the lane, run each
+  of these:
+  - `set WGPU_BACKEND=dx12`, then `cargo run --release --offline --locked -p rocketfactory-gpu --example frames --
+    --adapter fastest --tsv frames-dx12.tsv`;
+  - the same with `WGPU_BACKEND=vulkan`.
+- **SwiftShader in the browser step, the floor.** This comes with card rocketfactory-32.
+
 ## On the RTX, 2026-12-14
 
 The first runs on a real GPU (card rocketfactory-22): the Windows host's **NVIDIA GeForce RTX 4070 Ti** (12 GB,

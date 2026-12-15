@@ -13,6 +13,8 @@
 //!   rocketfactory-34).
 //! - [`CompositePass`]: a stack's composite, the raster crate's `Plan` (groups, masks, clipping and every mode) run
 //!   on the device, a dispatch an operation (card rocketfactory-35).
+//! - [`Viewer`]: the stack drawn for a view through a cache of composited tiles at mip levels, invalidated by what
+//!   changed, only the tiles in view made and drawn (card rocketfactory-37).
 //!
 //! The backends are one a platform: Vulkan on Linux, Vulkan and Direct3D 12 on Windows, Metal on macOS, and the
 //! browser's WebGPU in WebAssembly, where a device is awaited from the worker. wgpu came in by the owner's word
@@ -23,6 +25,7 @@ mod composite;
 mod device;
 mod display;
 mod shaders;
+mod viewer;
 
 pub use blend::{BLEND_SAMPLE_WGSL, BlendCase, BlendPass, MOST_CASES};
 pub use composite::{COMPOSITE_WGSL, CompositePass, MOST_BYTES, MOST_PIXELS, bytes_held};
@@ -31,3 +34,4 @@ pub use device::block_on;
 pub use device::{Adapter, Gpu, GpuError};
 pub use display::{DisplayLutPass, MOST_COLOURS, SAMPLE_WGSL, Texels};
 pub use shaders::{SHADERS, Shader, marker, shader};
+pub use viewer::{FrameStats, MOST_SLOTS, VIEW_WGSL, Viewer};

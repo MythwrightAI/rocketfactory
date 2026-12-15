@@ -39,3 +39,9 @@ wgpu = { workspace = true, features = ["webgpu"] }
 
 [lints]
 workspace = true
+
+# The frame times of decision 0010, run with `cargo run --release --example frames`. Built as a test as well, so that
+# cargo test builds it with libtest and runs it as a binary of no tests, natively and in WebAssembly.
+[[example]]
+name = "frames"
+test = true

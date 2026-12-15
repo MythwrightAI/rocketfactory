@@ -1,7 +1,7 @@
 //! Raster: an image as tiles, a stack of layers, groups and adjustment layers, and undo.
 //!
-//! Raster 1 to 4, the first slices of raster M1 (docs/spec.md, Pieces and sizes; cards rocketfactory-33 to 36), and
-//! what their decisions 0006 to 0009 say of their shape:
+//! Raster 1 to 5, the first slices of raster M1 (docs/spec.md, Pieces and sizes; cards rocketfactory-33 to 37), and
+//! what their decisions 0006 to 0010 say of their shape:
 //!
 //! - **Tiles of 16-bit words.** A layer's [`Pixels`] are square tiles over an unbounded canvas, 256 pixels a side
 //!   unless the stack asks for another [`TileSize`], each pixel four 16-bit words, straight alpha. What the words mean
@@ -25,6 +25,8 @@
 //!   [`Adjustment::WGSL`] is the same arithmetic for the GPU (raster 4, decision 0009).
 //! - **A CPU oracle.** [`composite`] runs the stack's [`Plan`] ([`plan`]): groups, masks, clipping and every mode as
 //!   a few operations on buffers, which `rocketfactory-gpu` runs too and holds to this within [`F16_TOLERANCE`].
+//! - **Views.** [`view`] cuts the composite into tiles at mip levels and holds the CPU oracle of drawing a view from
+//!   them, which `rocketfactory-gpu`'s viewer is held to (raster 5, decision 0010).
 //! - **Bounded before allocating.** Every change, read ([`Stack::read`], [`Stack::read_mask`]) and composite is held
 //!   to the stack's limits, pixels and bytes, and refused in a sentence past them.
 //!
@@ -42,6 +44,7 @@ mod pixels;
 mod sample;
 mod stack;
 mod tile;
+pub mod view;
 
 pub use adjust::{
     Adjustment, AdjustmentError, Curves, HueSaturation, LEAST_GAP, Levels, LevelsChannel, Prepared, Spline,

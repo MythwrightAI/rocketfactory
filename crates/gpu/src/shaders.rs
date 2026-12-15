@@ -30,6 +30,7 @@ pub const SHADERS: &[Shader] = &[
     Shader { name: "raster.blend", source: BlendMode::WGSL, uses: &[] },
     Shader { name: "gpu.blend-sample", source: crate::blend::BLEND_SAMPLE_WGSL, uses: &["raster.blend"] },
     Shader { name: "raster.adjust", source: Adjustment::WGSL, uses: &[] },
+    Shader { name: "gpu.view", source: crate::viewer::VIEW_WGSL, uses: &[] },
     Shader {
         name: "gpu.composite",
         source: crate::composite::COMPOSITE_WGSL,
