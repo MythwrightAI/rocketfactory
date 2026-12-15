@@ -21,7 +21,7 @@ native rocketfactory-paint  lib               0
 native rocketfactory-paint  test:paint       36
 native rocketfactory-paint  doc               0
 native rocketfactory-gpu    test:list         3
-native rocketfactory-gpu    test:viewer      19
+native rocketfactory-gpu    test:viewer      22
 native rocketfactory-gpu    example:frames    0
 native rocketfactory-gpu    test:shaders     18
 native rocketfactory-gpu    example:strokes   0

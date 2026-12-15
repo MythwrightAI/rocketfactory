@@ -191,12 +191,13 @@ impl Viewer {
         self.run(gpu, false, &[down_job(slot, slots)?], None).await?;
         self.keep(key, slot);
         // Children made into their parent are held no longer, but for the view's own tiles (children of the level
-        // above it), which are held until the frame is drawn.
+        // above it), which are held until the frame is drawn; and they go first.
         if key.level <= self.level {
             for child in slots.into_iter().filter(|s| *s != EMPTY) {
                 self.pinned.remove(&child);
             }
         }
+        self.let_go_first(slots);
         Ok(())
     }
 

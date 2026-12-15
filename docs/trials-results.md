@@ -4,6 +4,71 @@ What the trials in [trials](trials.md) measured, on this machine (AMD Ryzen 9 79
 Linux 6.6 under WSL2, glibc 2.43, g++ 15.2) and on the Windows host it runs in. The kernels' exact definitions are in
 [the brief](../trials/BRIEF.md).
 
+## Raster 7: children made into their parent let go first (2026-12-15)
+
+Decision 0014 (card rocketfactory-46) lets go first of children made into their parent. The same `frames` example
+measures it, on raster 6's document, view and path, with 256 slots on llvmpipe, at this lane's head on raster 6's
+own, with other work on the machine at a load average of 9 to 10 on its 32 threads.
+
+Frames that make every tile they reach: the zoom out makes 1,230 tiles (910 composites) where raster 6 made 2,062
+(1,584), and the zoom in 496 (423) where it made 960 (800). The worst frames making tiles were 874 ms and 976 ms,
+against raster 6's 2,592 ms and 2,128 ms in its own run. Raster 7 as first built also marked what a frame would read before making any; with
+it the zoom in made 493, and nothing else changed.
+
+Frames within a budget, raster 7 then raster 6, one after the other on the same load:
+
+| | Raster 7 | Raster 6 |
+|---|---|---|
+| frames past the cold one over 16.7 ms | 4 of 649 | 57 of 930 |
+| the pan at actual size: sharp frames, longest wait | 79 of 120, 475 ms | 64 of 120, 320 ms |
+| the whole document sharp after the zoom out | 5.2 s | 8.5 s |
+| the longest run of frames not sharp | 6.5 s | 9.6 s |
+| the last view sharp after the path | 52 ms | 0 ms |
+
+The frames over 16.7 ms are drawing on a loaded processor; their count moves with the load (raster 6 had 1 of 586 at
+a load of 7).
+
+**On the RTX 4070 Ti** (driver 610.88), through Vulkan and through Direct3D 12, built and run as raster 6's below:
+the harness at ada021a, cross-built for `x86_64-pc-windows-gnu`, with `--adapter fastest` in every run. Each figure
+is from one run; raster 6's are from its own runs at 615f83c. Both were taken before the fixes of their reviews: at
+ada021a raster 7 still marked what a frame would read, and raster 6 had not yet had its four faults fixed. They have
+not been taken again since.
+
+Frames that make every tile they reach, the worst frame making tiles, Vulkan / Direct3D 12:
+
+| Phase | Raster 7, 256 slots | Raster 6, 256 slots | Raster 7, 2,048 slots | Raster 6, 2,048 slots |
+|---|---|---|---|---|
+| cold | 60.7 / 18.3 ms | 34.5 / 16.4 ms | 38.6 / 16.4 ms | 36.0 / 16.2 ms |
+| pan at 100% | 4.1 / 3.8 ms | 3.5 / 3.4 ms | 3.8 / 3.8 ms | 3.7 / 3.3 ms |
+| zoom out | 102 / 81.9 ms | 323 / 253 ms | 104 / 80.6 ms | 97.8 / 72.5 ms |
+| zoom in | 132 / 104 ms | 293 / 212 ms | no tile made | no tile made |
+
+- **With 256 slots** the RTX made the same tiles as llvmpipe: 1,230 zooming out and 493 zooming in, on both
+  backends. Its worst frames zooming are 2.0 to 3.2 times shorter than raster 6's, and the whole path took 0.78 s
+  (Vulkan) and 0.66 s (Direct3D 12), against 1.1 s and 0.9 s.
+- **With 2,048 slots** nothing is let go, and raster 7 is close to raster 6: 1,024 tiles composited, the path 0.54 s
+  and 0.46 s against 0.5 s and 0.4 s.
+- **Cached frames**: 0.2 to 0.5 ms at the median, 0.3 to 0.7 ms at p95 and at most 1.0 ms, on both backends and both
+  slot counts. A composited tile, over the frames that made them, was 0.36 to 0.49 ms.
+
+Frames within a budget (`--budget`, 2,048 slots), raster 7 then raster 6, Vulkan / Direct3D 12:
+
+| Phase | Over 16.7 ms | Worst | Sharp frames | Longest wait for sharp | Tiles made |
+|---|---|---|---|---|---|
+| pan at 100% (120) | 0 / 0, raster 6 0 / 0 | 14.7 / 14.6 ms, 15.0 / 14.8 | 119 / 119, 119 / 119 | 15 / 14 ms, 15 / 15 | 196 / 192, 190 / 194 |
+| zoom out (35) | 0 / 0, 0 / 0 | 15.2 / 15.8 ms, 15.1 / 15.2 | 17 / 19, 21 / 20 | not sharp at its end | 893 / 923, 1,006 / 995 |
+| pan zoomed out (60) | 0 / 0, 0 / 0 | 15.2 / 14.7 ms, 14.7 / 15.0 | 55 / 55, 58 / 57 | 74 / 73 ms, 29 / 44 | 267 / 237, 154 / 165 |
+| zoom in (35) | 0 / 0, 0 / 0 | 0.4 / 0.8 ms, 0.4 / 0.6 | 35 / 35, 35 / 35 | 0 ms | 0, 0 |
+
+- **No frame passed 16.7 ms** in either run, of 253 each; raster 7's worst was 15.2 ms (Vulkan) and 15.8 ms
+  (Direct3D 12).
+- **Sharp after the zoom out.** As in raster 6, the zoom's last 13 frames (192 ms and 190 ms) were not yet sharp.
+  The view was sharp 6 frames and 89 ms (Vulkan), and 6 frames and 81 ms (Direct3D 12), into the pan that follows;
+  raster 6 took 3 frames and 44 ms, and 4 frames and 49 ms. The whole document then needed 1 frame, 0 ms, in both.
+  With 2,048 slots nothing is let go, so this difference should not be raster 7's change; one run each does not
+  say more.
+
+
 ## Raster 6: tiles made within a budget a frame (2026-12-15)
 
 Decision 0013 (card rocketfactory-40) makes a composite one dispatch, keeps the stack's tiles on the device, and
