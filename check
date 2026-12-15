@@ -376,15 +376,19 @@ gate_shaders() {
 #     `[[patch.unused]]` table, a `replace` key, a `[metadata]` table and any other line are refused;
 #   - a package with a source has crates.io's and a checksum of 64 hex digits (a git source and another registry are
 #     refused), and is in the ledger at that name, version and checksum; the refusal gives the row to write;
-#   - a package with no source is a path package, and must be one a Cargo.toml of the repository declares;
+#   - a package with no source is a path package, and must be one a Cargo.toml of the repository declares; where cargo
+#     is asked (below), its manifest must also be inside the repository, and the lock's workspace its own folder;
 #   - no package is a crate that builds native code ($NATIVE_CRATES), admitted or not (decision 0004 refuses it
 #     whatever the word);
-#   - in every Cargo.toml: no `[patch]` or `[replace]`, and every `path = "..."` stays inside the repository;
+#   - in every Cargo.toml, read as TOML (python3's tomllib, so a key is read as cargo reads it, however it is spelled:
+#     bare, quoted, dotted or escaped): no `[patch]` or `[replace]`, and every `path`, every workspace member,
+#     `package.workspace` and `package.build` stays inside the repository; a file that is not TOML is refused;
 #   - a Cargo project outside the workspace has a Cargo.lock, its own folder's or its workspace's above it, so that
 #     none is held by nothing;
 #   - where cargo itself is asked (the workspace's lock and any other outside trials/; `cargo metadata --locked`, which
 #     also fails on a lock out of step with its manifests): a `links` key only on a package the ledger's table under
-#     $LINKS_HEADING names, at that version, with that key (decision 0005).
+#     $LINKS_HEADING names, at that version, with that key (decision 0005); every package with no source built from a
+#     manifest inside the repository; and the workspace cargo puts the lock's project in is the lock's own folder.
 # The trials' locks came in before decision 0004, and the owner's word on them is still awaited. Until it is given,
 # their packages that no admission covers are kept in the ledger under $HELD_HEADING, each at its version and
 # checksum: held, not admitted. A lock under trials/ may have exactly those; nothing else may have them; a row no
@@ -393,14 +397,122 @@ gate_shaders() {
 # asked about it, since cargo cannot describe it everywhere (its crates are not in every cargo cache, and from a lane
 # cargo walks up into the main checkout's workspace), so a `links` key there is the ledger's row to say.
 # A source replacement is not this step's: it lives in cargo's configuration, not in a lock (the config step refuses a
-# .cargo in the repository; outside it, the owner and the factory hold it). The step matches the plain forms, as the
-# other source gates do. Its canaries, each the control with one thing wrong, must each be refused.
+# .cargo in the repository; outside it, the owner and the factory hold it). A lock is read line by line in the one form
+# cargo writes, and a manifest as TOML, not by patterns. Its canaries, each the control with one thing wrong, must each
+# be refused: among them every spelling of a key the patterns once missed.
 LEDGER=docs/dependencies.md
 CRATES_IO='registry+https://github.com/rust-lang/crates.io-index'
 NATIVE_CRATES='cc|cmake|pkg-config|bindgen|cxx-build|vcpkg|system-deps|autotools|nasm-rs'
 HELD_HEADING="## The trials' locks: held as they came in, not admitted"
 LINKS_HEADING='## The `links` keys admitted under decision 0005'
 tree_find() { local root=$1; shift; find "$root" \( -name target -o -path "$root/.git" -o -path "$root/.lanes" \) -prune -o "$@"; }
+# in_repository <path, resolved> <the repository, resolved>: whether the path is the repository or inside it, and not in
+# a folder named target, nor in .git/ or .lanes/ at its root.
+in_repository() {
+  local rest=$1/
+  [[ "$rest" == "$2"/* ]] || return 1
+  rest=${rest#"$2"/}
+  [[ "$rest" != .git/* && "$rest" != .lanes/* && "/$rest" != */target/* ]]
+}
+
+# manifests_read <root> <file for the packages' names> <manifest>...: each manifest read as TOML by python3's own
+# tomllib, so that a key is seen as cargo sees it, whatever its spelling: `path`, `own.path`, `own."path"`, `'path'`
+# and `"p\u0061th"` are one key, and `[patch]`, `['patch'.x]` and `"p\u0061tch".x` one table. Refused: a file that is
+# not TOML; a `patch` or `replace` table; and a `path` anywhere, a workspace member, `package.workspace` or
+# `package.build` that is not a string, or that leads out of the repository or into target/, .git/ or .lanes/ (as
+# in_repository). The name of each manifest's package is written to the file, one a line. What is wrong, one a line,
+# and a status of 1 when anything is.
+manifests_read() {
+  python3 -I - "$@" <<'PY'
+import json, os, re, sys, tomllib
+
+given, names, files = sys.argv[1], sys.argv[2], sys.argv[3:]
+root = os.path.realpath(given)
+bad = False
+own = set()
+
+
+def inside(target):
+    try:
+        rest = os.path.relpath(target, root)
+    except ValueError:  # another drive
+        return False
+    parts = rest.split(os.sep)
+    if os.path.isabs(rest) or parts[0] == os.pardir:
+        return False
+    return parts[0] not in (".git", ".lanes") and "target" not in parts
+
+
+def said(keys):
+    text = ""
+    for key in keys:
+        if re.fullmatch(r"\[[0-9]+\]", key):
+            text += key
+        else:
+            text += ("." if text else "") + (key if re.fullmatch(r"[A-Za-z0-9_-]+", key) else json.dumps(key))
+    return text
+
+
+def no(where, keys, why):
+    global bad
+    bad = True
+    print(f"{where}: {said(keys) if keys else 'the file'}: {why}")
+
+
+def held(where, here, keys, value, what):
+    if not isinstance(value, str):
+        no(where, keys, f"{what} that is not a string, which the gate cannot hold to the repository")
+    elif not inside(os.path.realpath(os.path.join(here, value))):
+        no(where, keys, f"{json.dumps(value)} ({what} out of the repository, or into target/, .git/ or .lanes/; "
+           "decision 0004 refuses anything built from outside the workspace)")
+
+
+def walk(where, here, node, keys):
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == "path":
+                held(where, here, keys + [key], value, "a path")
+            walk(where, here, value, keys + [key])
+    elif isinstance(node, list):
+        for i, value in enumerate(node):
+            walk(where, here, value, keys + [f"[{i}]"])
+
+
+for file in files:
+    where = file[len(given) + 1:] if file.startswith(given + "/") else file
+    here = os.path.dirname(os.path.abspath(file))
+    try:
+        with open(file, "rb") as text:
+            doc = tomllib.load(text)
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as error:
+        no(where, [], f"not TOML the gate can read ({error}), so what it brings in is unchecked")
+        continue
+    for key in ("patch", "replace"):
+        if key in doc:
+            no(where, [key], f"a [{key}], which decision 0004 refuses")
+    walk(where, here, doc, [])
+    package = doc.get("package")
+    if isinstance(package, dict):
+        if isinstance(package.get("name"), str):
+            own.add(package["name"])
+        if "workspace" in package:
+            held(where, here, ["package", "workspace"], package["workspace"], "the workspace it says it is in")
+        if "build" in package and not isinstance(package["build"], bool):
+            held(where, here, ["package", "build"], package["build"], "its build script")
+    workspace = doc.get("workspace")
+    if isinstance(workspace, dict) and "members" in workspace:
+        members = workspace["members"]
+        if not isinstance(members, list):
+            no(where, ["workspace", "members"], "not a list of the members' folders")
+        else:
+            for i, member in enumerate(members):
+                held(where, here, ["workspace", "members", f"[{i}]"], member, "a member")
+
+with open(names, "w") as out:
+    out.writelines(f"{name}\n" for name in sorted(own))
+sys.exit(1 if bad else 0)
+PY
+}
 
 # ledger_read <ledger> <folder>: the ledger's rows, written into the folder as `admitted` and `held` (name, version,
 # checksum, tab-separated; `held` with the row's `links` key after them, where it names one) and `links` (name,
@@ -469,13 +581,15 @@ lock_read() {
 # line. What is wrong, one a line, and a status of 1 when anything is. The held rows the trials' locks have are written
 # to `held-used` in the folder.
 locks_problems() {
-  local root=$1 rows=$2 members=$3 real bad=0 locks=() manifests=() file where out kind n value target dir name version checksum key
-  real=$(realpath "$root")
+  local root=$1 rows=$2 members=$3 bad=0 locks=() manifests=() regular=() file where out dir name version checksum key
   mapfile -t locks < <(tree_find "$root" -iname Cargo.lock -print | sort)
   mapfile -t manifests < <(tree_find "$root" -iname Cargo.toml -print | sort)
   : > "$rows/held-used"
-  awk '/^[[:space:]]*\[/ { package = ($0 ~ /^\[package\][[:space:]]*(#.*)?$/) }
-    package && /^name[[:space:]]*=[[:space:]]*"[^"\\]+"/ { split($0, q, "\""); print q[2] }' "${manifests[@]}" /dev/null | sort -u > "$rows/own"
+  for file in "${manifests[@]}"; do
+    [[ -f "$file" && ! -L "$file" ]] && regular+=("$file") ||
+      { printf '%s: not a file (a link'"'"'s text is wherever it points)\n' "${file#"$root"/}"; bad=1; }
+  done
+  manifests_read "$root" "$rows/own" "${regular[@]}" || bad=1
   [[ ! -f "$root/Cargo.toml" || -f "$root/Cargo.lock" ]] || { printf 'Cargo.toml: the workspace has no Cargo.lock\n'; bad=1; }
   for file in "${locks[@]}"; do
     where=${file#"$root"/}
@@ -514,26 +628,8 @@ locks_problems() {
     grep -q "^$name"$'\t'"$version"$'\t' "$rows/admitted" ||
       { printf '%s: %s %s is given a links key, and is not a package admitted at that version\n' "$LEDGER" "$name" "$version"; bad=1; }
   done < "$rows/links"
-  for file in "${manifests[@]}"; do
+  for file in "${regular[@]}"; do
     where=${file#"$root"/}; dir=$(dirname "$file")
-    [[ -f "$file" && ! -L "$file" ]] || { printf '%s: not a file (a link'"'"'s text is wherever it points)\n' "$where"; bad=1; continue; }
-    while IFS=$'\t' read -r kind n value; do
-      if [[ "$kind" == path ]]; then
-        [[ "$value" == /* ]] && target=$value || target=$dir/$value
-        target=$(realpath -m -- "$target")
-        [[ "$target/" == "$real"/* && "$target/" != "$real"/.lanes/* && "$target/" != "$real"/.git/* && "$target/" != */target/* ]] && continue
-        value="path = \"$value\" (a path out of the repository, or into target/, .git/ or .lanes/; decision 0004 refuses a path outside the workspace)"
-      fi
-      printf '%s:%s: %s\n' "$where" "$n" "$value"; bad=1
-    done < <(awk '
-      /^[[:space:]]*#/ { next }
-      /^[[:space:]]*\[+[[:space:]]*"?(patch|replace)"?[[:space:]]*[].]/ || /^[[:space:]]*"?(patch|replace)"?[[:space:]]*[.=]/ {
-        print "bad\t" FNR "\t" $0 " (a [patch] or a [replace], which decision 0004 refuses)"; next }
-      { line = $0
-        while (match(line, /(^|[{,[:space:]])["'"'"']?path["'"'"']?[[:space:]]*=[[:space:]]*/)) {
-          line = substr(line, RSTART + RLENGTH)
-          if (match(line, /^"[^"\\]*"/)) print "path\t" FNR "\t" substr(line, 2, RLENGTH - 2)
-          else print "bad\t" FNR "\t" $0 " (a path in a form the gate does not know; write it path = \"...\", with no escape)" } }' "$file")
     # A project outside the workspace: a lock in its own folder, or in one above it, below the root.
     dir=${dir#"$root"}; dir=${dir#/}
     [[ -z "$dir" ]] || grep -qxF -- "$dir" "$members" && continue
@@ -554,6 +650,26 @@ links_problems() {
     [[ -z "$name" ]] || grep -qxF -- "$name"$'\t'"$version"$'\t'"$key" "$2" ||
       { printf '%s: %s %s has links = "%s"; decision 0004 refuses a links key unless the package is admitted under decision 0005 by name, at that version, in the table under "%s" of %s\n' "$3" "$name" "$version" "$key" "$LINKS_HEADING" "$LEDGER"; bad=1; }
   done <<< "$found"
+  return "$bad"
+}
+
+# built_problems <cargo metadata's JSON> <the lock's name> <the repository, resolved> <the lock's folder, resolved>:
+# what cargo builds with no source is built from inside the repository, whatever the manifests' spelling brought it
+# in by: every such package's manifest is in_repository, and the workspace cargo puts the lock's project in is the
+# lock's own folder (a `package.workspace`, or a workspace above, would hold it to another lock). What is wrong, one a
+# line, and a status of 1 when anything is.
+built_problems() {
+  local found name version manifest workspace bad=0
+  found=$(jq -r '.workspace_root, (.packages[] | select(.source == null) | [.name, .version, .manifest_path] | @tsv)' "$1") ||
+    { printf '%s: what cargo said of it could not be read, so where its path packages come from is unchecked\n' "$2"; return 1; }
+  { read -r workspace
+    [[ "$(realpath -m -- "$workspace")" == "$4" ]] ||
+      { printf '%s: cargo puts its project in the workspace at %s, not the lock'"'"'s own folder\n' "$2" "$workspace"; bad=1; }
+    while IFS=$'\t' read -r name version manifest; do
+      [[ -z "$name" ]] || in_repository "$(realpath -m -- "$(dirname "$manifest")")" "$3" ||
+        { printf '%s: %s %s has no source and is built from %s, out of the repository or in target/, .git/ or .lanes/ (decision 0004 refuses a path outside the workspace)\n' "$2" "$name" "$version" "$manifest"; bad=1; }
+    done
+  } <<< "$found"
   return "$bad"
 }
 
@@ -585,7 +701,7 @@ locks_canaries() {
   ledger="## 1. outside, for the canaries"$'\n\n'"**The owner's word, 2026-01-01**: \"yes\"."$'\n\n| package | version | checksum |\n|---|---|---|\n'
   ledger+="| outside | 1.0.0 | \`$a\` |"$'\n'"| cc | 1.0.0 | \`$c\` |"$'\n\n'"$LINKS_HEADING"$'\n\n| package | version | links |\n|---|---|---|\n'
   ledger+='| outside | 1.0.0 | `outside_key` |'$'\n\n'"$HELD_HEADING"$'\n\n| package | version | checksum |\n|---|---|---|\n'"| kept | 1.0.0 | \`$b\` |"
-  meta='{"packages":[{"name":"outside","version":"1.0.0","links":"outside_key"},{"name":"own","version":"0.1.0","links":null}]}'
+  meta='{"packages":[{"name":"outside","version":"1.0.0","links":"outside_key","source":"'"$CRATES_IO"'","manifest_path":"/cache/outside-1.0.0/Cargo.toml"},{"name":"own","version":"0.1.0","links":null,"source":null,"manifest_path":"@ROOT@/own/Cargo.toml"}],"workspace_root":"@ROOT@"}'
   mkdir -p "$dir/control/own" "$dir/control/trials/t"
   printf '[workspace]\nmembers = ["own"]\n' > "$dir/control/Cargo.toml"
   printf 'own\n' > "$dir/control/members"
@@ -617,6 +733,33 @@ locks_canaries() {
     "path-out-of-the-repository"$'\ttrials/t/Cargo.toml\t'"${t/'../../own'/'../../../elsewhere/own'}"
     "path-into-target"$'\ttrials/t/Cargo.toml\t'"${t/'../../own'/'../../target/own'}"
     "path-quoted-otherwise"$'\ttrials/t/Cargo.toml\t'"${t/'"../../own"'/"'../../../elsewhere/own'"}"
+    # Every spelling of a key that TOML gives one meaning, each of which the patterns once let through: a dotted key, a
+    # quoted one, a literal one and one with an escape, for `path`, `patch` and `replace`; and what brings in code with no
+    # `path` key at all (a workspace's members, `package.workspace`, `package.build`).
+    "path-dotted-key"$'\ttrials/t/Cargo.toml\t'"${t/'own = { path = "../../own" }'/'own.path = "../../../elsewhere/own"'}"
+    "path-dotted-quoted-key"$'\ttrials/t/Cargo.toml\t'"${t/'own = { path = "../../own" }'/'own."path" = "../../../elsewhere/own"'}"
+    "path-dotted-literal-key"$'\ttrials/t/Cargo.toml\t'"${t/'own = { path = "../../own" }'/"own.'path' = \"../../../elsewhere/own\""}"
+    "path-escaped-key"$'\ttrials/t/Cargo.toml\t'"${t/'own = { path = "../../own" }'/'own."p\u0061th" = "../../../elsewhere/own"'}"
+    "path-escaped-key-inline"$'\ttrials/t/Cargo.toml\t'"${t/'own = { path = "../../own" }'/'own = { "p\u0061th" = "../../../elsewhere/own" }'}"
+    "path-in-a-table"$'\ttrials/t/Cargo.toml\t'"${t/'own = { path = "../../own" }'/$'[dependencies.own]\npath = "../../../elsewhere/own"'}"
+    "path-escaped-value"$'\ttrials/t/Cargo.toml\t'"${t/'"../../own"'/'"..\u002f..\u002f..\u002felsewhere/own"'}"
+    "path-not-a-string"$'\ttrials/t/Cargo.toml\t'"${t/'"../../own"'/'["../../own"]'}"
+    "patch-literal-key"$'\town/Cargo.toml\t'"$own"$'\n'"['patch'.crates-io]"$'\noutside = { path = "../outside" }'
+    "patch-quoted-key"$'\town/Cargo.toml\t'"$own"$'\n["patch".crates-io]\noutside = { path = "../outside" }'
+    "patch-escaped-key"$'\town/Cargo.toml\t'"$own"$'\n''["p\u0061tch".crates-io]'$'\noutside = { path = "../outside" }'
+    "patch-dotted-key"$'\town/Cargo.toml\t'"'patch'.crates-io.outside.path = \"../outside\""$'\n'"$own"
+    "replace-literal-key"$'\town/Cargo.toml\t'"$own"$'\n'"['replace']"$'\n"outside:1.0.0" = { path = "../outside" }'
+    "replace-escaped-key"$'\town/Cargo.toml\t'"$own"$'\n''["re\u0070lace"]'$'\n"outside:1.0.0" = { path = "../outside" }'
+    "member-out-of-the-repository"$'\tCargo.toml\t[workspace]\nmembers = ["own", "../elsewhere/own"]'
+    "member-out-of-a-trial"$'\ttrials/t/Cargo.toml\t'"${t/'[workspace]'/$'[workspace]\nmembers = ["../../../elsewhere/own"]'}"
+    "package-workspace-out-of-the-repository"$'\town/Cargo.toml\t'"${own/'version = "0.1.0"'/$'version = "0.1.0"\nworkspace = "../../elsewhere"'}"
+    "package-build-out-of-the-repository"$'\town/Cargo.toml\t'"${own/'version = "0.1.0"'/$'version = "0.1.0"\nbuild = "../../elsewhere/build.rs"'}"
+    "manifest-not-toml"$'\town/Cargo.toml\t'"${own/'[dependencies]'/'[dependencies'}"
+    # What cargo says it builds, whatever the manifests' spelling: a path package from outside, or in target/, and a
+    # project cargo puts in a workspace above the lock's folder.
+    "built-from-outside"$'\tmetadata.json\t'"${meta/'@ROOT@/own/Cargo.toml'/'/elsewhere/own/Cargo.toml'}"
+    "built-from-target"$'\tmetadata.json\t'"${meta/'@ROOT@/own/Cargo.toml'/'@ROOT@/target/own/Cargo.toml'}"
+    "workspace-above-the-lock"$'\tmetadata.json\t'"${meta/'"workspace_root":"@ROOT@"'/'"workspace_root":"@ROOT@/.."'}"
     "project-with-no-lock"$'\ttools/x/Cargo.toml\t[package]\nname = "x"\nversion = "0.1.0"\n\n[workspace]'
     "ledger-no-word"$'\tledger.md\t'"${ledger/"**The owner's word, 2026-01-01**"/The owner has not been asked}"
     "ledger-no-admission"$'\tledger.md\t'"${ledger/"## 1. outside"/"## outside"}"
@@ -630,11 +773,14 @@ locks_canaries() {
   )
 }
 # locks_tree <tree> <folder>: the control or a canary held whole: its ledger, its locks and manifests, and what cargo
-# would have said of it (metadata.json).
+# would have said of it (metadata.json, with @ROOT@ for where the tree is).
 locks_tree() {
-  local bad=0
+  local bad=0 real
+  real=$(realpath "$1")
   locks_held "$1" "$1/ledger.md" "$1/members" "$2" || bad=1
-  links_problems "$1/metadata.json" "$2/links" Cargo.lock || bad=1
+  sed "s|@ROOT@|$real|g" "$1/metadata.json" > "$2/metadata.json"
+  links_problems "$2/metadata.json" "$2/links" Cargo.lock || bad=1
+  built_problems "$2/metadata.json" Cargo.lock "$real" "$real" || bad=1
   return "$bad"
 }
 
@@ -642,6 +788,8 @@ gate_locks() {
   local before=${#failures[@]} dir=$TMP/locks problems file where case name rest held n=0 outside
   mkdir -p "$dir"
   [[ -f "$LEDGER" ]] || { fail locks "$LEDGER is not there; it keeps every outside package admitted (decision 0004)"; return; }
+  python3 -I -c 'import sys, tomllib; sys.exit(sys.version_info < (3, 11))' 2> /dev/null ||
+    { fail locks "python3 3.11 or later is not installed, so the manifests cannot be read as TOML (its own tomllib, nothing installed for it); install it"; return; }
   cut -f 2 <<< "$MEMBERS" | while read -r name; do rel "$name"; printf '\n'; done > "$dir/members"
   problems=$(locks_held . "$LEDGER" "$dir/members" "$dir/rows") ||
     { printf '%s\n' "$problems"; fail locks "a Cargo.lock, a Cargo.toml or $LEDGER is not as decision 0004 holds them: every outside package admitted at its version and checksum, from crates.io alone"; }
@@ -652,6 +800,8 @@ gate_locks() {
     "${CARGO[@]}" metadata "${OFFLINE[@]}" --format-version 1 --manifest-path "$(dirname "$file")/Cargo.toml" > "$dir/metadata.json" 2> "$dir/metadata.err" ||
       { tail -n 3 "$dir/metadata.err"; fail locks "cargo could not describe $where (its Cargo.toml, with the lock as it stands), so its links keys are unchecked"; continue; }
     problems=$(links_problems "$dir/metadata.json" "$dir/rows/links" "$where") || { printf '%s\n' "$problems"; fail locks "a links key that decision 0005 has not admitted"; }
+    problems=$(built_problems "$dir/metadata.json" "$where" "$(realpath .)" "$(realpath "$(dirname "$file")")") ||
+      { printf '%s\n' "$problems"; fail locks "a package with no source that cargo builds from outside the repository, or a lock held by another workspace"; }
   done < <(tree_find . -iname Cargo.lock -print | sort)
   locks_canaries "$dir"
   locks_tree "$dir/control" "$dir/control-rows" > "$dir/control.out" ||
