@@ -52,7 +52,9 @@ once.
 - **A mask** is one channel of tiles, 8 or 16 bits a pixel, stored as pixels are (decision 0008): sparse, shared
   until written, a uniform tile kept as one value. A mask starts revealing everything or hiding everything, and
   costs nothing until written. A tile written back to that start is let go. A change to a mask is held, as one to
-  pixels is (decision 0008), to the bytes of tiles it may write pixel by pixel, before anything is allocated.
+  pixels is (decision 0008), to the bytes of tiles it may write pixel by pixel, before anything is allocated: a
+  write every tile it reaches, a fill the tiles it covers in part, and a fill with the mask's own empty value the
+  stored tiles it cuts through, each spread to full size (tests for the thin fill and for that clear).
   - A layer's mask scales each pixel's alpha, held to 0 to 1, before opacity and fill.
   - A group's mask scales what the group composites, as above.
 - **Clipping.** A layer marked clipped is drawn only where the nearest unclipped layer below it in the same group
@@ -64,10 +66,21 @@ once.
     opacity times fill, in its own mode.
   - The set is then blended over what is below, in the base's mode, at the base's opacity.
   - A hidden base hides its set.
-  - A layer with no layer under it to clip to is drawn unclipped. That is the lowest entry of a group, or a layer
-    right above a group, since in raster 3 a group is never a base and never clipped.
+  - A clipped layer with no layer under it to clip to is drawn unclipped, and is the base of the clipped layers
+    right above it. That is the lowest entry of a group, or a layer right above a group, since in raster 3 a group is
+    never a base and never clipped. So with two clipped layers right above a group, the first draws as it is and the
+    second only where the first is (a test).
+  - **An entry inserted into a clipping set changes it.** An empty layer put between a base and its clipped layers
+    becomes their base, and they no longer show until it has pixels. An empty group put there leaves them with no
+    base, so the first of them draws unclipped and is the others' base. Both are what the rules above give, and
+    each insert reports the region it changes (below).
   - A base with no visible clipped layer composites as an ordinary layer, so a stack of layers alone composites as
     raster 2's did, to the bit (a test).
+- **Every change returns the region it changes**, all of it. That is the entry's stored tiles (a group's: every
+  layer's in it), joined with those of the clipped layers directly above it, whose base it is or decides. A move
+  returns both of its places, and an insert's region is `Stack::affected` of the new entry. A test composites before
+  and after each structural change, each change to a base and each `set_clipped`, and finds every changed pixel
+  within the region returned.
 - **A locked group holds everything in it.** Nothing in it is changed, inserted, reordered, moved in or out, or
   removed. Neither is the group's own opacity, mode, mask or kind. It, and anything in it, may still be shown,
   hidden or renamed, and the group itself moved and unlocked. A group with a locked entry inside is not removed
@@ -82,12 +95,17 @@ once.
     bytes a pixel each, before anything is allocated. A stack in U16 is refused, as decision 0008 says.
 - **The CPU and the GPU run the same plan.**
   - The CPU (`Plan::run`, which `composite` is) reads each layer straight from its tiles, and each mask for the one
-    operation that uses it.
+    operation that uses it. The plan's bound counts that mask (4 bytes a pixel) beside the buffers.
   - The GPU (`rocketfactory-gpu`'s `CompositePass`, shader `gpu.composite`) does one dispatch an operation. Each
     dispatch is the same arithmetic in WGSL, using `raster.blend`'s functions and its new `rocketfactory_blend_atop`
     and `rocketfactory_unpremultiply`.
+  - Before the GPU creates anything, it sums what a run holds at once (`bytes_held`), and refuses `too_large` past
+    `MOST_BYTES` (1 GiB). On the device that is the buffers, the readback, and every source (16 bytes a pixel) and
+    mask (4) the plan reads, which stay until the work is done. On the host it is one source being made ready (48)
+    and one mask (12). An out-of-memory error scope beside the validation one is a second line, as
+    `out_of_memory`.
   - The two can then differ only in arithmetic, never in how the tree was read. The gpu crate's test holds them
-    within `F16_TOLERANCE`.
+    within `F16_TOLERANCE`, and within 1e-6 on the software device, which rounds as the CPU does.
 
 ## Alternatives that lost
 
@@ -113,8 +131,10 @@ once.
 - `composite`, `plan` and `Stack::read`/`read_mask` are fallible and bounded. A document past the limits is
   composited a region at a time, and the tests hold both the bound and the reuse of buffers.
 - The GPU pass reads each layer and mask from the stack as it records the step that uses it, and they stay on the
-  device until the work is done. A device then holds every source of one plan at once. A tile cache on the device,
-  the spec's, is the step after this, and comes with the GPU composite measuring tile sizes (decision 0008).
+  device until the work is done. A device then holds every source of one plan at once, within `MOST_BYTES`, and a
+  plan past it is composited a region at a time (a test refuses 300 layers over a 512 square and runs them over a
+  64 square). A tile cache on the device, the spec's, is the step after this, and comes with the GPU composite
+  measuring tile sizes (decision 0008).
 - The browser step, which runs the shaders in a browser's WebGPU (card rocketfactory-32), is not on this lane. The
   composite joins it once both are on main. The figures above are llvmpipe's, and a hardware GPU's are a trial's to
   measure.

@@ -107,9 +107,9 @@ pub fn composite(stack: &Stack, rect: Rect) -> Result<Vec<Premultiplied>, StackE
 ///
 /// [`StackError::EncodedWords`] for a stack in [`Format::U16`], whose words are in its file's encoding, which the
 /// stack cannot yet name (decision 0008). [`StackError::PastLimit`] where `rect` passes the stack's pixels in one
-/// change, or the buffers the plan needs at once (16 bytes a pixel each: one, and one more for each group or clipping
-/// set it is inside) pass its decompressed bytes: refused before anything is allocated, so a larger document is
-/// composited a region at a time.
+/// change, or what a run holds at once passes its decompressed bytes: the buffers the plan needs at once (16 bytes a
+/// pixel each: one, and one more for each group or clipping set it is inside) and the mask an operation reads (4 bytes
+/// a pixel). Refused before anything is allocated, so a larger document is composited a region at a time.
 pub fn plan(stack: &Stack, rect: Rect) -> Result<Plan<'_>, StackError> {
     if stack.format() == Format::U16 {
         return Err(StackError::EncodedWords);
@@ -127,7 +127,8 @@ pub fn plan(stack: &Stack, rect: Rect) -> Result<Plan<'_>, StackError> {
     };
     planning.entries(stack.entries(), 0);
     let plan = planning.plan;
-    stack.region(rect, 16 * plan.buffers as u64)?;
+    // The buffers at once, and the one mask an operation reads while they are live.
+    stack.region(rect, 16 * plan.buffers as u64 + 4)?;
     Ok(plan)
 }
 
@@ -266,6 +267,12 @@ impl Plan<'_> {
     #[must_use]
     pub fn sources(&self) -> usize {
         self.sources.len()
+    }
+
+    /// How many masks the operations read.
+    #[must_use]
+    pub fn masks(&self) -> usize {
+        self.masks.len()
     }
 
     /// Source `source`'s pixels in the rect, straight alpha, row by row: for a device to be given.

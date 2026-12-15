@@ -13,7 +13,10 @@ use rocketfactory_colour::Premultiplied;
 use rocketfactory_colour::{DISPLAY_LUT_SIZE, DisplayLut, Profile, Transform, TransformOptions, WorkingSpace};
 use rocketfactory_core::Rect;
 use rocketfactory_core::Rgba;
-use rocketfactory_gpu::{Adapter, BlendCase, BlendPass, CompositePass, DisplayLutPass, Gpu, SHADERS, Texels, block_on};
+use rocketfactory_gpu::{
+    Adapter, BlendCase, BlendPass, CompositePass, DisplayLutPass, Gpu, MOST_BYTES, SHADERS, Texels, block_on,
+    bytes_held,
+};
 use rocketfactory_raster::{BlendMode, F16_TOLERANCE, Format, LayerId, MaskDepth, Stack, TileSize, composite, plan};
 
 /// The trial's tolerance between a table on the GPU and its oracle, in the canvas's encoding.
@@ -316,6 +319,38 @@ fn blend_modes(gpu: &Gpu) -> Result<String, String> {
     ))
 }
 
+/// How far the composite on the software device may be from the CPU: llvmpipe computes in IEEE single precision as
+/// the CPU does, and came within 0 of it.
+const SOFTWARE_TOLERANCE: f32 = 1e-6;
+
+#[test]
+fn a_composite_past_its_bytes_is_refused_before_anything_is_created() {
+    let gpu = gpu();
+    let pass = block_on(CompositePass::new(gpu)).expect("the pass");
+    let mut stack =
+        Stack::new(Format::F16, TileSize::new(32).expect("32"), rocketfactory_colour::WorkingSpace::LinearSrgb);
+    // 300 layers, each one stored tile: over a 512 square each is a source of 4 MiB on the device.
+    for i in 0..300 {
+        let id = stack.insert(i, "layer").expect("inserted");
+        stack
+            .fill_region(id, Rect::new(0, 0, 8, 8), rocketfactory_core::Rgba { r: 0.5, g: 0.5, b: 0.5, a: 0.5 })
+            .expect("filled");
+    }
+    let rect = Rect::new(0, 0, 512, 512);
+    let plan = plan(&stack, rect).expect("within the CPU's bound: one buffer");
+    assert!(bytes_held(&plan) > MOST_BYTES, "{}", bytes_held(&plan));
+    let refused = block_on(pass.run(gpu, &plan)).expect_err("past the bytes");
+    assert_eq!(refused.code(), "too_large", "{refused}");
+    // A smaller region of the same stack runs.
+    let small = plan_of(&stack, Rect::new(0, 0, 64, 64));
+    assert!(bytes_held(&small) <= MOST_BYTES);
+    assert_eq!(block_on(pass.run(gpu, &small)).expect("within").len(), 64 * 64);
+}
+
+fn plan_of(stack: &Stack, rect: Rect) -> rocketfactory_raster::Plan<'_> {
+    plan(stack, rect).expect("a plan")
+}
+
 /// Documents with everything raster 3 composites: nested groups pass-through and isolated, with opacity and masks
 /// of both depths; layers with masks; clipping sets; every blend mode, on layers, clipped layers and groups; colours
 /// beyond 0 to 1. Each composited on the device by its plan and held to the CPU's run of the same plan within
@@ -343,6 +378,11 @@ fn composites(gpu: &Gpu) -> Result<String, String> {
             }
             worst = worst.max(off);
         }
+    }
+    // On the software device, which rounds as the CPU does, a far tighter bound holds than F16's, so a fault of less
+    // than F16 (a mix off by a part in a thousand) is still seen here.
+    if gpu.software() && worst > SOFTWARE_TOLERANCE {
+        return Err(format!("the software device is {worst:e} from the CPU, beyond {SOFTWARE_TOLERANCE:e}"));
     }
     let every = ["Atop", "Clear", "Copy", "Mix", "Over", "OverBuffer"];
     if !every.iter().all(|kind| kinds.contains(*kind)) {

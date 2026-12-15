@@ -63,6 +63,21 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 /// binding (128 MiB), 16 bytes each.
 pub const MOST_PIXELS: usize = (128 << 20) / 16;
 
+/// The most bytes one [`CompositePass::run`] holds at once, on the device and on the host together (1 GiB, as the
+/// raster crate's decompressed bytes): checked, from the plan, before anything is created.
+pub const MOST_BYTES: u64 = 1 << 30;
+
+/// What running `plan` holds at once, at most: on the device its buffers, every source (16 bytes a pixel) and mask
+/// (4) it reads, kept until the work is done, and the readback; on the host one source being made ready (its pixels,
+/// their floats and their bytes: 48 bytes a pixel) and one mask (12).
+#[must_use]
+pub fn bytes_held(plan: &Plan<'_>) -> u64 {
+    let n = plan.pixels() as u64;
+    let device = 16 * (plan.buffers() as u64 + 1 + plan.sources() as u64) + 4 * plan.masks() as u64;
+    let host = 48 + 12;
+    n.saturating_mul(device + host)
+}
+
 /// The composite's operations as a compute pipeline.
 #[derive(Debug)]
 pub struct CompositePass {
@@ -97,8 +112,9 @@ impl CompositePass {
     ///
     /// # Errors
     ///
-    /// `too_large` past [`MOST_PIXELS`], `pass_refused` when the device refuses the work, and `readback_failed` when
-    /// its result cannot be read.
+    /// `too_large` past [`MOST_PIXELS`] or where it would hold more than [`MOST_BYTES`] at once ([`bytes_held`]),
+    /// refused before anything is created; `pass_refused` when the device refuses the work, `out_of_memory` when it
+    /// runs out, and `readback_failed` when its result cannot be read.
     pub async fn run(&self, gpu: &Gpu, plan: &Plan<'_>) -> Result<Vec<[f32; 4]>, GpuError> {
         let pixels = plan.pixels();
         if pixels == 0 {
@@ -110,7 +126,18 @@ impl CompositePass {
                 format!("{pixels} pixels are more than the {MOST_PIXELS} one composite takes"),
             ));
         }
+        let held = bytes_held(plan);
+        if held > MOST_BYTES {
+            return Err(GpuError::new(
+                "too_large",
+                format!(
+                    "the composite would hold {held} bytes at once, more than the {MOST_BYTES} one run takes: composite a smaller region"
+                ),
+            ));
+        }
         let size = pixels as u64 * 16;
+        // Out of memory is a second line behind the bound above: the device may have less than it.
+        let memory = gpu.device().push_error_scope(wgpu::ErrorFilter::OutOfMemory);
         let staging = gpu
             .validated("pass_refused", "the composite", |device| {
                 let storage = |label: &str, contents: &[u8]| {
@@ -202,8 +229,14 @@ impl CompositePass {
                 gpu.queue.submit([encoder.finish()]);
                 staging
             })
-            .await?;
-        let bytes = gpu.read(&staging).await?;
+            .await;
+        if let Some(error) = memory.pop().await {
+            return Err(GpuError::new(
+                "out_of_memory",
+                format!("{} ran out of memory compositing: {error}", gpu.adapter()),
+            ));
+        }
+        let bytes = gpu.read(&staging?).await?;
         let (words, _) = bytes.as_chunks::<4>();
         let (pixels, _) = words.as_chunks::<4>();
         Ok(pixels.iter().map(|pixel| pixel.map(f32::from_le_bytes)).collect())

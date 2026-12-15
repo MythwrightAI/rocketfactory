@@ -216,7 +216,8 @@ fn a_plan_is_held_to_the_buffers_it_needs_at_once_and_uses_them_again() {
     use rocketfactory_core::{Limits, Refusal};
     use rocketfactory_raster::StackError;
     // 64 × 64 pixels at 16 bytes is 64 KiB a buffer; the limit allows two.
-    let limits = Limits { decompressed_bytes: 2 * 64 * 64 * 16, tiles: 4, ..Limits::DEFAULT };
+    // Two buffers and the mask a run reads beside them: 2 × 16 + 4 bytes a pixel.
+    let limits = Limits { decompressed_bytes: (2 * 16 + 4) * 64 * 64, tiles: 4, ..Limits::DEFAULT };
     let mut stack = stack(Format::F16, 32).with_limits(limits);
     let rect = Rect::new(0, 0, 64, 64);
     let outer = stack.insert_group(None, 0, "outer").expect("inserted");
@@ -239,8 +240,8 @@ fn a_plan_is_held_to_the_buffers_it_needs_at_once_and_uses_them_again() {
         plan(&stack, rect).map(|plan| plan.buffers()),
         Err(StackError::PastLimit(Refusal::PastLimit {
             what: "bytes of pixels",
-            asked: Some(3 * 64 * 64 * 16),
-            limit: 2 * 64 * 64 * 16
+            asked: Some((3 * 16 + 4) * 64 * 64),
+            limit: (2 * 16 + 4) * 64 * 64
         }))
     );
     assert!(composite(&stack, Rect::new(0, 0, 32, 32)).is_ok(), "a smaller region is composited");
@@ -271,6 +272,101 @@ fn a_mask_change_is_held_to_the_bytes_of_tiles_it_may_write() {
     stack.fill_mask(layer, thin, 1.0).expect("nothing to write");
     // Whole tiles are set as one value; a write reaches its tiles pixel by pixel: ten within the bytes, eleven not.
     stack.fill_mask(layer, Rect::new(0, 0, 640, 64), 0.25).expect("whole tiles");
+    // Twenty stored tiles, each one value: a thin fill back to the mask's own empty value cuts through all twenty, and
+    // would spread each, so it is counted and refused, and nothing changes.
+    assert!(matches!(
+        stack.fill_mask(layer, Rect::new(0, 10, 640, 11), 1.0),
+        Err(StackError::PastLimit(Refusal::PastLimit { what: "bytes of tiles", .. }))
+    ));
+    assert_eq!(stack.layer(layer).and_then(|l| l.mask()).expect("the mask").tile_count(), 40);
     stack.write_mask(layer, Rect::new(0, 100, 320, 101), &[0.5; 320]).expect("ten tiles");
     assert!(stack.write_mask(layer, Rect::new(0, 100, 352, 101), &[0.5; 352]).is_err(), "eleven");
+}
+
+/// Every pixel that differs between `before` and `after` composited over `rect` lies within `region`.
+#[track_caller]
+fn changed_within(before: &Stack, after: &Stack, rect: Rect, region: Rect) {
+    let (a, b) = (composite(before, rect).expect("composited"), composite(after, rect).expect("composited"));
+    let width = rect.width() as usize;
+    for (i, (x, y)) in a.iter().zip(&b).enumerate() {
+        if x != y {
+            let (px, py) = (rect.x0 + (i % width) as i32, rect.y0 + (i / width) as i32);
+            assert!(region.contains(px, py), "({px}, {py}) changed outside {region:?}");
+        }
+    }
+}
+
+#[test]
+fn every_change_returns_a_region_holding_every_pixel_it_changes_clipped_layers_above_it_included() {
+    // A base over 0..96, then B clipped over 0..32 and C clipped over 0..128, as the council's example has them, over
+    // a backdrop for the base's mode to blend with.
+    let mut stack = stack(Format::F16, 32);
+    let backdrop = stack.insert(0, "backdrop").expect("inserted");
+    stack.fill_region(backdrop, Rect::new(-16, -8, 160, 40), rgba(0.5, 0.5, 0.5, 1.0)).expect("filled");
+    let base = stack.insert(1, "a").expect("inserted");
+    let b = stack.insert(2, "b").expect("inserted");
+    let c = stack.insert(3, "c").expect("inserted");
+    for (id, width, colour) in
+        [(base, 96, rgba(0.2, 0.4, 0.6, 1.0)), (b, 32, rgba(0.9, 0.1, 0.1, 1.0)), (c, 128, rgba(0.1, 0.9, 0.1, 0.8))]
+    {
+        stack.fill_region(id, Rect::new(0, 0, width, 32), colour).expect("filled");
+    }
+    stack.set_clipped(b, true).expect("clipped");
+    stack.set_clipped(c, true).expect("clipped");
+    let rect = Rect::new(-16, -8, 160, 40);
+    type Change = Box<dyn Fn(&mut Stack) -> Rect>;
+    let changes: Vec<(&str, Change)> = vec![
+        ("unclip b: it becomes c's base", Box::new(move |s| s.set_clipped(b, false).expect("set"))),
+        ("hide the base", Box::new(move |s| s.set_visible(base, false).expect("set"))),
+        ("the base's opacity", Box::new(move |s| s.set_opacity(base, 0.3).expect("set"))),
+        ("the base's fill", Box::new(move |s| s.set_fill(base, 0.3).expect("set"))),
+        ("the base's mode", Box::new(move |s| s.set_blend(base, BlendMode::Difference).expect("set"))),
+        ("a mask on the base", Box::new(move |s| s.add_mask(base, MaskDepth::U8, false).expect("set"))),
+        ("remove the base", Box::new(move |s| s.remove(base).expect("removed"))),
+        ("move the base to the top", Box::new(move |s| s.move_to(base, 3).expect("moved"))),
+        (
+            "an empty layer under b",
+            Box::new(move |s| {
+                let id = s.insert(2, "empty").expect("inserted");
+                s.affected(id)
+            }),
+        ),
+        (
+            "an empty group under b",
+            Box::new(move |s| {
+                let id = s.insert_group(None, 2, "empty").expect("inserted");
+                s.affected(id)
+            }),
+        ),
+        (
+            "b out into a group",
+            Box::new(move |s| {
+                let group = s.insert_group(None, 4, "group").expect("inserted");
+                s.affected(group).union(s.move_into(b, Some(group), 0).expect("moved"))
+            }),
+        ),
+    ];
+    for (what, change) in changes {
+        let mut after = stack.clone();
+        let region = change(&mut after);
+        assert!(composite(&stack, rect) != composite(&after, rect), "{what}: changes something");
+        changed_within(&stack, &after, rect, region);
+    }
+}
+
+#[test]
+fn clipped_layers_right_above_a_group_have_no_base_there_so_the_first_is_drawn_unclipped_and_is_the_seconds_base() {
+    let mut stack = stack(Format::F16, 32);
+    stack.insert_group(None, 0, "group").expect("inserted");
+    let first = stack.insert(1, "first").expect("inserted");
+    let second = stack.insert(2, "second").expect("inserted");
+    stack.fill_region(first, Rect::new(0, 0, 16, 32), rgba(0.2, 0.4, 0.6, 1.0)).expect("filled");
+    stack.fill_region(second, Rect::new(0, 0, 32, 32), rgba(0.9, 0.1, 0.1, 1.0)).expect("filled");
+    stack.set_clipped(first, true).expect("clipped");
+    stack.set_clipped(second, true).expect("clipped");
+    let left = composite(&stack, Rect::new(4, 4, 5, 5)).expect("composited")[0];
+    let right = composite(&stack, Rect::new(20, 4, 21, 5)).expect("composited")[0];
+    // The first draws as it is; the second only where the first is.
+    assert!(left.a == 1.0 && (left.r - 0.9).abs() < 1.0e-3, "{left:?}");
+    assert_eq!(right, Premultiplied::TRANSPARENT);
 }

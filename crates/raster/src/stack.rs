@@ -171,8 +171,10 @@ impl Stack {
         if let Some(locked) = locked_within(self.at(&path)) {
             return Err(StackError::Locked(locked));
         }
+        let dirty = self.dirty(&path);
         let (place, parent) = path.split_last().expect("a path has a place");
-        Ok(self.children_mut(parent).remove(*place).bounds())
+        self.children_mut(parent).remove(*place);
+        Ok(dirty)
     }
 
     /// Moves entry `id` to `place` among its parent's entries, the others keeping their order. A locked entry may be
@@ -216,15 +218,16 @@ impl Stack {
         }
         let entry = self.at(&from).clone();
         self.check_room(parent, &entry, false)?;
+        let before = self.dirty(&from);
         let (at, above) = from.split_last().expect("a path has a place");
         let entry = self.children_mut(above).remove(*at);
-        let bounds = entry.bounds();
-        let to = match parent {
+        let mut to = match parent {
             None => Vec::new(),
             Some(parent) => self.path(parent).expect("the parent is still here"),
         };
         self.children_mut(&to).insert(place, entry);
-        Ok(bounds)
+        to.push(place);
+        Ok(before.union(self.dirty(&to)))
     }
 
     /// Renames entry `id`; a locked one may be renamed. Nothing looks different.
@@ -252,7 +255,7 @@ impl Stack {
             Entry::Layer(layer) => layer.visible = visible,
             Entry::Group(group) => group.visible = visible,
         }
-        Ok(self.at(&path).bounds())
+        Ok(self.dirty(&path))
     }
 
     /// Locks or unlocks entry `id`. Nothing looks different.
@@ -281,7 +284,7 @@ impl Stack {
             Entry::Layer(layer) => layer.opacity = value,
             Entry::Group(group) => group.opacity = value,
         }
-        Ok(self.at(&path).bounds())
+        Ok(self.dirty(&path))
     }
 
     /// Sets layer `id`'s fill, 0 to 1.
@@ -292,9 +295,8 @@ impl Stack {
     /// [`StackError::Locked`].
     pub fn set_fill(&mut self, id: LayerId, fill: f32) -> Result<Rect, StackError> {
         let value = fraction("fill", fill)?;
-        let layer = self.unheld_layer(id)?;
-        layer.fill = value;
-        Ok(layer.pixels.bounds())
+        self.unheld_layer(id)?.fill = value;
+        Ok(self.affected(id))
     }
 
     /// Sets how entry `id` mixes with what is below it: a layer's mode, or an isolated group's (a pass-through
@@ -309,7 +311,7 @@ impl Stack {
             Entry::Layer(layer) => layer.blend = mode,
             Entry::Group(group) => group.blend = mode,
         }
-        Ok(self.at(&path).bounds())
+        Ok(self.dirty(&path))
     }
 
     /// Makes group `id` pass-through or isolated.
@@ -321,7 +323,7 @@ impl Stack {
         let path = self.unheld(id)?;
         let Entry::Group(group) = self.at_mut(&path) else { return Err(StackError::NotAGroup(id)) };
         group.pass_through = pass_through;
-        Ok(self.at(&path).bounds())
+        Ok(self.dirty(&path))
     }
 
     /// Clips layer `id` to the layer below it, or no longer.
@@ -330,9 +332,8 @@ impl Stack {
     ///
     /// [`StackError::NoSuchLayer`], [`StackError::NotALayer`] and [`StackError::Locked`].
     pub fn set_clipped(&mut self, id: LayerId, clipped: bool) -> Result<Rect, StackError> {
-        let layer = self.unheld_layer(id)?;
-        layer.clipped = clipped;
-        Ok(layer.pixels.bounds())
+        self.unheld_layer(id)?.clipped = clipped;
+        Ok(self.affected(id))
     }
 
     /// Gives entry `id` a new mask of `depth` that shows everything (`reveal`) or nothing, in place of any it had.
@@ -343,7 +344,7 @@ impl Stack {
     pub fn add_mask(&mut self, id: LayerId, depth: MaskDepth, reveal: bool) -> Result<Rect, StackError> {
         let path = self.unheld(id)?;
         *self.at_mut(&path).mask_mut() = Some(Mask::new(depth, self.size, reveal));
-        Ok(self.at(&path).bounds())
+        Ok(self.dirty(&path))
     }
 
     /// Takes entry `id`'s mask away.
@@ -354,7 +355,7 @@ impl Stack {
     pub fn remove_mask(&mut self, id: LayerId) -> Result<Rect, StackError> {
         let path = self.unheld(id)?;
         self.at_mut(&path).mask_mut().take().ok_or(StackError::NoMask(id))?;
-        Ok(self.at(&path).bounds())
+        Ok(self.dirty(&path))
     }
 
     /// Writes `values` (0 hidden to 1 shown, row by row) over `rect` of entry `id`'s mask.
@@ -461,6 +462,32 @@ impl Stack {
             Some(asked) if asked <= limit => Ok(pixels as usize),
             asked => Err(StackError::PastLimit(Refusal::PastLimit { what: "bytes of pixels", asked, limit })),
         }
+    }
+
+    /// The region that may look different when entry `id` changes, or was just inserted, moved or clipped: its own
+    /// stored tiles (a group's: every layer's in it), joined with those of the clipped entries directly above it,
+    /// whose base it is or decides. An insert returns the new entry's id, and this is the region the insert changed:
+    /// an empty layer put under clipped layers becomes their base, and they no longer show until it has pixels.
+    #[must_use]
+    pub fn affected(&self, id: LayerId) -> Rect {
+        self.path(id).map_or(Rect::EMPTY, |path| self.dirty(&path))
+    }
+
+    /// What looks different when the entry at `path` changes: its tiles, and those of the clipped run above it.
+    fn dirty(&self, path: &[usize]) -> Rect {
+        let (place, parent) = path.split_last().expect("a path has a place");
+        let siblings = if parent.is_empty() {
+            &self.entries[..]
+        } else {
+            match self.at(parent) {
+                Entry::Group(group) => &group.children[..],
+                _ => unreachable!("a path goes through groups"),
+            }
+        };
+        siblings[place + 1..]
+            .iter()
+            .take_while(|entry| entry.as_layer().is_some_and(Layer::clipped))
+            .fold(siblings[*place].bounds(), |region, entry| region.union(entry.bounds()))
     }
 
     /// The places leading to entry `id`, from the stack's own entries down.

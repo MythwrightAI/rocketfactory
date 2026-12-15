@@ -25,7 +25,7 @@ mod display;
 mod shaders;
 
 pub use blend::{BLEND_SAMPLE_WGSL, BlendCase, BlendPass, MOST_CASES};
-pub use composite::{COMPOSITE_WGSL, CompositePass, MOST_PIXELS};
+pub use composite::{COMPOSITE_WGSL, CompositePass, MOST_BYTES, MOST_PIXELS, bytes_held};
 #[cfg(not(target_arch = "wasm32"))]
 pub use device::block_on;
 pub use device::{Adapter, Gpu, GpuError};

@@ -158,14 +158,15 @@ fn a_read_or_a_composite_past_the_limits_is_refused_before_it_allocates() {
             Err(StackError::PastLimit(Refusal::PastLimit { what: "pixels", .. }))
         ));
     }
-    // Within the pixels but past the bytes: 2²⁰ pixels at 16 bytes is 16 MiB, past 4 MiB.
+    // Within the pixels but past the bytes: 2²⁰ pixels at 20 bytes (the result, and a mask read beside it) is 20 MiB,
+    // past 4 MiB.
     let big = Rect::new(0, 0, 1024, 1024);
     assert_eq!(
         composite(&stack, big).expect_err("past the bytes").to_string(),
-        "Refused before anything was allocated: it asks for 16777216 bytes of pixels, and the stack allows at most 4194304."
+        "Refused before anything was allocated: it asks for 20971520 bytes of pixels, and the stack allows at most 4194304."
     );
     assert!(stack.read(id, big).is_err());
-    assert_eq!(composite(&stack, Rect::new(0, 0, 512, 512)).expect("within both").len(), 512 * 512);
+    assert_eq!(composite(&stack, Rect::new(0, 0, 448, 448)).expect("within both").len(), 448 * 448);
     // A layer at its limit of tiles may still be cleared, which only lets tiles go.
     stack.fill_region(id, Rect::new(0, 0, 64, 64), rgba(1.0, 0.0, 0.0, 1.0)).expect("four tiles");
     assert!(stack.fill_region(id, Rect::new(64, 0, 65, 1), rgba(1.0, 0.0, 0.0, 1.0)).is_err(), "a fifth");

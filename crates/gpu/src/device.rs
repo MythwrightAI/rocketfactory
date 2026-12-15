@@ -18,7 +18,7 @@ impl GpuError {
     }
 
     /// The stable code: `no_software_adapter`, `no_adapter`, `no_device`, `shader_refused`, `pass_refused`,
-    /// `not_filterable`, `too_large` or `readback_failed`.
+    /// `not_filterable`, `too_large`, `out_of_memory` or `readback_failed`.
     #[must_use]
     pub const fn code(&self) -> &'static str {
         self.code
