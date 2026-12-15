@@ -11,17 +11,21 @@
 //! - [`DisplayLutPass`]: the display table's lookup, `DisplayLut::WGSL`, as a compute pass over a list of colours.
 //! - [`BlendPass`]: the 17 blend modes, `BlendMode::WGSL`, as a compute pass over a list of cases (card
 //!   rocketfactory-34).
+//! - [`CompositePass`]: a stack's composite, the raster crate's `Plan` (groups, masks, clipping and every mode) run
+//!   on the device, a dispatch an operation (card rocketfactory-35).
 //!
 //! The backends are one a platform: Vulkan on Linux, Vulkan and Direct3D 12 on Windows, Metal on macOS, and the
 //! browser's WebGPU in WebAssembly, where a device is awaited from the worker. wgpu came in by the owner's word
 //! (decision 0004); `docs/dependencies.md` says what it brings.
 
 mod blend;
+mod composite;
 mod device;
 mod display;
 mod shaders;
 
 pub use blend::{BLEND_SAMPLE_WGSL, BlendCase, BlendPass, MOST_CASES};
+pub use composite::{COMPOSITE_WGSL, CompositePass, MOST_BYTES, MOST_PIXELS, bytes_held};
 #[cfg(not(target_arch = "wasm32"))]
 pub use device::block_on;
 pub use device::{Adapter, Gpu, GpuError};

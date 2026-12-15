@@ -115,7 +115,7 @@ impl Pixels {
         let tile = self.size.bytes() as u64;
         let tiles = match change {
             Change::Write => self.tiles_reached(rect),
-            Change::Fill => self.tiles_reached(rect) - whole_tiles(self.size, rect),
+            Change::Fill => self.tiles_reached(rect) - self.size.whole(rect),
             Change::Clear => self
                 .tiles_in(rect)
                 .filter(|((ty, tx), _)| {
@@ -130,11 +130,7 @@ impl Pixels {
     /// How many tiles `rect` reaches, stored or not: what a write over it may copy.
     #[must_use]
     pub fn tiles_reached(&self, rect: Rect) -> u64 {
-        if rect.is_empty() {
-            return 0;
-        }
-        let span = |a: i32, b: i32| (i64::from(self.size.index(b - 1)) - i64::from(self.size.index(a)) + 1) as u64;
-        span(rect.x0, rect.x1) * span(rect.y0, rect.y1)
+        self.size.reached(rect)
     }
 
     /// Writes `pixels`, row by row, over `rect`; the stack has checked that there are as many as `rect` holds.
@@ -165,7 +161,7 @@ impl Pixels {
         let map = Arc::make_mut(&mut self.tiles);
         for ty in size.index(rect.y0)..=size.index(rect.y1 - 1) {
             for tx in size.index(rect.x0)..=size.index(rect.x1 - 1) {
-                let whole = tile_rect_of(size, tx, ty);
+                let whole = size.rect(tx, ty);
                 let part = whole.intersect(rect);
                 let stored = map.remove(&(ty, tx));
                 let tile = match (same, stored) {
@@ -177,7 +173,7 @@ impl Pixels {
                         let words = tile.words_mut(size.pixels());
                         for y in part.y0..part.y1 {
                             for x in part.x0..part.x1 {
-                                let i = offset(size, tx, ty, x, y) * 4;
+                                let i = size.offset(tx, ty, x, y) * 4;
                                 words[i..i + 4].copy_from_slice(&at(x, y));
                             }
                         }
@@ -199,23 +195,12 @@ impl Pixels {
     }
 
     fn tile_rect(&self, tx: i32, ty: i32) -> Rect {
-        tile_rect_of(self.size, tx, ty)
+        self.size.rect(tx, ty)
     }
 
     fn offset(&self, tx: i32, ty: i32, x: i32, y: i32) -> usize {
-        offset(self.size, tx, ty, x, y)
+        self.size.offset(tx, ty, x, y)
     }
-}
-
-/// Tile `(tx, ty)` on the canvas; a tile reaching past `i32` is cut where the canvas ends.
-fn tile_rect_of(size: TileSize, tx: i32, ty: i32) -> Rect {
-    let side = i64::from(size.side());
-    let edge = |index: i32| {
-        let near = size.origin(index);
-        (near.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32, (near + side).min(i64::from(i32::MAX)) as i32)
-    };
-    let ((x0, x1), (y0, y1)) = (edge(tx), edge(ty));
-    Rect::new(x0, y0, x1, y1)
 }
 
 /// What a change does to the tiles it reaches, for what it may allocate.
@@ -229,24 +214,7 @@ pub(crate) enum Change {
     Clear,
 }
 
-/// How many tiles `rect` covers whole: those every pixel of which it reaches.
-fn whole_tiles(size: TileSize, rect: Rect) -> u64 {
-    let side = i64::from(size.side());
-    let span = |a: i32, b: i32| {
-        let first = (i64::from(a) + side - 1).div_euclid(side);
-        let last = i64::from(b).div_euclid(side) - 1;
-        (last - first + 1).max(0) as u64
-    };
-    span(rect.x0, rect.x1) * span(rect.y0, rect.y1)
-}
-
 /// Whether tile rect `whole` was cut where the canvas ends.
 fn cut(size: TileSize, whole: Rect) -> bool {
     whole.width() != size.side() || whole.height() != size.side()
-}
-
-/// Pixel `(x, y)`'s place within tile `(tx, ty)`, row by row.
-fn offset(size: TileSize, tx: i32, ty: i32, x: i32, y: i32) -> usize {
-    let (dx, dy) = (i64::from(x) - size.origin(tx), i64::from(y) - size.origin(ty));
-    (dy * i64::from(size.side()) + dx) as usize
 }

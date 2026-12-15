@@ -57,6 +57,44 @@ impl TileSize {
     pub(crate) const fn origin(self, index: i32) -> i64 {
         index as i64 * self.0 as i64
     }
+
+    /// Tile `(tx, ty)` on the canvas; a tile reaching past `i32` is cut where the canvas ends.
+    pub(crate) fn rect(self, tx: i32, ty: i32) -> rocketfactory_core::Rect {
+        let side = i64::from(self.0);
+        let edge = |index: i32| {
+            let near = self.origin(index);
+            let clamped = near.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
+            (clamped, (near + side).min(i64::from(i32::MAX)) as i32)
+        };
+        let ((x0, x1), (y0, y1)) = (edge(tx), edge(ty));
+        rocketfactory_core::Rect::new(x0, y0, x1, y1)
+    }
+
+    /// Pixel `(x, y)`'s place within tile `(tx, ty)`, row by row.
+    pub(crate) const fn offset(self, tx: i32, ty: i32, x: i32, y: i32) -> usize {
+        let (dx, dy) = (x as i64 - self.origin(tx), y as i64 - self.origin(ty));
+        (dy * self.0 as i64 + dx) as usize
+    }
+
+    /// How many tiles `rect` covers whole: those every pixel of which it reaches.
+    pub(crate) fn whole(self, rect: rocketfactory_core::Rect) -> u64 {
+        let side = i64::from(self.0);
+        let span = |a: i32, b: i32| {
+            let first = (i64::from(a) + side - 1).div_euclid(side);
+            let last = i64::from(b).div_euclid(side) - 1;
+            (last - first + 1).max(0) as u64
+        };
+        span(rect.x0, rect.x1) * span(rect.y0, rect.y1)
+    }
+
+    /// How many tiles `rect` reaches, stored or not.
+    pub(crate) fn reached(self, rect: rocketfactory_core::Rect) -> u64 {
+        if rect.is_empty() {
+            return 0;
+        }
+        let span = |a: i32, b: i32| (i64::from(self.index(b - 1)) - i64::from(self.index(a)) + 1) as u64;
+        span(rect.x0, rect.x1) * span(rect.y0, rect.y1)
+    }
 }
 
 impl Default for TileSize {

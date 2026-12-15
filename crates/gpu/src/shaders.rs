@@ -29,6 +29,7 @@ pub const SHADERS: &[Shader] = &[
     Shader { name: "gpu.display-lut-sample", source: crate::display::SAMPLE_WGSL, uses: &["colour.display-lut"] },
     Shader { name: "raster.blend", source: BlendMode::WGSL, uses: &[] },
     Shader { name: "gpu.blend-sample", source: crate::blend::BLEND_SAMPLE_WGSL, uses: &["raster.blend"] },
+    Shader { name: "gpu.composite", source: crate::composite::COMPOSITE_WGSL, uses: &["raster.blend"] },
 ];
 
 /// The line that names a shader, its first.
