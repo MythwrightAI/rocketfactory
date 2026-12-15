@@ -72,6 +72,9 @@ fn describe(info: &wgpu::AdapterInfo) -> String {
     format!("{} ({:?}, {:?})", info.name, info.backend, info.device_type)
 }
 
+/// The most a device is asked for its largest storage binding and buffer: 2 GiB.
+const MOST_BINDING: u64 = 2 << 30;
+
 /// What a machine with no software adapter is told to do about it.
 const NO_SOFTWARE: &str = "./check runs every shader on a software adapter so that its numbers are the same on every \
     machine. On Linux that is Mesa's llvmpipe through Vulkan (lavapipe: Debian and Ubuntu's mesa-vulkan-drivers, \
@@ -112,6 +115,14 @@ impl Gpu {
         let info = adapter.get_info();
         let name = format!("{}, driver {} {}", describe(&info), info.driver, info.driver_info);
         let float32_filterable = adapter.features().contains(wgpu::Features::FLOAT32_FILTERABLE);
+        // WebGPU's defaults but for the two sizes the tile cache is held to, which are asked of the adapter, not assumed
+        // (held to 2 GiB, as far as one cache needs).
+        let offered = adapter.limits();
+        let required_limits = wgpu::Limits {
+            max_storage_buffer_binding_size: offered.max_storage_buffer_binding_size.min(MOST_BINDING),
+            max_buffer_size: offered.max_buffer_size.min(MOST_BINDING),
+            ..wgpu::Limits::default()
+        };
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("rocketfactory"),
@@ -120,7 +131,7 @@ impl Gpu {
                 } else {
                     wgpu::Features::empty()
                 },
-                required_limits: wgpu::Limits::default(),
+                required_limits,
                 ..Default::default()
             })
             .await
@@ -150,6 +161,13 @@ impl Gpu {
     #[must_use]
     pub const fn float32_filterable(&self) -> bool {
         self.float32_filterable
+    }
+
+    /// The limits the device was given: WebGPU's defaults, but for its largest storage binding and buffer, which are
+    /// the adapter's own (up to 2 GiB).
+    #[must_use]
+    pub fn limits(&self) -> wgpu::Limits {
+        self.device.limits()
     }
 
     /// The device, for a pass of this crate's to build on.

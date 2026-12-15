@@ -1,4 +1,5 @@
-//! Frame times panning and zooming a large document through the viewer (card rocketfactory-37, decision 0010).
+//! Frame times panning and zooming a large document through the viewer (cards rocketfactory-37 and 40, decisions 0010
+//! and 0011).
 //!
 //! `cargo run --release --offline --locked -p rocketfactory-gpu --example frames -- [options]`
 //!
@@ -6,7 +7,13 @@
 //!   `WGPU_BACKEND=vulkan` or `WGPU_BACKEND=dx12` narrows the backends, as for every device of the crate.
 //! - `--size WxH`: the view, 1920x1080 unless given.
 //! - `--document N`: the document's side, 8192 unless given; `--layers N` (20) and three adjustment layers.
-//! - `--slots N`: the tile cache's slots, 256 unless given.
+//! - `--slots N`: the tile cache's slots; unless given, as many as the device's largest storage binding takes, within
+//!   1 GiB (256 on WebGPU's default binding, llvmpipe's).
+//! - `--budget`: each frame drawn within a budget (`Viewer::draw_within`): 16.7 ms less the most drawing has cost
+//!   in the last eight frames and a margin of 2 ms. Without it, each frame makes every tile it reaches
+//!   (`Viewer::draw`). Budgeted, the whole document is drawn until it is sharp before the zoom back in, and the last
+//!   view after the path; the summary says how long each took, and how long each phase waited for a sharp frame.
+//! - `--tile-cost N`: where a level-0 tile's time goes, over `N` tiles, instead of the path.
 //! - `--tsv FILE`: every frame, one a line, besides the summary.
 //!
 //! The document: a photo of noise over the whole canvas; the rest of the layers in turn a fill over the whole canvas
@@ -42,8 +49,10 @@ mod run {
         height: u32,
         side: i32,
         layers: usize,
-        slots: u32,
+        slots: Option<u32>,
         tsv: Option<String>,
+        tile_cost: usize,
+        budget: bool,
     }
 
     fn options() -> Options {
@@ -53,8 +62,10 @@ mod run {
             height: 1080,
             side: 8192,
             layers: 20,
-            slots: 256,
+            slots: None,
             tsv: None,
+            tile_cost: 0,
+            budget: false,
         };
         let args: Vec<String> = std::env::args().skip(1).collect();
         let mut i = 0;
@@ -68,8 +79,14 @@ mod run {
                 }
                 "--document" => o.side = value.parse().expect("a side"),
                 "--layers" => o.layers = value.parse().expect("a number of layers"),
-                "--slots" => o.slots = value.parse().expect("a number of slots"),
+                "--slots" => o.slots = Some(value.parse().expect("a number of slots")),
+                "--budget" => {
+                    o.budget = true;
+                    i += 1;
+                    continue;
+                }
                 "--tsv" => o.tsv = Some(value),
+                "--tile-cost" => o.tile_cost = value.parse().expect("a number of tiles"),
                 other => panic!("no such option: {other}"),
             }
             i += 2;
@@ -174,13 +191,82 @@ mod run {
         frames
     }
 
+    /// Where a level-0 tile's time goes, over `n` tiles of the document's middle, three ways: a tile a run, its
+    /// layers' chunks not yet on the device; the same run again straight after, every chunk found kept; and eight
+    /// tiles side by side a run. Each: planning, recording and submitting (chunks sent, the program written, the
+    /// dispatch), and waiting for the device to finish.
+    fn tile_cost(gpu: &Gpu, stack: &Stack, n: usize) {
+        use rocketfactory_gpu::CompositePass;
+        use rocketfactory_raster::plan;
+        let mut pass = block_on(CompositePass::new(gpu)).expect("the pass");
+        let wait =
+            || gpu.device().poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).expect("waited");
+        let ms = |t: Instant| t.elapsed().as_secs_f64() * 1000.0;
+        // Each way's planning, recording and waiting, summed, and its tiles.
+        let mut ways = [
+            ("a tile a run, sent", [0.0; 3], 0),
+            ("the same again, kept", [0.0; 3], 0),
+            ("eight tiles a run", [0.0; 3], 0),
+        ];
+        let mut run = |way: usize, rect: Rect, tiles: usize, pass: &mut CompositePass| {
+            let t = Instant::now();
+            let plan = plan(stack, rect).expect("a plan");
+            ways[way].1[0] += ms(t);
+            let t = Instant::now();
+            block_on(pass.run_on_device(gpu, &plan)).expect("composited");
+            ways[way].1[1] += ms(t);
+            let t = Instant::now();
+            wait();
+            ways[way].1[2] += ms(t);
+            ways[way].2 += tiles;
+            (plan.ops().len(), plan.sources())
+        };
+        let (mut ops, mut sources) = (0, 0);
+        for i in 0..n {
+            let (tx, ty) = (12 + (i % 8) as i32, 12 + (i / 8) as i32);
+            let rect = Rect::new(tx * 256, ty * 256, tx * 256 + 256, ty * 256 + 256);
+            let (o, s) = run(0, rect, 1, &mut pass);
+            (ops, sources) = (ops + o, sources + s);
+            run(1, rect, 1, &mut pass);
+        }
+        let sent = pass.counts();
+        for row in 0..n.div_ceil(8) {
+            let ty = 12 + n.div_ceil(8) as i32 + 1 + row as i32;
+            run(2, Rect::new(12 * 256, ty * 256, 20 * 256, ty * 256 + 256), 8, &mut pass);
+        }
+        println!("adapter: {}", gpu.adapter());
+        println!(
+            "{n} level-0 tiles, {:.1} operations and {:.1} sources a tile on average; {} chunks sent, {} found kept",
+            ops as f64 / n as f64,
+            sources as f64 / n as f64,
+            sent.sent,
+            sent.found
+        );
+        println!(
+            "| a tile, ms | planning | recording and submitting | the device finishing | all |\n|---|---|---|---|---|"
+        );
+        for (way, [p, r, w], tiles) in ways {
+            let per = |v: f64| v / tiles as f64;
+            println!("| {way} | {:.2} | {:.2} | {:.2} | {:.2} |", per(p), per(r), per(w), per(p + r + w));
+        }
+    }
+
     pub(crate) fn main() {
         let o = options();
         let started = Instant::now();
         let stack = document(o.side, o.layers);
         eprintln!("document made in {:.1} s", started.elapsed().as_secs_f64());
         let gpu = block_on(Gpu::new(o.adapter)).unwrap_or_else(|e| panic!("{e}"));
-        let mut viewer = block_on(Viewer::new(&gpu, o.slots)).unwrap_or_else(|e| panic!("{e}"));
+        if o.tile_cost > 0 {
+            tile_cost(&gpu, &stack, o.tile_cost);
+            return;
+        }
+        let slots = o.slots.unwrap_or_else(|| Viewer::slots_for(&gpu, 1 << 30));
+        let mut viewer = block_on(Viewer::new(&gpu, slots)).unwrap_or_else(|e| panic!("{e}"));
+        if o.budget {
+            budgeted(&o, &gpu, &stack, &mut viewer);
+            return;
+        }
         let mut tsv = String::from("phase\tframe\tscale\tlevel\tms\tcomposited\tdownsampled\treused\tdrawn\n");
         let mut phases: Vec<(&str, Vec<(f64, usize)>)> = Vec::new();
         for (n, (phase, view)) in path(&o).into_iter().enumerate() {
@@ -207,7 +293,7 @@ mod run {
         println!("adapter: {}", gpu.adapter());
         println!(
             "document {0} x {0}, {1} layers and 3 adjustments; view {2} x {3}; {4} tile slots",
-            o.side, o.layers, o.width, o.height, o.slots
+            o.side, o.layers, o.width, o.height, slots
         );
         println!();
         println!(
@@ -234,6 +320,133 @@ mod run {
         }
         if let Some(file) = o.tsv {
             std::fs::write(&file, tsv).unwrap_or_else(|e| panic!("{file}: {e}"));
+        }
+    }
+
+    /// A budgeted frame: its time, whether it was sharp, and the tiles it made.
+    type Budgeted = (f64, bool, usize);
+
+    /// The path with each frame drawn within a budget: 16.7 ms less the most drawing a frame has cost in the last
+    /// eight (its time beside the work it did) and 2 ms. The whole document's view is drawn until it is sharp before the
+    /// zoom back in, and the last view after the path, at most 5,000 frames each.
+    fn budgeted(o: &Options, gpu: &Gpu, stack: &Stack, viewer: &mut Viewer) {
+        const TARGET: f64 = 1000.0 / 60.0;
+        const MARGIN: f64 = 2.0;
+        let mut tsv = String::from(
+            "phase\tframe\tscale\tlevel\tms\twork_ms\tbudget_ms\tstrips\tcomposited\tdownsampled\tstood_in\tblank\tsharp\n",
+        );
+        // Each phase's frames: time, sharp, tiles made.
+        let mut phases: Vec<(&str, Vec<Budgeted>)> = Vec::new();
+        let mut drawing: std::collections::VecDeque<f64> = std::collections::VecDeque::new();
+        // The path, with the whole document's view drawn until sharp before the zoom back in, and the last view
+        // after it; each such phase at most 5,000 frames.
+        let mut path: Vec<(&str, View)> = Vec::new();
+        for (phase, view) in self::path(o) {
+            if phase == "zoom in" && path.last().is_some_and(|(p, _)| *p == "pan zoomed out") {
+                let whole = path.last().expect("checked").1;
+                path.push(("until sharp, zoomed out", whole));
+            }
+            path.push((phase, view));
+        }
+        let last = path.last().map(|(_, view)| *view).expect("a path");
+        path.push(("until sharp", last));
+        let (mut n, mut at, mut waited) = (0, 0, 0);
+        while at < path.len() {
+            let (phase, view) = path[at];
+            let lately = drawing.iter().copied().reduce(f64::max).unwrap_or(5.0);
+            let budget = (TARGET - lately - MARGIN).max(0.0);
+            let t = Instant::now();
+            let stats =
+                block_on(viewer.draw_within(gpu, stack, &view, std::time::Duration::from_secs_f64(budget / 1000.0)))
+                    .unwrap_or_else(|e| panic!("frame {n}: {e}"));
+            viewer.finish(gpu).unwrap_or_else(|e| panic!("frame {n}: {e}"));
+            let ms = t.elapsed().as_secs_f64() * 1000.0;
+            let draw = (ms - stats.work_ms).max(0.0);
+            if drawing.len() == 8 {
+                drawing.pop_front();
+            }
+            drawing.push_back(draw);
+            let _ = writeln!(
+                tsv,
+                "{phase}\t{n}\t{:.3}\t{}\t{ms:.2}\t{:.2}\t{budget:.2}\t{}\t{}\t{}\t{}\t{}\t{}",
+                view.scale,
+                view.level(),
+                stats.work_ms,
+                stats.strips,
+                stats.composited,
+                stats.downsampled,
+                stats.stood_in,
+                stats.blank,
+                stats.sharp
+            );
+            let made = stats.composited + stats.downsampled;
+            match phases.last_mut() {
+                Some((p, frames)) if *p == phase => frames.push((ms, stats.sharp, made)),
+                _ => phases.push((phase, vec![(ms, stats.sharp, made)])),
+            }
+            n += 1;
+            if phase.starts_with("until sharp") && !stats.sharp {
+                waited += 1;
+                assert!(
+                    waited < 5_000,
+                    "{phase}: the view was not sharp after 5,000 budgeted frames: tiles are not made fast enough to finish"
+                );
+                continue;
+            }
+            waited = 0;
+            at += 1;
+        }
+        println!("adapter: {}", gpu.adapter());
+        println!(
+            "document {0} x {0}, {1} layers and 3 adjustments; view {2} x {3}; {4} tile slots; frames within a budget of {TARGET:.1} ms less drawing and {MARGIN} ms",
+            o.side,
+            o.layers,
+            o.width,
+            o.height,
+            viewer.slots()
+        );
+        println!();
+        println!(
+            "| phase | frames | over 16.7 ms | p50 | p95 | worst | sharp frames | longest wait for sharp | tiles made |"
+        );
+        println!("|---|---|---|---|---|---|---|---|---|");
+        for (phase, frames) in &phases {
+            let mut times: Vec<f64> = frames.iter().map(|f| f.0).collect();
+            times.sort_by(f64::total_cmp);
+            let pick = |q: f64| times[((times.len() as f64 - 1.0) * q).round() as usize];
+            let over = frames.iter().filter(|f| f.0 > TARGET).count();
+            let sharp = frames.iter().filter(|f| f.1).count();
+            // The longest run of frames not sharp, in milliseconds, to the first sharp one after it.
+            let (mut longest, mut run) = (0.0f64, 0.0f64);
+            for f in frames {
+                if f.1 {
+                    longest = longest.max(run);
+                    run = 0.0;
+                } else {
+                    run += f.0;
+                }
+            }
+            let tail = if run > 0.0 {
+                format!("{:.0} ms, not yet sharp at the phase's end", longest.max(run))
+            } else {
+                format!("{longest:.0} ms")
+            };
+            let made: usize = frames.iter().map(|f| f.2).sum();
+            println!(
+                "| {phase} | {} | {over} | {:.1} ms | {:.1} ms | {:.1} ms | {sharp} | {tail} | {made} |",
+                frames.len(),
+                pick(0.5),
+                pick(0.95),
+                times[times.len() - 1],
+            );
+        }
+        println!();
+        for (phase, frames) in phases.iter().filter(|(p, _)| p.starts_with("until sharp")) {
+            let ms: f64 = frames.iter().map(|f| f.0).sum();
+            println!("{phase}: sharp after {} frames, {ms:.0} ms", frames.len());
+        }
+        if let Some(file) = &o.tsv {
+            std::fs::write(file, tsv).unwrap_or_else(|e| panic!("{file}: {e}"));
         }
     }
 }

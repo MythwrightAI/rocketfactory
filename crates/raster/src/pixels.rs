@@ -13,6 +13,7 @@ use std::sync::Arc;
 use rocketfactory_core::{Rect, Rgba};
 
 use crate::Format;
+use crate::stored::{Shared, Stored};
 use crate::tile::{Tile, TileSize};
 
 /// A layer's pixels. A plain value: cloning it is cheap (one shared pointer), and a clone written to copies the map
@@ -58,6 +59,19 @@ impl Pixels {
     #[must_use]
     pub fn bounds(&self) -> Rect {
         self.tiles.keys().fold(Rect::EMPTY, |bounds, &(ty, tx)| bounds.union(self.tile_rect(tx, ty)))
+    }
+
+    /// The stored tiles `rect` reaches, with their indices `(column, row)`, row by row: what a device keeps a copy
+    /// of ([`Stored`]). A tile not stored is transparent.
+    pub fn stored(&self, rect: Rect) -> impl Iterator<Item = ((i32, i32), Stored<'_>)> {
+        let tiles = (!rect.is_empty()).then(|| self.tiles_in(rect));
+        tiles.into_iter().flatten().map(|((ty, tx), tile)| {
+            let stored = match tile {
+                Tile::Solid(words) => Stored::Solid(*words),
+                Tile::Pixels(words) => Stored::Words(Shared::new(words)),
+            };
+            ((tx, ty), stored)
+        })
     }
 
     /// The pixel at `(x, y)`, straight alpha; transparent where nothing is stored.

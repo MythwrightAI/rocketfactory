@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use rocketfactory_core::Rect;
 
+use crate::stored::{Shared, StoredMask};
 use crate::tile::TileSize;
 
 /// How many bits a mask keeps a pixel.
@@ -114,6 +115,26 @@ impl Mask {
     #[must_use]
     pub fn tile_count(&self) -> usize {
         self.tiles.len()
+    }
+
+    /// How much a pixel shows where no tile is stored, 0 to 1.
+    #[must_use]
+    pub fn empty_value(&self) -> f32 {
+        self.depth.decode(self.empty)
+    }
+
+    /// The stored tiles `rect` reaches, with their indices `(column, row)`, row by row: what a device keeps a copy
+    /// of ([`StoredMask`]). Where no tile is stored, a pixel shows [`Mask::empty_value`].
+    pub fn stored(&self, rect: Rect) -> impl Iterator<Item = ((i32, i32), StoredMask<'_>)> {
+        let tiles = (!rect.is_empty()).then(|| self.tiles_in(rect));
+        tiles.into_iter().flatten().map(|(&(ty, tx), tile)| {
+            let stored = match tile {
+                MaskTile::Solid(word) => StoredMask::Solid(*word),
+                MaskTile::Bytes(bytes) => StoredMask::Bytes(Shared::new(bytes)),
+                MaskTile::Words(words) => StoredMask::Words(Shared::new(words)),
+            };
+            ((tx, ty), stored)
+        })
     }
 
     /// How much of the pixel at `(x, y)` shows, 0 to 1.

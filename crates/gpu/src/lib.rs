@@ -12,12 +12,15 @@
 //! - [`BlendPass`]: the 17 blend modes, `BlendMode::WGSL`, as a compute pass over a list of cases (card
 //!   rocketfactory-34).
 //! - [`CompositePass`]: a stack's composite, the raster crate's `Plan` (groups, masks, clipping and every mode) run
-//!   on the device, a dispatch an operation (card rocketfactory-35).
+//!   on the device (card rocketfactory-35): since raster 6, every operation in one dispatch, the stack's tiles kept on
+//!   the device and sent only when changed (card rocketfactory-40).
 //! - [`Viewer`]: the stack drawn for a view through a cache of composited tiles at mip levels, invalidated by what
 //!   changed, only the tiles in view made and drawn (card rocketfactory-37).
 //! - [`DabPass`] and [`PaintCanvas`]: a stroke's dabs, the paint crate's arithmetic, on a canvas kept on the device,
 //!   a frame's paint or erase dabs in one dispatch binned by place, a smudge's two dispatches a dab in one pass (card
 //!   rocketfactory-43).
+//!   changed, only the tiles in view made and drawn (card rocketfactory-37); and within a budget a frame, coarser
+//!   tiles standing in for those not yet made, as many slots as the device binds (card rocketfactory-40).
 //!
 //! The backends are one a platform: Vulkan on Linux, Vulkan and Direct3D 12 on Windows, Metal on macOS, and the
 //! browser's WebGPU in WebAssembly, where a device is awaited from the worker. wgpu came in by the owner's word
@@ -32,11 +35,11 @@ mod shaders;
 mod viewer;
 
 pub use blend::{BLEND_SAMPLE_WGSL, BlendCase, BlendPass, MOST_CASES};
-pub use composite::{COMPOSITE_WGSL, CompositePass, MOST_BYTES, MOST_PIXELS, bytes_held};
+pub use composite::{COMPOSITE_WGSL, CompositePass, Counts, KEPT_BYTES, MOST_BYTES, MOST_PIXELS, bytes_held};
 #[cfg(not(target_arch = "wasm32"))]
 pub use device::block_on;
 pub use device::{Adapter, Gpu, GpuError};
 pub use display::{DisplayLutPass, MOST_COLOURS, SAMPLE_WGSL, Texels};
 pub use paint::{DabPass, MOST_DABS, PAINT_WGSL, PaintCanvas};
 pub use shaders::{SHADERS, Shader, marker, shader};
-pub use viewer::{FrameStats, MOST_SLOTS, VIEW_WGSL, Viewer};
+pub use viewer::{FrameStats, MOST_SLOTS, SLOT_BYTES, VIEW_WGSL, Viewer};

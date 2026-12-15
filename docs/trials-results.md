@@ -4,60 +4,45 @@ What the trials in [trials](trials.md) measured, on this machine (AMD Ryzen 9 79
 Linux 6.6 under WSL2, glibc 2.43, g++ 15.2) and on the Windows host it runs in. The kernels' exact definitions are in
 [the brief](../trials/BRIEF.md).
 
-## Paint M1: dabs a frame and a stroke's latency (2026-12-15)
+## Raster 6: tiles made within a budget a frame (2026-12-15)
 
-Decision 0011 (card rocketfactory-43) lays a stroke's dabs on the device, a frame at a time: paint and
-erase binned into one dispatch, a smudge's small dabs in runs of one workgroup and its large ones two dispatches each.
-`rocketfactory-gpu`'s `strokes` example measures it on a 3840 × 2160 canvas holding one layer of opaque noise, the brush
-half hard, at the paint crate's spacing (an eighth of the diameter), with pressure on:
-`cargo run --release --offline --locked -p rocketfactory-gpu --example strokes`.
+Decision 0011 (card rocketfactory-40) makes a composite one dispatch, keeps the stack's tiles on the device, and
+draws frames within a budget, coarser tiles standing in. The same `frames` example measures it, on the same document,
+view and path as raster 5's below. `--budget` draws each frame within 16.7 ms, less the most drawing cost in the last
+eight frames, less 2 ms. It also draws the whole document until it is sharp before the zoom back in, and the last view
+after the path. `--tile-cost 48` says where a tile's time goes.
 
-**On llvmpipe** (Mesa 26.0.3, LLVM 21, through Vulkan, on this machine under WSL2), with other work on the machine
-at a load average of 5 to 7. A canvas took 260 to 370 ms to make (the layer's 66 MB sent, the pipelines warmed).
+**On llvmpipe** (as raster 5's), with other work on the machine at a load average of 9 to 14 on its 32 threads. 256
+slots, llvmpipe's binding.
 
-Dabs a frame: `N` consecutive dabs of one stroke in one apply, timed from handing them over to the device having done
-them, the median of three. The table gives the most within 16.7 ms, and the CPU oracle for paint beside it:
+Frames within a budget:
 
-| Radius | Paint | Its time | The CPU oracle, 1,024 dabs | Smudge | Its time |
-|---|---|---|---|---|---|
-| 4 | 32,768 | 13.4 ms | 0.5 ms | 2,048 | 9.9 ms |
-| 16 | 8,192 | 15.6 ms | 3.5 ms | 512 | 7.2 ms |
-| 64 | 1,024 | 12.4 ms | 60.1 ms | 32 | 9.5 ms |
-| 256 | 128 | 15.7 ms | | 16 | 15.9 ms |
+| Phase | Frames | Over 16.7 ms | p50 | p95 | Worst | Sharp | Longest wait for sharp | Tiles made |
+|---|---|---|---|---|---|---|---|---|
+| cold | 1 | 1 | 32.6 ms | | | 0 | | 1 |
+| pan at 100% | 120 | 1 | 12.1 ms | 15.1 ms | 18.4 ms | 86 | 369 ms | 165 |
+| zoom out | 35 | 2 | 13.4 ms | 15.7 ms | 17.2 ms | 0 | not sharp in the zoom | 77 |
+| pan zoomed out | 60 | 2 | 12.6 ms | 15.2 ms | 19.0 ms | 0 | not sharp in the pan | 86 |
+| the whole document until sharp | 510 | 3 | 13.5 ms | 15.5 ms | 17.4 ms | 1 | 6.9 s | 1,103 |
+| zoom in | 35 | 0 | 12.3 ms | 15.4 ms | 16.3 ms | 10 | 331 ms | 58 |
+| the last view until sharp | 2 | 0 | 14.0 ms | | | 1 | 27 ms | 3 |
 
-Latency: a pen sampled at 240 Hz drawing a circle at 2,000 pixels a second for 3 s, in real time, with a frame every
-16.7 ms. A frame lays the dabs of the samples that have come and waits for the device. A sample's latency runs from
-when it came to the device having done its frame:
+Frames that make every tile they reach, raster 5's path, the worst frame making tiles: cold 368 ms (raster 5:
+1,282), the pan 32 ms (163), the zoom out 2,838 ms (14,325), the zoom in 2,770 ms (14,820).
 
-| Tool | Radius | Dabs a frame: median, most | Frame's work: p50 | p95 | worst | Latency: p50 | p95 | worst | Written back |
-|---|---|---|---|---|---|---|---|---|---|
-| Paint | 16 | 11, 21 | 0.45 ms | 0.56 ms | 0.63 ms | 8.7 ms | 13.1 ms | 17.2 ms | 56 ms |
-| Paint | 64 | 3, 6 | 0.52 ms | 0.62 ms | 0.77 ms | 8.8 ms | 13.2 ms | 17.3 ms | 60 ms |
-| Smudge | 16 | 11, 21 | 0.68 ms | 0.93 ms | 1.95 ms | 8.9 ms | 13.4 ms | 17.3 ms | 54 ms |
-| Smudge | 64 | 3, 6 | 1.23 ms | 1.63 ms | 2.05 ms | 9.3 ms | 14.0 ms | 17.9 ms | 59 ms |
+A level-0 tile: planning 0.02 ms; recording and submitting 0.3 to 0.7 ms (raster 5: about 12); the device 7 to 14
+ms with its chunks sent, 3.6 to 9 ms with them kept, and 3.6 to 5.3 ms a tile eight a run (raster 5: 9.7). The ranges
+are three runs under the machine's load.
 
-- **Within a frame of input.** Every sample's dabs were done on the device by the end of the frame after it came. The
-  worst latency is the wait for that frame, up to 16.7 ms, and its work, at most 2.05 ms.
-- **Written back** is the stroke read back from the device and written into the document as one undo step.
-- **Before the pipelines were warmed** as a canvas is made, a stroke's first frame took 13.5 ms (llvmpipe readies a
-  pipeline at its first dispatch). Before a smudge's small dabs ran in one workgroup, two dispatches each, a smudge
-  did 64 dabs a frame at radii 4 and 16.
+- **Within the budget**, 8 of 762 frames after the cold one passed 16.7 ms, the worst 19.0 ms. Their work stayed
+  within 0.36 ms of its budget; drawing the 1920 × 1080 frame on the processor, 5 to 10 ms, varied with the load.
+- **Sharp**: the pan at actual size in 86 of 120 frames, waiting at most 369 ms; the whole document 6.9 s after the
+  zoom out, at the processor's two tiles a frame.
 
-**On the RTX 4070 Ti**: still to run. Build the example for Windows in WSL from the lane, inside the memory cap, with
-cargo-zigbuild on `PATH` or its folder in `RF_ZIGBUILD`:
+**On the RTX 4070 Ti**: still to run, with this lane's raster 5 rerun. The harness is cross-built for
+`x86_64-pc-windows-gnu` as raster 5's was, and run with `--adapter fastest --budget`, once with `WGPU_BACKEND=vulkan`
+and once with `dx12`, then without `--budget` and with `--tile-cost 48`.
 
-```sh
-[ -n "${RF_ZIGBUILD:-}" ] && PATH=$RF_ZIGBUILD:$PATH
-"$RF_CAPPED" cargo zigbuild --release --offline --locked --target x86_64-pc-windows-gnu -p rocketfactory-gpu --example strokes
-mkdir -p "$RF_WINDOWS_SCRATCH/rf-strokes"
-cp target/x86_64-pc-windows-gnu/release/examples/strokes.exe "$RF_WINDOWS_SCRATCH/rf-strokes/"
-cd "$RF_WINDOWS_SCRATCH/rf-strokes"
-WGPU_BACKEND=vulkan WSLENV=WGPU_BACKEND ./strokes.exe --adapter fastest > vulkan.md 2>&1
-WGPU_BACKEND=dx12 WSLENV=WGPU_BACKEND ./strokes.exe --adapter fastest > dx12.md 2>&1
-```
-
-Each file's first line names the adapter, which should be the RTX 4070 Ti and the backend asked for. A run takes
-about two minutes and needs under 1 GB of video memory. Afterwards `rm -r "$RF_WINDOWS_SCRATCH/rf-strokes"` takes it away.
 ## Raster 5: pan and zoom frame times (2026-12-15)
 
 The viewer of decision 0010 (card rocketfactory-37) draws a stack for a view through a cache of composited tiles at

@@ -1,7 +1,7 @@
 //! A layer's pixels as tiles over an unbounded canvas.
 
 use rocketfactory_core::Rect;
-use rocketfactory_raster::{Format, LayerId, Stack};
+use rocketfactory_raster::{Format, Held, LayerId, Stack, Stored};
 
 use super::{noise, rgba, stack};
 
@@ -104,4 +104,43 @@ fn an_integer_layer_keeps_colour_under_no_alpha_and_lets_go_only_of_all_zero_til
     assert_eq!(pixels.get(3, 3), Format::U16.load(Format::U16.store(colour)));
     stack.clear_region(id, Rect::new(0, 0, 32, 32)).expect("cleared");
     assert_eq!(stack.layer(id).expect("the layer").pixels().tile_count(), 0);
+}
+
+#[test]
+fn a_tile_held_keeps_its_place_until_written_and_a_write_moves_it_to_a_new_one() {
+    let (mut stack, id) = one_layer(Format::F16, 64);
+    let mut next = noise(61);
+    let rect = Rect::new(0, 0, 128, 64);
+    let pixels: Vec<_> = (0..rect.area()).map(|_| rgba(next(), next(), next(), 1.0)).collect();
+    stack.write(id, rect, &pixels).expect("written");
+    stack.fill_region(id, Rect::new(128, 0, 192, 64), rgba(0.5, 0.5, 0.5, 1.0)).expect("filled");
+    let places = |stack: &Stack| -> Vec<((i32, i32), Option<usize>)> {
+        let layer = stack.layers()[0];
+        layer
+            .pixels()
+            .stored(Rect::new(0, 0, 192, 64))
+            .map(|(at, tile)| (at, if let Stored::Words(shared) = tile { Some(shared.place()) } else { None }))
+            .collect()
+    };
+    let before = places(&stack);
+    // Two tiles of pixels and one solid, with their column and row.
+    assert_eq!(
+        before.iter().map(|(at, p)| (*at, p.is_some())).collect::<Vec<_>>(),
+        [((0, 0), true), ((1, 0), true), ((2, 0), false)]
+    );
+    let held: Vec<Held> = stack.layers()[0]
+        .pixels()
+        .stored(rect)
+        .filter_map(|(_, tile)| if let Stored::Words(shared) = tile { Some(shared.hold()) } else { None })
+        .collect();
+    assert!(held.iter().zip(&before).all(|(h, (_, p))| Some(h.place()) == *p && h.alive()));
+    // Nothing written: the same places. A write to the first tile, the stack its only holder, moves it; the second
+    // keeps its place, and the old place stays reserved while held, its pixels let go.
+    assert_eq!(places(&stack), before);
+    stack.write(id, Rect::new(3, 3, 4, 4), &[rgba(1.0, 0.0, 0.0, 1.0)]).expect("written");
+    let after = places(&stack);
+    assert_ne!(after[0].1, before[0].1);
+    assert_eq!(after[1].1, before[1].1);
+    assert!(!held[0].alive() && held[1].alive());
+    assert_eq!(held[0].place(), before[0].1.expect("a place"));
 }
