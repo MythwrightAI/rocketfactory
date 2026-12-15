@@ -27,8 +27,13 @@ status and date. The question is only when an entry gets its number.
     it and however many drafts a sentence names. A placeholder such as `next-<words>` is no token.
   - There is no bare form: the words "decision next" name nothing. The bare form needed the word before it, so it was
     missed where a line wrapped between them, and it read "the decision next to it" as a name.
-  - Text is the repository's .md, .rs, .toml, .txt and .wgsl files. The gate script and the tools, which spell the
-    convention out in their own words, are not text in this sense, and are never rewritten.
+  - It is found in every file of the repository: every one git carries there, tracked or untracked and not ignored,
+    the gate script, the tools, the trials and scripts with no extension among them. (A tree that is not a checkout,
+    such as a canary's, is read whole, `target`, `.git` and `.lanes` aside.) The gate script names no draft of its own:
+    its canaries spell their drafts' names with a marker and make them as each tree is planted.
+  - A text file is one whose bytes are UTF-8 with no NUL, and its names are rewritten as the lane lands. A binary file
+    is searched byte by byte, and a link's target is searched too. Neither can be rewritten, so a lane refuses its own
+    draft named in one, and the tool refuses to number while one does.
   - An entry may be superseded by a draft in a lane: `superseded by [next](next-<words>.md)`, where that draft is.
 - **The ledger checks a draft whole but for its number**: its title, every section, its status and date, and its index
   row, as it checks a numbered entry.
@@ -47,17 +52,22 @@ status and date. The question is only when an entry gets its number.
   - Every change is worked out before any is written, and it refuses to write while a name of a draft it numbers would
     be left, or where a text file is not UTF-8. So a refusal leaves the tree as it was.
   - Run with no draft it changes nothing, and it refuses an index and a folder that disagree.
-  - It is Python's standard library alone, which ./check already needs (3.11, for its `tomllib`).
+  - It is Python's standard library alone, which ./check already needs (3.11, for its `tomllib`), and git, to list a
+    checkout's files.
 - **The gate holds the convention with canaries**, as its other steps do.
   - A control ledger must pass as a lane's. It holds a draft that supersedes an entry, and a note that names the
     draft on one line, in the plural, wrapped across lines, in code, and in a code span that wraps with an even number
-    of backticks on its closing line.
+    of backticks on its closing line, and names it as well in a gate script, a script with no extension, a trial and
+    a page.
   - The tool must number that control into a ledger main passes. The note must come out as `sed` makes it from the
     control's, apart from the tool, with every name rewritten, and a second run must change nothing.
-  - Twenty-one trees with one thing wrong each must each be refused, for the reason each plants, in a lane or on main.
-    They include a name of no draft in each of the forms above, and a supersession by a draft that is not there.
+  - Twenty-eight trees with one thing wrong each must each be refused, for the reason each plants, in a lane or on main.
+    They include a name of no draft in each of the forms and files above, a draft named in a binary file and in a
+    link, and a supersession by a draft that is not there. The tool must also refuse to number a tree whose binary
+    file names its draft, and change nothing.
   - Each part of the step was broken in turn on 2026-12-15, and the canaries for it each failed. The council found the
-    wrapped, plural and wrapped-span names and the supersession by a draft in its first review.
+    wrapped, plural and wrapped-span names and the supersession by a draft in its first review, and in its second the
+    files outside five extensions the scan then left out.
 
 ## Alternatives that lost
 

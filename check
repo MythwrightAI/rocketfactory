@@ -837,11 +837,12 @@ gate_locks() {
 # the index repeats; an entry superseded names one that exists; the index lists every entry and nothing else. In a
 # lane, a new entry is a draft: next-<words>.md, titled `# next: ...`, its row `| [next](next-<words>.md) |` after the
 # numbered rows, checked whole but for its number; an entry may be superseded by a draft there. A draft is named by
-# its token alone, next- and its words, wherever it stands in the repository's text, code included, however a line
-# wraps: tools/number-decisions --names lists them, so the gate and the tool read names the same way. The tool gives
-# each draft the next free number as the lane lands. Main holds no draft and names none, so its ledger allows no gap.
-# Text is the repository's .md, .rs, .toml, .txt and .wgsl files; this script and the tools, which spell the convention
-# out, are none of them.
+# its token alone, next- and its words, wherever it stands in any file of the repository, code included, however a
+# line wraps: tools/number-decisions --names lists them, so the gate and the tool read names the same way. The files are
+# every one git carries (tracked, or untracked and not ignored), this script, the tools and the trials among them; a
+# text file (UTF-8, no NUL) has its names rewritten as the lane lands, and a binary file or a link, whose names cannot
+# be, is refused where it names a draft of the lane. The tool gives each draft the next free number as the lane lands.
+# Main holds no draft and names none, so its ledger allows no gap.
 
 # ledger_entry_problems <dir> <file> <label> <lane|main>: one entry's sections, title, status, date and index row; the
 # label is its number, or next for a draft. In a lane an entry may be superseded by a draft.
@@ -906,13 +907,17 @@ ledger_problems() {
       printf "docs/decisions/README.md: the row for %s comes after a draft's; drafts are listed last\n" "$label"
     fi
   done < <(grep -oE '^\| \[([0-9]{4}|next)\]\([^)]+\)' "$dir/README.md" | sed -E 's/^\| \[([^]]+)\]\(([^)]+)\)/\1\t\2/')
-  # What names a draft: its token, wherever it stands, as the numbering tool reads it.
-  local listed
+  # What names a draft: its token, wherever it stands in any file, as the numbering tool reads it: in a text file, to
+  # be rewritten as the lane lands; in a binary one, where it cannot be, so a lane refuses its own draft named there.
+  local listed kind
   listed=$(python3 -I "$ROOT/tools/number-decisions" --names "$tree" 2>&1) ||
     { printf 'tools/number-decisions could not list the names of drafts: %s\n' "$listed"; return; }
-  while IFS=$'\t' read -r file ref; do
+  while IFS=$'\t' read -r file ref kind; do
     [[ -n "$ref" ]] || continue
-    if [[ "$mode" == main ]]; then
+    if [[ "$kind" != text ]]; then
+      [[ "$mode" == lane && " ${drafts[*]} " == *" $ref.md "* ]] &&
+        printf '%s is %s, and names %s, which the numbering tool cannot rewrite: name the draft in text\n' "$file" "$kind" "$ref"
+    elif [[ "$mode" == main ]]; then
       printf '%s: names a draft (%s), and main holds none\n' "$file" "$ref"
     elif [[ " ${drafts[*]} " != *" $ref.md "* ]]; then
       printf '%s: names %s, which is not a draft here\n' "$file" "$ref"
@@ -920,11 +925,15 @@ ledger_problems() {
   done <<< "$listed"
 }
 
-# The ledger's canaries (card rocketfactory-48): the control, two entries and a draft named in a note, which a lane's
+# The ledger's canaries (card rocketfactory-48). Their drafts' names are written NEXT- here, which names nothing, and
+# made next- (drafted) as each tree is planted, so this script names no draft of its own: it is scanned as every file
+# is.
+drafted() { printf '%s' "${1//NEXT-/next-}"; }
+# the control, two entries and a draft named in a note, which a lane's
 # ledger must pass; the same numbered by tools/number-decisions, which main's must pass, with every name rewritten;
 # and trees with one thing wrong each, each of which must be refused for its own reason.
 ledger_entry() {
-  printf '# %s: %s\n\n## Status\n\n%s\n\n## Date\n\n%s\n\n## Context\n\nWhy.\n\n## Decision\n\nWhat.\n\n' "$1" "$2" "$3" "$4"
+  printf '# %s: %s\n\n## Status\n\n%s\n\n## Date\n\n%s\n\n## Context\n\nWhy.\n\n## Decision\n\nWhat.\n\n' "$1" "$2" "$(drafted "$3")" "$4"
   printf '## Alternatives that lost\n\nOthers.\n\n## Consequences\n\nAfter.\n'
 }
 # ledger_index <dir> <row>...: the index, each row `label|file|title|status|date`.
@@ -932,52 +941,68 @@ ledger_index() {
   local d=$1 row label file title status date; shift
   printf '# Decisions\n\n| Entry | Decision | Status | Date |\n|---|---|---|---|\n' > "$d/README.md"
   for row in "$@"; do
-    IFS='|' read -r label file title status date <<< "$row"
+    IFS='|' read -r label file title status date <<< "$(drafted "$row")"
     printf '| [%s](%s) | %s | %s | %s |\n' "$label" "$file" "$title" "$status" "$date" >> "$d/README.md"
   done
 }
-LEDGER_ROWS=('0001|0001-a.md|A|superseded by [next](next-c.md)|2026-01-01' '0002|0002-b.md|B|proposed|2026-01-02'
-  'next|next-c.md|C|proposed|2026-01-03')
+LEDGER_ROWS=('0001|0001-a.md|A|superseded by [next](NEXT-c.md)|2026-01-01' '0002|0002-b.md|B|proposed|2026-01-02'
+  'next|NEXT-c.md|C|proposed|2026-01-03')
 # The control's note names its draft every way text does: on one line, in the plural, wrapped across lines, in code,
 # and in a code span that wraps, its closing line with an even number of backticks.
-LEDGER_NOTE='After decision 0002 comes decision next-c, as decisions 0001 and next-c
+LEDGER_NOTE='After decision 0002 comes decision NEXT-c, as decisions 0001 and NEXT-c
 say, and the decision
-next-c says so too; `next-c` and `docs/decisions/next-c.md` are code. A span opens `here,
-closes` as decision next-c says of `another
-span`. [Its entry](docs/decisions/next-c.md); the placeholder `next-<words>` names nothing.'
+NEXT-c says so too; `NEXT-c` and `docs/decisions/NEXT-c.md` are code. A span opens `here,
+closes` as decision NEXT-c says of `another
+span`. [Its entry](docs/decisions/NEXT-c.md); the placeholder `next-<words>` names nothing.'
 ledger_control() {
   local d=$1/docs/decisions
   mkdir -p "$d"
-  ledger_entry 0001 A 'superseded by [next](next-c.md)' 2026-01-01 > "$d/0001-a.md"
+  ledger_entry 0001 A 'superseded by [next](NEXT-c.md)' 2026-01-01 > "$d/0001-a.md"
   ledger_entry 0002 B proposed 2026-01-02 > "$d/0002-b.md"
-  ledger_entry next C proposed 2026-01-03 > "$d/next-c.md"
+  ledger_entry next C proposed 2026-01-03 > "$d/$(drafted NEXT-c).md"
   ledger_index "$d" "${LEDGER_ROWS[@]}"
-  printf '%s\n' "$LEDGER_NOTE" > "$1/notes.md"
+  drafted "$LEDGER_NOTE" > "$1/notes.md"
+  printf '\n' >> "$1/notes.md"
+  # And in the files the scan once left out: a gate of its own, a script with no extension, a trial, a page.
+  mkdir -p "$1/tools" "$1/trials/t" "$1/site"
+  drafted $'#!/bin/sh\n# As decision NEXT-c says.\n' > "$1/check"
+  drafted $'#!/bin/sh\necho "decision NEXT-c"\n' > "$1/tools/run"
+  drafted $'Run as decision NEXT-c says.\n' > "$1/trials/t/notes.txt"
+  drafted $'<p>See <a href="docs/decisions/NEXT-c.md">decision NEXT-c</a>.</p>\n' > "$1/site/page.html"
 }
+# The control's files that name its draft, which the numbering tool must rewrite each of.
+LEDGER_NAMING=(notes.md check tools/run trials/t/notes.txt site/page.html)
 # Each canary: its name, the mode it is checked in, a few words of the problem it must be refused for, and what is
 # done to a copy of the control ($t the tree, $d its decisions).
 LEDGER_CANARIES=(
   $'gap\tlane\tno gap\tledger_entry 0004 D proposed 2026-01-04 > $d/0004-d.md; ledger_index $d "${LEDGER_ROWS[@]:0:2}" "0004|0004-d.md|D|proposed|2026-01-04" "${LEDGER_ROWS[2]}"'
-  $'draft-without-a-section\tlane\tno \'## Consequences\'\tledger_entry next C proposed 2026-01-03 | head -n -4 > $d/next-c.md'
-  $'draft-titled-with-a-number\tlane\tits title is not\tledger_entry 0003 C proposed 2026-01-03 > $d/next-c.md'
-  $'draft-with-a-bad-status\tlane\tis not proposed\tledger_entry next C pending 2026-01-03 > $d/next-c.md'
+  $'draft-without-a-section\tlane\tno \'## Consequences\'\tledger_entry next C proposed 2026-01-03 | head -n -4 > $d/NEXT-c.md'
+  $'draft-titled-with-a-number\tlane\tits title is not\tledger_entry 0003 C proposed 2026-01-03 > $d/NEXT-c.md'
+  $'draft-with-a-bad-status\tlane\tis not proposed\tledger_entry next C pending 2026-01-03 > $d/NEXT-c.md'
   $'draft-not-in-the-index\tlane\tnot in docs/decisions/README.md\tledger_index $d "${LEDGER_ROWS[@]:0:2}"'
-  $'draft-row-another-status\tlane\tdoes not end\tledger_index $d "${LEDGER_ROWS[@]:0:2}" "next|next-c.md|C|accepted|2026-01-03"'
+  $'draft-row-another-status\tlane\tdoes not end\tledger_index $d "${LEDGER_ROWS[@]:0:2}" "next|NEXT-c.md|C|accepted|2026-01-03"'
   $'draft-row-before-a-number\tlane\tcomes after a draft\tledger_index $d "${LEDGER_ROWS[0]}" "${LEDGER_ROWS[2]}" "${LEDGER_ROWS[1]}"'
-  $'draft-named-otherwise\tlane\ta draft is named\tmv $d/next-c.md $d/next-C.md; ledger_index $d "${LEDGER_ROWS[@]:0:2}" "next|next-C.md|C|proposed|2026-01-03"'
-  $'entry-with-no-number\tlane\tan entry is named\tcp $d/next-c.md $d/c.md'
-  $'index-lists-a-missing-draft\tlane\twhich is not there\tledger_index $d "${LEDGER_ROWS[@]}" "next|next-gone.md|G|proposed|2026-01-04"'
-  $'superseded-by-a-missing-draft\tlane\tsuperseded by an entry that is not there\tledger_entry 0001 A \'superseded by [next](next-gone.md)\' 2026-01-01 > $d/0001-a.md; ledger_index $d "0001|0001-a.md|A|superseded by [next](next-gone.md)|2026-01-01" "${LEDGER_ROWS[@]:1}"'
+  $'draft-named-otherwise\tlane\ta draft is named\tmv $d/NEXT-c.md $d/NEXT-C.md; ledger_index $d "${LEDGER_ROWS[@]:0:2}" "next|NEXT-C.md|C|proposed|2026-01-03"'
+  $'entry-with-no-number\tlane\tan entry is named\tcp $d/NEXT-c.md $d/c.md'
+  $'index-lists-a-missing-draft\tlane\twhich is not there\tledger_index $d "${LEDGER_ROWS[@]}" "next|NEXT-gone.md|G|proposed|2026-01-04"'
+  $'superseded-by-a-missing-draft\tlane\tsuperseded by an entry that is not there\tledger_entry 0001 A \'superseded by [next](NEXT-gone.md)\' 2026-01-01 > $d/0001-a.md; ledger_index $d "0001|0001-a.md|A|superseded by [next](NEXT-gone.md)|2026-01-01" "${LEDGER_ROWS[@]:1}"'
   $'superseded-by-a-draft-on-main\tmain\tis not proposed\t:'
-  $'names-no-draft\tlane\tnames next-gone, which\tprintf \'See decision next-gone.\\n\' >> $t/notes.md'
-  $'links-no-draft\tlane\tnames next-gone, which\tprintf \'See [it](docs/decisions/next-gone.md).\\n\' >> $t/notes.md'
-  $'names-no-draft-wrapped\tlane\tnames next-gone, which\tprintf \'As the decision\\nnext-gone says.\\n\' >> $t/notes.md'
-  $'names-no-draft-in-the-plural\tlane\tnames next-gone, which\tprintf \'As decisions next-c and next-gone say.\\n\' >> $t/notes.md'
-  $'names-no-draft-in-code\tlane\tnames next-gone, which\tprintf \'Run `next-gone`.\\n\' >> $t/notes.md'
-  $'names-no-draft-in-a-wrapped-span\tlane\tnames next-gone, which\tprintf \'Opens `a\\nspan` as decision next-gone says of `b\\nc`.\\n\' >> $t/notes.md'
+  $'names-no-draft\tlane\tnames NEXT-gone, which\tprintf \'See decision NEXT-gone.\\n\' >> $t/notes.md'
+  $'links-no-draft\tlane\tnames NEXT-gone, which\tprintf \'See [it](docs/decisions/NEXT-gone.md).\\n\' >> $t/notes.md'
+  $'names-no-draft-wrapped\tlane\tnames NEXT-gone, which\tprintf \'As the decision\\nnext-gone says.\\n\' >> $t/notes.md'
+  $'names-no-draft-in-the-plural\tlane\tnames NEXT-gone, which\tprintf \'As decisions NEXT-c and NEXT-gone say.\\n\' >> $t/notes.md'
+  $'names-no-draft-in-code\tlane\tnames NEXT-gone, which\tprintf \'Run `NEXT-gone`.\\n\' >> $t/notes.md'
+  $'names-no-draft-in-a-wrapped-span\tlane\tnames NEXT-gone, which\tprintf \'Opens `a\\nspan` as decision NEXT-gone says of `b\\nc`.\\n\' >> $t/notes.md'
+  $'names-no-draft-in-a-gate\tlane\tnames NEXT-gone, which\tprintf \'# NEXT-gone\\n\' >> $t/check'
+  $'names-no-draft-in-a-script\tlane\tnames NEXT-gone, which\tprintf \'echo NEXT-gone\\n\' >> $t/tools/run'
+  $'names-no-draft-in-a-trial\tlane\tnames NEXT-gone, which\tprintf \'NEXT-gone\\n\' >> $t/trials/t/notes.txt'
+  $'names-no-draft-in-a-page\tlane\tnames NEXT-gone, which\tprintf \'<p>NEXT-gone</p>\\n\' >> $t/site/page.html'
+  $'names-a-draft-in-a-binary-file\tlane\tis binary, and names NEXT-c\tprintf \'\\0 NEXT-c \\0\' > $t/site/picture.bin'
+  $'names-a-draft-in-a-link\tlane\tis link, and names NEXT-c\tln -s docs/decisions/NEXT-c.md $t/site/entry'
   $'draft-on-main\tmain\ta draft, and main holds none\t:'
   $'numbered-gap-on-main\tmain\tno gap\tpython3 -I "$ROOT/tools/number-decisions" $t > /dev/null; mv $d/0003-c.md $d/0004-c.md; sed -i \'s/0003/0004/g\' $d/README.md $d/0004-c.md $d/0001-a.md $t/notes.md'
-  $'name-of-a-draft-on-main\tmain\tnames a draft\tpython3 -I "$ROOT/tools/number-decisions" $t > /dev/null; printf \'And the decision\\nnext-c.\\n\' >> $t/notes.md'
+  $'name-of-a-draft-on-main\tmain\tnames a draft\tpython3 -I "$ROOT/tools/number-decisions" $t > /dev/null; printf \'And the decision\\nNEXT-c.\\n\' >> $t/notes.md'
+  $'name-of-a-draft-in-a-gate-on-main\tmain\tnames a draft\tpython3 -I "$ROOT/tools/number-decisions" $t > /dev/null; printf \'# NEXT-c\\n\' >> $t/check'
 )
 
 gate_ledger() {
@@ -997,18 +1022,28 @@ gate_ledger() {
   else
     problems=$(ledger_problems "$dir/numbered" main)
     [[ -z "$problems" ]] || { printf '%s\n' "$problems"; fail ledger "the control numbered by tools/number-decisions is not a whole ledger for main"; }
-    # Every name rewritten, however it stands; the expected note made apart, by sed, from the control's.
-    sed 's/next-c\.md/0003-c.md/g; s/next-c/0003/g' "$dir/control/notes.md" > "$dir/numbered.expected"
-    cmp -s "$dir/numbered.expected" "$dir/numbered/notes.md" &&
-      head -n 1 "$dir/numbered/docs/decisions/0003-c.md" | grep -qx '# 0003: C' &&
+    # Every name rewritten, however it stands and in whichever file; what each should become made apart, by sed.
+    local c rewritten=1 file
+    c=$(drafted NEXT-c)
+    for file in "${LEDGER_NAMING[@]}"; do
+      sed "s/$c\\.md/0003-c.md/g; s/$c/0003/g" "$dir/control/$file" | cmp -s - "$dir/numbered/$file" || rewritten=0
+    done
+    (( rewritten )) && head -n 1 "$dir/numbered/docs/decisions/0003-c.md" | grep -qx '# 0003: C' &&
       grep -qx 'superseded by \[0003\](0003-c.md)' "$dir/numbered/docs/decisions/0001-a.md" ||
-      fail ledger "tools/number-decisions numbered the control's draft, but did not rewrite its file, title, the entry it supersedes and every name of it (on one line, in the plural, wrapped, in code and in a wrapped span) as 0003"
+      fail ledger "tools/number-decisions numbered the control's draft, but did not rewrite its file, title, the entry it supersedes and every name of it (on one line, in the plural, wrapped, in code, in a wrapped span, and in a gate, a script, a trial and a page) as 0003"
+    # A name of the draft in a binary file cannot be rewritten: the tool refuses to number, and changes nothing.
+    cp -r "$dir/control" "$dir/binary"
+    printf '\0 %s \0' "$c" > "$dir/binary/site/picture.bin"
+    if python3 -I tools/number-decisions "$dir/binary" > "$dir/binary.out" 2>&1 || ! grep -q 'is binary' "$dir/binary.out" ||
+      [[ "$(diff -r "$dir/control" "$dir/binary")" != "Only in $dir/binary/site: picture.bin" ]]; then
+      fail ledger "tools/number-decisions numbered a tree whose binary file names its draft, or changed it, where it must refuse and change nothing"
+    fi
     cp -r "$dir/numbered" "$dir/again"
     python3 -I tools/number-decisions "$dir/again" > /dev/null 2>&1 && diff -r "$dir/numbered" "$dir/again" > /dev/null ||
       fail ledger "tools/number-decisions changed a ledger with no draft, or refused it"
   fi
   for case in "${LEDGER_CANARIES[@]}"; do
-    IFS=$'\t' read -r name mode expect action <<< "$case"
+    IFS=$'\t' read -r name mode expect action <<< "$(drafted "$case")"
     t=$dir/cases/$name; d=$t/docs/decisions
     mkdir -p "$dir/cases" && cp -r "$dir/control" "$t"
     (cd "$ROOT" && eval "$action") > /dev/null 2>&1 || { fail ledger "the canary '$name' could not be planted"; continue; }
