@@ -57,12 +57,6 @@ impl Stack {
         self.format
     }
 
-    /// The limits it is held to.
-    #[must_use]
-    pub const fn limits(&self) -> Limits {
-        self.limits
-    }
-
     /// The side of its tiles.
     #[must_use]
     pub const fn tile_size(&self) -> TileSize {
