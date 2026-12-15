@@ -1,6 +1,6 @@
 //! What a selection's operations cost on an 8192 × 8192 layer: the figures decision 0012 gives, measured.
 //!
-//! `cargo run --release --offline --locked -p rocketfactory-raster --example selection`
+//! `cargo run --release --offline --locked -p rocketfactory-raster --example selection [threads]`
 //!
 //! One layer in 16-bit floats, 256-pixel tiles: a sky of a gentle gradient above a wavy horizon and ground of noise
 //! below it, so the wand has a region to flood and an edge as long as the canvas is wide. Each operation runs as a
@@ -11,15 +11,26 @@
 use std::time::Instant;
 
 use rocketfactory_colour::WorkingSpace;
-use rocketfactory_core::{Rect, Rgba};
+use rocketfactory_core::{Rect, Rgba, parallel};
 use rocketfactory_raster::{
-    Affine, Combine, Document, Format, LayerId, Sample, Selection, SelectionError, Shape, Stack, TileSize, Wand,
+    Affine, Combine, Document, Format, LayerId, MaskDepth, Sample, Selection, SelectionError, Shape, Stack, TileSize,
+    Wand,
 };
 
 const SIDE: i32 = 8192;
 
 fn main() {
     let (mut document, layer) = picture();
+    // Threads for the slow changes: the first argument, or the machine's count.
+    let workers = std::env::args().nth(1).map_or_else(parallel::workers, |n| n.parse().expect("a count of threads"));
+    document
+        .select("Threads", |s, _| {
+            *s = s.clone().with_workers(workers);
+            Ok(Rect::EMPTY)
+        })
+        .expect("set");
+    println!("On {workers} threads.");
+    println!();
     let canvas = Rect::new(0, 0, SIDE, SIDE);
     println!("| operation | from | time | kept tiles | kept MiB |");
     println!("|---|---|---|---|---|");
@@ -70,6 +81,29 @@ fn main() {
         measure(&mut document, &format!("feather {radius}"), "the wand's sky", true, |s, _| s.feather(radius));
     }
     measure(&mut document, "grow 16", "the wand's sky", true, |s, _| s.grow(16.0));
+    // Today's single-thread results are the oracle: the slow changes on these threads, to the word.
+    if workers > 1 {
+        let stack = document.stack().clone();
+        let ellipse_alone = {
+            let mut s = Selection::new(MaskDepth::U16, TileSize::DEFAULT, stack.limits());
+            s.select(&ellipse, Combine::Replace).expect("selected");
+            s
+        };
+        let runs: [(&str, &Change); 4] = [
+            ("feather 250", &|s| s.feather(250.0)),
+            ("grow 100", &|s| s.grow(100.0)),
+            ("wand, merged, contiguous", &|s| s.wand(&stack, &wand(Sample::Merged, true), Combine::Replace)),
+            ("wand, layer, non-contiguous", &|s| s.wand(&stack, &wand(Sample::Layer(layer), false), Combine::Replace)),
+        ];
+        for (what, run) in runs {
+            let (mut one, mut many) =
+                (ellipse_alone.clone().with_workers(1), ellipse_alone.clone().with_workers(workers));
+            run(&mut one).expect("one thread");
+            run(&mut many).expect("many");
+            println!("{what}: {workers} threads equal one thread's to the word: {}", one == many);
+            assert!(one == many, "{what}");
+        }
+    }
     let memory = document.memory();
     println!();
     println!(
@@ -79,6 +113,9 @@ fn main() {
         memory.bytes() as f64 / 1024.0 / 1024.0
     );
 }
+
+/// A change to a selection, as the example runs it on one thread and on many.
+type Change<'a> = dyn Fn(&mut Selection) -> Result<Rect, SelectionError> + 'a;
 
 /// Runs `change` as a step, prints its time and what the selection then keeps, and undoes it when `undo` says so.
 fn measure(

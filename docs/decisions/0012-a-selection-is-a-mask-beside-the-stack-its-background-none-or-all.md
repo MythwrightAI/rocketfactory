@@ -178,8 +178,8 @@ side; the wand's sky is the merged wand at tolerance 0.15.
   come with the cards that need them (paint M1 first). They multiply by `Selection::mask`.
 - The GPU has no selection pass yet. Feather and transform are the natural first ones, held to these oracles within
   a word, as the composite is held to its own.
-- Feather at 250 pixels takes 2.5 s over an 8k ellipse in one thread, and the wand nearly 2 s on an 8k layer. Threads
-  or the GPU are the step after, measured against these figures.
+- Feather at 250 pixels takes 2.5 s over an 8k ellipse in one thread, and the wand nearly 2 s on an 8k layer. Decision
+  0015 spreads them over threads, held to these one-thread results to the word.
 - An editor binds "select all" to the canvas's rectangle when it wants a bounded selection, as the decision says.
 - Refine edge, quick mask, a soft-edged colour range and an anti-aliased wand are later cards. Each makes a fresh
   mask and meets it with the selection as these do.

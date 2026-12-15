@@ -37,6 +37,7 @@ pub mod format;
 pub mod handle;
 mod hash;
 pub mod limits;
+pub mod parallel;
 mod rect;
 mod refusal;
 mod request;

@@ -19,3 +19,4 @@ longer holds is superseded by a later entry, never rewritten or deleted.
 | [0012](0012-a-selection-is-a-mask-beside-the-stack-its-background-none-or-all.md) | A selection is a mask channel kept beside the stack in raster, its background selecting nothing or everything, changed by exact operations on its words | proposed | 2026-12-15 |
 | [0013](0013-tiles-made-off-the-frame-within-a-budget-from-tiles-kept-on-the-device.md) | Tiles are made off the frame within a budget, coarser tiles standing in, from layers' tiles kept on the device | proposed | 2026-12-15 |
 | [0014](0014-children-made-into-their-parent-are-let-go-first.md) | Children made into their parent are let go first | proposed | 2026-12-15 |
+| [0015](0015-threads-through-cores-executor-on-scoped-threads.md) | Threads go through core's one executor, on the standard library's scoped threads until rayon is admitted, and the same work gives the same answer on any number of them | proposed | 2026-12-15 |
