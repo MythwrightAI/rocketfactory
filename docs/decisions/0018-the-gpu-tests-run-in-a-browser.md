@@ -1,4 +1,4 @@
-# next: The GPU tests run in a browser, with wasm-bindgen's command line as a tool the gate uses
+# 0018: The GPU tests run in a browser, with wasm-bindgen's command line as a tool the gate uses
 
 ## Status
 
@@ -133,8 +133,9 @@ entry, how the tests are run in a page and counted, is proposed with the card's 
   shell at the pinned version. AGENTS.md says so.
 - **The pinned shell is a tool `./check` needs**, like node and wasm-bindgen's command line. A new version is a new
   pin, by the owner's word, written in `BROWSER_VERSION` and here.
-- **A walled lane can now see both tools**, since the owner widened what the workers may read (2026-12-15). Whether
-  Chromium's own sandbox starts inside the factory's wall is still untried. The merge waits for one walled pass.
+- **A walled lane can now see both tools**, since the owner widened what the workers may read (2026-12-15). The
+  council made the merge wait for one walled pass, and it came that day, at 6d19b66: `./check` passed whole behind a
+  worker's wall on Linux, the browser step with it, with Chromium's own sandbox not turned off.
 - The sockets gate holds the crates' Rust sources and what they depend on, what ships. The runner is a tool of the
   gate: it listens on 127.0.0.1 and starts a browser, and review holds it.
 - The gpu crate's WebAssembly tests run: its 3 list tests, 18 shader tests and 7 viewer tests are counted as `browser`

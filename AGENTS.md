@@ -29,7 +29,7 @@ and `rocketfactory-raster`, its tiles, layer stack and undo (decision 0006). Pai
   comes with the system. A machine with none fails those tests, each saying so and what to install; none is skipped.
   macOS has no software adapter for Metal, so the gate cannot pass there: the owner accepted that (2026-12-14), and
   `./check` says so in a sentence when it runs on macOS.
-- And, for the GPU tests in a browser (decision next-the-gpu-tests-run-in-a-browser), two tools the gate never
+- And, for the GPU tests in a browser (decision 0018), two tools the gate never
   fetches. A machine without either fails the `browser` step, saying so in a sentence.
   - **wasm-bindgen's command line**, at the version of the `wasm-bindgen` package in `Cargo.lock` (0.2.130). The
     gate refuses any other. It was installed on the owner's word (2026-12-14), as a tool the gate uses, like node.
@@ -40,10 +40,10 @@ and `rocketfactory-raster`, its tiles, layer stack and undo (decision 0006). Pai
     `npx @puppeteer/browsers install chrome-headless-shell@149.0.7827.55 --path ~/.cache/ms-playwright/rocketfactory`.
     A canary asks for another version and must see it refused. `./check --fast` skips the browser step.
   - **A walled lane can see both**: the owner widened what the factory's workers may read (2026-12-15), the cargo
-    home's `bin` and `~/.cache/ms-playwright` among it. Whether Chromium's own sandbox starts inside the wall is
-    untried.
+    home's `bin` and `~/.cache/ms-playwright` among it. `./check` passed whole inside the wall
+    the same day, the browser step with it, with Chromium's own sandbox not turned off.
 - **wgpu's WebGPU backend runs in the browser step** (card rocketfactory-32, decision
-  next-the-gpu-tests-run-in-a-browser). A test binary of `rocketfactory-gpu` links the backend, which imports from the
+  0018). A test binary of `rocketfactory-gpu` links the backend, which imports from the
   browser, so in WebAssembly its binaries run in headless Chromium's software WebGPU (SwiftShader), never under node:
   each built, made a page's module by wasm-bindgen, and each test run in a page of its own by
   `tools/browser-tests.mjs`, which speaks the DevTools protocol over node's own WebSocket. Every shader is held to its

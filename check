@@ -22,13 +22,13 @@ CRATE_LINES=25000
 SIMD_CRATE=rocketfactory-simd
 HOST_CRATE=rocketfactory-host
 # The one version of Chrome's headless shell the browser step runs the GPU tests in (decision
-# next-the-gpu-tests-run-in-a-browser; the owner's word, 2026-12-15): a tool of the gate, required, and pinned. The
+# 0018; the owner's word, 2026-12-15): a tool of the gate, required, and pinned. The
 # runner refuses any other, saying the one command that fetches this one.
 BROWSER_VERSION=149.0.7827.55
 # The oldest node the WebAssembly tests are run under (AGENTS.md, The workspace and its gate): the oldest line of
 # node still maintained. The gate refuses an older one.
 NODE_MIN=22
-# The crates whose WebAssembly tests run in a browser, not under node (card rocketfactory-32, decision next-the-gpu-tests-run-in-a-browser): a test
+# The crates whose WebAssembly tests run in a browser, not under node (card rocketfactory-32, decision 0018): a test
 # binary linking one links wgpu's WebGPU backend, which imports from the browser. The browser step builds them, makes
 # each a page's module with wasm-bindgen (the lock's version, a tool the gate uses like node) and runs every test in
 # headless Chromium's software WebGPU (tools/browser-tests.mjs); the wasm-test step leaves them to it.
@@ -1503,7 +1503,7 @@ gate_wasm_test() {
   (( ran_all )) && hold_counts wasm "$TMP/counted-wasm"
 }
 
-# The browser packages' tests, in headless Chromium's software WebGPU (card rocketfactory-32, decision next-the-gpu-tests-run-in-a-browser): each test
+# The browser packages' tests, in headless Chromium's software WebGPU (card rocketfactory-32, decision 0018): each test
 # binary built for wasm32-unknown-unknown, made a page's module by wasm-bindgen, the lock's version and no other (its
 # glue must match the wasm-bindgen crate compiled in), and run by tools/browser-tests.mjs, each test in a page of its
 # own, against its CPU oracle at the same bounds as natively. First the canaries (crates/gpu/tests/browser_canary.rs),
@@ -1522,11 +1522,11 @@ gate_browser() {
   wanted=$(awk '/^name = "wasm-bindgen"$/ { getline; gsub(/version = |"/, ""); print }' Cargo.lock)
   [[ -n "$wanted" && "$wanted" != *$'\n'* ]] || { fail browser 'Cargo.lock holds no one version of wasm-bindgen, so the glue the browser tests need cannot be matched to it'; return; }
   if ! command -v wasm-bindgen >/dev/null; then
-    fail browser "wasm-bindgen $wanted is not installed, so the GPU tests cannot be made into a page and run in a browser; it is a tool the gate uses, like node (decision next-the-gpu-tests-run-in-a-browser): with the owner's word, install wasm-bindgen-cli $wanted, the lock's version"
+    fail browser "wasm-bindgen $wanted is not installed, so the GPU tests cannot be made into a page and run in a browser; it is a tool the gate uses, like node (decision 0018): with the owner's word, install wasm-bindgen-cli $wanted, the lock's version"
     return
   fi
   have=$(wasm-bindgen --version 2>/dev/null | awk '{ print $2 }')
-  [[ "$have" == "$wanted" ]] || { fail browser "wasm-bindgen $have is installed, and the lock holds $wanted: its glue would not match the crate compiled in; install wasm-bindgen-cli $wanted (decision next-the-gpu-tests-run-in-a-browser)"; return; }
+  [[ "$have" == "$wanted" ]] || { fail browser "wasm-bindgen $have is installed, and the lock holds $wanted: its glue would not match the crate compiled in; install wasm-bindgen-cli $wanted (decision 0018)"; return; }
   for package in "${BROWSER_PACKAGES[@]}"; do packages+=(-p "$package"); done
   out=$(env -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS -u RUSTC_BOOTSTRAP \
     "${CARGO[@]}" test "${OFFLINE[@]}" --target wasm32-unknown-unknown "${packages[@]}" --no-run --message-format json) ||

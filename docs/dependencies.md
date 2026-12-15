@@ -112,7 +112,7 @@ shader to hold on llvmpipe alone (the RTX 4070 Ti was 2.2e-3 from the display ta
 
 **Named directly by the browser tests (card rocketfactory-32).** `rocketfactory-gpu`'s tests name `wasm-bindgen`
 0.2.130 and `wasm-bindgen-futures` 0.4.80 as dev-dependencies for `wasm32` alone, to export each test to a page and
-await it ([decision next-the-gpu-tests-run-in-a-browser](decisions/next-the-gpu-tests-run-in-a-browser.md)). Both came into the lock with wgpu's
+await it ([decision 0018](decisions/0018-the-gpu-tests-run-in-a-browser.md)). Both came into the lock with wgpu's
 `webgpu` backend under this admission, and are declared in the root at those versions with the features wgpu builds them
 with (`default-features = false`, `std`). The lock gains the two edges and no package, and `tools/dependency-table`
 writes the same table and counts before and after, so no version or feature changes. The browser tests ran the
