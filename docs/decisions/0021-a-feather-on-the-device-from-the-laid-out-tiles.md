@@ -1,4 +1,4 @@
-# next: A selection's feather is laid out as tiles and windows, which the CPU or a device makes, the device held to the CPU within a word
+# 0021: A selection's feather is laid out as tiles and windows, which the CPU or a device makes, the device held to the CPU within a word
 
 ## Status
 
