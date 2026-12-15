@@ -1,7 +1,7 @@
-//! Raster: an image as tiles, a stack of layers, groups and adjustment layers, and undo.
+//! Raster: an image as tiles, a stack of layers, groups and adjustment layers, a selection, and undo.
 //!
 //! Raster 1 to 5, the first slices of raster M1 (docs/spec.md, Pieces and sizes; cards rocketfactory-33 to 37), and
-//! what their decisions 0006 to 0010 say of their shape:
+//! selection M1 (card rocketfactory-42), and what their decisions 0006 to 0010 and 0012 say of their shape:
 //!
 //! - **Tiles of 16-bit words.** A layer's [`Pixels`] are square tiles over an unbounded canvas, 256 pixels a side
 //!   unless the stack asks for another [`TileSize`], each pixel four 16-bit words, straight alpha. What the words mean
@@ -27,6 +27,10 @@
 //!   a few operations on buffers, which `rocketfactory-gpu` runs too and holds to this within [`F16_TOLERANCE`].
 //! - **Views.** [`view`] cuts the composite into tiles at mip levels and holds the CPU oracle of drawing a view from
 //!   them, which `rocketfactory-gpu`'s viewer is held to (raster 5, decision 0010).
+//! - **A selection.** A [`Selection`] is one channel of mask tiles over the unbounded canvas, its background selecting
+//!   nothing or everything: marquees and lassos ([`Shape`]) met with it as [`Combine`] says, the [`Wand`], feather,
+//!   grow and shrink, invert, select all and none, and an [`Affine`] transform with resampling, each exact or held to
+//!   a stated rule, and kept beside the stack in every undo step of a [`Document`] (decision 0012).
 //! - **Bounded before allocating.** Every change, read ([`Stack::read`], [`Stack::read_mask`]) and composite is held
 //!   to the stack's limits, pixels and bytes, and refused in a sentence past them.
 //!
@@ -42,6 +46,7 @@ mod layer;
 mod mask;
 mod pixels;
 mod sample;
+mod selection;
 mod stack;
 mod tile;
 pub mod view;
@@ -57,5 +62,9 @@ pub use layer::{AdjustmentLayer, Entry, Group, Layer, LayerId};
 pub use mask::{Mask, MaskDepth};
 pub use pixels::Pixels;
 pub use sample::Format;
+pub use selection::{
+    Affine, Combine, EVERYWHERE, MOST_COORDINATE, MOST_FEATHER, MOST_GROW, MOST_POINTS, MOST_SHRINK, Sample, Selection,
+    SelectionError, Shape, Wand,
+};
 pub use stack::Stack;
 pub use tile::TileSize;

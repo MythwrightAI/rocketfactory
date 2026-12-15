@@ -50,6 +50,10 @@ changed, only the tiles in view made and drawn; its frame times are in [the tria
 the stroke and shaped by dynamics curves, hardness, opacity and flow; paint, erase and smudge written into a layer as
 one undo step, a mask honoured; a CPU oracle for each pixel's arithmetic, and the gpu crate laying a frame's dabs on
 the device within a frame of input (decision 0011).
+
+Selection M1 adds a selection beside the stack: a mask channel of the same tiles whose background selects nothing or
+everything, the marquees and lassos, the wand, feather, grow, shrink, invert and transform, each with a CPU oracle
+and each change an undo step of the document (decision 0012).
 Ideas are taken from the owner's earlier project Argo (read only, as contracts, without its history).
 
 ## Building and checking

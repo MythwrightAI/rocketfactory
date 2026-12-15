@@ -64,7 +64,8 @@ pub(crate) enum MaskTile {
 }
 
 impl MaskTile {
-    fn word(&self, i: usize) -> u16 {
+    /// The word of pixel `i`, row by row within the tile.
+    pub(crate) fn word(&self, i: usize) -> u16 {
         match self {
             Self::Solid(word) => *word,
             Self::Bytes(bytes) => u16::from(bytes[i]),
@@ -247,5 +248,157 @@ impl Mask {
     #[must_use]
     pub const fn bytes_a_pixel(&self) -> usize {
         self.depth.bytes()
+    }
+}
+
+/// What a selection (`crate::selection`) works with: a mask's tiles whole, its words exactly, and its empty word,
+/// which a selection may flip.
+impl Mask {
+    /// A mask whose every pixel not stored is `empty`, nothing stored.
+    pub(crate) fn blank(depth: MaskDepth, size: TileSize, empty: u16) -> Self {
+        Self { depth, size, empty, tiles: Arc::new(BTreeMap::new()) }
+    }
+
+    /// The word of every pixel not stored.
+    pub(crate) const fn empty_word(&self) -> u16 {
+        self.empty
+    }
+
+    /// The side of its tiles.
+    pub(crate) const fn tile_size(&self) -> TileSize {
+        self.size
+    }
+
+    /// The places of its stored tiles, `(row, column)`, row by row.
+    pub(crate) fn keys(&self) -> impl Iterator<Item = (i32, i32)> + '_ {
+        self.tiles.keys().copied()
+    }
+
+    /// The one word every pixel of tile `key` holds, where they all hold one: a solid tile's, or the empty word where
+    /// none is stored. `None` for a tile kept pixel by pixel.
+    pub(crate) fn uniform(&self, key: (i32, i32)) -> Option<u16> {
+        match self.tiles.get(&key) {
+            None => Some(self.empty),
+            Some(MaskTile::Solid(word)) => Some(*word),
+            Some(_) => None,
+        }
+    }
+
+    /// Whether tile `key` is the same stored value in both masks: the same shared pixels, or the same word.
+    pub(crate) fn same_tile(&self, other: &Self, key: (i32, i32)) -> bool {
+        match (self.uniform(key), other.uniform(key)) {
+            (Some(a), Some(b)) => a == b,
+            (None, None) => match (self.tiles.get(&key), other.tiles.get(&key)) {
+                (Some(MaskTile::Bytes(a)), Some(MaskTile::Bytes(b))) => Arc::ptr_eq(a, b) || a == b,
+                (Some(MaskTile::Words(a)), Some(MaskTile::Words(b))) => Arc::ptr_eq(a, b) || a == b,
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
+    /// Tile `key`, where one is stored.
+    pub(crate) fn tile(&self, key: (i32, i32)) -> Option<&MaskTile> {
+        self.tiles.get(&key)
+    }
+
+    /// The word of the pixel at `(x, y)`.
+    pub(crate) fn word(&self, x: i32, y: i32) -> u16 {
+        let (tx, ty) = (self.size.index(x), self.size.index(y));
+        self.tiles.get(&(ty, tx)).map_or(self.empty, |tile| tile.word(self.size.offset(tx, ty, x, y)))
+    }
+
+    /// The words of tile `key`'s pixels, row by row, all of them.
+    pub(crate) fn tile_words(&self, key: (i32, i32)) -> Vec<u16> {
+        match self.tiles.get(&key) {
+            None => vec![self.empty; self.size.pixels()],
+            Some(MaskTile::Solid(word)) => vec![*word; self.size.pixels()],
+            Some(MaskTile::Bytes(bytes)) => bytes.iter().map(|b| u16::from(*b)).collect(),
+            Some(MaskTile::Words(words)) => words.to_vec(),
+        }
+    }
+
+    /// The words of `rect`, row by row. Unchecked: the selection holds `rect` to its limits first.
+    pub(crate) fn read_words(&self, rect: Rect) -> Vec<u16> {
+        let mut out = vec![self.empty; usize::try_from(rect.area()).unwrap_or(usize::MAX)];
+        if rect.is_empty() {
+            return out;
+        }
+        let width = rect.width() as usize;
+        for (&(ty, tx), tile) in self.tiles_in(rect) {
+            let part = self.size.rect(tx, ty).intersect(rect);
+            for y in part.y0..part.y1 {
+                let row = (y - rect.y0) as usize * width;
+                let start = self.size.offset(tx, ty, part.x0, y);
+                let to = &mut out[row + (part.x0 - rect.x0) as usize..row + (part.x1 - rect.x0) as usize];
+                match tile {
+                    MaskTile::Solid(word) => to.fill(*word),
+                    MaskTile::Bytes(bytes) => {
+                        to.iter_mut().zip(&bytes[start..]).for_each(|(w, b)| *w = u16::from(*b));
+                    }
+                    MaskTile::Words(words) => to.copy_from_slice(&words[start..start + to.len()]),
+                }
+            }
+        }
+        out
+    }
+
+    /// Puts `words` (every pixel of tile `key`, row by row) in place of what the tile held: kept as one word where
+    /// they are all one, and let go where that is the empty word.
+    pub(crate) fn set_tile(&mut self, key: (i32, i32), words: Vec<u16>) {
+        let first = words[0];
+        let tile = if words.iter().all(|w| *w == first) {
+            MaskTile::Solid(first)
+        } else if self.depth == MaskDepth::U8 {
+            MaskTile::Bytes(Arc::new(words.iter().map(|w| *w as u8).collect()))
+        } else {
+            MaskTile::Words(Arc::new(words))
+        };
+        self.put(key, tile);
+    }
+
+    /// Makes every pixel of tile `key` `word`.
+    pub(crate) fn set_solid(&mut self, key: (i32, i32), word: u16) {
+        self.put(key, MaskTile::Solid(word));
+    }
+
+    /// Tile `key` of `other`, a mask of the same depth and tile size, shared rather than copied.
+    pub(crate) fn share_tile(&mut self, key: (i32, i32), other: &Self) {
+        match other.tiles.get(&key) {
+            Some(tile) => self.put(key, tile.clone()),
+            None => self.put(key, MaskTile::Solid(other.empty)),
+        }
+    }
+
+    fn put(&mut self, key: (i32, i32), tile: MaskTile) {
+        let map = Arc::make_mut(&mut self.tiles);
+        if tile == MaskTile::Solid(self.empty) {
+            map.remove(&key);
+        } else {
+            map.insert(key, tile);
+        }
+    }
+
+    /// Every pixel's word `w` made `most − w`, the empty word with them: what was shown is hidden, and the other way.
+    pub(crate) fn inverted(&self) -> Self {
+        let most = self.depth.most();
+        let tiles = self
+            .tiles
+            .iter()
+            .map(|(key, tile)| {
+                let flipped = match tile {
+                    MaskTile::Solid(word) => MaskTile::Solid(most - word),
+                    MaskTile::Bytes(bytes) => MaskTile::Bytes(Arc::new(bytes.iter().map(|b| 255 - b).collect())),
+                    MaskTile::Words(words) => MaskTile::Words(Arc::new(words.iter().map(|w| most - w).collect())),
+                };
+                (*key, flipped)
+            })
+            .collect();
+        Self { depth: self.depth, size: self.size, empty: most - self.empty, tiles: Arc::new(tiles) }
+    }
+
+    /// How many stored tiles keep their pixels one by one.
+    pub(crate) fn pixel_tiles(&self) -> usize {
+        self.tiles.values().filter(|tile| !matches!(tile, MaskTile::Solid(_))).count()
     }
 }
