@@ -29,3 +29,9 @@ test = true
 [[example]]
 name = "selection"
 test = true
+
+# An 8k document of 20 full layers opened, panned and undone with its tiles spilled to a file past a budget (card
+# rocketfactory-39), run with `cargo run --release --example spill`; built as a test as `memory` is.
+[[example]]
+name = "spill"
+test = true

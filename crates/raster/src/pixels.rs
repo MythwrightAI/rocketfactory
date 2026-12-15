@@ -13,6 +13,7 @@ use std::sync::Arc;
 use rocketfactory_core::{Rect, Rgba};
 
 use crate::Format;
+use crate::spill::{Spill, SpillTo};
 use crate::stored::{Shared, Stored};
 use crate::tile::{Tile, TileSize};
 
@@ -23,12 +24,19 @@ pub struct Pixels {
     format: Format,
     size: TileSize,
     tiles: Arc<BTreeMap<(i32, i32), Tile>>,
+    /// Where tiles it writes are spilled past their budget, if anywhere: not part of what the pixels are.
+    spill: SpillTo,
 }
 
 impl Pixels {
     /// Empty pixels: every pixel transparent, nothing stored.
-    pub(crate) fn new(format: Format, size: TileSize) -> Self {
-        Self { format, size, tiles: Arc::new(BTreeMap::new()) }
+    pub(crate) fn new(format: Format, size: TileSize, spill: Option<Arc<Spill>>) -> Self {
+        Self { format, size, tiles: Arc::new(BTreeMap::new()), spill: SpillTo(spill) }
+    }
+
+    /// The same, the tiles it writes from now on spilled to `spill` past its budget.
+    pub(crate) fn spill_to(&mut self, spill: Option<Arc<Spill>>) {
+        self.spill = SpillTo(spill);
     }
 
     /// What the words mean.
@@ -68,7 +76,7 @@ impl Pixels {
         tiles.into_iter().flatten().map(|((ty, tx), tile)| {
             let stored = match tile {
                 Tile::Solid(words) => Stored::Solid(*words),
-                Tile::Pixels(words) => Stored::Words(Shared::new(words)),
+                Tile::Pixels(cell) => Stored::Words(Shared::tile(cell)),
             };
             ((tx, ty), stored)
         })
@@ -78,7 +86,7 @@ impl Pixels {
     #[must_use]
     pub fn get(&self, x: i32, y: i32) -> Rgba {
         let (tx, ty) = (self.size.index(x), self.size.index(y));
-        let words = self.tiles.get(&(ty, tx)).map_or([0; 4], |tile| tile.pixel(self.offset(tx, ty, x, y)));
+        let words = self.tiles.get(&(ty, tx)).map_or([0; 4], |tile| tile.words().pixel(self.offset(tx, ty, x, y)));
         self.format.load(words)
     }
 
@@ -99,6 +107,7 @@ impl Pixels {
         let width = i64::from(rect.width());
         for ((ty, tx), tile) in self.tiles_in(rect) {
             let part = self.tile_rect(tx, ty).intersect(rect);
+            let tile = tile.words();
             for y in part.y0..part.y1 {
                 let row = (i64::from(y) - i64::from(rect.y0)) * width;
                 for x in part.x0..part.x1 {
@@ -172,6 +181,7 @@ impl Pixels {
             return;
         }
         let size = self.size;
+        let spill = self.spill.0.as_ref();
         let map = Arc::make_mut(&mut self.tiles);
         for ty in size.index(rect.y0)..=size.index(rect.y1 - 1) {
             for tx in size.index(rect.x0)..=size.index(rect.x1 - 1) {
@@ -180,21 +190,22 @@ impl Pixels {
                 let stored = map.remove(&(ty, tx));
                 let tile = match (same, stored) {
                     // A tile cut where the canvas ends holds pixels no rect reaches, so it is never set whole.
-                    (Some(words), _) if part == whole && !cut(size, whole) => Some(Tile::Solid(words)),
+                    (Some(words), _) if part == whole && !cut(size, whole) => Tile::solid(words),
                     (Some([0, 0, 0, 0]), None) => None,
                     (_, stored) => {
-                        let mut tile = stored.unwrap_or(Tile::Solid([0; 4]));
-                        let words = tile.words_mut(size.pixels());
+                        // A tile written whole is not read first: a spilled one is not read back to be overwritten.
+                        let start = if part == whole && !cut(size, whole) { None } else { stored };
+                        let mut words = start.unwrap_or(Tile::Solid([0; 4])).into_words(size.pixels());
                         for y in part.y0..part.y1 {
                             for x in part.x0..part.x1 {
                                 let i = size.offset(tx, ty, x, y) * 4;
                                 words[i..i + 4].copy_from_slice(&at(x, y));
                             }
                         }
-                        Some(tile)
+                        Tile::from_words(words, spill)
                     }
                 };
-                if let Some(tile) = tile.and_then(Tile::settled) {
+                if let Some(tile) = tile {
                     map.insert((ty, tx), tile);
                 }
             }

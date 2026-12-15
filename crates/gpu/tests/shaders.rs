@@ -24,7 +24,7 @@ use rocketfactory_gpu::{
 };
 use rocketfactory_raster::{
     Adjustment, BlendMode, Curves, F16_TOLERANCE, Format, HueSaturation, LayerId, Levels, LevelsChannel, MaskDepth,
-    Stack, TileSize, composite, plan,
+    MemoryDisk, Spill, Stack, TileSize, composite, plan,
 };
 
 /// The trial's tolerance between a table on the GPU and its oracle, in the canvas's encoding.
@@ -553,6 +553,42 @@ browser::tests! {
                 assert!(run == 0 || counts.found > 0, "masked {masked}, run {run}: {counts:?}");
             }
         }
+        String::new()
+    }
+
+    async fn a_spilled_tile_is_known_by_its_cell_so_it_is_sent_once_and_found_kept_with_nothing_read_from_the_disk() {
+        let gpu = gpu().await;
+        // Eight 32-pixel tiles kept in memory, of the 147 three layers of noise over 224 square hold: the rest spilled.
+        let spill = Spill::new(MemoryDisk::default(), 8 * 32 * 32 * 8);
+        let mut stack =
+            Stack::new(Format::F16, TileSize::new(32).expect("32"), rocketfactory_colour::WorkingSpace::LinearSrgb)
+                .with_spill(std::sync::Arc::clone(&spill));
+        let mut state = 11u64;
+        let mut next = move || {
+            state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            (state >> 40) as f32 / (1u64 << 24) as f32
+        };
+        let area = Rect::new(0, 0, 224, 224);
+        for i in 0..3 {
+            let id = stack.insert(i, "layer").expect("inserted");
+            let pixels: Vec<Rgba> = (0..area.area()).map(|_| Rgba { r: next(), g: next(), b: next(), a: next() }).collect();
+            stack.write(id, area, &pixels).expect("written");
+        }
+        assert!(spill.counts().spilled > 100, "{:?}", spill.counts());
+        let mut pass = CompositePass::new(gpu).await.expect("the pass");
+        let rect = Rect::new(0, 0, 224, 224);
+        let before = spill.counts().read;
+        let first = pass.run(gpu, &plan_of(&stack, rect)).await.expect("composited");
+        let (sent, read) = (pass.counts().sent, spill.counts().read);
+        assert!(read > before, "the spilled tiles were read back to be sent");
+        // Again: every chunk is kept on the device under its cell, so none is sent and nothing is read from the disk,
+        // though the tiles read back for the first run have been spilled again since. (The CPU's oracle, after, reads
+        // every tile, so it is asked last.)
+        let again = pass.run(gpu, &plan_of(&stack, rect)).await.expect("composited");
+        assert_eq!(pass.counts().sent, sent, "a tile spilled and read back is sent no second time");
+        assert_eq!(spill.counts().read, read, "finding a tile kept on the device reads nothing from the disk");
+        held_to_the_cpu(&stack, rect, &first);
+        held_to_the_cpu(&stack, rect, &again);
         String::new()
     }
 }

@@ -26,3 +26,4 @@ gives it the next free number as the lane lands (decision 0016).
 | [0016](0016-a-lanes-decision-is-a-draft-numbered-as-it-lands.md) | A lane's new decision is a draft with no number, checked whole by the ledger, and numbered as it lands | proposed | 2026-12-15 |
 | [0017](0017-a-sandboxed-codec-helper-on-linux-one-crate-allowed-unsafe.md) | The system's codecs run in a sandboxed helper process on Linux, its own crate allowed `unsafe`, with the dependency ask narrowed to the admitted `libc` | proposed | 2026-12-15 |
 | [0018](0018-the-gpu-tests-run-in-a-browser.md) | The GPU tests run in a browser, with wasm-bindgen's command line as a tool the gate uses | proposed | 2026-12-14 |
+| [next](next-tiles-spill-to-a-disk-past-a-budget-and-undo-is-held-to-bytes.md) | A stack's pixel tiles spill to a disk past a budget and are read back when read, and undo is held to bytes as well as steps | proposed | 2026-12-15 |

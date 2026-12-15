@@ -7,8 +7,15 @@
 //! place is never given to other pixels and the pixels there are never written: a write to the tile copies it to a
 //! new place first, as a write to a tile an undo step holds does. So a place met again while held is the same pixels,
 //! and a tile written since has a place of its own.
+//!
+//! A layer's tile is known by its cell, which holds its words in memory or on a spill's disk (card rocketfactory-39):
+//! a tile spilled and read back is still the same place, so a device that kept it sends it no second time, and
+//! finding it kept reads nothing from the disk. Its words are read only when they are asked for ([`Shared::values`]).
 
+use std::ops::Deref;
 use std::sync::{Arc, Weak};
+
+use crate::spill::Cell;
 
 /// A stored tile of a layer, row by row, each pixel four words.
 #[derive(Clone, Copy, Debug)]
@@ -32,7 +39,14 @@ pub enum StoredMask<'a> {
 
 /// A tile's pixels, shared with the stack.
 #[derive(Debug)]
-pub struct Shared<'a, T>(&'a Arc<Vec<T>>);
+pub struct Shared<'a, T>(Source<'a, T>);
+
+/// Where a tile's pixels are: a mask's values, or a layer's tile's cell.
+#[derive(Debug)]
+enum Source<'a, T> {
+    Values(&'a Arc<Vec<T>>),
+    Cell(&'a Arc<Cell>),
+}
 
 impl<T> Clone for Shared<'_, T> {
     fn clone(&self) -> Self {
@@ -42,38 +56,94 @@ impl<T> Clone for Shared<'_, T> {
 
 impl<T> Copy for Shared<'_, T> {}
 
-impl<'a, T> Shared<'a, T> {
-    pub(crate) const fn new(values: &'a Arc<Vec<T>>) -> Self {
-        Self(values)
-    }
-
-    /// The pixels, row by row.
-    #[must_use]
-    pub fn values(&self) -> &'a [T] {
-        self.0.as_slice()
-    }
-
-    /// Where the pixels are kept: the same place is the same pixels for as long as a [`Held`] of it is kept.
-    #[must_use]
-    pub fn place(&self) -> usize {
-        Arc::as_ptr(self.0) as usize
+impl<T> Clone for Source<'_, T> {
+    fn clone(&self) -> Self {
+        *self
     }
 }
 
-impl Shared<'_, u16> {
+impl<T> Copy for Source<'_, T> {}
+
+impl<'a, T> Shared<'a, T> {
+    pub(crate) const fn new(values: &'a Arc<Vec<T>>) -> Self {
+        Self(Source::Values(values))
+    }
+
+    /// Where the pixels are kept: the same place is the same pixels for as long as a [`Held`] of it is kept. A layer's
+    /// tile's place is its cell's, whether its words are in memory or on a spill's disk.
+    #[must_use]
+    pub fn place(&self) -> usize {
+        match self.0 {
+            Source::Values(values) => Arc::as_ptr(values) as usize,
+            Source::Cell(cell) => Arc::as_ptr(cell) as usize,
+        }
+    }
+}
+
+impl<'a> Shared<'a, u16> {
+    /// A layer's tile, known by its cell.
+    pub(crate) const fn tile(cell: &'a Arc<Cell>) -> Self {
+        Self(Source::Cell(cell))
+    }
+
+    /// The pixels, row by row: read back from a spill's disk where they are there, so asked for only when they are
+    /// to be used.
+    #[must_use]
+    pub fn values(&self) -> Values<'a> {
+        match self.0 {
+            Source::Values(values) => Values::Lent(values.as_slice()),
+            Source::Cell(cell) => Values::Read(cell.words()),
+        }
+    }
+
     /// A promise that the pixels at this place stay these pixels for as long as it is kept, and that the place is
     /// given to no others.
     #[must_use]
     pub fn hold(&self) -> Held {
-        Held(Kept::Words(Arc::downgrade(self.0)))
+        match self.0 {
+            Source::Values(values) => Held(Kept::Words(Arc::downgrade(values))),
+            Source::Cell(cell) => Held(Kept::Cell(Arc::downgrade(cell))),
+        }
     }
 }
 
-impl Shared<'_, u8> {
+impl<'a> Shared<'a, u8> {
+    /// The pixels, row by row.
+    #[must_use]
+    pub fn values(&self) -> &'a [u8] {
+        match self.0 {
+            Source::Values(values) => values.as_slice(),
+            Source::Cell(_) => unreachable!("only a layer's 16-bit tile is known by its cell"),
+        }
+    }
+
     /// As the 16-bit [`Shared::hold`].
     #[must_use]
     pub fn hold(&self) -> Held {
-        Held(Kept::Bytes(Arc::downgrade(self.0)))
+        match self.0 {
+            Source::Values(values) => Held(Kept::Bytes(Arc::downgrade(values))),
+            Source::Cell(cell) => Held(Kept::Cell(Arc::downgrade(cell))),
+        }
+    }
+}
+
+/// A tile's 16-bit pixels, row by row: lent by a mask, or a layer's tile's words, read.
+#[derive(Debug)]
+pub enum Values<'a> {
+    /// Lent where they are kept.
+    Lent(&'a [u16]),
+    /// Read from their cell, from memory or a spill's disk, and held while these are.
+    Read(Arc<Vec<u16>>),
+}
+
+impl Deref for Values<'_> {
+    type Target = [u16];
+
+    fn deref(&self) -> &[u16] {
+        match self {
+            Self::Lent(values) => values,
+            Self::Read(values) => values.as_slice(),
+        }
     }
 }
 
@@ -87,6 +157,7 @@ pub struct Held(Kept);
 enum Kept {
     Words(Weak<Vec<u16>>),
     Bytes(Weak<Vec<u8>>),
+    Cell(Weak<Cell>),
 }
 
 impl Held {
@@ -96,6 +167,7 @@ impl Held {
         match &self.0 {
             Kept::Words(weak) => weak.as_ptr() as usize,
             Kept::Bytes(weak) => weak.as_ptr() as usize,
+            Kept::Cell(weak) => weak.as_ptr() as usize,
         }
     }
 
@@ -105,6 +177,7 @@ impl Held {
         match &self.0 {
             Kept::Words(weak) => weak.strong_count() > 0,
             Kept::Bytes(weak) => weak.strong_count() > 0,
+            Kept::Cell(weak) => weak.strong_count() > 0,
         }
     }
 }
