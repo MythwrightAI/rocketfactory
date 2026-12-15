@@ -66,3 +66,9 @@ test = true
 [[test]]
 name = "browser_canary"
 test = false
+
+# The feather on a device against the CPU (decision next-a-feather-on-the-device-from-the-laid-out-tiles),
+# run with `cargo run --release --example feather`; built as a test as `frames` is.
+[[example]]
+name = "feather"
+test = true

@@ -14,7 +14,7 @@ native rocketfactory-colour lib              42
 native rocketfactory-colour test:colour      37
 native rocketfactory-colour doc               0
 native rocketfactory-raster lib               0
-native rocketfactory-raster test:raster      93
+native rocketfactory-raster test:raster      94
 native rocketfactory-raster example:memory    0
 native rocketfactory-raster example:selection 0
 native rocketfactory-raster example:spill     0
@@ -29,8 +29,9 @@ native rocketfactory-formats doc              0
 native rocketfactory-gpu    test:list         3
 native rocketfactory-gpu    test:viewer      22
 native rocketfactory-gpu    example:frames    0
-native rocketfactory-gpu    test:shaders     19
+native rocketfactory-gpu    test:shaders     22
 native rocketfactory-gpu    example:strokes   0
+native rocketfactory-gpu    example:feather   0
 native rocketfactory-gpu    doc               0
 native rocketfactory-cli    lib               4
 native rocketfactory-cli    bin:rocketfactory 0
@@ -41,7 +42,7 @@ wasm   rocketfactory-core   test:time_map     8
 wasm   rocketfactory-colour lib              42
 wasm   rocketfactory-colour test:colour      37
 wasm   rocketfactory-raster lib               0
-wasm   rocketfactory-raster test:raster      92
+wasm   rocketfactory-raster test:raster      93
 wasm   rocketfactory-raster example:memory    0
 wasm   rocketfactory-raster example:selection 0
 wasm   rocketfactory-raster example:spill     0
@@ -53,12 +54,13 @@ wasm   rocketfactory-formats example:write    0
 # The gpu crate's examples hold no test, link nothing of the browser's, and run under node.
 wasm   rocketfactory-gpu    example:frames    0
 wasm   rocketfactory-gpu    example:strokes   0
+wasm   rocketfactory-gpu    example:feather   0
 
 # The gpu crate's tests run in WebAssembly in a browser, not under node (card rocketfactory-32): a test binary linking it
 # links wgpu's WebGPU backend, which imports from the browser. The browser step runs each test in headless Chromium's
 # software WebGPU and counts the tests it ran.
 browser rocketfactory-gpu   test:list         3
-browser rocketfactory-gpu   test:shaders     19
+browser rocketfactory-gpu   test:shaders     22
 browser rocketfactory-gpu   test:viewer       7
 # The viewer's tests that draw within a budget run natively alone: a budget needs a clock and a wait on the device,
 # and here a browser's WebAssembly has no clock and its WebGPU cannot be waited on.

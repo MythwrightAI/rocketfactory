@@ -57,6 +57,17 @@ pub enum SelectionError {
         /// The region.
         within: Rect,
     },
+    /// Work laid out from another selection, or from this one before it changed, was given to be put in place.
+    NotThisSelection,
+    /// Tiles made for laid-out work that are not what it asked for.
+    WrongTiles {
+        /// How many tiles it asked for.
+        tiles: usize,
+        /// How many words a tile has.
+        words: usize,
+        /// The number given that is not one of those: of tiles, or of a tile's words.
+        given: usize,
+    },
     /// What the wand samples was refused by the stack: no such layer, not a pixel layer, a stack whose words are not
     /// composited, or past the stack's own limits.
     Sample(StackError),
@@ -106,6 +117,15 @@ impl fmt::Display for SelectionError {
                 "The selection was not changed: the wand's point ({}, {}) is outside the region it searches, from \
                  ({}, {}) to ({}, {}).",
                 at.0, at.1, within.x0, within.y0, within.x1, within.y1
+            ),
+            Self::NotThisSelection => f.write_str(
+                "The selection was not changed: the work was laid out from another selection, or from this one before \
+                 it changed. Lay it out again.",
+            ),
+            Self::WrongTiles { tiles, words, given } => write!(
+                f,
+                "The selection was not changed: the work asks for {tiles} tiles of {words} words each, and {given} \
+                 was given in their place."
             ),
             Self::Sample(why) => write!(f, "The selection was not changed: the wand could not sample. {why}"),
         }

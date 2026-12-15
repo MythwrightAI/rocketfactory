@@ -28,3 +28,4 @@ gives it the next free number as the lane lands (decision 0016).
 | [0018](0018-the-gpu-tests-run-in-a-browser.md) | The GPU tests run in a browser, with wasm-bindgen's command line as a tool the gate uses | proposed | 2026-12-14 |
 | [0019](0019-tiles-spill-to-a-disk-past-a-budget-and-undo-is-held-to-bytes.md) | A stack's pixel tiles spill to a disk past a budget and are read back when read, and undo is held to bytes as well as steps | proposed | 2026-12-15 |
 | [0020](0020-the-writers-come-first-streaming-with-a-deflate-of-their-own.md) | The format writers come before the readers, in a formats crate that reads nothing, streaming to their destination with a deflate of their own | proposed | 2026-12-15 |
+| [next](next-a-feather-on-the-device-from-the-laid-out-tiles.md) | A selection's feather is laid out as tiles and windows, which the CPU or a device makes, the device held to the CPU within a word | proposed | 2026-12-15 |

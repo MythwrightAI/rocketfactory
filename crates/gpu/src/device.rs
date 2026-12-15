@@ -57,6 +57,7 @@ pub struct Gpu {
     adapter: String,
     software: bool,
     float32_filterable: bool,
+    timestamps: bool,
 }
 
 impl std::fmt::Debug for Gpu {
@@ -130,14 +131,19 @@ impl Gpu {
             max_buffer_size: offered.max_buffer_size.min(MOST_BINDING),
             ..wgpu::Limits::default()
         };
+        // Timestamps on passes, where the adapter has them, so a pass's own time can be told from its waits.
+        let timestamps = adapter.features().contains(wgpu::Features::TIMESTAMP_QUERY);
+        let mut features = wgpu::Features::empty();
+        if float32_filterable {
+            features |= wgpu::Features::FLOAT32_FILTERABLE;
+        }
+        if timestamps {
+            features |= wgpu::Features::TIMESTAMP_QUERY;
+        }
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("rocketfactory"),
-                required_features: if float32_filterable {
-                    wgpu::Features::FLOAT32_FILTERABLE
-                } else {
-                    wgpu::Features::empty()
-                },
+                required_features: features,
                 required_limits,
                 ..Default::default()
             })
@@ -149,6 +155,7 @@ impl Gpu {
             adapter: name,
             software: info.device_type == wgpu::DeviceType::Cpu,
             float32_filterable,
+            timestamps,
         })
     }
 
@@ -175,6 +182,12 @@ impl Gpu {
     #[must_use]
     pub fn limits(&self) -> wgpu::Limits {
         self.device.limits()
+    }
+
+    /// Whether passes may write timestamps here (WebGPU's `timestamp-query`).
+    #[must_use]
+    pub const fn timestamps(&self) -> bool {
+        self.timestamps
     }
 
     /// The device, for a pass of this crate's to build on.
@@ -210,9 +223,25 @@ impl Gpu {
 
     /// The bytes of `buffer` (made `MAP_READ`), once the work submitted before has finished.
     pub(crate) async fn read(&self, buffer: &wgpu::Buffer) -> Result<Vec<u8>, GpuError> {
+        self.read_part(buffer, buffer.size()).await
+    }
+
+    /// The first `bytes` of `buffer` (made `MAP_READ`), once the work submitted before has finished.
+    pub(crate) async fn read_part(&self, buffer: &wgpu::Buffer, bytes: u64) -> Result<Vec<u8>, GpuError> {
+        self.read_with(buffer, bytes, <[u8]>::to_vec).await
+    }
+
+    /// What `read` makes of the first `bytes` of `buffer` (made `MAP_READ`), read where the buffer is mapped, once
+    /// the work submitted before has finished: no copy is made but what `read` makes.
+    pub(crate) async fn read_with<T>(
+        &self,
+        buffer: &wgpu::Buffer,
+        bytes: u64,
+        read: impl FnOnce(&[u8]) -> T,
+    ) -> Result<T, GpuError> {
         let mapped = Mapped::default();
         let state = Arc::clone(&mapped.0);
-        buffer.map_async(wgpu::MapMode::Read, .., move |result| {
+        buffer.map_async(wgpu::MapMode::Read, ..bytes, move |result| {
             let mut state = state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             state.0 = Some(result.map_err(|e| e.to_string()));
             if let Some(waker) = state.1.take() {
@@ -230,12 +259,13 @@ impl Gpu {
             .await
             .map_err(|e| GpuError::new("readback_failed", format!("the result could not be read back: {e}")))?;
         let bytes = buffer
-            .slice(..)
+            .slice(..bytes)
             .get_mapped_range()
-            .map_err(|e| GpuError::new("readback_failed", format!("the readback did not map: {e}")))?
-            .to_vec();
+            .map_err(|e| GpuError::new("readback_failed", format!("the readback did not map: {e}")))?;
+        let made = read(&bytes);
+        drop(bytes);
         buffer.unmap();
-        Ok(bytes)
+        Ok(made)
     }
 }
 

@@ -20,11 +20,12 @@ use rocketfactory_colour::{DISPLAY_LUT_SIZE, DisplayLut, Profile, Transform, Tra
 use rocketfactory_core::Rect;
 use rocketfactory_core::Rgba;
 use rocketfactory_gpu::{
-    BlendCase, BlendPass, CompositePass, DisplayLutPass, Gpu, MOST_BYTES, SHADERS, Texels, bytes_held,
+    BlendCase, BlendPass, CompositePass, DisplayLutPass, FeatherPass, FeatherTimes, Gpu, MOST_BYTES, SHADERS, Texels,
+    bytes_held,
 };
 use rocketfactory_raster::{
-    Adjustment, BlendMode, Curves, F16_TOLERANCE, Format, HueSaturation, LayerId, Levels, LevelsChannel, MaskDepth,
-    MemoryDisk, Spill, Stack, TileSize, composite, plan,
+    Adjustment, BlendMode, Combine, Curves, F16_TOLERANCE, Feather, Format, HueSaturation, LayerId, Levels,
+    LevelsChannel, MaskDepth, MemoryDisk, Selection, Shape, Spill, Stack, TileSize, composite, plan,
 };
 
 /// The trial's tolerance between a table on the GPU and its oracle, in the canvas's encoding.
@@ -175,6 +176,7 @@ fn run_for(name: &str) -> Option<&'static str> {
         // The viewer's passes are held to the raster crate's view oracle by the tests in tests/viewer.rs.
         "gpu.view" => Some("the viewer (tests/viewer.rs)"),
         "paint.dab" | "gpu.paint" => Some("the brush's dabs"),
+        "gpu.feather" => Some("the feather (its own test)"),
         _ => None,
     }
 }
@@ -187,6 +189,10 @@ async fn run(name: &str, gpu: &Gpu) -> Result<String, String> {
         "the composite" => composites(gpu).await,
         "the viewer (tests/viewer.rs)" => Ok("held by tests/viewer.rs".to_owned()),
         "the brush's dabs" => brush::strokes(gpu).await,
+        // A test of its own, below, since it takes as long in a browser as every other run together.
+        "the feather (its own test)" => {
+            Ok("held by the_feather_on_the_software_device_is_the_cpus_to_the_word".to_owned())
+        }
         _ => Err(format!("no run is named {name}")),
     }
 }
@@ -773,4 +779,170 @@ fn document(seed: u64) -> Stack {
         stack.fill_mask(group, Rect::new(10, 10, 50, 40), 0.3 + 0.7 * next()).expect("masked");
     }
     stack
+}
+
+/// A soft selection over several tiles of `side`: a star lassoed, a hard rectangle added and a wedge cut out, so its
+/// words take many values and its tiles many kinds.
+fn soft_selection(side: u32) -> Selection {
+    let mut s =
+        Selection::new(MaskDepth::U16, TileSize::new(side).expect("a size"), rocketfactory_core::Limits::DEFAULT);
+    let points: Vec<(f64, f64)> = (0..23)
+        .map(|i| {
+            let angle = std::f64::consts::TAU * f64::from(i) / 23.0;
+            let r = if i % 2 == 0 { 70.0 } else { 34.5 };
+            (90.3 + r * angle.cos(), 80.7 + r * angle.sin())
+        })
+        .collect();
+    s.select(&Shape::Polygon { points, anti_alias: true }, Combine::Replace).expect("selected");
+    s.select(&Shape::Rectangle(Rect::new(140, 10, 200, 40)), Combine::Add).expect("added");
+    let wedge = vec![(60.0, 60.0), (120.25, 75.5), (70.0, 130.0)];
+    s.select(&Shape::Polygon { points: wedge, anti_alias: false }, Combine::Subtract).expect("cut");
+    s
+}
+
+/// Every tile of a feather made on the device against the CPU's [`Feather::blur`]: the most any word differs.
+async fn feather_difference(gpu: &Gpu, selection: &Selection, radius: f32) -> Result<(i32, usize), String> {
+    let feather = selection.plan_feather(radius).map_err(|e| e.to_string())?.ok_or("nothing to feather")?;
+    let mut pass = FeatherPass::new(gpu).await.map_err(|e| e.to_string())?;
+    let made = pass.run(gpu, &feather).await.map_err(|e| e.to_string())?;
+    let most = apart(&feather, &made);
+    // Put in place, the device's tiles are the CPU's feather within the same word.
+    let (mut on_device, mut on_cpu) = (selection.clone(), selection.clone());
+    on_device.apply_feather(&feather, made).map_err(|e| e.to_string())?;
+    on_cpu.feather(radius).map_err(|e| e.to_string())?;
+    let region = Rect::new(-260, -260, 520, 520);
+    let (a, b) = (on_device.read(region).map_err(|e| e.to_string())?, on_cpu.read(region).map_err(|e| e.to_string())?);
+    let step = 1.0 / f32::from(u16::MAX);
+    if a.iter().zip(&b).any(|(x, y)| (x - y).abs() > most as f32 * step + step / 2.0) {
+        return Err(format!(
+            "radius {radius}: put in place, the device's feather is not the CPU's within {most} words"
+        ));
+    }
+    Ok((most, feather.tiles()))
+}
+
+/// The most any word of the tiles made differs from the CPU's [`Feather::blur`].
+fn apart(feather: &Feather, made: &[Vec<u16>]) -> i32 {
+    assert_eq!(made.len(), feather.tiles(), "a tile made for each the feather lists");
+    let mut most = 0;
+    for (i, tile) in made.iter().enumerate() {
+        for (a, b) in tile.iter().zip(&feather.blur(i)) {
+            most = most.max((i32::from(*a) - i32::from(*b)).abs());
+        }
+    }
+    most
+}
+
+/// The words a feather on llvmpipe may be from the CPU's: none, since it sums as the CPU does. Held to none, a fault
+/// that moves a word by one (a rounding of +0.49 for +0.5) is refused, as one planted was. A hardware device may fuse
+/// a sum's multiply and add, and round it otherwise (the RTX 4070 Ti was one word from the CPU's).
+const LLVMPIPE_FEATHER_WORDS: i32 = 0;
+/// The same on SwiftShader, the browser's software device: none either, measured there at every radius below.
+const SWIFTSHADER_FEATHER_WORDS: i32 = 0;
+/// The bound where these tests run: natively llvmpipe's, in the browser SwiftShader's.
+const FEATHER_WORDS: i32 =
+    if cfg!(target_arch = "wasm32") { SWIFTSHADER_FEATHER_WORDS } else { LLVMPIPE_FEATHER_WORDS };
+
+/// How far the tiles made are from the CPU's, at most [`FEATHER_WORDS`] wherever the bounds are held ([`held`]).
+fn feather_held(gpu: &Gpu, feather: &Feather, made: &[Vec<u16>], what: &str) -> i32 {
+    let most = apart(feather, made);
+    assert!(
+        !held() || most <= FEATHER_WORDS,
+        "{what}: a word {most} from the CPU's, past {FEATHER_WORDS} on {}",
+        gpu.adapter()
+    );
+    most
+}
+
+/// The feather's run: radii from a pixel to 250, over tiles of 32 and 64.
+async fn feathers(gpu: &Gpu) -> Result<String, String> {
+    let mut said = Vec::new();
+    for (radius, side) in [(1.0, 32), (5.3, 32), (12.0, 64), (40.0, 32), (250.0, 64)] {
+        let (most, tiles) = feather_difference(gpu, &soft_selection(side), radius).await?;
+        if held() && most > FEATHER_WORDS {
+            return Err(format!(
+                "radius {radius} on tiles of {side}: a word {most} from the CPU's, past {FEATHER_WORDS} on {}",
+                gpu.adapter()
+            ));
+        }
+        said.push(format!("{radius} px: {tiles} tiles, within {most}"));
+    }
+    Ok(said.join("; "))
+}
+
+/// A feather planned from `selection`, made on the device by `pass`, with how it went.
+async fn feather_on(
+    gpu: &Gpu,
+    pass: &mut FeatherPass,
+    selection: &Selection,
+    radius: f32,
+) -> (Feather, Vec<Vec<u16>>, FeatherTimes) {
+    let feather = selection.plan_feather(radius).expect("laid out").expect("a radius past half a pixel");
+    let (made, times) = pass.run_timed(gpu, &feather).await.unwrap_or_else(|e| panic!("{e}"));
+    (feather, made, times)
+}
+
+browser::tests! {
+    /// The feather on the software device is the CPU's, to the word on llvmpipe, within SwiftShader's bound on it.
+    async fn the_feather_on_the_software_device_is_the_cpus_to_the_word() {
+        let gpu = gpu().await;
+        let said = feathers(gpu).await.unwrap_or_else(|why| panic!("{why}"));
+        format!("feather on {}: {said}", gpu.adapter())
+    }
+
+    /// A selection feathered again sends no tile, and one changed sends only what changed.
+    async fn a_selection_feathered_again_sends_no_tile_and_a_changed_one_sends_only_what_changed() {
+        let gpu = gpu().await;
+        let mut pass = FeatherPass::new(gpu).await.expect("the pass");
+        let selection = soft_selection(32);
+        let (feather, made, first) = feather_on(gpu, &mut pass, &selection, 12.0).await;
+        let mut most = feather_held(gpu, &feather, &made, "first");
+        assert!(first.tiles_sent > 0 && first.tiles_kept == 0, "{first:?}");
+        assert!(pass.kept_bytes() >= first.tiles_sent as u64 * 32 * 32 * 2);
+        // Where the device has timestamps, the passes' own time comes back with the rest.
+        assert_eq!(first.passes_on_device.is_some(), gpu.timestamps(), "{first:?}");
+
+        // Again, and at another radius: every tile it reads is on the device already.
+        for radius in [12.0, 5.3] {
+            let (feather, made, again) = feather_on(gpu, &mut pass, &selection, radius).await;
+            most = most.max(feather_held(gpu, &feather, &made, &format!("again at radius {radius}")));
+            assert_eq!(again.tiles_sent, 0, "radius {radius}: {again:?}");
+            assert!(again.tiles_kept > 0, "{again:?}");
+        }
+
+        // A rectangle added within one tile: that tile is new pixels, sent; no other is.
+        let mut changed = selection.clone();
+        changed.select(&Shape::Rectangle(Rect::new(70, 70, 74, 74)), Combine::Add).expect("added");
+        let (feather, made, after) = feather_on(gpu, &mut pass, &changed, 12.0).await;
+        most = most.max(feather_held(gpu, &feather, &made, "with one tile changed"));
+        assert_eq!(after.tiles_sent, 1, "{after:?}");
+
+        // Forgotten, every tile is sent again.
+        pass.forget();
+        assert_eq!(pass.kept_bytes(), 0);
+        let (_, _, forgotten) = feather_on(gpu, &mut pass, &changed, 12.0).await;
+        assert_eq!(forgotten.tiles_sent, first.tiles_sent, "{forgotten:?}");
+        format!("within {most} words of the CPU's; the first call's passes on the device: {:?} s", first.passes_on_device)
+    }
+
+    /// With few tiles kept the feather runs in groups, and is still the CPU's.
+    async fn with_few_tiles_kept_the_feather_runs_in_groups_and_is_still_the_cpus() {
+        let gpu = gpu().await;
+        let mut pass = FeatherPass::new(gpu).await.expect("the pass");
+        let selection = soft_selection(32);
+        let (_, _, whole) = feather_on(gpu, &mut pass, &selection, 12.0).await;
+        assert_eq!(whole.groups, 1, "{whole:?}");
+        // At 12 pixels a made tile reads one tile each way of 32: 9 tiles at most, of the selection's 25.
+        pass.keep_at_most(9);
+        let (feather, made, grouped) = feather_on(gpu, &mut pass, &selection, 12.0).await;
+        let most = feather_held(gpu, &feather, &made, "in groups");
+        assert!(grouped.groups > 1, "{grouped:?}");
+        assert!(grouped.tiles_sent > whole.tiles_sent, "the tiles let go are sent again: {grouped:?}");
+
+        pass.keep_at_most(8);
+        let refused = pass.run(gpu, &feather).await.expect_err("too few kept");
+        assert_eq!(refused.code(), "too_large", "{refused}");
+        assert!(refused.to_string().contains("9 tiles"), "{refused}");
+        format!("{} groups, within {most} words of the CPU's", grouped.groups)
+    }
 }

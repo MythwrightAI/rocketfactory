@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use rocketfactory_core::Rect;
 
-use crate::stored::{Shared, StoredMask};
+use crate::stored::{Held, Shared, StoredMask};
 use crate::tile::TileSize;
 
 /// How many bits a mask keeps a pixel.
@@ -302,6 +302,15 @@ impl Mask {
             None => Some(self.empty),
             Some(MaskTile::Solid(word)) => Some(*word),
             Some(_) => None,
+        }
+    }
+
+    /// A handle on tile `key`'s stored pixels, where it keeps them pixel by pixel.
+    pub(crate) fn held(&self, key: (i32, i32)) -> Option<Held> {
+        match self.tiles.get(&key) {
+            Some(MaskTile::Bytes(bytes)) => Some(Shared::new(bytes).hold()),
+            Some(MaskTile::Words(words)) => Some(Shared::new(words).hold()),
+            _ => None,
         }
     }
 

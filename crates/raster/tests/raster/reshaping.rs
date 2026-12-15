@@ -419,3 +419,22 @@ fn the_merged_wand_counts_each_threads_composite_by_the_buffers_its_plan_holds()
     // One thread holds a tile's composite: 16 bytes a pixel for each buffer of its plan.
     assert_eq!(least_nested - least_flat, 32 * 32 * 16 * (buffers(&nested) - buffers(&flat)));
 }
+
+#[test]
+fn a_held_tile_is_its_pixels_until_the_tile_is_written_and_gone_once_no_selection_has_them() {
+    let mut s = soft(32);
+    let key = (1, 1);
+    let feather = s.plan_feather(3.0).expect("laid out").expect("a radius");
+    let held = feather.held(key).expect("a tile of each pixel's word");
+    assert!(feather.held((40, 40)).is_none(), "a tile not stored is one word, not held");
+    // Planned again, or from a copy, the tile's pixels are the same pixels.
+    let copy = s.clone();
+    assert_eq!(copy.plan_feather(5.0).expect("laid out").expect("a radius").held(key), Some(held.clone()));
+    // Written, the tile is new pixels; the copy keeps the old ones.
+    s.select(&Shape::Rectangle(Rect::new(34, 34, 36, 36)), Combine::Add).expect("added");
+    let written = s.plan_feather(3.0).expect("laid out").expect("a radius").held(key).expect("held");
+    assert_ne!(written, held);
+    assert!(held.alive());
+    drop((copy, feather));
+    assert!(!held.alive(), "no selection has the old pixels");
+}

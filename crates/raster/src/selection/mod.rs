@@ -12,13 +12,15 @@
 //! module says what it takes and where it departs.
 
 mod error;
+mod feather;
 mod reach;
 mod shape;
 mod transform;
 mod wand;
 
 pub use error::SelectionError;
-pub use reach::{MOST_FEATHER, MOST_GROW};
+pub use feather::{Feather, MOST_FEATHER, Source};
+pub use reach::MOST_GROW;
 pub use shape::{MOST_POINTS, Shape};
 pub use transform::{Affine, MOST_SHRINK};
 pub use wand::{Sample, Wand};
