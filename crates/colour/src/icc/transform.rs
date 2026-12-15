@@ -13,7 +13,10 @@
 //! Two changes from Argo. The gamut alarm's colour belongs to the proofing transform that paints it, not to the
 //! process (Little CMS keeps one alarm for everything, which is why Argo's was global). And a colour outside the
 //! input's cube 0 to 1, where Little CMS's table of the check ends, is checked against the proof's gamut itself as
-//! well as as the cube's nearest edge ([`Transform::out_of_gamut`]); inside the cube the flags are Little CMS's.
+//! well as at the cube's nearest edge ([`Transform::out_of_gamut`]); inside the cube the flags are Little CMS's. The
+//! check at the colour itself is Little CMS's rule, which clears a large first miss where the print misses on its
+//! second trip too, so beyond the cube a small region of colours the press cannot print is still left clear
+//! (rocketfactory-38).
 
 use std::sync::{Arc, OnceLock};
 
@@ -193,11 +196,24 @@ impl Transform {
     /// Little CMS holds a colour outside the cube to it first, so a colour only a wider display shows (in linear
     /// sRGB, a channel below 0 or above 1) is checked as the cube's nearest edge, which is less saturated and which
     /// the press may print. Here such a colour is flagged where Little CMS flags it, and also where its own check
-    /// misses, as a node of the table placed at it would: a colour only a P3 display shows is flagged where the
-    /// press cannot print it, and no flag Little CMS raises is cleared, so none ends at the cube's faces. Over
-    /// 96,153 such colours of the display-p3 canvas, 5,365 were flagged held to the cube and 69,020 are; each of the
-    /// 49,440 that print more than ΔE76 8 away is flagged. A channel that is not a number is held to 0, and a colour
-    /// too far to have a Lab (an infinite one) is out of gamut.
+    /// misses, as a node of the table placed at it would: no flag Little CMS raises is cleared, so none ends at the
+    /// cube's faces. A channel that is not a number is held to 0, and a colour too far to have a Lab (an infinite
+    /// one) is out of gamut.
+    ///
+    /// What that was measured to catch, on the synthetic press, with each colour printed (8-bit ink) and measured
+    /// apart from the check. In one sample of 200,000 display-p3 canvas colours (the test's seed), 96,153 lie
+    /// beyond the cube: 5,365 were flagged held to the cube and 69,020 are, and each of the 49,440 that print more
+    /// than ΔE76 8 away is flagged. That is the sample's, not a rule. In a second sample of 400,000, 2 of the 98,440
+    /// beyond the cube that print more than 8 away are left clear, saturated oranges printing 10.2 and 15.8 away;
+    /// and of 335,464 such oranges sampled densely (display-p3 red 0.95 to 1, green 0.40 to 0.56, blue 0 to 0.40),
+    /// 737 are left clear, the worst 27.6 away. Inside the cube, in that sample, none printing more than 8 away is
+    /// left clear (the worst left clear prints 7.3 away).
+    ///
+    /// The cause is the ratio in Little CMS's rule, which the own check keeps: where the print misses on its second
+    /// trip too (by the threshold or more), the first miss counts only past 5.5 times the second, so a first miss up
+    /// to about 27 can be cleared. The oranges print to a corner of the press's gamut (ink 0, 148, 255, 1), whose
+    /// second trip misses by about the threshold. Flagging on the first miss alone beyond the cube is the follow-up
+    /// (rocketfactory-38).
     #[must_use]
     pub fn out_of_gamut(&self, rgb: [f32; 3]) -> bool {
         self.gamut.as_ref().is_some_and(|gamut| {

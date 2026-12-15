@@ -248,20 +248,26 @@ fn p3_only() -> Vec<[f32; 3]> {
         .collect()
 }
 
-/// Beyond the working cube a colour is flagged by its own check as well as by its nearest edge's (rocketfactory-21).
+/// Beyond the working cube a colour is flagged by its nearest edge's flag or by its own check (rocketfactory-21).
 ///
 /// Little CMS's check holds a colour to 0 to 1 first, so a colour only a P3 display shows was flagged as the less
-/// saturated edge of the cube is. Measured over 200,000 colours of the display-p3 canvas, 96,153 of them outside
-/// linear sRGB's cube: held to the cube, 5,365 were flagged; with their own check besides, 69,020 are. The 63,655
-/// that changed were all left clear before; no flag was cleared, and inside the cube none changed.
+/// saturated edge of the cube is. Measured over this test's sample, 200,000 colours of the display-p3 canvas from
+/// one seed, 96,153 of them outside linear sRGB's cube: held to the cube, 5,365 were flagged; with their own check
+/// besides, 69,020 are. The 63,655 that changed were all left clear before; no flag was cleared, and inside the cube
+/// none changed.
 ///
 /// What the flag is held to here is measured apart from the check: the colour printed (relative colorimetric,
 /// 8-bit ink) and its ink measured, in ΔE76 from the colour. The check's threshold is 5.5, on a round trip through
-/// 16-bit ink. Of the 96,153, each of the 49,440 that print more than 8 away is flagged, where 2,884 were. Of the
-/// 6,662 that print within 3, 268 are flagged, each of them by Little CMS's flag of the nearest edge, which flags a
-/// little beyond the gamut's edge as it does inside the cube.
+/// 16-bit ink. Of the 96,153, each of the 49,440 that print more than 8 away is flagged, where 2,884 were: that zero
+/// left clear is this sample's, not a rule. Of the 6,662 that print within 3, 268 are flagged, each of them by Little
+/// CMS's flag of the nearest edge, which flags a little beyond the gamut's edge as it does inside the cube.
+///
+/// The known gap, pinned: two saturated oranges from another sample (rocketfactory-21's council), which print 10.2
+/// and 15.8 away and are left clear, because the own check keeps Little CMS's ratio of the first miss to the second
+/// (`Transform::out_of_gamut`). They are asserted clear as they are today; rocketfactory-38, which is to flag them,
+/// turns those assertions round.
 #[test]
-fn beyond_the_cube_a_colour_is_flagged_by_its_own_check_as_well_as_its_nearest_edges() {
+fn beyond_the_cube_a_colour_is_flagged_by_its_nearest_edge_or_its_own_check() {
     let (working, canvas, press) =
         (Profile::working_linear_srgb(), Profile::display_p3_canvas(), Profile::synthetic_press());
     let options = TransformOptions::default();
@@ -295,10 +301,28 @@ fn beyond_the_cube_a_colour_is_flagged_by_its_own_check_as_well_as_its_nearest_e
         }
     }
     assert!(colours.len() > 5000 && near > 300 && far > 2500, "{} colours, {near} near, {far} far", colours.len());
-    assert_eq!(far_flagged, far, "{far_flagged} of the {far} the press cannot print are flagged");
+    // This sample's: here every colour printing more than 8 away is flagged, which does not hold everywhere (the
+    // oranges below).
+    assert_eq!(
+        far_flagged, far,
+        "in this sample, {far_flagged} of the {far} printing more than ΔE76 8 away are flagged"
+    );
     assert!(far_flagged_held * 10 < far, "held to the cube, {far_flagged_held} of the {far} were flagged");
     assert!(changed * 2 > colours.len(), "{changed} of {} flagged differently", colours.len());
 
+    // The known gap (rocketfactory-38): two oranges beyond the cube, display-p3 about (0.993, 0.478, 0.177) and
+    // (0.997, 0.478, 0.137), here as working values, that the press cannot print and the check leaves clear. Both
+    // print to the same corner of the press's gamut, whose second trip misses too, so the ratio clears the first.
+    for (orange, printed) in
+        [([1.162_896_6, 0.160_590_34, -0.005_562_562_5], 10.0), ([1.172_485_7, 0.161_076_56, -0.016_351_84], 15.0)]
+    {
+        let miss = print_misses_by(orange);
+        assert!(miss > printed, "{orange:?} prints ΔE76 {miss} away");
+        assert!(
+            !checked.out_of_gamut(orange) && !held(orange),
+            "{orange:?} is flagged now: if rocketfactory-38 has flagged it, turn these assertions round"
+        );
+    }
     // P3's green: the press cannot print it, though it prints sRGB's green, the cube's nearest edge to it.
     let green = run(&Transform::new(&canvas, &working, options).expect("canvas to working"), [0.0, 1.0, 0.0]);
     assert!(green[0] < -0.2 && green[2] < 0.0, "P3's green in linear sRGB: {green:?}");

@@ -212,11 +212,11 @@ fn the_soft_proof_shows_the_print_and_flags_what_it_cannot_reach() {
     }
     assert!(sum / f64::from(count) <= PROOF_MEAN, "mean ΔE2000 {}", sum / f64::from(count));
     assert!(worst > 0.0);
-    // Colours only the canvas shows reach the proof too, and each is flagged by its own check as well as the cube's
-    // nearest edge, which is less saturated and which the press may print (rocketfactory-21): the flag is raised for
-    // most of them, where the check of the edge was raised for few. Of the table's 91,125 nodes 60,885 lie beyond the
-    // cube: 48,077 are flagged, where 10,352 were. Where the flag at the corners agrees it is the check's of that
-    // colour, but for a few, where a cell's corners agree and the colour between them does not.
+    // Colours only the canvas shows reach the proof too, and each is checked at its own colour as well as at the
+    // cube's nearest edge, which is less saturated and which the press may print (rocketfactory-21): the flag is
+    // raised for most of them, where the check of the edge was raised for few. Of the table's 91,125 nodes 60,885 lie
+    // beyond the cube: 48,077 are flagged, where 10,352 were. Where the flag at the corners agrees it is the check's
+    // of that colour, but for a few, where a cell's corners agree and the colour between them does not.
     let (mut beyond, mut flagged_beyond, mut flagged_at_the_edge, mut other) = (0, 0, 0, 0);
     for colour in canvas_gamut().into_iter().filter(|c| !inside_cube(*c)) {
         let looked_up = lut.sample(colour);
