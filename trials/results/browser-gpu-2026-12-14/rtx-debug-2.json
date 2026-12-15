@@ -1,0 +1,72 @@
+[
+  {
+    "binary": "rocketfactory-gpu__test__list",
+    "browser": "Chrome/158.0.8127.108",
+    "adapter": "nvidia lovelace",
+    "test": "a_shader_uses_only_shaders_listed_before_it",
+    "ok": true,
+    "found": "",
+    "ms": 1.699999988079071
+  },
+  {
+    "binary": "rocketfactory-gpu__test__list",
+    "browser": "Chrome/158.0.8127.108",
+    "adapter": "nvidia lovelace",
+    "test": "each_shader_is_named_by_its_first_line_and_nowhere_else",
+    "ok": true,
+    "found": "",
+    "ms": 1.9000000357627869
+  },
+  {
+    "binary": "rocketfactory-gpu__test__list",
+    "browser": "Chrome/158.0.8127.108",
+    "adapter": "nvidia lovelace",
+    "test": "names_are_unique_and_formed_as_a_crate_and_a_shader",
+    "ok": true,
+    "found": "",
+    "ms": 1.600000023841858
+  },
+  {
+    "binary": "rocketfactory-gpu__test__shaders",
+    "browser": "Chrome/158.0.8127.108",
+    "adapter": "nvidia lovelace",
+    "test": "every_shader_on_the_list_compiles_on_the_device",
+    "ok": true,
+    "found": "2 shaders compiled: colour.display-lut, gpu.display-lut-sample",
+    "ms": 104.30000001192093
+  },
+  {
+    "binary": "rocketfactory-gpu__test__shaders",
+    "browser": "Chrome/158.0.8127.108",
+    "adapter": "nvidia lovelace",
+    "test": "every_shader_on_the_list_runs_against_its_oracle",
+    "ok": true,
+    "found": "the display table: 330400 colours each; display-p3 rgba32float: colour within 2.00e-3, flag within 0.00e0, display-p3 rgba16float: colour within 1.99e-3, flag within 0.00e0, soft proof rgba32float: colour within 2.20e-4, flag within 5.86e-3, soft proof rgba16float: colour within 4.32e-4, flag within 5.86e-3",
+    "ms": 3306.600000023842
+  },
+  {
+    "binary": "rocketfactory-gpu__test__shaders",
+    "browser": "Chrome/158.0.8127.108",
+    "adapter": "nvidia lovelace",
+    "test": "the_software_adapter_gives_a_device",
+    "ok": true,
+    "found": "adapter: an adapter with no name (BrowserWebGpu, Other) (float32-filterable: true)",
+    "ms": 116.19999998807907
+  },
+  {
+    "binary": "rocketfactory-gpu__test__shaders",
+    "browser": "Chrome/158.0.8127.108",
+    "adapter": "nvidia lovelace",
+    "timing": {
+      "said": "330400 colours on an adapter with no name (BrowserWebGpu, Other)",
+      "ms": [
+        589.5,
+        549.8000000119209,
+        538.5,
+        547,
+        539.1999999880791,
+        559.8000000119209
+      ]
+    }
+  }
+]
