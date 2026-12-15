@@ -15,6 +15,9 @@
 //!   on the device, a dispatch an operation (card rocketfactory-35).
 //! - [`Viewer`]: the stack drawn for a view through a cache of composited tiles at mip levels, invalidated by what
 //!   changed, only the tiles in view made and drawn (card rocketfactory-37).
+//! - [`DabPass`] and [`PaintCanvas`]: a stroke's dabs, the paint crate's arithmetic, on a canvas kept on the device,
+//!   a frame's paint or erase dabs in one dispatch binned by place, a smudge's two dispatches a dab in one pass (card
+//!   rocketfactory-43).
 //!
 //! The backends are one a platform: Vulkan on Linux, Vulkan and Direct3D 12 on Windows, Metal on macOS, and the
 //! browser's WebGPU in WebAssembly, where a device is awaited from the worker. wgpu came in by the owner's word
@@ -24,6 +27,7 @@ mod blend;
 mod composite;
 mod device;
 mod display;
+mod paint;
 mod shaders;
 mod viewer;
 
@@ -33,5 +37,6 @@ pub use composite::{COMPOSITE_WGSL, CompositePass, MOST_BYTES, MOST_PIXELS, byte
 pub use device::block_on;
 pub use device::{Adapter, Gpu, GpuError};
 pub use display::{DisplayLutPass, MOST_COLOURS, SAMPLE_WGSL, Texels};
+pub use paint::{DabPass, MOST_DABS, PAINT_WGSL, PaintCanvas};
 pub use shaders::{SHADERS, Shader, marker, shader};
 pub use viewer::{FrameStats, MOST_SLOTS, VIEW_WGSL, Viewer};

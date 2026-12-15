@@ -9,6 +9,9 @@
 
 use std::sync::OnceLock;
 
+#[path = "brush/strokes.rs"]
+mod brush;
+
 use rocketfactory_colour::Premultiplied;
 use rocketfactory_colour::{DISPLAY_LUT_SIZE, DisplayLut, Profile, Transform, TransformOptions, WorkingSpace};
 use rocketfactory_core::Rect;
@@ -64,6 +67,7 @@ fn run_for(name: &str) -> Option<(&'static str, Run)> {
         "raster.adjust" | "gpu.composite" => Some(("the composite", composites)),
         // The viewer's passes are held to the raster crate's view oracle by the tests in tests/viewer.rs.
         "gpu.view" => Some(("the viewer (tests/viewer.rs)", |_| Ok("held by tests/viewer.rs".to_owned()))),
+        "paint.dab" | "gpu.paint" => Some(("the brush's dabs", brush::strokes)),
         _ => None,
     }
 }

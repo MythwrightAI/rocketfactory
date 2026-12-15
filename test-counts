@@ -16,10 +16,14 @@ native rocketfactory-raster lib               0
 native rocketfactory-raster test:raster      62
 native rocketfactory-raster example:memory    0
 native rocketfactory-raster doc               0
+native rocketfactory-paint  lib               0
+native rocketfactory-paint  test:paint       28
+native rocketfactory-paint  doc               0
 native rocketfactory-gpu    test:list         3
-native rocketfactory-gpu    test:shaders      4
 native rocketfactory-gpu    test:viewer       5
 native rocketfactory-gpu    example:frames    0
+native rocketfactory-gpu    test:shaders      7
+native rocketfactory-gpu    example:strokes   0
 native rocketfactory-gpu    doc               0
 native rocketfactory-cli    lib               4
 native rocketfactory-cli    bin:rocketfactory 0
@@ -32,9 +36,12 @@ wasm   rocketfactory-colour test:colour      37
 wasm   rocketfactory-raster lib               0
 wasm   rocketfactory-raster test:raster      62
 wasm   rocketfactory-raster example:memory    0
+wasm   rocketfactory-paint  lib               0
+wasm   rocketfactory-paint  test:paint       28
 # The gpu crate's tests run nothing in WebAssembly: a test binary linking it links wgpu's WebGPU backend, which imports
 # from the browser, and the runner gives a test nothing to import. Its binaries are built and run there, empty.
 wasm   rocketfactory-gpu    test:list         0
 wasm   rocketfactory-gpu    test:shaders      0
 wasm   rocketfactory-gpu    test:viewer       0
 wasm   rocketfactory-gpu    example:frames    0
+wasm   rocketfactory-gpu    example:strokes   0
