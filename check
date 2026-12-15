@@ -907,14 +907,24 @@ ledger_problems() {
       printf "docs/decisions/README.md: the row for %s comes after a draft's; drafts are listed last\n" "$label"
     fi
   done < <(grep -oE '^\| \[([0-9]{4}|next)\]\([^)]+\)' "$dir/README.md" | sed -E 's/^\| \[([^]]+)\]\(([^)]+)\)/\1\t\2/')
-  # What names a draft: its token, wherever it stands in any file, as the numbering tool reads it: in a text file, to
-  # be rewritten as the lane lands; in a binary one, where it cannot be, so a lane refuses its own draft named there.
+  # What names a draft: its token, wherever it stands in any file, as the numbering tool reads it (the file last, so a
+  # name with a tab in it is read whole). In a text file it is rewritten as the lane lands. A link's target is a path
+  # somebody wrote and cannot be rewritten, so a name there is refused everywhere. A binary file cannot be rewritten
+  # either, so a lane refuses its own draft named there; main spares binary files, which may hold `next-...` by chance.
   local listed kind
   listed=$(python3 -I "$ROOT/tools/number-decisions" --names "$tree" 2>&1) ||
     { printf 'tools/number-decisions could not list the names of drafts: %s\n' "$listed"; return; }
-  while IFS=$'\t' read -r file ref kind; do
+  while IFS=$'\t' read -r ref kind file; do
     [[ -n "$ref" ]] || continue
-    if [[ "$kind" != text ]]; then
+    if [[ "$kind" == link ]]; then
+      if [[ "$mode" == main ]]; then
+        printf '%s is a link, and names %s: main names no draft, in text or in a link\n' "$file" "$ref"
+      elif [[ " ${drafts[*]} " == *" $ref.md "* ]]; then
+        printf '%s is a link, and names %s, which the numbering tool cannot rewrite: name the draft in text\n' "$file" "$ref"
+      else
+        printf '%s is a link, and names %s, which is not a draft here\n' "$file" "$ref"
+      fi
+    elif [[ "$kind" != text ]]; then
       [[ "$mode" == lane && " ${drafts[*]} " == *" $ref.md "* ]] &&
         printf '%s is %s, and names %s, which the numbering tool cannot rewrite: name the draft in text\n' "$file" "$kind" "$ref"
     elif [[ "$mode" == main ]]; then
@@ -998,7 +1008,12 @@ LEDGER_CANARIES=(
   $'names-no-draft-in-a-trial\tlane\tnames NEXT-gone, which\tprintf \'NEXT-gone\\n\' >> $t/trials/t/notes.txt'
   $'names-no-draft-in-a-page\tlane\tnames NEXT-gone, which\tprintf \'<p>NEXT-gone</p>\\n\' >> $t/site/page.html'
   $'names-a-draft-in-a-binary-file\tlane\tis binary, and names NEXT-c\tprintf \'\\0 NEXT-c \\0\' > $t/site/picture.bin'
-  $'names-a-draft-in-a-link\tlane\tis link, and names NEXT-c\tln -s docs/decisions/NEXT-c.md $t/site/entry'
+  $'names-a-draft-in-a-link\tlane\tis a link, and names NEXT-c, which the numbering\tln -s docs/decisions/NEXT-c.md $t/site/entry'
+  $'a-link-names-no-draft\tlane\tis a link, and names NEXT-gone, which is not\tln -s docs/decisions/NEXT-gone.md $t/site/entry'
+  $'names-no-draft-in-a-tabbed-file\tlane\tnames NEXT-gone, which\tprintf \'NEXT-gone\\n\' > "$t/site/a\tb.md"'
+  $'a-link-names-a-draft-on-main\tmain\tis a link, and names NEXT-c: main\tpython3 -I "$ROOT/tools/number-decisions" $t > /dev/null; ln -s docs/decisions/NEXT-c.md $t/site/entry'
+  $'names-no-draft-tracked-in-a-checkout\tlane\tnames NEXT-gone, which\tgit -C $t init -q; printf \'NEXT-gone\\n\' > $t/kept.md; git -C $t add -A'
+  $'names-no-draft-untracked-in-a-checkout\tlane\tnames NEXT-gone, which\tgit -C $t init -q; git -C $t add -A; printf \'NEXT-gone\\n\' > $t/new.md'
   $'draft-on-main\tmain\ta draft, and main holds none\t:'
   $'numbered-gap-on-main\tmain\tno gap\tpython3 -I "$ROOT/tools/number-decisions" $t > /dev/null; mv $d/0003-c.md $d/0004-c.md; sed -i \'s/0003/0004/g\' $d/README.md $d/0004-c.md $d/0001-a.md $t/notes.md'
   $'name-of-a-draft-on-main\tmain\tnames a draft\tpython3 -I "$ROOT/tools/number-decisions" $t > /dev/null; printf \'And the decision\\nNEXT-c.\\n\' >> $t/notes.md'
@@ -1038,6 +1053,13 @@ gate_ledger() {
       [[ "$(diff -r "$dir/control" "$dir/binary")" != "Only in $dir/binary/site: picture.bin" ]]; then
       fail ledger "tools/number-decisions numbered a tree whose binary file names its draft, or changed it, where it must refuse and change nothing"
     fi
+    # Main spares a binary file, which may hold `next-...` by chance; and a checkout's ignored files are not its own.
+    cp -r "$dir/numbered" "$dir/spared"
+    printf '\0 %s \0' "$(drafted NEXT-page)" > "$dir/spared/site/picture.bin"
+    git -C "$dir/spared" init -q && printf 'ignored.md\n' > "$dir/spared/.gitignore" &&
+      drafted $'NEXT-gone\n' > "$dir/spared/ignored.md" && git -C "$dir/spared" add -A
+    problems=$(ledger_problems "$dir/spared" main)
+    [[ -z "$problems" ]] || { printf '%s\n' "$problems"; fail ledger "main refused a name in a binary file, or in a file its checkout ignores, which it spares"; }
     cp -r "$dir/numbered" "$dir/again"
     python3 -I tools/number-decisions "$dir/again" > /dev/null 2>&1 && diff -r "$dir/numbered" "$dir/again" > /dev/null ||
       fail ledger "tools/number-decisions changed a ledger with no draft, or refused it"

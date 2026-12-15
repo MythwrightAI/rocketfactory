@@ -158,10 +158,12 @@ layer, and holds nothing: no credential, no session, no key, and no rule of its 
   - Also: rustfmt, clippy with `-D warnings`, the tests, 1,000 lines a file and 25,000 a crate, the layers, and the
     decisions ledger (entries numbered with no gap, each with its sections, and its status and date as the index has
     them). In a lane, a new entry is a draft, `next-<words>.md`, checked whole but for its number and named by its
-    token alone, wherever it stands in any file git carries, code included (a binary file or a link may not name it);
+    token alone, wherever it stands in any file git carries, code included (a link may not name it, nor a binary file
+    the lane's own draft);
     an entry may be superseded by a draft there. Landing runs
     `tools/number-decisions`, which gives each draft the next free number and rewrites its every name. Main holds no
-    draft and names none, and the ledger's canaries hold all of this (decision next-a-lanes-decision-is-a-draft-numbered-as-it-lands).
+    draft and names none in text or in a link (a binary file, which may hold one by chance, is spared), and the
+    ledger's canaries hold all of this (decision next-a-lanes-decision-is-a-draft-numbered-as-it-lands).
   The dependency checks look at every target and every kind of edge, so a dependency built only for WebAssembly or one
   system is seen, and so is a dev-dependency (decision 0004); and they fail when `cargo tree` itself fails. The
   formats and sockets steps each keep a canary for it: a dev-dependency named `mime`, and one named `mio`, planted in

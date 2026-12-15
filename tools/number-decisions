@@ -3,8 +3,10 @@
 
     tools/number-decisions                    number the drafts of the repository this tool is in
     tools/number-decisions <folder>           the same for another tree laid out alike (./check's canaries)
-    tools/number-decisions --names [folder]   list every name of a draft in the tree's text, a line each:
-                                              the file, a tab, the name; ./check reads names through this alone
+    tools/number-decisions --names [folder]   list every name of a draft in the tree, a line each: the name, a
+                                              tab, what the file is (text, binary or link), a tab, the file,
+                                              last so a file's name with a tab in it is read whole; ./check
+                                              reads names through this alone
 
 A draft is docs/decisions/next-<words>.md, titled `# next: ...`, its index row `| [next](next-<words>.md) |`. It is
 named by its token alone, `next-<words>`, wherever it stands in any of the tree's text files, code included. A token is
@@ -15,7 +17,8 @@ The tree's files are every file git carries there, tracked or untracked and not 
 --exclude-standard`), where the tree is a git checkout; elsewhere every file in it, `target`, `.git` and `.lanes`
 aside. This tool and ./check are files like any other. A file is text when its bytes are UTF-8 with no NUL; any other is
 binary, and is searched for tokens byte by byte; a link's target is searched too. Neither can be rewritten, so a name
-of a draft in either is refused.
+of a draft this tool numbers in either is refused. Text in UTF-16 is read as binary, and a name in it, its letters
+apart, is not found: the repository is assumed to hold none.
 
 Run it on the lane once it is rebased onto main, before it lands. The drafts take the numbers after the highest
 there, in the order the index lists them. Each draft's file becomes `NNNN-<words>.md`, its title and index row are
@@ -90,7 +93,7 @@ def names(root):
     for path in files(root):
         found, kind = tokens_in(path)
         for token in found:
-            print(f"{os.path.relpath(path, root)}\t{token}\t{kind}")
+            print(f"{token}\t{kind}\t{os.path.relpath(path, root)}")
     return 0
 
 
@@ -136,7 +139,7 @@ def number(root):
         if after != before:
             changed[path] = after
     for path, text in changed.items():
-        with open(path, "w", encoding="utf-8") as f:
+        with open(path, "w", encoding="utf-8", newline="") as f:
             f.write(text)
     for words, n in given.items():
         os.rename(os.path.join(folder, f"next-{words}.md"), os.path.join(folder, f"{n}-{words}.md"))
