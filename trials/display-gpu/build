@@ -1,8 +1,8 @@
 #!/bin/sh
 # Builds display-gpu, release, with nothing fetched: Linux (target/release/display-gpu), or Windows with `windows`
 # (target/x86_64-pc-windows-gnu/release/display-gpu.exe, through cargo-zigbuild as trials/gpu-rust/build-windows).
-# It needs the colour crate's DisplayLut as rocketfactory-16 leaves it; until that lands, copy this folder into a
-# checkout of that branch's trials/ and build it there. The lockfile was seeded from trials/gpu-rust's.
+# It builds against the colour crate as the checkout has it (rocketfactory-16's DisplayLut, on main since). The
+# lockfile was seeded from trials/gpu-rust's.
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 if [ "${1:-}" = windows ]; then

@@ -19,11 +19,12 @@
 //! per texel format and set, after a first line naming the adapter. It runs headless: compute only, no window, no
 //! surface.
 //!
-//! It needs DisplayLut as rocketfactory-16 leaves it (`encoded_domain`, the 45³ reach). Until that lands, build it
-//! from a checkout of that branch with this folder copied into its `trials/`. `WGPU_ADAPTER_NAME` picks an adapter
-//! by part of its name; otherwise the most powerful one is taken.
+//! `display-gpu trace` is card rocketfactory-24's run instead (`trace.rs`): the same table and colours, each also
+//! blended by hand from nodes read with `textureLoad`, and the sampler's own coordinates and weights read through
+//! probe textures. `WGPU_ADAPTER_NAME` picks an adapter by part of its name; otherwise the most powerful one is taken.
 
 mod gpu;
+mod trace;
 
 use std::fmt::Write as _;
 use std::process::ExitCode;
@@ -246,7 +247,22 @@ fn inside_cube(colour: [f32; 3]) -> bool {
     colour.iter().all(|c| (0.0..=1.0).contains(c))
 }
 
+/// The trial's sets of colours: the working cube's, the canvas's gamut's (beyond the cube) and the two images, each
+/// with whether it is held to the transform.
+fn sets() -> Vec<(&'static str, Vec<[f32; 3]>, bool)> {
+    let working = Profile::working_linear_srgb();
+    let canvas = Profile::display_p3_canvas();
+    let back = Transform::new(&canvas, &working, TransformOptions::default()).expect("canvas to working");
+    let mut sets: Vec<(&str, Vec<[f32; 3]>, bool)> =
+        vec![("cube", cube_samples(200_000), true), ("canvas_gamut", run(&back, &cube_samples(200_000)), true)];
+    sets.extend(images().into_iter().map(|(name, colours)| (name, colours, false)));
+    sets
+}
+
 fn main() -> ExitCode {
+    if std::env::args().nth(1).as_deref() == Some("trace") {
+        return trace::main();
+    }
     let working = Profile::working_linear_srgb();
     let canvas = Profile::display_p3_canvas();
     let options = TransformOptions::default();
@@ -254,9 +270,9 @@ fn main() -> ExitCode {
     // stands. It is tried first, as it is; if it is refused, the one word is renamed and nothing else is changed.
     let renamed =
         DisplayLut::WGSL.replace("filter: sampler", "trilinear: sampler").replace("lut, filter,", "lut, trilinear,");
-    let (gpu, refused) = match Gpu::new(DisplayLut::WGSL, true) {
+    let (gpu, refused) = match Gpu::new(DisplayLut::WGSL, gpu::ENTRY, 1, true) {
         Ok(gpu) => (gpu, None),
-        Err(e) => match Gpu::new(&renamed, false) {
+        Err(e) => match Gpu::new(&renamed, gpu::ENTRY, 1, false) {
             Ok(gpu) => (gpu, Some(e)),
             Err(again) => {
                 eprintln!("display-gpu: {e}\nand with the sampler renamed: {again}");
@@ -278,10 +294,7 @@ fn main() -> ExitCode {
     let lut = DisplayLut::display_p3(&working, options);
     let domain = lut.encoded_domain();
     let forward = Transform::new(&working, &canvas, options).expect("working to canvas");
-    let back = Transform::new(&canvas, &working, options).expect("canvas to working");
-    let mut sets: Vec<(&str, Vec<[f32; 3]>, bool)> =
-        vec![("cube", cube_samples(200_000), true), ("canvas_gamut", run(&back, &cube_samples(200_000)), true)];
-    sets.extend(images().into_iter().map(|(name, colours)| (name, colours, false)));
+    let sets = sets();
     let all: Vec<[f32; 3]> = sets.iter().flat_map(|(_, colours, _)| colours.iter().copied()).collect();
 
     let half: Vec<u16> = lut.rgba16f();
@@ -298,7 +311,7 @@ fn main() -> ExitCode {
             Texels::Half => half.chunks(4).map(|t| [0, 1, 2, 3].map(|k| decode_half(t[k]))).collect(),
             Texels::Full => full.chunks(4).map(|t| [t[0], t[1], t[2], t[3]]).collect(),
         };
-        let shown = match gpu.sample(*format, bytes, DISPLAY_LUT_SIZE as u32, domain, &all) {
+        let shown = match gpu.sample(*format, bytes, DISPLAY_LUT_SIZE as u32, domain, &all, &[]) {
             Ok(shown) => shown,
             Err(e) => {
                 eprintln!("display-gpu: {e}");

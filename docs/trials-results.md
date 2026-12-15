@@ -108,7 +108,78 @@ What it says:
   arithmetic before sampling: `pow`, `sign` and the clamp to the reach, run at reduced precision. Either would be
   magnified where neighbouring nodes are steepest, at a canvas channel near zero, and that is where the worst colours
   are. Card rocketfactory-24 is to tell them apart: it reads the eight nodes at the recorded worst colours with
-  `textureLoad` and blends them in the shader in `f32`.
+  `textureLoad` and blends them in the shader in `f32`. It found the sampler's weights (below).
+
+### The RTX's difference traced (2026-12-15)
+
+Card rocketfactory-24 ran `display-gpu trace` (`trials/display-gpu/src/trace.rs`) on the same three adapters, on the
+same drivers, through Vulkan, headless, built and started as above. It used the same table and the trial's four
+sets, and added a fifth set: the 37 colours rocketfactory-22 recorded as a worst on any adapter, format, set or model.
+For each colour, one invocation ran the crate's `DisplayLut::WGSL` as it stands. It also blended the eight nodes by
+hand in `f32`, from `textureLoad`, at the position the shader computes as the oracle does. A second hand blend
+started from the `uvw` the sampler is given, taken back to texels as `uvw * 45 - 0.5`. Three probe textures were
+then sampled with the same sampler at the same `uvw`:
+
+- **A ramp.** Each texel holds its own indices, so the filtered value is the coordinate the sampler used.
+- **The weights by corner.** Two textures read the weight the sampler gave each of the cell's eight corners, by
+  the parity of the corner's indices.
+
+Every comparison is on the nodes as the texture holds them (halves for `rgba16float`). Every output is in
+`trials/results/gpu-2026-12-15/`. A second RTX run, with the colours sent in a shuffled order, gave the same values,
+so no colour depends on its neighbours in a workgroup.
+
+**The hand blend is the oracle's; the sampler is not.** On every adapter, the hand blend matches the CPU oracle as
+llvmpipe's sampler does. The shader's position is the CPU's to 1.9e-5 of a texel. The sampler on the same table, at
+the same coordinate, differs from both. Largest differences in the canvas's encoding, with `rgba32float` texels, over
+the five sets (`rgba16float` is within 1e-6 of these, except the RTX's sampler, at 2.18e-3):
+
+| adapter | sampler vs oracle | hand blend vs oracle | hand blend from `uvw` | sampler vs hand blend |
+|---|---|---|---|---|
+| RTX 4070 Ti | 2.17e-3 | 1.62e-6 | 1.62e-6 | 2.17e-3 |
+| Radeon graphics | 8.43e-4 | 1.70e-6 | 1.70e-6 | 8.42e-4 |
+| llvmpipe | 1.64e-6 | 1.65e-6 | 1.65e-6 | 2.4e-7 |
+
+**At the recorded worst colours**, the RTX's sampler differs from the oracle by up to 2.17e-3 (`rgba32float`) and
+2.18e-3 (`rgba16float`). The hand blend there is within 1.1e-6 of the oracle, and none of the 37 is beyond 1e-5. The
+worst colour is working `[-0.197, 0.937, -0.069]`, the P3-only green rocketfactory-22 named. Its first canvas channel:
+
+| what | value | its coordinate in texels (x, y, z) |
+|---|---|---|
+| the oracle | 0.030439 | 0.834592, 42.351400, 1.749148 (the CPU's) |
+| the hand blend, from `textureLoad` | 0.030438 | 0.834592, 42.351395, 1.749148 (the shader's) |
+| the RTX's sampler | 0.032611 | 0.839844, 42.355469, 1.750000 (read through the ramp) |
+| the nodes blended with the RTX's eight weights, on the CPU | 0.032611 | |
+
+The sampler used x at 215/256 of a texel where the exact fraction is 213.66/256. Here the red channel's nodes change
+by about 0.4 a texel, so that 0.0052 of a texel is 2.2e-3. The sweep's worst, `[-0.194, 0.929, 0.835]`, is the same:
+its x was read at 0.949219 for 0.944643.
+
+**So the cause is the hardware sampler: its filter weights, not the coordinate mapping or the shader's arithmetic.**
+Blending the nodes on the CPU with the eight weights the RTX's sampler gave reproduces its output to 3.0e-8 on every
+colour of every set (`rgba32float`). Neither its coordinates nor its weights are what the trial's models assumed:
+
+- **Rounded per corner.** Each of its eight corner weights is a multiple of 1/256, so the products of the three axes'
+  weights are rounded again, corner by corner. The weight of the corners with odd x and odd y differs from the
+  product of the x and y weights by up to 1/256, on 98% of the working cube's colours. So no model with one weight
+  per axis can match it.
+- **Its coordinate.** The coordinate its weights add up to is off from the exact coordinate by up to 5.88e-3 of a
+  texel, 1.5 of its 1/256 steps. Rounding to the nearest step would leave at most 0.5. Its z is that rounding on
+  99.8% of colours (on all of them once `uvw` is first cut to 21 bits). Its x is off it on 1.6% and its y on 31%.
+- **Its weights against exact trilinear ones.** Each is at most 7.97e-3 off. Blending with one weight an axis, the
+  ramp's, as rocketfactory-22's models did, leaves 1.2e-5 in the working cube but 3.9e-4 beyond it. There the nodes
+  curve most, and the weights' non-separable part counts.
+- **The Radeon is separable 8-bit, as found before.** Its per-axis weights are the exact fraction rounded to nearest
+  1/256 on every axis of every colour (at most 1.95e-3 of a texel off), and its eight weights are their products. Its
+  weights rebuild its output to 4.8e-8, each weight at most 5.04e-3 off exact.
+- **On half textures.** There the RTX's output is its eight-weight blend held to a half: always within one half step
+  (2.44e-4), and the blend rounded to the nearest half on 99.4% of colours. The Radeon's and llvmpipe's are not
+  rounded.
+
+The cause is not ours, so nothing in the colour or gpu crate changes. The shader's arithmetic and its mapping to the
+sampler's coordinates are the oracle's to 1.7e-6 on all three adapters. Where a GPU's output must be the oracle's,
+the hand blend gets there on every adapter tried, and it costs eight `textureLoad`s for one sample. Whether the crate
+should offer it as a second lookup is a question for its own card. ΔE2000 stays within the tests' bounds on every
+adapter (above).
 
 ## Colour M1's 16-bit image path (2026-12-14, later)
 
