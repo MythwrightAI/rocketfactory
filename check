@@ -240,7 +240,7 @@ gate_unsafe() {
 }
 
 # AGENTS.md: a parser not yet fuzzed never reads a file from outside. The gate's own fuzzer is what lets one in
-# (decision next-the-gates-own-fuzzer-lets-the-readers-in, superseding the rule that refused every parser until a
+# (decision 0022, superseding the rule that refused every parser until a
 # fuzzing tool was approved): a crate whose role is `parser` names the formats it reads, keeps a seed for each in
 # fuzz/corpus/<format>/, keeps every crash found in fuzz/crashes/<format>/, and has a `fuzz` test binary
 # (tests/fuzz/main.rs) with a fixed budget of mutations a format (`const BUDGET: usize`, 1,000 at least) that names

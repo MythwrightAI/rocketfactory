@@ -65,7 +65,7 @@ and clipping. Its deflate and checksums are its own, and each writer streams to 
 0020). `rocketfactory-readers` reads them back, and the
 same formats from outside: PNG, 16-bit TIFF and the layered format with 16-bit layers into a stack, every read bounded
 and every refusal a sentence, fuzzed in the gate by a fuzzer of its own (decision
-next-the-gates-own-fuzzer-lets-the-readers-in).
+0022).
 Ideas are taken from the owner's earlier project Argo (read only, as contracts, without its history).
 
 ## Building and checking

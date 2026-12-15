@@ -1,6 +1,6 @@
 //! Readers: a PNG, a TIFF or a layered document from outside, made a raster stack (card rocketfactory-45).
 //!
-//! Formats M1's second part, under decision next-the-gates-own-fuzzer-lets-the-readers-in. Every file is hostile
+//! Formats M1's second part, under decision 0022. Every file is hostile
 //! (AGENTS.md, Security), so each reader:
 //!
 //! - **is told its format by core's allowlist alone** ([`rocketfactory_core::identify`], on the file's first bytes);

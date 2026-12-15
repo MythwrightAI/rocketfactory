@@ -1,4 +1,4 @@
-//! The gate's fuzzer (decision next-the-gates-own-fuzzer-lets-the-readers-in): for each format the readers read, every
+//! The gate's fuzzer (decision 0022): for each format the readers read, every
 //! kept seed and every kept crash, then a fixed budget of mutations of the seeds, made with the format's structure in
 //! mind (`mutate`), each read under tight limits. A read may succeed or be refused in a sentence; anything else is a
 //! crash: a panic, a refusal that is not a sentence, a stack of more tiles than it was allowed, or a seed not read.

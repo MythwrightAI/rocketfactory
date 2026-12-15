@@ -8,7 +8,7 @@ publish.workspace = true
 
 # What the crate is, for ./check: a `parser` reads files from outside, so it keeps a seed corpus for each format it
 # reads in fuzz/corpus/<format>/, every crash found in fuzz/crashes/<format>/, and a `fuzz` test binary that runs them
-# and a fixed budget of mutations of them in the gate (decision next-the-gates-own-fuzzer-lets-the-readers-in).
+# and a fixed budget of mutations of them in the gate (decision 0022).
 [package.metadata.rocketfactory]
 role = "parser"
 reads = ["png", "tiff", "psd"]

@@ -8,7 +8,7 @@ M1 has begun with `rocketfactory-gpu`, on wgpu, the workspace's first outside de
 and `rocketfactory-raster`, its tiles, layer stack and undo (decision 0006). Paint M1 has begun with
 `rocketfactory-paint`, a brush engine writing its dabs into raster's layers (decision 0011). Formats M1's writers are
 in `rocketfactory-formats` (decision 0020), and its readers in `rocketfactory-readers`, the first parser, let in by
-the gate's own fuzzer (decision next-the-gates-own-fuzzer-lets-the-readers-in).
+the gate's own fuzzer (decision 0022).
 
 ## The workspace and its gate
 
@@ -100,7 +100,7 @@ layer, and holds nothing: no credential, no session, no key, and no rule of its 
   WebAssembly and run under wasmtime, capped by default in memory, fuel and time; the system's own codecs run in the
   helper below.
 - **Safe Rust parsers: no wasmtime.** A parser of ours with no `unsafe` and no foreign interface can be made to take
-  memory or time, not to run a file's code (decision next-the-gates-own-fuzzer-lets-the-readers-in).
+  memory or time, not to run a file's code (decision 0022).
   - Inside, it is held by limits checked before anything is allocated, by work bounded by the file's own size, and by
     the gate's fuzzer, natively and in WebAssembly. It has no clock: `Limits::cpu` is the host's to hold.
   - A browser's worker, or a command that runs once, is boundary enough: each can be ended and loses nothing else.
@@ -118,7 +118,7 @@ layer, and holds nothing: no credential, no session, no key, and no rule of its 
 - **Fuzzing from the start.** Each parser of our own gets the gate's fuzzer and a kept corpus with its first commit,
   and every crash found becomes a test. A parser not yet fuzzed never reads a file from outside. The gate's fuzzer is
   written in the repository, seeded and structure-aware, and runs a fixed budget a format natively and in WebAssembly
-  (decision next-the-gates-own-fuzzer-lets-the-readers-in). A fuzzing tool from outside (cargo-fuzz, overnight) is
+  (decision 0022). A fuzzing tool from outside (cargo-fuzz, overnight) is
   fetched only with the owner's word, and the gate never depends on it.
 - **The cost, measured.** What WebAssembly costs in speed is measured for each codec and written beside it. It is
   weighed, never a reason to run a codec unwalled.
@@ -141,7 +141,7 @@ layer, and holds nothing: no credential, no session, no key, and no rule of its 
     carry a `SAFETY` comment (clippy's `undocumented_unsafe_blocks`, denied). No lint is silenced in source: any
     `#[allow]` or `#[expect]` fails.
   - A crate whose role is `parser` that the gate's fuzzer does not run (decision
-    next-the-gates-own-fuzzer-lets-the-readers-in, which superseded the rule that let none in). It names the formats it
+    0022, which superseded the rule that let none in). It names the formats it
     reads (`[package.metadata.rocketfactory] reads`), keeps a seed of each in `fuzz/corpus/<format>/` and every crash
     found in `fuzz/crashes/<format>/`, and has a `fuzz` test binary with a fixed budget of at least 1,000 inputs a
     format (`const BUDGET: usize`) that names every kept file. The test and wasm-test steps run it. Eight canaries,
