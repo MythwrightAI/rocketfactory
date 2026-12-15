@@ -4,7 +4,7 @@ use rocketfactory_colour::WorkingSpace;
 use rocketfactory_core::{Count, Limits, Rect, Refusal, Rgba};
 
 use crate::pixels::Change;
-use crate::{Format, Pixels, StackError, TileSize};
+use crate::{BlendMode, Format, Pixels, StackError, TileSize};
 
 /// A layer's name in its stack: given once, never reused by that stack value, kept as the layer moves. The next id is
 /// part of the stack, so undoing an insert takes its id back too, and the next insert may give it again.
@@ -18,6 +18,7 @@ pub struct Layer {
     name: String,
     opacity: f32,
     fill: f32,
+    blend: BlendMode,
     visible: bool,
     locked: bool,
     pixels: Pixels,
@@ -49,14 +50,20 @@ impl Layer {
         self.fill
     }
 
+    /// How it mixes with what is below it.
+    #[must_use]
+    pub const fn blend(&self) -> BlendMode {
+        self.blend
+    }
+
     /// Whether it is composited.
     #[must_use]
     pub const fn visible(&self) -> bool {
         self.visible
     }
 
-    /// Whether it refuses changes to its pixels, its opacity and fill, and being removed. A locked layer may still be
-    /// shown, hidden, renamed, moved and unlocked.
+    /// Whether it refuses changes to its pixels, its opacity, fill and blend mode, and being removed. A locked layer
+    /// may still be shown, hidden, renamed, moved and unlocked.
     #[must_use]
     pub const fn locked(&self) -> bool {
         self.locked
@@ -74,8 +81,8 @@ impl Layer {
 /// another. Every layer's pixels are in the stack's [`Format`] and [`TileSize`], in its working space.
 ///
 /// Each change returns the region that looks different, for a view to draw again: the change's region for pixels,
-/// and the layer's stored tiles for its opacity, fill, visibility, place or removal. A change that is refused says
-/// why and changes nothing. Undo is [`Document`](crate::Document)'s, which keeps the stack before each change.
+/// and the layer's stored tiles for its opacity, fill, blend mode, visibility, place or removal. A change that is
+/// refused says why and changes nothing. Undo is [`Document`](crate::Document)'s, which keeps the stack before each change.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stack {
     format: Format,
@@ -137,7 +144,7 @@ impl Stack {
     }
 
     /// A new empty layer at `place` (0 the bottom; the number of layers puts it on top): visible, unlocked, opacity
-    /// and fill 1.
+    /// and fill 1, blended normally.
     ///
     /// # Errors
     ///
@@ -150,7 +157,16 @@ impl Stack {
         let id = LayerId(self.next);
         self.next += 1;
         let pixels = Pixels::new(self.format, self.size);
-        let layer = Layer { id, name: name.to_owned(), opacity: 1.0, fill: 1.0, visible: true, locked: false, pixels };
+        let layer = Layer {
+            id,
+            name: name.to_owned(),
+            opacity: 1.0,
+            fill: 1.0,
+            blend: BlendMode::Normal,
+            visible: true,
+            locked: false,
+            pixels,
+        };
         self.layers.insert(place, layer);
         Ok(id)
     }
@@ -214,6 +230,18 @@ impl Stack {
         let place = self.unlocked(id)?;
         let layer = &mut self.layers[place];
         layer.fill = value;
+        Ok(layer.pixels.bounds())
+    }
+
+    /// Sets how layer `id` mixes with what is below it.
+    ///
+    /// # Errors
+    ///
+    /// [`StackError::NoSuchLayer`] and [`StackError::Locked`].
+    pub fn set_blend(&mut self, id: LayerId, mode: BlendMode) -> Result<Rect, StackError> {
+        let place = self.unlocked(id)?;
+        let layer = &mut self.layers[place];
+        layer.blend = mode;
         Ok(layer.pixels.bounds())
     }
 

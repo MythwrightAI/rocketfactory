@@ -9,8 +9,11 @@
 
 use std::sync::OnceLock;
 
+use rocketfactory_colour::Premultiplied;
 use rocketfactory_colour::{DISPLAY_LUT_SIZE, DisplayLut, Profile, Transform, TransformOptions, WorkingSpace};
-use rocketfactory_gpu::{Adapter, DisplayLutPass, Gpu, SHADERS, Texels, block_on};
+use rocketfactory_core::Rgba;
+use rocketfactory_gpu::{Adapter, BlendCase, BlendPass, DisplayLutPass, Gpu, SHADERS, Texels, block_on};
+use rocketfactory_raster::{BlendMode, F16_TOLERANCE};
 
 /// The trial's tolerance between a table on the GPU and its oracle, in the canvas's encoding.
 const TOLERANCE: f32 = 1e-5;
@@ -50,6 +53,7 @@ fn run_for(name: &str) -> Option<(&'static str, Run)> {
     match name {
         // The table's lookup is a function; the sample pass is the entry point that runs it over a list of colours.
         "colour.display-lut" | "gpu.display-lut-sample" => Some(("the display table", display_tables)),
+        "raster.blend" | "gpu.blend-sample" => Some(("the blend modes", blend_modes)),
         _ => None,
     }
 }
@@ -249,4 +253,63 @@ fn images() -> Vec<[f32; 3]> {
         }
     }
     out
+}
+
+/// The values each channel of the grid takes: the branch points of the modes (0, a quarter, a half, 1), points
+/// between them, and values below 0 and above 1, which a 16-bit float layer holds.
+const LEVELS: [f32; 7] = [-0.25, 0.0, 0.25, 0.5, 0.8, 1.0, 1.5];
+/// The alphas: none, some and all, of the pixel and of what is below.
+const ALPHAS: [f32; 3] = [0.0, 0.4, 1.0];
+
+/// Every mode, over every pair of colours of the grid (7³ each) with each pair of alphas taken in turn, held to
+/// `BlendMode::over` within `F16_TOLERANCE`.
+fn blend_modes(gpu: &Gpu) -> Result<String, String> {
+    let colours: Vec<[f32; 3]> =
+        LEVELS.iter().flat_map(|&r| LEVELS.iter().flat_map(move |&g| LEVELS.iter().map(move |&b| [r, g, b]))).collect();
+    let pass = block_on(BlendPass::new(gpu)).map_err(|e| e.to_string())?;
+    let mut found = Vec::new();
+    let mut overall = 0.0f32;
+    for mode in BlendMode::ALL {
+        let mut cases = Vec::with_capacity(colours.len() * colours.len());
+        for (i, below) in colours.iter().enumerate() {
+            for (j, pixel) in colours.iter().enumerate() {
+                let (ab, a) = (ALPHAS[i % 3], ALPHAS[(i / 3 + j) % 3]);
+                let strength = if (i + j) % 4 == 0 { 0.5 } else { 1.0 };
+                cases.push(BlendCase {
+                    below: [below[0] * ab, below[1] * ab, below[2] * ab, ab],
+                    pixel: [pixel[0], pixel[1], pixel[2], a],
+                    mode,
+                    strength,
+                });
+            }
+        }
+        let shown = block_on(pass.blend(gpu, &cases)).map_err(|e| e.to_string())?;
+        let mut worst = (0.0f32, 0);
+        for (i, (case, got)) in cases.iter().zip(&shown).enumerate() {
+            let [r, g, b, a] = case.below;
+            let below = Premultiplied { r, g, b, a };
+            let [r, g, b, a] = case.pixel;
+            let want = mode.over(below, Rgba { r, g, b, a }, case.strength).to_array();
+            let off = (0..4).map(|k| (got[k] - want[k]).abs()).fold(0.0, f32::max);
+            if off > worst.0 || off.is_nan() {
+                worst = (off, i);
+            }
+        }
+        let (off, at) = worst;
+        if off.is_nan() || off > F16_TOLERANCE {
+            let case = cases[at];
+            return Err(format!(
+                "{}: {off:e} from the oracle, beyond {F16_TOLERANCE:e}, for {case:?}: the device gives {:?}",
+                mode.name(),
+                shown[at]
+            ));
+        }
+        overall = overall.max(off);
+        found.push(format!("{} {off:.1e}", mode.name()));
+    }
+    Ok(format!(
+        "17 modes, {} cases each, all within {overall:.2e} of the oracle ({F16_TOLERANCE:e} allowed): {}",
+        colours.len() * colours.len(),
+        found.join(", ")
+    ))
 }

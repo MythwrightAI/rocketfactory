@@ -11,7 +11,7 @@ use crate::LayerId;
 pub enum StackError {
     /// No layer of the stack has this id: it was removed, or it is another stack's.
     NoSuchLayer(LayerId),
-    /// The layer is locked, and the change would alter its pixels, its opacity or fill, or take it away.
+    /// The layer is locked, and the change would alter its pixels, its opacity, fill or blend mode, or take it away.
     Locked(LayerId),
     /// A place in the stack past its top.
     NoSuchPlace {
@@ -50,7 +50,7 @@ impl fmt::Display for StackError {
             Self::NoSuchLayer(id) => write!(f, "Layer {} is not in this stack: it was removed, or is another's.", id.0),
             Self::Locked(id) => write!(
                 f,
-                "Layer {} is locked: unlock it before changing its pixels, opacity or fill, or removing it.",
+                "Layer {} is locked: unlock it before changing its pixels, opacity, fill or blend mode, or removing it.",
                 id.0
             ),
             Self::NoSuchPlace { index, places } => {
