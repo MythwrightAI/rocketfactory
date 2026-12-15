@@ -1,4 +1,4 @@
-# 0016: A stroke builds coverage toward each dab's opacity over the layer as it was, a smudge drags the layer as it is, and a frame's dabs are binned into one dispatch
+# 0011: A stroke builds coverage toward each dab's opacity over the layer as it was, a smudge drags the layer as it is, and a frame's dabs are binned into one dispatch
 
 ## Status
 
@@ -14,9 +14,8 @@ Card rocketfactory-43 begins paint M1 (docs/spec.md, Pieces and sizes). It asks 
 samples (pressure, tilt and time), with spacing, dynamics curves (size, opacity and flow by pressure), hardness,
 flow, an eraser and smudge. Dabs are to be written into raster's layers through its bounded changes, one undo step a
 stroke, honouring a mask where one is given. It asks for a CPU oracle for every operation, and GPU dabs within one
-frame of input, held to the oracle within F16. It builds on raster 1 to 4 (decisions 0006 to 0009). Its number is
-0016, above the numbers lanes ahead of it hold (0011 to 0015), so the ledger's gate fails on the gap on this lane
-alone, and on nothing else, until those land.
+frame of input, held to the oracle within F16. It builds on raster 1 to 4 (decisions 0006 to 0009). It was written
+as 0016, above the numbers other lanes held, and took 0011 as it landed first of them.
 
 **What Argo gives, as a contract** (`argo-raster`'s `brush.rs`, read only):
 - dabs at even steps along the segments between samples, the step carried across segments, and the step a share of

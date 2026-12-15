@@ -6,7 +6,7 @@ Linux 6.6 under WSL2, glibc 2.43, g++ 15.2) and on the Windows host it runs in. 
 
 ## Paint M1: dabs a frame and a stroke's latency (2026-12-15)
 
-Decision 0016 (card rocketfactory-43) lays a stroke's dabs on the device, a frame at a time: paint and
+Decision 0011 (card rocketfactory-43) lays a stroke's dabs on the device, a frame at a time: paint and
 erase binned into one dispatch, a smudge's small dabs in runs of one workgroup and its large ones two dispatches each.
 `rocketfactory-gpu`'s `strokes` example measures it on a 3840 × 2160 canvas holding one layer of opaque noise, the brush
 half hard, at the paint crate's spacing (an eighth of the diameter), with pressure on:
