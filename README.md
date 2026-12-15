@@ -46,6 +46,9 @@ and hue and saturation) as entries in the tree, masked and clipped like any laye
 Raster 5 draws the stack for a view on the GPU from a cache of composited tiles at mip levels, invalidated by what
 changed, only the tiles in view made and drawn; its frame times are in [the trials' results](docs/trials-results.md)
 (decision 0010).
+Selection M1 adds a selection beside the stack: a mask channel of the same tiles whose background selects nothing or
+everything, the marquees and lassos, the wand, feather, grow, shrink, invert and transform, each with a CPU oracle
+and each change an undo step of the document (decision 0013).
 Ideas are taken from the owner's earlier project Argo (read only, as contracts, without its history).
 
 ## Building and checking

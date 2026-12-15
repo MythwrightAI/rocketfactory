@@ -15,3 +15,4 @@ longer holds is superseded by a later entry, never rewritten or deleted.
 | [0008](0008-groups-masks-and-clipping-as-one-plan.md) | Groups, masks and clipping composite as one plan of six operations, run alike on the CPU and the GPU | proposed | 2026-12-15 |
 | [0009](0009-adjustment-layers-adjust-what-is-below-atop-it.md) | Adjustment layers map the colour below them and blend it back atop it, in the working space, held to 0 to 1 | proposed | 2026-12-15 |
 | [0010](0010-a-cache-of-composited-tiles-at-mip-levels-drawn-by-lookup.md) | A view is drawn from a cache of composited tiles at mip levels, invalidated by what changed, each pixel looked up nearest | proposed | 2026-12-15 |
+| [0013](0013-a-selection-is-a-mask-beside-the-stack-its-background-none-or-all.md) | A selection is a mask channel kept beside the stack in raster, its background selecting nothing or everything, changed by exact operations on its words | proposed | 2026-12-15 |

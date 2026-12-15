@@ -1,10 +1,11 @@
-//! A document: a stack and its undo history, every change a step that keeps only what it changed.
+//! A document: a stack, its selection and their undo history, every change a step that keeps only what it changed.
 //!
 //! The contract is Argo's editor history (`argo-editor`'s `painting/history.rs`), taken as a contract: each step has
 //! a label and the region it changed, undo and redo each give them back, a new change drops what could have been
 //! redone, and at most 100 steps are kept, the oldest let go first. Argo keeps each step as an edit and its inverse;
 //! here a step keeps the whole stack as it was before, which costs only what the change copied, since a stack shares
-//! every tile and every layer's map of tiles it did not write (decision 0006).
+//! every tile and every layer's map of tiles it did not write (decision 0006). The selection is kept beside the stack
+//! in every step the same way, one shared pointer until it is changed (decision 0013).
 
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::sync::Arc;
@@ -13,14 +14,15 @@ use rocketfactory_core::Rect;
 
 use crate::mask::MaskTile;
 use crate::tile::Tile;
-use crate::{Entry, Stack, StackError};
+use crate::{Entry, Mask, MaskDepth, Selection, SelectionError, Stack, StackError};
 
-/// One step of the history: what it was called, the region it changed, and the stack on its other side.
+/// One step of the history: what it was called, the region it changed, and the stack and selection on its other side.
 #[derive(Clone, Debug)]
 struct Step {
     label: String,
     dirty: Rect,
     stack: Stack,
+    selection: Selection,
 }
 
 /// What undo or redo did: the step's label and the region that looks different.
@@ -32,10 +34,11 @@ pub struct Undone {
     pub dirty: Rect,
 }
 
-/// A stack with its history.
+/// A stack and its selection, with their history.
 #[derive(Clone, Debug)]
 pub struct Document {
     stack: Stack,
+    selection: Selection,
     past: VecDeque<Step>,
     future: Vec<Step>,
     limit: usize,
@@ -45,10 +48,19 @@ impl Document {
     /// How many steps a document keeps unless it is told another number: Argo's 100.
     pub const HISTORY: usize = 100;
 
-    /// A document of `stack`, with no history.
+    /// A document of `stack`, with nothing selected and no history. Its selection keeps 16 bits a pixel, as the
+    /// stack does, in the stack's tiles and held to its limits.
     #[must_use]
-    pub const fn new(stack: Stack) -> Self {
-        Self { stack, past: VecDeque::new(), future: Vec::new(), limit: Self::HISTORY }
+    pub fn new(stack: Stack) -> Self {
+        let selection = Selection::new(MaskDepth::U16, stack.tile_size(), stack.limits());
+        Self { stack, selection, past: VecDeque::new(), future: Vec::new(), limit: Self::HISTORY }
+    }
+
+    /// The same, its selection keeping `depth` a pixel, with nothing selected.
+    #[must_use]
+    pub fn with_selection_depth(mut self, depth: MaskDepth) -> Self {
+        self.selection = Selection::new(depth, self.stack.tile_size(), self.stack.limits());
+        self
     }
 
     /// The same, keeping at most `limit` steps (0 keeps none: nothing can be undone).
@@ -63,6 +75,37 @@ impl Document {
     #[must_use]
     pub const fn stack(&self) -> &Stack {
         &self.stack
+    }
+
+    /// The selection as it stands.
+    #[must_use]
+    pub const fn selection(&self) -> &Selection {
+        &self.selection
+    }
+
+    /// Makes a change to the selection as one step, `label` naming it for undo; `change` may read the stack, as the
+    /// wand does. It returns the region whose selection changed, which this returns. A change that fails leaves the
+    /// selection as it was and adds no step; one that succeeds drops every step that could have been redone.
+    ///
+    /// # Errors
+    ///
+    /// Whatever `change` returns.
+    pub fn select(
+        &mut self,
+        label: &str,
+        change: impl FnOnce(&mut Selection, &Stack) -> Result<Rect, SelectionError>,
+    ) -> Result<Rect, SelectionError> {
+        let before = self.selection.clone();
+        match change(&mut self.selection, &self.stack) {
+            Ok(dirty) => {
+                self.record(label, dirty, self.stack.clone(), before);
+                Ok(dirty)
+            }
+            Err(error) => {
+                self.selection = before;
+                Err(error)
+            }
+        }
     }
 
     /// Makes a change to the stack as one step, `label` naming it for undo. `change` returns the region that looks
@@ -80,9 +123,7 @@ impl Document {
         let before = self.stack.clone();
         match change(&mut self.stack) {
             Ok(dirty) => {
-                self.future.clear();
-                self.past.push_back(Step { label: label.to_owned(), dirty, stack: before });
-                self.trim();
+                self.record(label, dirty, before, self.selection.clone());
                 Ok(dirty)
             }
             Err(error) => {
@@ -92,7 +133,13 @@ impl Document {
         }
     }
 
-    /// Takes the stack back to before the last step, which can then be redone; `None` when there is none.
+    fn record(&mut self, label: &str, dirty: Rect, stack: Stack, selection: Selection) {
+        self.future.clear();
+        self.past.push_back(Step { label: label.to_owned(), dirty, stack, selection });
+        self.trim();
+    }
+
+    /// Takes the stack and selection back to before the last step, which can then be redone; `None` when there is none.
     pub fn undo(&mut self) -> Option<Undone> {
         let step = self.past.pop_back()?;
         let (undone, step) = self.swap(step);
@@ -118,20 +165,22 @@ impl Document {
         self.future.iter().rev().map(|step| step.label.as_str())
     }
 
-    /// What the document holds in memory, the stack and every step together, each thing shared counted once.
+    /// What the document holds in memory, the stack, the selection and every step together, each thing shared
+    /// counted once.
     #[must_use]
     pub fn memory(&self) -> Memory {
-        let stacks = std::iter::once(&self.stack)
-            .chain(self.past.iter().map(|s| &s.stack))
-            .chain(self.future.iter().map(|s| &s.stack));
-        Memory::of(stacks)
+        let steps = || self.past.iter().chain(&self.future);
+        let stacks = std::iter::once(&self.stack).chain(steps().map(|s| &s.stack));
+        let selections = std::iter::once(&self.selection).chain(steps().map(|s| &s.selection));
+        Memory::counted(stacks, selections.map(Selection::mask))
     }
 
-    /// Puts the step's stack in place, and gives back the step with the stack that was there.
+    /// Puts the step's stack and selection in place, and gives back the step with those that were there.
     fn swap(&mut self, step: Step) -> (Undone, Step) {
-        let Step { label, dirty, stack } = step;
-        let other = std::mem::replace(&mut self.stack, stack);
-        (Undone { label: label.clone(), dirty }, Step { label, dirty, stack: other })
+        let Step { label, dirty, stack, selection } = step;
+        let stack = std::mem::replace(&mut self.stack, stack);
+        let selection = std::mem::replace(&mut self.selection, selection);
+        (Undone { label: label.clone(), dirty }, Step { label, dirty, stack, selection })
     }
 
     fn trim(&mut self) {
@@ -152,7 +201,7 @@ pub struct Memory {
     pub pixel_tiles: usize,
     /// Tiles held as one pixel's words.
     pub solid_tiles: usize,
-    /// Mask tiles held pixel by pixel, each counted once.
+    /// Mask tiles held pixel by pixel, a selection's among them, each counted once.
     pub mask_tiles: usize,
     /// Bytes of those: one or two a pixel, as the mask's depth is.
     pub mask_bytes: u64,
@@ -168,11 +217,20 @@ pub struct Memory {
 impl Memory {
     /// What `stacks` hold together.
     pub fn of<'a>(stacks: impl IntoIterator<Item = &'a Stack>) -> Self {
+        Self::counted(stacks, [])
+    }
+
+    /// What `stacks` and the masks of `selections` hold together.
+    fn counted<'a>(
+        stacks: impl IntoIterator<Item = &'a Stack>,
+        selections: impl IntoIterator<Item = &'a Mask>,
+    ) -> Self {
         let mut counting = Counting::default();
         for stack in stacks {
             counting.memory.stacks += 1;
             stack.entries().iter().for_each(|entry| counting.entry(entry));
         }
+        selections.into_iter().for_each(|mask| counting.mask(mask));
         let mut memory = counting.memory;
         memory.map_bytes = memory.map_entries as u64 * std::mem::size_of::<((i32, i32), Tile)>() as u64;
         memory
@@ -207,14 +265,18 @@ impl Counting {
             Entry::Adjustment(adjustment) => adjustment.mask(),
         };
         if let Some(mask) = mask {
-            let map = mask.map();
-            if self.maps.insert(Arc::as_ptr(map).cast()) {
-                self.memory.map_entries += map.len();
-                for (pointer, bytes) in map.values().filter_map(MaskTile::bytes) {
-                    if self.tiles.insert(pointer) {
-                        self.memory.mask_tiles += 1;
-                        self.memory.mask_bytes += bytes;
-                    }
+            self.mask(mask);
+        }
+    }
+
+    fn mask(&mut self, mask: &Mask) {
+        let map = mask.map();
+        if self.maps.insert(Arc::as_ptr(map).cast()) {
+            self.memory.map_entries += map.len();
+            for (pointer, bytes) in map.values().filter_map(MaskTile::bytes) {
+                if self.tiles.insert(pointer) {
+                    self.memory.mask_tiles += 1;
+                    self.memory.mask_bytes += bytes;
                 }
             }
         }

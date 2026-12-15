@@ -24,3 +24,8 @@ workspace = true
 [[example]]
 name = "memory"
 test = true
+
+# The figures behind decision 0010, run with `cargo run --release --example selection`; built as a test as `memory` is.
+[[example]]
+name = "selection"
+test = true
