@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use crate::StackError;
+use crate::spill::{Cell, Spill};
 
 /// The side of a stack's square tiles, in pixels: a power of two from 32 to 1024, chosen when the stack is made and
 /// the same for every layer. 256 unless a stack asks for another (decision 0006 says why, with what was measured).
@@ -109,47 +110,60 @@ impl Default for TileSize {
 pub(crate) enum Tile {
     /// Every pixel these four words: never four zeros, which is no tile.
     Solid([u16; 4]),
-    /// Each pixel's four words, row by row. Shared between a stack and the undo steps that hold it until one of them
-    /// writes, which copies it first.
-    Pixels(Arc<Vec<u16>>),
+    /// Each pixel's four words, row by row, in memory or spilled to a disk ([`Spill`]). Shared between a stack and
+    /// the undo steps that hold it; a write takes the words out, copied wherever another holds them.
+    Pixels(Arc<Cell>),
 }
 
-impl Tile {
+/// A tile's words, read: one pixel's for every pixel, or each pixel's.
+pub(crate) enum Words {
+    Solid([u16; 4]),
+    Each(Arc<Vec<u16>>),
+}
+
+impl Words {
     /// The words of pixel `i` (row by row within the tile).
     pub(crate) fn pixel(&self, i: usize) -> [u16; 4] {
         match self {
             Self::Solid(words) => *words,
-            Self::Pixels(words) => {
+            Self::Each(words) => {
                 let w = &words[i * 4..i * 4 + 4];
                 [w[0], w[1], w[2], w[3]]
             }
         }
     }
+}
 
-    /// The tile's words to write, copied first wherever another holds them; a solid tile is spread out to `pixels`.
-    pub(crate) fn words_mut(&mut self, pixels: usize) -> &mut [u16] {
-        if let Self::Solid(words) = *self {
-            *self = Self::Pixels(Arc::new(words.repeat(pixels)));
-        }
+impl Tile {
+    /// Its words, read back where they were spilled.
+    pub(crate) fn words(&self) -> Words {
         match self {
-            Self::Pixels(words) => Arc::make_mut(words).as_mut_slice(),
-            Self::Solid(_) => unreachable!("spread out above"),
+            Self::Solid(words) => Words::Solid(*words),
+            Self::Pixels(cell) => Words::Each(cell.words()),
         }
     }
 
-    /// After a write: a tile whose pixels are all the same words is held as those words, and `None` when they are
-    /// all zero (the tile is let go).
-    pub(crate) fn settled(self) -> Option<Self> {
-        let words = match &self {
-            Self::Solid(words) => *words,
-            Self::Pixels(all) => {
-                let first = [all[0], all[1], all[2], all[3]];
-                if !all.as_chunks::<4>().0.iter().all(|w| *w == first) {
-                    return Some(self);
-                }
-                first
-            }
-        };
+    /// Its words to write, `pixels` of them: a solid tile spread out, or the tile's own, copied where another holds
+    /// them.
+    pub(crate) fn into_words(self, pixels: usize) -> Vec<u16> {
+        match self {
+            Self::Solid(words) => words.repeat(pixels),
+            Self::Pixels(cell) => Cell::into_words(cell),
+        }
+    }
+
+    /// One pixel's words for every pixel, or `None` for four zeros, which is no tile.
+    pub(crate) fn solid(words: [u16; 4]) -> Option<Self> {
         (words != [0; 4]).then_some(Self::Solid(words))
+    }
+
+    /// The tile `words` make, held to `spill` where there is one: those words alone where every pixel has them, and
+    /// `None` where they are all zero (the tile is let go).
+    pub(crate) fn from_words(words: Vec<u16>, spill: Option<&Arc<Spill>>) -> Option<Self> {
+        let first = [words[0], words[1], words[2], words[3]];
+        if words.as_chunks::<4>().0.iter().all(|w| *w == first) {
+            return Self::solid(first);
+        }
+        Some(Self::Pixels(Cell::new(words, spill)))
     }
 }

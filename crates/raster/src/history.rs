@@ -45,18 +45,30 @@ pub struct Document {
     past: VecDeque<Step>,
     future: Vec<Step>,
     limit: usize,
+    bytes: u64,
 }
 
 impl Document {
     /// How many steps a document keeps unless it is told another number: Argo's 100.
     pub const HISTORY: usize = 100;
 
+    /// How many bytes its steps may hold beside what the document holds now, unless it is told another number: 4 GiB,
+    /// in memory or spilled, each tile shared with the document or another step counted once.
+    pub const HISTORY_BYTES: u64 = 4 << 30;
+
     /// A document of `stack`, with nothing selected and no history. Its selection keeps 16 bits a pixel, as the
     /// stack does, in the stack's tiles and held to its limits.
     #[must_use]
     pub fn new(stack: Stack) -> Self {
         let selection = Selection::new(MaskDepth::U16, stack.tile_size(), stack.limits());
-        Self { stack, selection, past: VecDeque::new(), future: Vec::new(), limit: Self::HISTORY }
+        Self {
+            stack,
+            selection,
+            past: VecDeque::new(),
+            future: Vec::new(),
+            limit: Self::HISTORY,
+            bytes: Self::HISTORY_BYTES,
+        }
     }
 
     /// The same, its selection keeping `depth` a pixel, with nothing selected.
@@ -72,6 +84,24 @@ impl Document {
         self.limit = limit;
         self.trim();
         self
+    }
+
+    /// The same, its steps holding at most `bytes` beside what the document holds now ([`Document::history_bytes`]),
+    /// the oldest let go first, as the count of steps is held. A change whose step alone holds more cannot be undone,
+    /// and 0 keeps no step that holds anything.
+    #[must_use]
+    pub fn with_history_bytes(mut self, bytes: u64) -> Self {
+        self.bytes = bytes;
+        self.trim();
+        self
+    }
+
+    /// What the steps that can be undone and redone hold beside what the document holds now, in bytes, each thing
+    /// shared counted once: the tiles, masks and maps only they keep, in memory or spilled.
+    #[must_use]
+    pub fn history_bytes(&self) -> u64 {
+        let now = Memory::counted([&self.stack], [self.selection.mask()]);
+        self.memory().bytes() - now.bytes()
     }
 
     /// The stack as it stands.
@@ -190,6 +220,9 @@ impl Document {
         while self.past.len() > self.limit {
             self.past.pop_front();
         }
+        while !self.past.is_empty() && self.history_bytes() > self.bytes {
+            self.past.pop_front();
+        }
     }
 }
 
@@ -208,8 +241,12 @@ pub struct Memory {
     pub mask_tiles: usize,
     /// Bytes of those: one or two a pixel, as the mask's depth is.
     pub mask_bytes: u64,
-    /// Bytes of the tiles held pixel by pixel: eight a pixel.
+    /// Bytes of the tiles held pixel by pixel: eight a pixel, in memory or spilled.
     pub pixel_bytes: u64,
+    /// Of those tiles, the ones whose words are on a spill's disk alone now.
+    pub spilled_tiles: usize,
+    /// Bytes of those.
+    pub spilled_bytes: u64,
     /// Entries of the layers' and masks' maps of tiles, each map counted once however many stacks share it.
     pub map_entries: usize,
     /// Bytes of those entries: each a tile's place and what it holds, or a pointer to its pixels (the map's own
@@ -239,10 +276,16 @@ impl Memory {
         memory
     }
 
-    /// Everything counted, in bytes.
+    /// Everything counted, in bytes, in memory or spilled.
     #[must_use]
     pub const fn bytes(&self) -> u64 {
         self.pixel_bytes + self.mask_bytes + self.map_bytes
+    }
+
+    /// What is in memory, in bytes: everything counted but the tiles spilled.
+    #[must_use]
+    pub const fn in_memory(&self) -> u64 {
+        self.bytes() - self.spilled_bytes
     }
 }
 
@@ -293,10 +336,14 @@ impl Counting {
         for tile in map.values() {
             match tile {
                 Tile::Solid(_) => self.memory.solid_tiles += 1,
-                Tile::Pixels(words) => {
-                    if self.tiles.insert(Arc::as_ptr(words).cast()) {
+                Tile::Pixels(cell) => {
+                    if self.tiles.insert(Arc::as_ptr(cell).cast()) {
                         self.memory.pixel_tiles += 1;
-                        self.memory.pixel_bytes += words.len() as u64 * 2;
+                        self.memory.pixel_bytes += cell.bytes();
+                        if cell.spilled() {
+                            self.memory.spilled_tiles += 1;
+                            self.memory.spilled_bytes += cell.bytes();
+                        }
                     }
                 }
             }

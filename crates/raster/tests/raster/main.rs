@@ -4,7 +4,7 @@
 //! laws of sets, select all, none and invert, a selection's undo and its refusals; `reshaping` holds the wand, feather,
 //! grow, shrink and transform each to an oracle of its own. `view` holds a view's CPU oracle, its mip levels and the tiles it reaches; `adjust` holds levels, curves and hue and saturation, and adjustment layers in the composite; `groups` holds the nested stack, its locks and refusals and every change undone; `layering` holds masks,
 //! clipping and groups in the composite to their arithmetic by hand; `blend` holds the blend modes' oracle to W3C's formulas; `sample` holds the two formats' words to the values they store; `pixels` the tiles over the canvas; `stack` the
-//! layer stack as a plain value and every refusal; `history` undo and redo and what a step costs; `composite` the
+//! layer stack as a plain value and every refusal; `history` undo and redo and what a step costs; `spilling` tiles spilled to a disk and read back, and undo held to its bytes; `composite` the
 //! CPU oracle to the blend written out by hand.
 
 mod adjust;
@@ -17,6 +17,7 @@ mod pixels;
 mod reshaping;
 mod sample;
 mod selecting;
+mod spilling;
 mod stack;
 mod view;
 

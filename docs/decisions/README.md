@@ -24,3 +24,4 @@ gives it the next free number as the lane lands (decision 0016).
 | [0014](0014-children-made-into-their-parent-are-let-go-first.md) | Children made into their parent are let go first | proposed | 2026-12-15 |
 | [0015](0015-threads-through-cores-executor-on-scoped-threads.md) | Threads go through core's one executor, on the standard library's scoped threads until rayon is admitted, and the same work gives the same answer on any number of them | proposed | 2026-12-15 |
 | [0016](0016-a-lanes-decision-is-a-draft-numbered-as-it-lands.md) | A lane's new decision is a draft with no number, checked whole by the ledger, and numbered as it lands | proposed | 2026-12-15 |
+| [next](next-tiles-spill-to-a-disk-past-a-budget-and-undo-is-held-to-bytes.md) | A stack's pixel tiles spill to a disk past a budget and are read back when read, and undo is held to bytes as well as steps | proposed | 2026-12-15 |

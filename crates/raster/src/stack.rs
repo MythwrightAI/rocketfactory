@@ -3,8 +3,11 @@
 use rocketfactory_colour::WorkingSpace;
 use rocketfactory_core::{Count, Limits, Rect, Refusal, Rgba};
 
+use std::sync::Arc;
+
 use crate::layer::runs;
 use crate::pixels::Change;
+use crate::spill::{Spill, SpillTo};
 use crate::{
     Adjustment, AdjustmentLayer, BlendMode, Entry, Format, Group, Layer, LayerId, Mask, MaskDepth, Pixels, StackError,
     TileSize,
@@ -28,6 +31,8 @@ pub struct Stack {
     limits: Limits,
     entries: Vec<Entry>,
     next: u64,
+    /// Where its layers' tiles spill past a budget, if anywhere.
+    spill: SpillTo,
 }
 
 impl Stack {
@@ -36,7 +41,32 @@ impl Stack {
     /// 8192 square at 16 bytes a pixel).
     #[must_use]
     pub const fn new(format: Format, size: TileSize, space: WorkingSpace) -> Self {
-        Self { format, size, space, limits: Limits::DEFAULT, entries: Vec::new(), next: 1 }
+        Self { format, size, space, limits: Limits::DEFAULT, entries: Vec::new(), next: 1, spill: SpillTo(None) }
+    }
+
+    /// The same, the pixel tiles its layers write from now on counted against `spill`'s budget, and past it spilled
+    /// to its disk, read back when they are next read. Tiles written before stay in memory. Where tiles are kept is
+    /// not part of what a stack is: two stacks that differ only in it are equal.
+    #[must_use]
+    pub fn with_spill(mut self, spill: Arc<Spill>) -> Self {
+        fn spill_to(entries: &mut [Entry], spill: &Arc<Spill>) {
+            for entry in entries {
+                match entry {
+                    Entry::Layer(layer) => layer.pixels.spill_to(Some(Arc::clone(spill))),
+                    Entry::Group(group) => spill_to(&mut group.children, spill),
+                    Entry::Adjustment(_) => {}
+                }
+            }
+        }
+        spill_to(&mut self.entries, &spill);
+        self.spill = SpillTo(Some(spill));
+        self
+    }
+
+    /// Where its layers' tiles spill, if anywhere.
+    #[must_use]
+    pub fn spill(&self) -> Option<&Arc<Spill>> {
+        self.spill.0.as_ref()
     }
 
     /// The same, held to `limits` (their layers, depth, pixels, tiles and decompressed bytes).
@@ -149,7 +179,7 @@ impl Stack {
             locked: false,
             clipped: false,
             mask: None,
-            pixels: Pixels::new(self.format, self.size),
+            pixels: Pixels::new(self.format, self.size, self.spill.0.clone()),
         };
         self.put(parent, place, Entry::Layer(layer))?;
         Ok(id)

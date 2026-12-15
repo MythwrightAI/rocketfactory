@@ -17,7 +17,9 @@
 //!   isolated, nested. Inserting, moving, removing and every change to an entry is a method that returns the region
 //!   that looks different or says in a sentence why it was refused ([`StackError`]), having changed nothing.
 //! - **Every change an undoable step.** [`Document`] keeps the stack as it was before each change, which costs only
-//!   what the change copied, and counts what it all holds ([`Memory`]).
+//!   what the change copied, and counts what it all holds ([`Memory`]); its steps are held to a count and to bytes.
+//! - **Tiles out of memory.** A stack given a [`Spill`] keeps its pixel tiles within a budget of bytes, the tile read
+//!   longest ago going to a [`Disk`] and read back when it is next read (card rocketfactory-39).
 //! - **Blend modes.** A layer mixes with what is below it in one of 17 [`BlendMode`]s, W3C's sixteen and add, each a
 //!   CPU oracle and a WGSL function ([`BlendMode::WGSL`]) that `rocketfactory-gpu` holds to it within
 //!   [`F16_TOLERANCE`] (raster 2, decision 0007).
@@ -51,6 +53,7 @@ mod mask;
 mod pixels;
 mod sample;
 mod selection;
+mod spill;
 mod stack;
 mod stored;
 mod tile;
@@ -71,6 +74,9 @@ pub use selection::{
     Affine, Combine, EVERYWHERE, MOST_COORDINATE, MOST_FEATHER, MOST_GROW, MOST_POINTS, MOST_SHRINK, Sample, Selection,
     SelectionError, Shape, Wand,
 };
+#[cfg(not(target_arch = "wasm32"))]
+pub use spill::FileDisk;
+pub use spill::{Disk, MemoryDisk, Spill, SpillCounts};
 pub use stack::Stack;
-pub use stored::{Held, Shared, Stored, StoredMask};
+pub use stored::{Held, Shared, Stored, StoredMask, Values};
 pub use tile::TileSize;
