@@ -125,8 +125,18 @@ then sampled with the same sampler at the same `uvw`:
   the parity of the corner's indices.
 
 Every comparison is on the nodes as the texture holds them (halves for `rgba16float`). Every output is in
-`trials/results/gpu-2026-12-15/`. A second RTX run, with the colours sent in a shuffled order, gave the same values,
-so no colour depends on its neighbours in a workgroup.
+`trials/results/gpu-2026-12-15/`, one JSON line for each texel format and set, and one for each worst colour. The
+outputs were recorded a second time after the per-axis field below was added, and every other figure came out the
+same, byte for byte.
+
+A second RTX run sent the colours in a shuffled order (`--shuffle`): a fixed permutation, undone before anything is
+compared. Its output, `display-lut-trace-rtx-4070-ti-shuffled.jsonl`, is the first run's byte for byte. That file
+holds largest differences, counts and worst colours, not every colour's values. Each of those, over all 630,437
+colours, is unchanged when every colour has other neighbours in its workgroup.
+
+**What was not traced.** Only Vulkan was run, on one driver (610.88). Direct3D 12 and a browser were not traced. A
+browser on Windows reaches the card through Direct3D 12, as WebGPU does in Chrome. Whether its filter weights are
+the same there is assumed, not measured.
 
 **The hand blend is the oracle's; the sampler is not.** On every adapter, the hand blend matches the CPU oracle as
 llvmpipe's sampler does. The shader's position is the CPU's to 1.9e-5 of a texel. The sampler on the same table, at
@@ -158,22 +168,27 @@ its x was read at 0.949219 for 0.944643.
 Blending the nodes on the CPU with the eight weights the RTX's sampler gave reproduces its output to 3.0e-8 on every
 colour of every set (`rgba32float`). Neither its coordinates nor its weights are what the trial's models assumed:
 
-- **Rounded per corner.** Each of its eight corner weights is a multiple of 1/256, so the products of the three axes'
-  weights are rounded again, corner by corner. The weight of the corners with odd x and odd y differs from the
-  product of the x and y weights by up to 1/256, on 98% of the working cube's colours. So no model with one weight
-  per axis can match it.
+- **Rounded per corner.** Each of its eight corner weights is a multiple of 1/256 (`corner_weight_bits`), as if the
+  products of the three axes' weights were rounded again, corner by corner. The weight of the corners with odd x and
+  odd y differs from the product of the x and y weights by up to 1/256 (`odd_pair_vs_separable`), on 195,888 of the
+  working cube's 200,000 colours. So no model with one weight per axis can match it.
 - **Its coordinate.** The coordinate its weights add up to is off from the exact coordinate by up to 5.88e-3 of a
-  texel, 1.5 of its 1/256 steps. Rounding to the nearest step would leave at most 0.5. Its z is that rounding on
-  99.8% of colours (on all of them once `uvw` is first cut to 21 bits). Its x is off it on 1.6% and its y on 31%.
+  texel, 1.5 of its 1/256 steps (`probe_vs_uvw_texels`). Rounding to the nearest step would leave at most 0.5.
+  `probe_is_8bit_nearest_by_axis` gives the share of colours where it is that rounding, axis by axis:
+  - z: 99.8% in each of the four sets;
+  - x: 98.2% to 98.9%;
+  - y: 66.7% to 78.0%.
+  The Radeon is at 100% on every axis. This may be the per-corner rounding seen again rather than a second effect:
+  the ramp reads the weighted mean of the corners' indices, and the trace does not tell the two apart.
 - **Its weights against exact trilinear ones.** Each is at most 7.97e-3 off. Blending with one weight an axis, the
-  ramp's, as rocketfactory-22's models did, leaves 1.2e-5 in the working cube but 3.9e-4 beyond it. There the nodes
-  curve most, and the weights' non-separable part counts.
+  ramp's, as rocketfactory-22's models did, leaves 1.2e-5 in the working cube but 3.9e-4 beyond it
+  (`probe_weights_vs_sampler`). The eight weights, which hold the part that is not separable, rebuild it there too.
 - **The Radeon is separable 8-bit, as found before.** Its per-axis weights are the exact fraction rounded to nearest
   1/256 on every axis of every colour (at most 1.95e-3 of a texel off), and its eight weights are their products. Its
   weights rebuild its output to 4.8e-8, each weight at most 5.04e-3 off exact.
 - **On half textures.** There the RTX's output is its eight-weight blend held to a half: always within one half step
-  (2.44e-4), and the blend rounded to the nearest half on 99.4% of colours. The Radeon's and llvmpipe's are not
-  rounded.
+  (2.44e-4, `corner_weights_vs_sampler`). On 99.4% of colours it is within 1e-5 of the blend rounded to the nearest
+  half (`corner_weights_halved_vs_sampler`: 3,944 of 630,437 beyond). The Radeon's and llvmpipe's are not rounded.
 
 The cause is not ours, so nothing in the colour or gpu crate changes. The shader's arithmetic and its mapping to the
 sampler's coordinates are the oracle's to 1.7e-6 on all three adapters. Where a GPU's output must be the oracle's,

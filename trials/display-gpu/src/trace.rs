@@ -499,6 +499,8 @@ pub fn main() -> ExitCode {
             let mut model_half = Largest::default();
             let mut fractions = Vec::with_capacity(colours.len() * 3);
             let (mut nearest8, mut down8, mut axes) = (0usize, 0usize, 0usize);
+            // The colours whose probe coordinate is the exact one rounded to the nearest 1/256, axis by axis.
+            let mut nearest8_by_axis = [0usize; 3];
             for (i, c) in colours.iter().enumerate() {
                 let t = read(&traced, at + i);
                 let oracle = wide(sample_nodes(&nodes, domain, *c, Weights::Exact));
@@ -522,11 +524,13 @@ pub fn main() -> ExitCode {
                 let from_probe = blend_at(&nodes, t.probe);
                 model.add(largest_of(&sampled, &from_probe), i);
                 model_half.add(largest_of(&sampled, &from_probe.map(to_half)), i);
-                for (probe, exact) in t.probe.iter().zip(exact) {
+                for (k, (probe, exact)) in t.probe.iter().zip(exact).enumerate() {
                     fractions.push(probe - probe.floor());
                     let fraction = exact - exact.floor();
                     let probe_fraction = probe - exact.floor();
-                    nearest8 += usize::from(((fraction * 256.0).round() / 256.0 - probe_fraction).abs() < 1e-5);
+                    let nearest = ((fraction * 256.0).round() / 256.0 - probe_fraction).abs() < 1e-5;
+                    nearest8 += usize::from(nearest);
+                    nearest8_by_axis[k] += usize::from(nearest);
                     down8 += usize::from(((fraction * 256.0).floor() / 256.0 - probe_fraction).abs() < 1e-5);
                     axes += 1;
                 }
@@ -539,7 +543,8 @@ pub fn main() -> ExitCode {
                     r#"{{"format":"{}","set":"{}","colours":{},"sampler_vs_oracle":{},"by_position_vs_oracle":{},"#,
                     r#""by_uvw_vs_oracle":{},"sampler_vs_by_position":{},"position_gpu_vs_cpu_texels":{},"#,
                     r#""uvw_back_to_texels_vs_position":{},"probe_vs_uvw_texels":{},"probe_fraction_bits":{},"#,
-                    r#""probe_is_8bit_nearest":{:.4},"probe_is_8bit_down":{:.4},"probe_weights_vs_sampler":{},"#,
+                    r#""probe_is_8bit_nearest":{:.4},"probe_is_8bit_nearest_by_axis":[{:.4},{:.4},{:.4}],"#,
+                    r#""probe_is_8bit_down":{:.4},"probe_weights_vs_sampler":{},"#,
                     r#""probe_weights_halved_vs_sampler":{},"odd_pair_vs_separable":{},"corner_weights_vs_sampler":{},"#,
                     r#""corner_weights_halved_vs_sampler":{},"corner_weights_halved_down_vs_sampler":{},"#,
                     r#""corner_weights_vs_exact":{},"corner_weight_bits":{}}}"#
@@ -556,6 +561,9 @@ pub fn main() -> ExitCode {
                 probe_off.json(colours),
                 bits_of(&fractions).map_or("null".to_string(), |b| b.to_string()),
                 nearest8 as f64 / axes as f64,
+                nearest8_by_axis[0] as f64 / colours.len() as f64,
+                nearest8_by_axis[1] as f64 / colours.len() as f64,
+                nearest8_by_axis[2] as f64 / colours.len() as f64,
                 down8 as f64 / axes as f64,
                 model.json(colours),
                 model_half.json(colours),
