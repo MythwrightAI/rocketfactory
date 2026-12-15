@@ -68,6 +68,11 @@ the document, 23 operations and 20 sources a tile on average):
     a frame left behind is let go before a tile made lately, and a strip whose slot is taken starts again. One a frame
     does not want at all (a pan has left it) gives its slot back at once. A piece waits for a slot only if it needs a
     new one, so a view that fills the cache exactly is still finished, from any state the cache is in.
+  - A child found made, on the way to its parent, is held until the parent is made from it, on both paths, so no
+    piece made meanwhile, nor the parent itself, is given its slot. Then it is held no longer, unless it is one of the
+    view's own tiles. A view whose cache has no slot spare for the level above it stops making tiles once sharp.
+  - A coarser tile to be made in a slot one of its children is read from is refused with an error where its job is
+    built, on both paths, never drawn.
 - **As many slots as the device binds.** `Viewer::slots_for` asks the device's largest storage binding and buffer,
   within a figure given, at most 4,096 slots (2 GiB). The device asks the adapter for its own limits on those two,
   where it used to take WebGPU's defaults.

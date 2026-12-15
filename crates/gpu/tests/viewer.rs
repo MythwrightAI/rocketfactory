@@ -567,3 +567,53 @@ fn a_tile_finished_from_a_strip_is_never_made_over_by_its_parent_and_every_frame
         }
     }
 }
+
+#[test]
+fn a_child_made_in_an_earlier_frame_is_held_until_its_parent_is_made_so_the_parent_is_never_made_over_it() {
+    let gpu = gpu();
+    let stack = photo(1024, 768);
+    // A 2 × 2 view of columns 1 and 2 at actual size, held still in the 6 slots it holds at once, a frame having time
+    // for everything left. The level above it, tiles (0, 0) and (1, 0), is wanted in the time left, each made from two
+    // children the view holds and two outside it made in an earlier frame. Raster 6 touched those two without holding
+    // them, and made a parent over one as it read it: wrong pixels, called sharp. Then each tile above is drawn alone,
+    // on both paths, and held to the oracle.
+    let still = View { x: 256.0, y: 0.0, scale: 1.0, width: 512, height: 512 };
+    for budgeted in [false, true] {
+        let mut viewer = block_on(Viewer::new(gpu, 6)).expect("a viewer");
+        for frame in 0..8 {
+            let stats = block_on(viewer.draw_within(gpu, &stack, &still, Duration::from_millis(200))).expect("drawn");
+            if stats.sharp {
+                oracle(&viewer, &stack, &still, &format!("still frame {frame}"));
+            }
+        }
+        for x in [0, 1] {
+            let out = View { x: (x * 512) as f32, y: 0.0, scale: 2.0, width: 256, height: 256 };
+            if budgeted {
+                until_sharp(&mut viewer, &stack, &out, Duration::from_millis(200), 20);
+            } else {
+                assert!(block_on(viewer.draw(gpu, &stack, &out)).expect("drawn").sharp);
+            }
+            let path = if budgeted { "draw_within" } else { "Viewer::draw" };
+            oracle(&viewer, &stack, &out, &format!("the level-1 tile ({x}, 0) through {path}"));
+        }
+    }
+}
+
+#[test]
+fn a_still_view_whose_cache_cannot_make_the_level_above_stops_making_tiles_once_it_is_sharp() {
+    let gpu = gpu();
+    let stack = photo(1024, 768);
+    // The same view in 5 slots: the level above needs a child outside the view that no slot is spare for, so once the
+    // view is sharp, a frame makes nothing. Raster 6 made one tile a frame for good, letting go of another.
+    let still = View { x: 256.0, y: 0.0, scale: 1.0, width: 512, height: 512 };
+    let mut viewer = block_on(Viewer::new(gpu, 5)).expect("a viewer");
+    until_sharp(&mut viewer, &stack, &still, Duration::from_millis(200), 20);
+    let mut made = Vec::new();
+    for _ in 0..12 {
+        let stats = block_on(viewer.draw_within(gpu, &stack, &still, Duration::from_millis(200))).expect("drawn");
+        assert!(stats.sharp, "{stats:?}");
+        made.push(stats.composited + stats.downsampled);
+    }
+    assert!(made[4..].iter().all(|n| *n == 0), "tiles made a frame once sharp: {made:?}");
+    oracle(&viewer, &stack, &still, "held still in 5 slots");
+}

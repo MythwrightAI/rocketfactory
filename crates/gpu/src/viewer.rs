@@ -11,7 +11,8 @@
 //! Before anything is made, a frame is held to [`View::check`], to what the device binds, and to the slots it holds at
 //! once ([`View::held_at_once`]): a view refused leaves the cache as it was. The cached tiles of the view's own level
 //! are then held, so that making the others never lets go of them. The tiles below them that missing ones are made
-//! from are held only once they are reached, so making one may let go of another the frame then makes again. A tile
+//! from are held only once they are reached, until their parent is made, so making one may let go of another the frame
+//! then makes again, but never of a child its parent is yet to be made from. A tile
 //! with nothing in it is never cached: the stack's bounds say so each frame. A tile cut where the canvas ends is 256
 //! pixels a side, transparent past the canvas; the canvas begins at a tile's edge at every level.
 //!
@@ -292,7 +293,7 @@ impl Viewer {
         let plan = plan(&stack, Rect::new(0, 0, 1, 1)).expect("one pixel of nothing is within every limit");
         let composited = self.composite.run_on_device(gpu, &plan).await?;
         self.run(gpu, true, &[[0, 0, 1, 0, 1, EMPTY, EMPTY, EMPTY, EMPTY, 1, 1]], composited.as_ref()).await?;
-        self.run(gpu, false, &[down_job(0, [EMPTY; 4])], None).await?;
+        self.run(gpu, false, &[down_job(0, [EMPTY; 4])?], None).await?;
         let view = View { x: 0.0, y: 0.0, scale: 1.0, width: 1, height: 1 };
         self.draw_frame(gpu, &view, &[EMPTY, 0], [0, 0], [1, 1]).await?;
         self.finish(gpu)?;
@@ -526,7 +527,7 @@ impl Viewer {
                 Some(children) => {
                     let slots = children.map(|child| self.cached.get(&child).copied().unwrap_or(EMPTY));
                     let slot = self.slot()?;
-                    self.run(gpu, false, &[down_job(slot, slots)], None).await?;
+                    self.run(gpu, false, &[down_job(slot, slots)?], None).await?;
                     for child in slots.into_iter().filter(|s| *s != EMPTY) {
                         self.pinned.remove(&child);
                     }
@@ -806,8 +807,22 @@ impl Viewer {
 pub(crate) const JOB_WORDS: usize = 11;
 
 /// A downsample into `slot` from `children`.
-pub(crate) const fn down_job(slot: u32, [c0, c1, c2, c3]: [u32; 4]) -> [u32; JOB_WORDS] {
-    [slot, 0, 0, 0, 0, c0, c1, c2, c3, 0, 0]
+///
+/// # Errors
+///
+/// `pass_refused` where `slot` is one of the slots it reads: the parent would be written over a child as the child is
+/// read, and drawn wrong as though it were right. The cache never builds one; this says so loudly if it ever does.
+pub(crate) fn down_job(slot: u32, children: [u32; 4]) -> Result<[u32; JOB_WORDS], GpuError> {
+    if children.contains(&slot) {
+        return Err(GpuError::new(
+            "pass_refused",
+            format!(
+                "a coarser tile was to be made in slot {slot}, which one of its children {children:?} is read from"
+            ),
+        ));
+    }
+    let [c0, c1, c2, c3] = children;
+    Ok([slot, 0, 0, 0, 0, c0, c1, c2, c3, 0, 0])
 }
 
 /// The level-0 tiles under `keys`, one level's tiles row by row: columns then rows, the end not included.

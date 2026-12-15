@@ -130,7 +130,8 @@ impl Viewer {
     }
 
     /// The next piece of work toward tile `key`, depth first, or `None` once it is made or has nothing in it;
-    /// touches the tiles found made, so the cache keeps what a tile being made needs.
+    /// touches the tiles found made. A child found made is held as well, as [`Viewer::ensure`] holds one, until its
+    /// parent is made from it: no piece made meanwhile, nor the parent itself, is given its slot.
     fn next_piece(&mut self, key: TileKey, bounds: Rect) -> Option<Piece> {
         if let Some(&slot) = self.cached.get(&key) {
             self.touch(slot);
@@ -141,7 +142,10 @@ impl Viewer {
         }
         let Some(children) = key.children() else { return Some(Piece::Strip(key)) };
         for child in children {
-            if let Some(piece) = self.next_piece(child, bounds) {
+            if let Some(&slot) = self.cached.get(&child) {
+                self.touch(slot);
+                self.pinned.insert(slot);
+            } else if let Some(piece) = self.next_piece(child, bounds) {
                 return Some(piece);
             }
         }
@@ -184,8 +188,15 @@ impl Viewer {
         let children = key.children().expect("a coarser tile has children");
         let slots = children.map(|child| self.cached.get(&child).copied().unwrap_or(EMPTY));
         let slot = self.slot()?;
-        self.run(gpu, false, &[down_job(slot, slots)], None).await?;
+        self.run(gpu, false, &[down_job(slot, slots)?], None).await?;
         self.keep(key, slot);
+        // Children made into their parent are held no longer, but for the view's own tiles (children of the level
+        // above it), which are held until the frame is drawn.
+        if key.level <= self.level {
+            for child in slots.into_iter().filter(|s| *s != EMPTY) {
+                self.pinned.remove(&child);
+            }
+        }
         Ok(())
     }
 
