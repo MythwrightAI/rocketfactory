@@ -722,56 +722,123 @@ fn a_still_view_whose_cache_cannot_make_the_level_above_stops_making_tiles_once_
     oracle(&viewer, &stack, &still, "held still in 5 slots");
 }
 
+/// What tiles made on a machine of made-up costs came to.
+struct Made {
+    frames: usize,
+    /// Strips that went on with a tile and passed what was left for them.
+    over: usize,
+    /// The most a strip of several tiles took, of what was left for it.
+    dearest: f64,
+    /// The longest frame but the first, in milliseconds.
+    worst: f64,
+    /// The most tiles one strip began.
+    together: u32,
+}
+
+/// The rows of `tiles` tiles side by side made as `draw_within` makes them, on a machine where in each frame a strip
+/// costs a fixed part, a part for each tile it begins and a part for each row, times what `busy` says for each strip in
+/// turn.
+fn make(costs: impl Fn(usize) -> [f64; 3], budget: f64, busy: &[f64], mut tiles: u32) -> Made {
+    let mut cost = StripCost::default();
+    let mut made = Made { frames: 0, over: 0, dearest: 0.0, worst: 0.0, together: 1 };
+    let (mut strips, mut done) = (0, 0);
+    while tiles > 0 {
+        let [fixed, begin, row] = costs(made.frames);
+        made.frames += 1;
+        cost.frame();
+        let (mut left, mut first) = (budget, true);
+        while tiles > 0 {
+            let begins = done == 0;
+            let beside = if begins { cost.begin_ms(1) } else { 0.0 };
+            let fit = cost.rows_within(left - beside, 4, 256 - done).or(first.then_some(4));
+            let Some(mut rows) = fit else { break };
+            if first && !begins {
+                rows = cost.first(rows, 256 - done);
+            }
+            let whole = begins && rows == 256;
+            let together = if whole { cost.tiles_within(left, 256, tiles.min(8)) } else { 1 };
+            let begun = if begins { begin * f64::from(together) } else { 0.0 };
+            let ms = (fixed + begun + row * f64::from(rows * together)) * busy[strips % busy.len()];
+            if begins {
+                cost.began(together, rows * together, ms, whole);
+            } else {
+                cost.measured(rows, ms, left);
+                made.over += usize::from(ms > left);
+            }
+            if together > 1 {
+                made.dearest = made.dearest.max(ms / left);
+                made.together = made.together.max(together);
+            }
+            (left, first, strips) = (left - ms, false, strips + 1);
+            done = (done + rows) % 256;
+            tiles -= if done == 0 { together } else { 0 };
+        }
+        if made.frames > 1 {
+            made.worst = made.worst.max(budget - left);
+        }
+    }
+    made
+}
+
 browser::tests! {
     /// What a strip costs whatever it holds is told from what its rows do, so a crowded machine makes tall strips.
     async fn a_strips_fixed_cost_is_told_from_its_rows_so_a_busy_machine_does_not_keep_strips_small() {
-        // The rows of four tiles made a strip at a time, as `draw_within` makes them, on a machine where a strip costs
-        // `fixed`, `begin` more where it begins a tile, and `row` a row, times what `busy` says for each strip in turn:
-        // the frames it took, and how many strips that went on with a tile passed what was left.
-        let make = |[fixed, begin, row]: [f64; 3], budget: f64, busy: &[f64]| {
-            let mut cost = StripCost::default();
-            let (mut frames, mut over, mut strips) = (0, 0, 0);
-            let (mut tiles, mut done) = (4, 0);
-            while tiles > 0 {
-                frames += 1;
-                let (mut left, mut first) = (budget, true);
-                while tiles > 0 {
-                    let begins = done == 0;
-                    let beside = if begins { cost.begin_ms(1) } else { 0.0 };
-                    let fit = cost.rows_within(left - beside, 4, 256 - done).or(first.then_some(4));
-                    let Some(mut rows) = fit else { break };
-                    if first && !begins {
-                        rows = cost.first(rows, 256 - done);
-                    }
-                    let begun = if begins { begin } else { 0.0 };
-                    let ms = (fixed + begun + row * f64::from(rows)) * busy[strips % busy.len()];
-                    if begins {
-                        cost.began(1, rows, ms);
-                    } else {
-                        cost.measured(rows, ms, left);
-                        over += usize::from(ms > left);
-                    }
-                    (left, first, strips) = (left - ms, false, strips + 1);
-                    done = (done + rows) % 256;
-                    tiles -= usize::from(done == 0);
-                }
-            }
-            (frames, over)
-        };
         // The crowd the still view's test was lost in: 110 ms a strip, 300 more to begin a tile, 0.06 a row, and 200 ms
         // a frame. Charged to the rows, each frame made 4 of the 1,024, so 256 frames.
-        let (frames, over) = make([110.0, 300.0, 0.06], 200.0, &[1.0]);
+        let Made { frames, over, .. } = make(|_| [110.0, 300.0, 0.06], 200.0, &[1.0], 4);
         assert!(frames <= 16 && over == 0, "{frames} frames, {over} past the budget");
         // The same, each strip at a moment more or less busy, the first of all the dearest.
-        let (uneven, _) = make([110.0, 300.0, 0.06], 200.0, &[4.3, 1.8, 0.6, 1.2, 0.8, 0.9, 1.1, 0.9, 1.0, 0.9, 1.2]);
+        let busy = [4.3, 1.8, 0.6, 1.2, 0.8, 0.9, 1.1, 0.9, 1.0, 0.9, 1.2];
+        let uneven = make(|_| [110.0, 300.0, 0.06], 200.0, &busy, 4).frames;
         assert!(uneven <= 40, "{uneven} frames");
         // A machine whose rows are what is dear, 8 of them past a frame's budget: it tries 8 now and then, seldom.
-        let (slow, over) = make([0.5, 10.0, 30.0], 200.0, &[1.0]);
+        let Made { frames: slow, over, .. } = make(|_| [0.5, 10.0, 30.0], 200.0, &[1.0], 4);
         assert!((200..=256).contains(&slow) && over <= 12, "{slow} frames, {over} past the budget");
         // And a quiet one is in no way held back.
-        let (quick, over) = make([0.7, 2.0, 0.06], 8.0, &[1.0]);
+        let Made { frames: quick, over, .. } = make(|_| [0.7, 2.0, 0.06], 8.0, &[1.0], 4);
         assert!(quick <= 12 && over == 0, "{quick} frames, {over} past the budget");
         format!("frames for four tiles: {frames} crowded, {uneven} unevenly, {slow} where rows are dear, {quick} quiet")
+    }
+
+    /// Tiles begun together take no longer than what was left, times how uneven the machine is.
+    async fn tiles_begun_together_take_no_longer_than_was_left_times_how_uneven_the_machine_is() {
+        // Timings as uneven as these, 0.7 to 1.4 of what a strip costs, from each place in the list in turn; so no
+        // strip of several tiles may take more than twice what was left for it. The machines are the council's: a card
+        // that makes a tile in 3 ms against a frame of 12, and one that makes it in 0.4 against 4. Told by what strips
+        // lately cost alone, the first made a frame of 31 ms here, a strip of several tiles 2.96 times what was left.
+        let uneven = [
+            0.8, 1.4, 1.4, 0.8, 1.3, 1.2, 0.7, 1.3, 0.7, 0.9, 1.4, 0.9, 1.1, 1.4, 1.1, 0.7, 1.3, 0.7, 0.8, 1.2, 0.7, 1.3,
+            0.7,
+        ];
+        let mut said = Vec::new();
+        for (name, costs, budget, most) in
+            [("3 ms a tile", [0.5, 0.5, 0.008], 12.0, 45), ("0.4 ms a tile", [0.1, 0.1, 0.0008], 4.0, 20)]
+        {
+            let (mut dearest, mut worst, mut frames, mut together) = (0.0f64, 0.0f64, 0, 0);
+            for start in 0..uneven.len() {
+                let busy = [&uneven[start..], &uneven[..start]].concat();
+                let made = make(|_| costs, budget, &busy, 160);
+                dearest = dearest.max(made.dearest);
+                worst = worst.max(made.worst);
+                frames = frames.max(made.frames);
+                together = together.max(made.together);
+            }
+            assert!(dearest <= 2.0, "{name}: tiles together took {dearest:.2} of what was left for them");
+            // What is left is never more than the frame's budget, and a frame ends with the strip that passes it. So
+            // no frame, but the first that knows no cost, takes more than twice its budget.
+            assert!(worst <= 2.0 * budget, "{name}: a frame of {worst:.1} ms within {budget}");
+            assert!(together > 1 && frames <= most, "{name}: {frames} frames, {together} tiles together at most");
+            said.push(format!("{name}: {dearest:.2} of what was left, {worst:.1} ms of {budget}, {frames} frames"));
+        }
+        // A view ten times as dear from one frame to the next: the first frame finds it out with one tile.
+        let dearer = |frame| if frame < 9 { [0.5, 0.5, 0.008] } else { [0.5, 0.5, 0.08] };
+        let worst = make(dearer, 12.0, &[1.0], 160).worst;
+        assert!(worst <= 12.0 + 21.5, "{worst:.1} ms, where one such tile takes 21.5");
+        // And after a busy spell what strips cost comes down, though every tile is then made whole.
+        let calmer = |frame| if frame < 30 { [8.0, 0.1, 0.0008] } else { [0.1, 0.1, 0.0008] };
+        let calm = make(calmer, 12.0, &[1.0], 400).frames;
+        assert!(calm <= 45, "{calm} frames, the last 15 enough for what is left once calm");
+        format!("{}; ten times dearer at once: {worst:.1} ms of 12; calm after busy: {calm} frames", said.join("; "))
     }
 }
 

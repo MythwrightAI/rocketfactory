@@ -27,6 +27,8 @@ pub struct StripCost {
     row_ms: Option<f64>,
     /// What beginning a tile has cost beside its strip, lately.
     begin_ms: f64,
+    /// The most a whole tile has cost in the frame being made, all of its strip's cost shared among the strip's tiles.
+    whole_ms: Option<f64>,
     /// About the most rows a strip made lately.
     most: f64,
     /// The last strip's rows, and whether it stayed within what was left for it.
@@ -37,9 +39,27 @@ pub struct StripCost {
 }
 
 impl StripCost {
-    /// A strip that began `tiles` tiles, `rows` rows in all, took `ms`.
-    pub fn began(&mut self, tiles: u32, rows: u32, ms: f64) {
-        let beside = (ms - self.ms(rows).unwrap_or(0.0)).max(0.0) / f64::from(tiles.max(1));
+    /// A frame begins: how many tiles a strip may begin at once is told from this frame's alone.
+    pub const fn frame(&mut self) {
+        self.whole_ms = None;
+    }
+
+    /// A strip that began `tiles` tiles, `rows` rows in all, took `ms`; `whole` where those were all of their rows.
+    pub fn began(&mut self, tiles: u32, rows: u32, ms: f64, whole: bool) {
+        if whole {
+            let each = ms / f64::from(tiles.max(1));
+            self.whole_ms = Some(self.whole_ms.map_or(each, |was| was.max(each)));
+        }
+        let thought = self.ms(rows).unwrap_or(0.0);
+        if ms < thought {
+            // It began its tiles as well, for less than its rows alone were thought to take: the machine has grown calmer
+            // since strips were measured, and where every tile is made whole no strip would measure it again.
+            let by = KEPT + (1.0 - KEPT) * ms / thought;
+            self.sums[2] *= by;
+            self.sums[4] *= by;
+            self.row_ms = self.row_ms.map(|row| row * by);
+        }
+        let beside = (ms - thought).max(0.0) / f64::from(tiles.max(1));
         self.begin_ms = if self.begin_ms > 0.0 { self.begin_ms * KEPT + beside * (1.0 - KEPT) } else { beside };
         self.most = self.most.max(f64::from(rows));
     }
@@ -48,6 +68,24 @@ impl StripCost {
     #[must_use]
     pub fn begin_ms(&self, tiles: u32) -> f64 {
         self.begin_ms * f64::from(tiles)
+    }
+
+    /// How many whole tiles of `rows` rows, of the `most` there are side by side, the next strip may begin at once in
+    /// `left` milliseconds: one, until the frame has made a whole tile; then as many as fit if each costs the most one
+    /// has in this frame, and if the strip costs what strips lately say.
+    ///
+    /// A strip's own cost is shared by its tiles, so a tile among others costs no more than one alone did. So such a
+    /// strip takes at most `left`, times how much busier the machine has grown since the frame's dearest tile. What
+    /// earlier frames cost never lets more through: noise among small strips can make rows look free, and the first
+    /// frame on a dearer view or a busier machine finds that out with one tile and not with eight.
+    #[must_use]
+    pub fn tiles_within(&self, left: f64, rows: u32, most: u32) -> u32 {
+        let Some(whole) = self.whole_ms else { return 1 };
+        let fits = |tiles: &u32| {
+            whole * f64::from(*tiles) <= left
+                && self.ms(rows * tiles).is_none_or(|ms| ms + self.begin_ms(*tiles) <= left)
+        };
+        (2..=most).take_while(fits).last().unwrap_or(1)
     }
 
     /// A strip that went on with a tile, of `rows` rows, took `ms`, where `left` was left for it.

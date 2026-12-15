@@ -42,6 +42,21 @@ that slowly where the machine is busy.
 - **A larger strip is tried where nothing lately says what one costs.** Strips all of one size fit any line. So a
   frame's first strip may be twice the last, if that one fitted. One that does not fit is not tried again for a frame,
   then two, up to 64.
+- **How many tiles a strip begins at once is told from the frame being made** (`StripCost::tiles_within`). A frame's
+  first whole tile is made alone. Then as many go together as fit what is left if each costs the most one has in this
+  frame, and if the strip costs what strips lately say.
+  - **The bound.** A strip of several tiles takes at most what was left for it, times how much busier the machine has
+    grown since the frame's dearest tile: a tile among others shares its strip's own cost, so it costs no more than
+    one alone did. What one tile takes is held by nothing but the estimate, as a strip's rows are.
+  - **Why not what strips lately cost, alone**, as this was first written. The line is fitted through a few small
+    strips, and noise among them can leave rows looking free. The council's model showed it on a card that makes a
+    tile in 3 ms, against a frame of 12: up to eight tiles at once, and frames of 26 ms.
+  - **What it costs.** One submission more a frame, and fewer tiles together where the frame's first was a dear one:
+    the table below. Holding a strip to four times the most rows made lately does not close the gap, since one whole
+    tile already allows four. One tile at a time overshoots least, and takes a quarter more frames on a fast card.
+- **What strips cost comes down where tiles are made whole.** Where every strip begins a tile, none measures the line
+  again. So a strip that began its tiles for less than its rows alone were thought to take brings the line down. Left
+  out, a fast card took 52 frames after a busy spell where it needed 39.
 - **What decision 0013 says still holds**: with any budget a frame makes its first piece, the fewest rows where no more
   are thought to fit.
 - **Tests wait for the work, not for a number of frames.** A view is drawn until it is sharp. Every frame must make a
@@ -76,7 +91,41 @@ hardware; the card's own runs are the place to see what a submission costs there
 
 **Faults put back**: charging a strip's whole cost to its rows takes the table of cases from 12 frames to 256, and it
 fails; raster 6's, a child found made and not held, fails the still view's test, which counts the pieces made once it
-is sharp.
+is sharp. Of the batch: the rule as first written, the same held to four times the most rows, the frame before's tiles
+counted for this one's, and a line that never comes down, each refused by the new cases.
+
+**The batch, in the council's model**: made-up machines, 400 tiles, the middle of 200 runs, timings uneven by a fifth
+either way and one strip in fifty 2.6 times as dear. Worst frame in ms, and frames taken:
+
+| Machine, and its frame's budget | Before this card | As first written | One tile at a time | This frame's tiles |
+|---|---|---|---|---|
+| a tile in 3 ms, 12 ms | 15.2, 127 | 26.3, 96 | 15.9, 112 | 20.3, 106 |
+| the same, rows 10 times dearer at once | 19.7, 797 | 73.3, 696 | 32.8, 714 | 32.6, 707 |
+| a tile in 0.4 ms, 4 ms | 4.6, 39 | 5.9, 34 | 4.4, 44 | 5.8, 36 |
+| a tile in 0.4 ms, 12 ms, calm after busy | 14.5, 40 | 13.3, 44 | 12.4, 52 | 14.7, 40 |
+
+The test's table holds a fixed list of timings, 0.7 to 1.4 of a strip's cost, begun at each of its places in turn. No
+strip of several tiles may take more than twice what was left, nor a frame after the first more than twice its
+budget. The worst was 1.6 times what was left, and a frame of 16.0 ms within 12. As first written, 2.96 times, and
+31 ms.
+
+**On the RTX 4070 Ti**: to be run on this commit's program, once each through Vulkan and Direct3D 12, and its figures
+put here before this lands. A clean run there does not show that the batch is safe: a tile takes that card about 0.4
+ms, where the model finds no fault in any of the rules. It shows that decision 0013's frames still hold. The table of
+cases is what holds the batch.
+
+**The RTX command.** In WSL, from the repository, cross-built for Windows with cargo-zigbuild from `RF_ZIGBUILD`, as
+decision 0021's was. The program draws into buffers and opens no window.
+
+```sh
+"$RF_CAPPED" env PATH="$RF_ZIGBUILD:$PATH" CARGO_BUILD_JOBS=8 cargo zigbuild --release --offline --locked \
+  --target x86_64-pc-windows-gnu -p rocketfactory-gpu --example frames
+mkdir -p "$RF_WINDOWS_SCRATCH/frames"
+cp target/x86_64-pc-windows-gnu/release/examples/frames.exe "$RF_WINDOWS_SCRATCH/frames/"
+cd "$RF_WINDOWS_SCRATCH/frames"
+WSLENV=WGPU_BACKEND WGPU_BACKEND=vulkan cmd.exe /c "frames.exe --adapter fastest --budget > vulkan.md 2>&1"
+WSLENV=WGPU_BACKEND WGPU_BACKEND=dx12 cmd.exe /c "frames.exe --adapter fastest --budget > dx12.md 2>&1"
+```
 
 ## Alternatives that lost
 

@@ -5,7 +5,7 @@
 //! Each piece of work is waited for and timed, and what each kind has cost lately says how much more fits. A strip of a
 //! level-0 tile is as many rows as fit, 4 at least and 256 at most: what every strip costs, and beginning a tile, are
 //! told apart from what each row does ([`StripCost`](super::StripCost)). A whole tile that fits takes with it the tiles
-//! to its right that fit too, up to eight in one run. A coarser tile made from its children is one piece. Native only:
+//! to its right that fit too, up to eight in one run, once the frame has made one alone and knows what one costs. A coarser tile made from its children is one piece. Native only:
 //! in a browser a device is not waited for in this way, and the clock is the page's.
 
 use std::time::{Duration, Instant};
@@ -49,6 +49,7 @@ impl Viewer {
         let keys = self.drawable(gpu, view, bounds)?;
         self.hold(&keys);
         let mut stats = FrameStats { drawn: keys.len(), ..FrameStats::default() };
+        self.strips.frame();
         let budget_ms = budget.as_secs_f64() * 1000.0;
         let mut wanted = by_nearness(view, &keys);
         wanted.extend(self.ahead(view));
@@ -88,20 +89,15 @@ impl Viewer {
                         let mut batch = vec![tile];
                         if begins && rows == VIEW_TILE {
                             batch = self.batch(tile, bounds);
-                            let fits = |tiles: &usize| {
-                                let tiles = *tiles as u32;
-                                let beside = self.strips.begin_ms(tiles);
-                                self.strips.ms(VIEW_TILE * tiles).is_some_and(|ms| ms + beside <= left)
-                            };
-                            let fit = (2..=batch.len().min(self.spare())).take_while(fits).last().unwrap_or(1);
-                            batch.truncate(fit);
+                            let most = batch.len().min(self.spare()) as u32;
+                            batch.truncate(self.strips.tiles_within(left, VIEW_TILE, most) as usize);
                         }
                         let made = self.strip(gpu, stack, &batch, rows).await?;
                         self.finish(gpu)?;
                         let ms = started.elapsed().as_secs_f64() * 1000.0;
                         let made_rows = rows * made as u32;
                         if begins {
-                            self.strips.began(made as u32, made_rows, ms);
+                            self.strips.began(made as u32, made_rows, ms, rows == VIEW_TILE);
                         } else {
                             self.strips.measured(made_rows, ms, left);
                         }
