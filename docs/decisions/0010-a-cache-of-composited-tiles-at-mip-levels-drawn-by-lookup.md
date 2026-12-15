@@ -41,8 +41,11 @@ Ryzen 9 7950X under WSL2), 2026-12-15.
 | pan zoomed out | 60 | 4.4 ms | 6.9 ms | 7.7 ms | 0 | | 0 |
 | zoom in | 35 | 4.4 ms | 6.3 ms | 6.8 ms | 2 | 14,820 ms | 960 |
 
-These are the viewer as it is now, which holds every cached tile a frame reads before it makes any. The first run,
-before it did, made 2,202 tiles zooming out where this makes 2,062: 140 were made again in the same frame.
+These are the viewer as it is now, which holds the cached tiles of the view's own level before it makes any. The
+first run, before it did, made 2,202 tiles zooming out where this makes 2,062. The tiles below the view's level are
+held only once reached, and the zoom out still makes 258 tiles again within a frame. With everything a frame reads
+held first, the same 256 slots would make 1,268 there. Both figures are the council's simulation of the cache's
+bookkeeping on this path, with no device, not measured.
 
 - **A frame whose tiles are cached** draws in 4.0 to 5.8 ms at the median on llvmpipe, and within 11.3 ms at
   worst: inside 16.7 ms, even on the processor.
@@ -50,9 +53,8 @@ before it did, made 2,202 tiles zooming out where this makes 2,062: 140 were mad
   made from its four children, costs little beside it.
 - **The pan's misses.** A pan at actual size makes a column of tiles every 10 or 11 frames, and those frames take
   up to 163 ms.
-- **The zoom out to the whole document** composites 1,584 level-0 tiles, though the document has 1,024. With 256
-  slots, the tiles below a coarser one are let go once it is made, and a frame at the next level that needs those
-  coarser tiles again makes them again from level 0. The worst frame composited 760 and took 14.3 s.
+- **The zoom out to the whole document** composites 1,584 level-0 tiles, though the document has 1,024: some are
+  made again, within a frame as above and across frames. The worst frame composited 760 and took 14.3 s.
 - **The zoom back in.** The cache holds 256 tiles, so the levels it passes through were let go, and one frame made
   960 tiles again, in 14.6 s.
 
@@ -76,11 +78,14 @@ before it did, made 2,202 tiles zooming out where this makes 2,062: 140 were mad
   largest storage binding.
   - A frame makes the tiles it reaches that are not cached, depth first. A coarser tile is made once its children
     are, and its children may then be let go.
-  - Before anything is made, a frame holds every cached tile it reads, so that making the others never lets go of
-    one it is about to draw.
+  - Before anything is made, a frame holds the cached tiles of the view's own level, so that making the others
+    never lets go of one it is about to draw. The cached tiles below them that it makes missing ones from are held
+    only once reached, so making one may let go of another, which the frame then makes again.
   - The slot let go is the one least lately used that no tile of the frame holds.
   - A frame is bounded before anything is made or the cache is touched. A view is at most 8,192 pixels a side and
-    2²⁵ in all, its place and scale numbers (`View::check`), and its frame within what the device binds. A view at
+    2²⁵ in all, its place a number and its scale a number below 2¹³ (`View::check`), and its frame within what the
+    device binds. A level's pixels then stay under two to a view pixel, and the largest view reaches at most 65 × 33
+    tiles. A 1920-wide view shows at most about 15.7 million document pixels across. A view at
     level `L` reaching `n` tiles with something in them holds `n + 3L + 1` slots at once (`n` at level 0:
     `View::held_at_once`). A view needing more than the cache has is refused (`too_large`) in a sentence, the cache
     as it was. The CPU oracle counts the same tiles against the stack's bytes.
@@ -125,6 +130,9 @@ before it did, made 2,202 tiles zooming out where this makes 2,062: 140 were mad
   - a pan's new column of tiles costs a few frames;
   - zooming out to the whole document composites its level-0 tiles, some more than once (1,584 for 1,024);
   - with 256 slots, zooming back in makes the levels it passes again.
+
+  A fuller hold, of the tiles a frame makes its tiles from as well, is card rocketfactory-40's, measured against the
+  1,268 tiles simulated above.
 
   The next steps follow from those figures: making tiles off the frame (drawing what is cached, coarser tiles
   standing in, and refining as tiles arrive); more than one buffer of slots; and prefetching along a pan. Each is

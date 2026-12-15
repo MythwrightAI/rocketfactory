@@ -9,9 +9,10 @@
 //! tile's children may be let go once it is made, and then draws the view by looking each of its pixels up in them.
 //!
 //! Before anything is made, a frame is held to [`View::check`], to what the device binds, and to the slots it holds at
-//! once ([`View::held_at_once`]): a view refused leaves the cache as it was. The cached tiles it reads are then held,
-//! so that making the others never lets go of them. A tile with nothing in it is never cached: the stack's bounds say
-//! so each frame.
+//! once ([`View::held_at_once`]): a view refused leaves the cache as it was. The cached tiles of the view's own level
+//! are then held, so that making the others never lets go of them. The tiles below them that missing ones are made
+//! from are held only once they are reached, so making one may let go of another the frame then makes again. A tile
+//! with nothing in it is never cached: the stack's bounds say so each frame.
 
 use std::collections::{HashMap, HashSet};
 

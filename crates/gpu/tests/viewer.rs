@@ -163,6 +163,8 @@ fn a_cache_of_the_slots_a_view_holds_at_once_draws_it_and_one_fewer_refuses_it_l
         (wide, "more tiles than slots"),
         (View { width: 9000, ..near }, "wider than a view may be"),
         (View { scale: f32::NAN, ..near }, "no scale"),
+        (View { scale: 8192.0, ..near }, "a scale of 2^13"),
+        (View { scale: f32::MAX, ..near }, "the largest scale"),
     ] {
         let refused = block_on(fewer.draw(gpu, &stack, &view)).expect_err(why);
         assert_eq!(refused.code(), "too_large", "{why}: {refused}");

@@ -4,8 +4,8 @@ use rocketfactory_colour::half;
 use rocketfactory_core::Limits;
 use rocketfactory_core::Rect;
 use rocketfactory_raster::view::{
-    MOST_VIEW_PIXELS, MOST_VIEW_SIDE, TILE_BYTES, TileKey, VIEW_TILE, View, composite_tile, downsample, quantize,
-    render,
+    MOST_SCALE, MOST_VIEW_PIXELS, MOST_VIEW_SIDE, TILE_BYTES, TileKey, VIEW_TILE, View, composite_tile, downsample,
+    quantize, render,
 };
 use rocketfactory_raster::{Format, StackError, composite};
 
@@ -101,12 +101,19 @@ fn a_view_is_checked_before_anything_is_worked_out_for_it() {
         (View { y: f32::INFINITY, ..view }, false),
         (View { scale: 0.0, ..view }, false),
         (View { scale: f32::NAN, ..view }, false),
+        (View { scale: MOST_SCALE, ..view }, false),
+        (View { scale: f32::MAX, ..view }, false),
     ] {
         let refused = bad.check().expect_err("refused");
         assert_eq!(matches!(refused, StackError::PastLimit(_)), past, "{bad:?}: {refused}");
         assert!(refused.to_string().ends_with('.'), "{refused}");
     }
     assert!(u64::from(MOST_VIEW_SIDE) * u64::from(MOST_VIEW_SIDE / 2) <= MOST_VIEW_PIXELS);
+    // Just below the most scale a view passes, at level 12; the largest view there reaches at most 65 × 33 tiles.
+    let widest =
+        View { x: -1.0e9, y: -3.0e8, scale: MOST_SCALE - 1.0, width: MOST_VIEW_SIDE, height: MOST_VIEW_SIDE / 2 };
+    assert_eq!((widest.check(), widest.level()), (Ok(()), 12));
+    assert!(widest.tiles().len() <= 65 * 33, "{}", widest.tiles().len());
     // What a render holds at once is counted against the stack's bytes before anything is made: a level-3 view of
     // one tile holds 1 + 3 × 3 + 1 = 11 tiles of 512 KiB.
     assert_eq!(View::held_at_once(1, 3), 11);
@@ -119,6 +126,9 @@ fn a_view_is_checked_before_anything_is_worked_out_for_it() {
     assert!(matches!(render(&stack, &out), Err(StackError::PastLimit(_))));
     let near = View { x: 0.0, y: 0.0, scale: 1.0, width: 200, height: 200 };
     assert_eq!(render(&stack, &near).expect("one tile and its frame").len(), 200 * 200);
+    for scale in [MOST_SCALE, f32::MAX] {
+        assert!(matches!(render(&stack, &View { scale, ..near }), Err(StackError::NotAView(_))), "{scale}");
+    }
 }
 
 #[test]

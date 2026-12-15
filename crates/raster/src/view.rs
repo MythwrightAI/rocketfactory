@@ -31,6 +31,12 @@ pub const MOST_LEVEL: u32 = 12;
 /// The widest and tallest a view may be, in its pixels.
 pub const MOST_VIEW_SIDE: u32 = 8192;
 
+/// The scale a view stays below: 2¹³ document pixels a view pixel. Past level 12 ([`MOST_LEVEL`]) the level stops
+/// rising, so a view's tiles would grow with its scale; below this a level's pixels stay under two to a view pixel, and
+/// the largest view reaches at most 65 × 33 tiles. A 1920-wide view shows at most about 15.7 million document pixels
+/// across.
+pub const MOST_SCALE: f32 = 8192.0;
+
 /// The most pixels a view may have: 8192 × 4096, a frame of 512 MiB as `f32`.
 pub const MOST_VIEW_PIXELS: u64 = 1 << 25;
 
@@ -100,7 +106,8 @@ impl TileKey {
 
 impl View {
     /// Whether it may be drawn: at most [`MOST_VIEW_SIDE`] pixels a side and [`MOST_VIEW_PIXELS`] in all, its place a
-    /// number and its scale a number above 0. Everything else here is worked out only for a view that passes.
+    /// number and its scale a number above 0 and below [`MOST_SCALE`]. Everything else here is worked out only for a
+    /// view that passes, so the tiles it reaches are bounded before any is listed.
     ///
     /// # Errors
     ///
@@ -121,6 +128,11 @@ impl View {
         }
         if !(self.scale.is_finite() && self.scale > 0.0) {
             return Err(StackError::NotAView("its scale is not a number above 0"));
+        }
+        if self.scale >= MOST_SCALE {
+            return Err(StackError::NotAView(
+                "its scale is 2^13 or more, and a view pixel spans fewer than 8,192 document pixels",
+            ));
         }
         Ok(())
     }
