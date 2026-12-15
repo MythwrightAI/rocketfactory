@@ -55,7 +55,9 @@ card's change and goes to the council with it.
   off: background networking, component updates, sync, default apps, extensions, domain reliability, safe browsing's
   phishing checks, crash reports and pings. A resolver rule (`--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE
   127.0.0.1`) maps every host name to "not found", and before any test the runner checks that `localhost` does not
-  resolve. That stops every connection by name. It does not stop a connection to an address written in numbers,
+  resolve. It uses no proxy (`--no-proxy-server`) and is given none of the runner's proxy variables
+  (`http_proxy`, `https_proxy`, `all_proxy`, `no_proxy` in either case), so a proxy cannot carry a name past the
+  rule. That stops every connection by name. It does not stop a connection to an address written in numbers,
   which only a page could ask for; the pages served ask for none but 127.0.0.1's. A browser reached with `--cdp` (a
   trial's) is started by whoever runs the trial, without these flags.
 - **No package drives it.** `tools/browser-tests.mjs` speaks the DevTools protocol over node's own WebSocket (node 22

@@ -58,7 +58,16 @@ const QUIET_FLAGS = [
   '--metrics-recording-only',
   '--no-service-autorun',
   '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
+  // No proxy, whatever the system or the environment says: a proxy would be reached by its address, past the resolver.
+  '--no-proxy-server',
 ];
+// What of the runner's environment the browser is given: never a proxy, in any of the spellings programs read.
+const PROXY_NAMES = /^(https?|all|no|ftp|socks)_proxy$/i;
+function browserEnv(libs) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !PROXY_NAMES.test(name)));
+  if (libs.length) env.LD_LIBRARY_PATH = [...libs, process.env.LD_LIBRARY_PATH].filter(Boolean).join(':');
+  return env;
+}
 // How long the runner itself, in node, gives a page: 60 s to load the module and list its tests, and `--beyond` past a
 // test's own timer (`--timeout`, held in the page) before it is ended from outside. The page's timer cannot fire while a test
 // keeps the page's thread (a loop that never yields), and a crashed page answers nothing: these fire anyway.
@@ -315,7 +324,7 @@ async function launch() {
   }
   const profile = await mkdtemp(join(tmpdir(), 'rf-browser-'));
   const libs = (process.env.RF_BROWSER_LIBS ?? '').split(':').filter(Boolean);
-  const env = libs.length ? { ...process.env, LD_LIBRARY_PATH: [...libs, process.env.LD_LIBRARY_PATH].filter(Boolean).join(':') } : process.env;
+  const env = browserEnv(libs);
   const child = spawn(path, ['--headless', ...WEBGPU_FLAGS, ...QUIET_FLAGS, `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check', 'about:blank'], {
     stdio: ['ignore', 'ignore', 'pipe'],
     env,

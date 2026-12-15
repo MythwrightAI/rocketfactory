@@ -54,7 +54,8 @@ and `rocketfactory-raster`, its tiles, layer stack and undo (decision 0006). Pai
   yields, and must be ended by node's limit. Both must come out failed, counted as two.
 - **The browser is kept off the network, as far as flags can.** Its background services are off (component updates,
   sync, metrics, crash reports, pings), and a resolver rule maps every host name to "not found", which the runner
-  checks before any test (`localhost` must not resolve). That stops every connection by name. It does not stop a
+  checks before any test (`localhost` must not resolve). No proxy is used (`--no-proxy-server`), and the browser is
+  given none of the runner's proxy variables. That stops every connection by name. It does not stop a
   connection to a numeric address, which only a page could ask for; the pages served ask for none but 127.0.0.1.
 - The WebAssembly tests have a canary, `crates/core/tests/wasm_canary.rs`: a test that always fails, left out of
   `cargo test` (`test = false`) and run by the gate exactly as it runs the others. It must come out failed; if it
