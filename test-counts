@@ -32,7 +32,7 @@ native rocketfactory-readers test:fuzz        5
 native rocketfactory-readers test:readers    26
 native rocketfactory-readers doc              0
 native rocketfactory-gpu    test:list         3
-native rocketfactory-gpu    test:viewer      22
+native rocketfactory-gpu    test:viewer      23
 native rocketfactory-gpu    example:frames    0
 native rocketfactory-gpu    test:shaders     25
 native rocketfactory-gpu    example:strokes   0
@@ -70,7 +70,7 @@ wasm   rocketfactory-gpu    example:feather   0
 # software WebGPU and counts the tests it ran.
 browser rocketfactory-gpu   test:list         3
 browser rocketfactory-gpu   test:shaders     25
-browser rocketfactory-gpu   test:viewer       7
+browser rocketfactory-gpu   test:viewer       8
 # The viewer's tests that draw within a budget run natively alone: a budget needs a clock and a wait on the device,
 # and here a browser's WebAssembly has no clock and its WebGPU cannot be waited on.
 native-only rocketfactory-gpu test:viewer    15 draw_within needs a clock and a wait on the device, which a browser has neither of here
