@@ -1,0 +1,11 @@
+The filter's tests, checked against the regressions they guard (2026-12-14). Each mutation was made in src/lock.rs,
+`cargo test --offline --locked --release` was run, and the mutation was taken out again; tests.txt is the clean run
+after all three (5 passed).
+
+1. The close guard put back to the full-word compare (the guard the council's third review found bypassable with a
+   high word set): mutation-full-word.txt. a_set_high_word_never_turns_a_refusal_into_an_allow and
+   nothing_frees_or_replaces_the_device_fd fail ("close(device | 0x1 << 32)").
+2. close_range (436) added to ALLOWED: mutation-close-range.txt. nothing_frees_or_replaces_the_device_fd fails
+   ("close_range(5, 5) must be killed").
+3. The strict-stat null-path test put on the low word alone (the council's fourth review asked the 32-bit test to
+   cover it): mutation-stat-low-word.txt. a_set_high_word_never_turns_a_refusal_into_an_allow fails.
