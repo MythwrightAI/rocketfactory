@@ -305,7 +305,7 @@ impl Viewer {
         self.run(gpu, false, &[down_job(0, [EMPTY; 4])?], None).await?;
         let view = View { x: 0.0, y: 0.0, scale: 1.0, width: 1, height: 1 };
         self.draw_frame(gpu, &view, &[EMPTY, 0], [0, 0], [1, 1]).await?;
-        self.finish(gpu)?;
+        crate::paint::work_done(gpu).await?;
         self.frame = None;
         Ok(())
     }
@@ -463,11 +463,13 @@ impl Viewer {
         }
     }
 
-    /// Waits for the work submitted to finish: a frame's time ends here.
+    /// Waits for the work submitted to finish: a frame's time ends here. Native alone: a browser's WebGPU cannot be
+    /// waited on (a frame there awaits its readback).
     ///
     /// # Errors
     ///
     /// `readback_failed` where the device cannot be waited for.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn finish(&self, gpu: &Gpu) -> Result<(), GpuError> {
         gpu.device()
             .poll(wgpu::PollType::Wait { submission_index: None, timeout: None })
