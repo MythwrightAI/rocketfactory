@@ -7,6 +7,11 @@
 //! for its rect run on the device ([`CompositePass::run_on_device`]) and packed into a slot; a coarser tile is made from
 //! its four children by a 2 × 2 mean. A frame makes the tiles its view reaches that are not cached, depth first, so a
 //! tile's children may be let go once it is made, and then draws the view by looking each of its pixels up in them.
+//!
+//! Before anything is made, a frame is held to [`View::check`], to what the device binds, and to the slots it holds at
+//! once ([`View::held_at_once`]): a view refused leaves the cache as it was. The cached tiles it reads are then held,
+//! so that making the others never lets go of them. A tile with nothing in it is never cached: the stack's bounds say
+//! so each frame.
 
 use std::collections::{HashMap, HashSet};
 
@@ -26,7 +31,9 @@ const SIDE: u32 = 256u;
 const PIXELS: u32 = 65536u;
 const EMPTY: u32 = 0xffffffffu;
 
-struct Job { slot: u32, unused0: u32, unused1: u32, unused2: u32, children: vec4<u32> }
+// A tile's work: the slot written; for a pack, where the composite's rect falls in the tile (a tile cut where the
+// canvas ends is narrower), and for a downsample its four children.
+struct Job { slot: u32, left: u32, top: u32, width: u32, children: vec4<u32>, height: u32, u0: u32, u1: u32, u2: u32 }
 struct ViewOf { width: u32, height: u32, cols: u32, rows: u32, tx0: i32, ty0: i32, unused: vec2<u32> }
 
 @group(0) @binding(0) var<storage, read_write> atlas: array<u32>;
@@ -55,9 +62,11 @@ fn pack(@builtin(global_invocation_id) id: vec3<u32>) {
     if i >= PIXELS {
         return;
     }
+    let x = i % SIDE;
+    let y = i / SIDE;
     var c = vec4<f32>(0.0);
-    if i < arrayLength(&composited) {
-        c = composited[i];
+    if x >= job.left && x < job.left + job.width && y >= job.top && y < job.top + job.height {
+        c = composited[(y - job.top) * job.width + x - job.left];
     }
     put(job.slot, i, c);
 }
@@ -109,6 +118,15 @@ pub const MOST_SLOTS: u32 = 256;
 const EMPTY: u32 = u32::MAX;
 const TILE_PIXELS: u64 = (VIEW_TILE as u64) * (VIEW_TILE as u64);
 
+/// One dispatch into a slot of the cache.
+#[derive(Clone, Copy)]
+enum Job {
+    /// A composite packed into `slot`, its rect at `place` in the tile: left, top, width, height.
+    Pack { slot: u32, place: [u32; 4] },
+    /// A tile made in `slot` from its four children.
+    Down { slot: u32, children: [u32; 4] },
+}
+
 /// What a frame did: tiles made, tiles found in the cache, and tiles drawn.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FrameStats {
@@ -130,7 +148,7 @@ pub struct Viewer {
     down: wgpu::ComputePipeline,
     draw: wgpu::ComputePipeline,
     atlas: wgpu::Buffer,
-    /// What each cached tile is: a slot, or nothing to show (`EMPTY`).
+    /// The slot of each cached tile.
     cached: HashMap<TileKey, u32>,
     holder: Vec<Option<TileKey>>,
     used: Vec<u64>,
@@ -206,7 +224,7 @@ impl Viewer {
         })
     }
 
-    /// Tiles cached (transparent ones counted, though they take no slot).
+    /// Tiles cached, each in a slot. A tile with nothing in it is never cached: it is known by the stack's bounds.
     #[must_use]
     pub fn cached_tiles(&self) -> usize {
         self.cached.len()
@@ -221,9 +239,7 @@ impl Viewer {
         let gone: Vec<TileKey> =
             self.cached.keys().filter(|key| !key.rect().intersect(region).is_empty()).copied().collect();
         for key in gone {
-            if let Some(slot) = self.cached.remove(&key)
-                && slot != EMPTY
-            {
+            if let Some(slot) = self.cached.remove(&key) {
                 self.holder[slot as usize] = None;
             }
         }
@@ -234,14 +250,21 @@ impl Viewer {
     ///
     /// # Errors
     ///
-    /// As [`CompositePass::run_on_device`] for each tile composited, and `too_large` where the view needs more
-    /// slots at once than the cache has.
+    /// `too_large` where the view is refused by [`View::check`], where its frame passes what the device binds at
+    /// once, or where it needs more slots at once than the cache has ([`View::held_at_once`]): each refused before
+    /// anything is made, the cache as it was. Then as [`CompositePass::run_on_device`] for each tile composited.
     pub async fn draw(&mut self, gpu: &Gpu, stack: &Stack, view: &View) -> Result<FrameStats, GpuError> {
         let mut stats = FrameStats::default();
-        // A frame that failed may have left tiles held.
-        self.pinned.clear();
         let bounds = content(stack);
-        let keys = view.tiles();
+        let keys = self.drawable(gpu, view, bounds)?;
+        // A frame that failed may have left tiles held. What the frame reads that is cached is held before anything
+        // is made, so that making the rest never lets go of it.
+        self.pinned.clear();
+        for key in &keys {
+            if let Some(&slot) = self.cached.get(key) {
+                self.pinned.insert(slot);
+            }
+        }
         stats.drawn = keys.len();
         for key in &keys {
             let slot = self.ensure(gpu, stack, bounds, *key, &mut stats).await?;
@@ -256,6 +279,38 @@ impl Viewer {
         let rows = (keys.len() as u32).checked_div(cols).unwrap_or(0);
         self.draw_frame(gpu, view, &table, [tx0, ty0], [cols, rows]).await?;
         Ok(stats)
+    }
+
+    /// The view's tiles, once it is known it can be drawn: refused in a sentence where it cannot.
+    fn drawable(&self, gpu: &Gpu, view: &View, bounds: Rect) -> Result<Vec<TileKey>, GpuError> {
+        view.check().map_err(|e| GpuError::new("too_large", e.to_string()))?;
+        let frame = u64::from(view.width) * u64::from(view.height) * 16;
+        let binds = gpu.device().limits().max_storage_buffer_binding_size;
+        if frame > binds {
+            return Err(GpuError::new(
+                "too_large",
+                format!(
+                    "a frame of {} × {} is {frame} bytes, more than {} binds at once ({binds})",
+                    view.width,
+                    view.height,
+                    gpu.adapter()
+                ),
+            ));
+        }
+        let keys = view.tiles();
+        let shown = keys.iter().filter(|key| !key.rect().intersect(bounds).is_empty()).count() as u64;
+        let needed = View::held_at_once(shown, view.level());
+        if needed > self.holder.len() as u64 {
+            return Err(GpuError::new(
+                "too_large",
+                format!(
+                    "the view needs {needed} slots of the tile cache at once ({shown} tiles at level {}), and it has {}: draw a smaller view or give the cache more",
+                    view.level(),
+                    self.holder.len()
+                ),
+            ));
+        }
+        Ok(keys)
     }
 
     /// Waits for the work submitted to finish: a frame's time ends here.
@@ -310,19 +365,13 @@ impl Viewer {
     ) -> Result<u32, GpuError> {
         if let Some(slot) = self.cached.get(&key).copied() {
             stats.reused += 1;
-            if slot != EMPTY {
-                self.touch(slot);
-            }
+            self.touch(slot);
             return Ok(slot);
         }
-        // Each entry: a tile, and whether its children have been asked for.
+        // Each entry: a tile, and whether its children have been asked for. A tile with nothing in it is not made.
         let mut work = vec![(key, false)];
         while let Some((at, asked)) = work.pop() {
-            if self.cached.contains_key(&at) {
-                continue;
-            }
-            if at.rect().intersect(bounds).is_empty() {
-                self.cached.insert(at, EMPTY);
+            if self.cached.contains_key(&at) || at.rect().intersect(bounds).is_empty() {
                 continue;
             }
             match at.children() {
@@ -337,10 +386,8 @@ impl Viewer {
                         match self.cached.get(&child).copied() {
                             Some(slot) => {
                                 // Found now, held until its parent is made from it.
-                                if slot != EMPTY {
-                                    self.pinned.insert(slot);
-                                    self.touch(slot);
-                                }
+                                self.pinned.insert(slot);
+                                self.touch(slot);
                                 stats.reused += 1;
                             }
                             None => work.push((child, false)),
@@ -350,7 +397,7 @@ impl Viewer {
                 Some(children) => {
                     let slots = children.map(|child| self.cached.get(&child).copied().unwrap_or(EMPTY));
                     let slot = self.slot()?;
-                    self.run(gpu, false, slot, slots, None).await?;
+                    self.run(gpu, Job::Down { slot, children: slots }, None).await?;
                     for child in slots.into_iter().filter(|s| *s != EMPTY) {
                         self.pinned.remove(&child);
                     }
@@ -362,13 +409,16 @@ impl Viewer {
         Ok(self.cached.get(&key).copied().unwrap_or(EMPTY))
     }
 
-    /// A level-0 tile composited on the device and packed into a new slot.
+    /// A level-0 tile composited on the device and packed into a new slot, each pixel at its place in the tile.
     async fn composite_into(&mut self, gpu: &Gpu, stack: &Stack, key: TileKey) -> Result<u32, GpuError> {
-        let plan = plan(stack, key.rect())
+        let rect = key.rect();
+        let plan = plan(stack, rect)
             .map_err(|e| GpuError::new("pass_refused", format!("the tile {key:?} could not be planned: {e}")))?;
         let result = self.composite.run_on_device(gpu, &plan).await?;
         let slot = self.slot()?;
-        self.run(gpu, true, slot, [EMPTY; 4], result.as_ref()).await?;
+        let (ox, oy) = key.origin();
+        let place = [(i64::from(rect.x0) - ox) as u32, (i64::from(rect.y0) - oy) as u32, rect.width(), rect.height()];
+        self.run(gpu, Job::Pack { slot, place }, result.as_ref()).await?;
         Ok(slot)
     }
 
@@ -406,21 +456,15 @@ impl Viewer {
         self.used[slot as usize] = self.tick;
     }
 
-    /// One pack (`packing`, from `composited`) or downsample (from `children`) dispatch into `slot`.
-    async fn run(
-        &self,
-        gpu: &Gpu,
-        packing: bool,
-        slot: u32,
-        children: [u32; 4],
-        composited: Option<&wgpu::Buffer>,
-    ) -> Result<(), GpuError> {
-        let mut job = Vec::with_capacity(32);
-        job.extend(slot.to_le_bytes());
-        job.extend([0u8; 12]);
-        for child in children {
-            job.extend(child.to_le_bytes());
-        }
+    /// One pack (from `composited`) or downsample dispatch.
+    async fn run(&self, gpu: &Gpu, job: Job, composited: Option<&wgpu::Buffer>) -> Result<(), GpuError> {
+        let (packing, words) = match job {
+            Job::Pack { slot, place: [left, top, width, height] } => {
+                (true, [slot, left, top, width, EMPTY, EMPTY, EMPTY, EMPTY, height, 0, 0, 0])
+            }
+            Job::Down { slot, children: [a, b, c, d] } => (false, [slot, 0, 0, 0, a, b, c, d, 0, 0, 0, 0]),
+        };
+        let job: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
         gpu.validated("pass_refused", "a tile of the cache", |device| {
             let job = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("job"),

@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 use rocketfactory_colour::WorkingSpace;
 use rocketfactory_core::{Rect, Rgba};
 use rocketfactory_gpu::{Adapter, Gpu, Viewer, block_on};
-use rocketfactory_raster::view::{View, render};
+use rocketfactory_raster::view::{View, content, render};
 use rocketfactory_raster::{
     Adjustment, BlendMode, Curves, F16_TOLERANCE, Format, HueSaturation, MaskDepth, Stack, TileSize,
 };
@@ -132,16 +132,111 @@ fn a_second_frame_reuses_every_tile_and_a_change_makes_again_only_the_tiles_it_r
 }
 
 #[test]
-fn a_small_cache_lets_go_of_tiles_no_frame_holds_and_refuses_a_view_larger_than_it() {
+fn a_cache_of_the_slots_a_view_holds_at_once_draws_it_and_one_fewer_refuses_it_leaving_the_cache_as_it_was() {
     let (gpu, stack) = (gpu(), document());
-    // Zoomed out to level 3, a 250 × 200 view reaches one tile made of 64 level-0 tiles: depth first, sixteen slots do.
-    let mut viewer = block_on(Viewer::new(gpu, 16)).expect("a viewer");
+    // Zoomed out to level 3, a 250 × 200 view reaches four tiles, each made of 64 level-0 tiles, depth first: it
+    // holds 4 + 3 × 3 + 1 = 14 slots at once.
     let out = View { x: -300.0, y: -300.0, scale: 8.0, width: 250, height: 200 };
-    block_on(viewer.draw(gpu, &stack, &out)).expect("drawn through a small cache");
+    let shown = out.tiles().iter().filter(|key| !key.rect().intersect(content(&stack)).is_empty()).count() as u64;
+    let needed = View::held_at_once(shown, out.level());
+    assert_eq!((shown, needed), (4, 14));
+    let mut viewer = block_on(Viewer::new(gpu, needed as u32)).expect("a viewer");
+    block_on(viewer.draw(gpu, &stack, &out)).expect("drawn through a cache of just enough");
     held(&block_on(viewer.read_frame(gpu)).expect("read"), &render(&stack, &out).expect("the oracle"), "small cache");
-    // A view at actual size reaching more tiles than the cache has slots is refused, in a sentence.
-    let wide = View { x: -60.0, y: -40.0, scale: 1.0, width: 1100, height: 900 };
-    let refused = block_on(viewer.draw(gpu, &stack, &wide)).expect_err("more tiles than slots");
+    // One slot fewer: a view at actual size is drawn and cached, then the zoomed-out view is refused before anything
+    // is made, and the cache still holds every tile of the first.
+    let mut fewer = block_on(Viewer::new(gpu, needed as u32 - 1)).expect("a viewer");
+    let near = View { x: 0.0, y: 0.0, scale: 1.0, width: 700, height: 500 };
+    let first = block_on(fewer.draw(gpu, &stack, &near)).expect("drawn");
+    let cached = fewer.cached_tiles();
+    assert_eq!((first.composited, cached), (6, 6), "{first:?}");
+    let refused = block_on(fewer.draw(gpu, &stack, &out)).expect_err("one slot too few");
     assert_eq!(refused.code(), "too_large", "{refused}");
+    assert!(refused.to_string().contains("needs 14 slots"), "{refused}");
+    assert_eq!(fewer.cached_tiles(), cached);
+    let again = block_on(fewer.draw(gpu, &stack, &near)).expect("drawn");
+    assert_eq!((again.composited, again.reused), (0, 6), "{again:?}");
+    // A view at actual size reaching more tiles than the cache has slots is refused, in a sentence; so is a view past
+    // its size or with no scale, and a frame larger than the device binds.
+    let wide = View { x: -60.0, y: -40.0, scale: 1.0, width: 1100, height: 900 };
+    for (view, why) in [
+        (wide, "more tiles than slots"),
+        (View { width: 9000, ..near }, "wider than a view may be"),
+        (View { scale: f32::NAN, ..near }, "no scale"),
+    ] {
+        let refused = block_on(fewer.draw(gpu, &stack, &view)).expect_err(why);
+        assert_eq!(refused.code(), "too_large", "{why}: {refused}");
+    }
+    assert_eq!(fewer.cached_tiles(), cached);
     assert!(block_on(Viewer::new(gpu, 0)).is_err() && block_on(Viewer::new(gpu, 257)).is_err());
+}
+
+#[test]
+fn a_cached_frame_is_exactly_a_fresh_viewers_through_changes_and_a_cache_that_lets_go() {
+    let gpu = gpu();
+    let mut stack = document();
+    let layers: Vec<_> = stack.layers().iter().map(|layer| layer.id()).collect();
+    let mut cached = block_on(Viewer::new(gpu, 20)).expect("a viewer");
+    let mut next = noise(41);
+    let scales = [0.5, 1.0, 1.5, 2.0, 3.0, 5.0, 9.0];
+    let mut drawn = 0;
+    for step in 0..40 {
+        if step % 3 == 2 {
+            // A change: a small fill on a layer, its region let go of.
+            let layer = layers[(next() * layers.len() as f32) as usize % layers.len()];
+            let (x, y) = ((next() * 1100.0) as i32 - 60, (next() * 900.0) as i32 - 40);
+            let colour = Rgba { r: next(), g: next(), b: next(), a: 0.5 + next() / 2.0 };
+            let changed = stack.fill_region(layer, Rect::at((x, y), 20, 30), colour).expect("filled");
+            cached.invalidate(changed);
+        }
+        let view = View {
+            x: next() * 1600.0 - 400.0,
+            y: next() * 1300.0 - 400.0,
+            scale: scales[(next() * scales.len() as f32) as usize % scales.len()],
+            width: 64 + (next() * 236.0) as u32,
+            height: 64 + (next() * 186.0) as u32,
+        };
+        if block_on(cached.draw(gpu, &stack, &view)).is_err() {
+            continue;
+        }
+        let mut fresh = block_on(Viewer::new(gpu, 256)).expect("a viewer");
+        block_on(fresh.draw(gpu, &stack, &view)).expect("drawn");
+        let (a, b) = (block_on(cached.read_frame(gpu)).expect("read"), block_on(fresh.read_frame(gpu)).expect("read"));
+        let bits = |frame: &[[f32; 4]]| frame.iter().flatten().map(|v| v.to_bits()).collect::<Vec<_>>();
+        assert!(bits(&a) == bits(&b), "step {step}: {view:?} drawn from the cache differs from a fresh viewer's");
+        drawn += 1;
+    }
+    assert!(drawn >= 30, "only {drawn} of 40 views fitted the cache");
+}
+
+#[test]
+fn a_tile_cut_where_the_canvas_ends_is_drawn_with_each_pixel_at_its_place_and_empty_tiles_are_not_kept() {
+    let gpu = gpu();
+    let mut stack = Stack::new(Format::F16, TileSize::new(64).expect("64"), WorkingSpace::LinearSrgb);
+    let layer = stack.insert(0, "edge").expect("inserted");
+    let mut next = noise(43);
+    let edge = Rect::new(i32::MAX - 300, 0, i32::MAX, 40);
+    let pixels: Vec<Rgba> = (0..edge.area()).map(|_| Rgba { r: next(), g: next(), b: next(), a: 1.0 }).collect();
+    stack.write(layer, edge, &pixels).expect("written");
+    let mut viewer = block_on(Viewer::new(gpu, 16)).expect("a viewer");
+    let view = View { x: (i32::MAX - 512) as f32, y: 0.0, scale: 1.0, width: 600, height: 40 };
+    block_on(viewer.draw(gpu, &stack, &view)).expect("drawn");
+    let frame = block_on(viewer.read_frame(gpu)).expect("read");
+    held(&frame, &render(&stack, &view).expect("the oracle"), "at the canvas's edge");
+    let columns = view.columns();
+    for (i, pixel) in frame.iter().enumerate() {
+        let (x, y) = (columns[i % 600], (i / 600) as i32);
+        let shown = stack.layers()[0].pixels().get(x, y);
+        // Past the canvas's last pixel, nothing.
+        let want =
+            if x == i32::MAX { [0.0; 4] } else { [shown.r * shown.a, shown.g * shown.a, shown.b * shown.a, shown.a] };
+        assert!((0..4).all(|k| (pixel[k] - want[k]).abs() <= F16_TOLERANCE), "({x}, {y}): {pixel:?}, not {want:?}");
+    }
+    // Panning over blank canvas keeps nothing.
+    let kept = viewer.cached_tiles();
+    for i in 0..50 {
+        let blank = View { x: 1.0e6 + 300.0 * i as f32, y: 1.0e6, scale: 1.0, width: 600, height: 400 };
+        block_on(viewer.draw(gpu, &stack, &blank)).expect("drawn");
+    }
+    assert_eq!(viewer.cached_tiles(), kept);
 }

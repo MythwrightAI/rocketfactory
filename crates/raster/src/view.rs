@@ -8,11 +8,17 @@
 //!
 //! `rocketfactory-gpu`'s viewer draws the same way on the device, with a cache of tiles invalidated by the regions
 //! changes return; [`render`] here is what it is held to.
+//!
+//! A view is held to [`View::check`] before anything is worked out for it: its size, at most [`MOST_VIEW_SIDE`] a
+//! side and [`MOST_VIEW_PIXELS`] in all, and a place and scale that are numbers. A tile cut where the canvas ends is
+//! still 256 pixels a side, transparent past the canvas, each pixel where its place in the tile says.
 
 use std::collections::HashMap;
 
 use rocketfactory_colour::{Premultiplied, half};
 use rocketfactory_core::Rect;
+
+use rocketfactory_core::Refusal;
 
 use crate::{Entry, Stack, StackError, composite};
 
@@ -21,6 +27,15 @@ pub const VIEW_TILE: u32 = 256;
 
 /// The coarsest mip level a view uses: a level-12 tile covers a million document pixels a side.
 pub const MOST_LEVEL: u32 = 12;
+
+/// The widest and tallest a view may be, in its pixels.
+pub const MOST_VIEW_SIDE: u32 = 8192;
+
+/// The most pixels a view may have: 8192 × 4096, a frame of 512 MiB as `f32`.
+pub const MOST_VIEW_PIXELS: u64 = 1 << 25;
+
+/// Bytes a tile holds as half floats: 512 KiB.
+pub const TILE_BYTES: u64 = (VIEW_TILE as u64) * (VIEW_TILE as u64) * 8;
 
 /// A tile's pixels as half floats, premultiplied: four words a pixel, row by row, `VIEW_TILE²` pixels.
 pub type TileWords = Vec<[u16; 4]>;
@@ -66,6 +81,14 @@ impl TileKey {
         Rect::new(x0, y0, x1, y1)
     }
 
+    /// Where it would begin in the document were the canvas unbounded: its rect's top-left corner, but for a tile
+    /// cut where the canvas begins.
+    #[must_use]
+    pub fn origin(&self) -> (i64, i64) {
+        let side = i64::from(VIEW_TILE) << self.level;
+        (i64::from(self.x) * side, i64::from(self.y) * side)
+    }
+
     /// The four tiles of the level below it, top-left, top-right, bottom-left, bottom-right; `None` at level 0.
     #[must_use]
     pub fn children(&self) -> Option<[Self; 4]> {
@@ -76,6 +99,40 @@ impl TileKey {
 }
 
 impl View {
+    /// Whether it may be drawn: at most [`MOST_VIEW_SIDE`] pixels a side and [`MOST_VIEW_PIXELS`] in all, its place a
+    /// number and its scale a number above 0. Everything else here is worked out only for a view that passes.
+    ///
+    /// # Errors
+    ///
+    /// [`StackError::PastLimit`] past its size, [`StackError::NotAView`] for its place or scale.
+    pub fn check(&self) -> Result<(), StackError> {
+        let past = |what, asked: u64, limit| {
+            Err(StackError::PastLimit(Refusal::PastLimit { what, asked: Some(asked), limit }))
+        };
+        if self.width > MOST_VIEW_SIDE || self.height > MOST_VIEW_SIDE {
+            return past("view pixels a side", u64::from(self.width.max(self.height)), u64::from(MOST_VIEW_SIDE));
+        }
+        let pixels = u64::from(self.width) * u64::from(self.height);
+        if pixels > MOST_VIEW_PIXELS {
+            return past("view pixels", pixels, MOST_VIEW_PIXELS);
+        }
+        if !(self.x.is_finite() && self.y.is_finite()) {
+            return Err(StackError::NotAView("its place is not a number"));
+        }
+        if !(self.scale.is_finite() && self.scale > 0.0) {
+            return Err(StackError::NotAView("its scale is not a number above 0"));
+        }
+        Ok(())
+    }
+
+    /// The most tiles a view at `level` reaching `tiles` tiles with something in them holds at once while they are
+    /// made depth first: its own, and for the one being made, four at the level below it and three at each level
+    /// below that, made or found, each kept until its parent is made from it.
+    #[must_use]
+    pub const fn held_at_once(tiles: u64, level: u32) -> u64 {
+        if level == 0 { tiles } else { tiles + 3 * level as u64 + 1 }
+    }
+
     /// The mip level it draws from: the coarsest whose pixels are no larger than its own (`floor(log2(scale))`), 0
     /// zoomed in, at most [`MOST_LEVEL`].
     #[must_use]
@@ -100,25 +157,30 @@ impl View {
     }
 
     fn map(&self, start: f32, count: u32) -> Vec<i32> {
-        let unit = f64::from(1u32 << self.level());
-        (0..count)
-            .map(|i| {
-                let document = f64::from(start) + (f64::from(i) + 0.5) * f64::from(self.scale);
-                (document / unit).floor().clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32
-            })
-            .collect()
+        (0..count).map(|i| self.place(start, i)).collect()
     }
 
-    /// The tiles of its level it reaches, row by row: those its columns and rows fall in.
+    /// The level's pixel under the centre of view pixel `i` from `start`.
+    fn place(&self, start: f32, i: u32) -> i32 {
+        let unit = f64::from(1u32 << self.level());
+        let document = f64::from(start) + (f64::from(i) + 0.5) * f64::from(self.scale);
+        (document / unit).floor().clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32
+    }
+
+    /// The tiles of its level it reaches, row by row: those its columns and rows fall in. Worked out from its first
+    /// and last columns and rows, which are the least and the most, without listing the others.
     #[must_use]
     pub fn tiles(&self) -> Vec<TileKey> {
+        if self.width == 0 || self.height == 0 {
+            return Vec::new();
+        }
         let level = self.level();
-        let span = |v: &[i32]| -> Option<(i32, i32)> {
-            let tile = |c: i32| c.div_euclid(VIEW_TILE as i32);
-            Some((tile(*v.iter().min()?), tile(*v.iter().max()?)))
-        };
-        let (Some((x0, x1)), Some((y0, y1))) = (span(&self.columns()), span(&self.rows())) else { return Vec::new() };
-        (y0..=y1).flat_map(|y| (x0..=x1).map(move |x| TileKey { level, x, y })).collect()
+        let tile = |c: i32| c.div_euclid(VIEW_TILE as i32);
+        let (x0, x1) = (tile(self.place(self.x, 0)), tile(self.place(self.x, self.width - 1)));
+        let (y0, y1) = (tile(self.place(self.y, 0)), tile(self.place(self.y, self.height - 1)));
+        (y0.min(y1)..=y1.max(y0))
+            .flat_map(|y| (x0.min(x1)..=x1.max(x0)).map(move |x| TileKey { level, x, y }))
+            .collect()
     }
 }
 
@@ -134,13 +196,24 @@ pub fn quantize(c: Premultiplied) -> [u16; 4] {
     c.to_array().map(half::encode)
 }
 
-/// A level-0 tile: the composite of its rect, as half floats.
+/// A level-0 tile: the composite of its rect, as half floats, each pixel at its place in the tile; a tile cut where
+/// the canvas ends is transparent past it.
 ///
 /// # Errors
 ///
 /// As [`composite`].
 pub fn composite_tile(stack: &Stack, key: TileKey) -> Result<TileWords, StackError> {
-    Ok(composite(stack, key.rect())?.into_iter().map(quantize).collect())
+    let rect = key.rect();
+    let pixels = composite(stack, rect)?;
+    let (ox, oy) = key.origin();
+    let side = VIEW_TILE as usize;
+    let mut out = vec![[0u16; 4]; side * side];
+    let (left, top) = ((i64::from(rect.x0) - ox) as usize, (i64::from(rect.y0) - oy) as usize);
+    let width = rect.width() as usize;
+    for (i, pixel) in pixels.into_iter().enumerate() {
+        out[(top + i / width) * side + left + i % width] = quantize(pixel);
+    }
+    Ok(out)
 }
 
 /// A tile of a level from its four children (top-left, top-right, bottom-left, bottom-right; `None` transparent):
@@ -164,16 +237,25 @@ pub fn downsample(children: [Option<&TileWords>; 4]) -> TileWords {
 }
 
 /// The view drawn on the CPU: the oracle. Every tile it reaches is made (a level-0 tile composited, a coarser one from
-/// its children), and each view pixel is the nearest pixel of its level, premultiplied, as `f32`.
+/// its children, depth first, each child let go once its parent is made), and each view pixel is the nearest pixel of
+/// its level, premultiplied, as `f32`.
 ///
 /// # Errors
 ///
-/// As [`composite`], for each level-0 tile.
+/// As [`View::check`]; [`StackError::PastLimit`] where what it holds at once (the tiles [`View::held_at_once`]
+/// counts, the frame and its columns and rows) passes the stack's decompressed bytes, refused before anything is made;
+/// and as [`composite`], for each level-0 tile.
 pub fn render(stack: &Stack, view: &View) -> Result<Vec<[f32; 4]>, StackError> {
-    let mut tiles: HashMap<TileKey, Option<TileWords>> = HashMap::new();
+    view.check()?;
     let bounds = content(stack);
-    for key in view.tiles() {
-        make(stack, bounds, key, &mut tiles)?;
+    let keys = view.tiles();
+    let shown = keys.iter().filter(|key| !key.rect().intersect(bounds).is_empty()).count() as u64;
+    let frame = u64::from(view.width) * u64::from(view.height) * 16 + u64::from(view.width + view.height) * 4;
+    stack.holds(View::held_at_once(shown, view.level()) * TILE_BYTES + frame)?;
+    let mut tiles: HashMap<TileKey, Option<TileWords>> = HashMap::new();
+    for key in keys {
+        let made = make(stack, bounds, key)?;
+        tiles.insert(key, made);
     }
     let (columns, rows, level) = (view.columns(), view.rows(), view.level());
     let side = VIEW_TILE as i32;
@@ -191,30 +273,19 @@ pub fn render(stack: &Stack, view: &View) -> Result<Vec<[f32; 4]>, StackError> {
     Ok(out)
 }
 
-/// Makes tile `key` into `tiles` (`None` where nothing is), and the tiles it is made from.
-fn make(
-    stack: &Stack,
-    bounds: Rect,
-    key: TileKey,
-    tiles: &mut HashMap<TileKey, Option<TileWords>>,
-) -> Result<(), StackError> {
-    if tiles.contains_key(&key) {
-        return Ok(());
+/// Tile `key` made (`None` where nothing is) from the tiles below it, each let go once it is used.
+fn make(stack: &Stack, bounds: Rect, key: TileKey) -> Result<Option<TileWords>, StackError> {
+    if key.rect().intersect(bounds).is_empty() {
+        return Ok(None);
     }
-    let made = if key.rect().intersect(bounds).is_empty() {
-        None
-    } else {
-        match key.children() {
-            None => Some(composite_tile(stack, key)?),
-            Some(children) => {
-                for child in children {
-                    make(stack, bounds, child, tiles)?;
-                }
-                let child = |k: TileKey| tiles.get(&k).and_then(Option::as_ref);
-                Some(downsample(children.map(child)))
+    match key.children() {
+        None => Ok(Some(composite_tile(stack, key)?)),
+        Some(children) => {
+            let mut made = [None, None, None, None];
+            for (k, child) in children.into_iter().enumerate() {
+                made[k] = make(stack, bounds, child)?;
             }
+            Ok(Some(downsample([0, 1, 2, 3].map(|k| made[k].as_ref()))))
         }
-    };
-    tiles.insert(key, made);
-    Ok(())
+    }
 }

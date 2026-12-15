@@ -17,15 +17,20 @@ mip levels. `rocketfactory-gpu`'s `frames` example measures it:
 A frame runs from asking for it until the device has finished it (no presenting). Each frame's own line is written
 with `--tsv`.
 
-**On llvmpipe** (Mesa 26.0.3, LLVM 21, through Vulkan, on this machine under WSL2):
+**On llvmpipe** (Mesa 26.0.3, LLVM 21, through Vulkan, on this machine under WSL2), with the viewer holding every
+cached tile a frame reads before it makes any:
 
 | Phase | Frames | Frames making no tile: p50 | p95 | worst | Frames making tiles | Their worst | Tiles made |
 |---|---|---|---|---|---|---|---|
-| cold | 1 | | | | 1 | 1,037 ms | 48 |
-| pan at 100% | 120 | 4.6 ms | 9.0 ms | 12.3 ms | 11 | 133 ms | 66 |
-| zoom out | 35 | 4.8 ms | 8.1 ms | 8.8 ms | 13 | 17,560 ms | 2,202 |
-| pan zoomed out | 60 | 6.3 ms | 10.9 ms | 13.1 ms | 0 | | 0 |
-| zoom in | 35 | 5.7 ms | 9.2 ms | 11.0 ms | 2 | 14,617 ms | 960 |
+| cold | 1 | | | | 1 | 1,282 ms | 48 |
+| pan at 100% | 120 | 5.8 ms | 9.1 ms | 11.3 ms | 11 | 163 ms | 66 |
+| zoom out | 35 | 4.0 ms | 5.8 ms | 6.3 ms | 13 | 14,325 ms | 2,062 |
+| pan zoomed out | 60 | 4.4 ms | 6.9 ms | 7.7 ms | 0 | | 0 |
+| zoom in | 35 | 4.4 ms | 6.3 ms | 6.8 ms | 2 | 14,820 ms | 960 |
+
+The first run, at f762f61, before frames held their tiles, made 2,202 tiles zooming out, 140 of them made again in
+the same frame; its cached frames were 4.6 to 6.3 ms at the median and 13.1 ms at worst. Zooming out composites
+1,584 level-0 tiles of the document's 1,024: with 256 slots a coarser tile's children are let go once it is made.
 
 - **Cached frames.** Frames drawn from cached tiles are within 16.7 ms even on the processor.
 - **Tile cost.** A level-0 tile costs about 22 ms to composite here.
@@ -37,7 +42,9 @@ The harness at f762f61 was cross-built in WSL for `x86_64-pc-windows-gnu` with c
 It was started on the Windows host from WSL, headless, with `--adapter fastest`, once with `WGPU_BACKEND=vulkan` and
 once with `dx12`. The scratch folder was removed afterwards.
 
-Frames making no tile (llvmpipe's from the table above):
+These were taken before frames held their cached tiles, so their worst frames include tiles made again in the same
+frame; the rerun with the viewer as it is now is card rocketfactory-40's. Frames making no tile (llvmpipe's from that
+first run):
 
 | Phase | Frames | p50: llvmpipe / Vulkan / D3D12 | p95 | worst |
 |---|---|---|---|---|
@@ -46,7 +53,7 @@ Frames making no tile (llvmpipe's from the table above):
 | pan zoomed out | 60 | 6.3 / 3.6 / 3.1 ms | 10.9 / 9.0 / 5.8 ms | 13.1 / 10.5 / 6.2 ms |
 | zoom in | 33 | 5.7 / 3.7 / 1.9 ms | 9.2 / 8.7 / 3.2 ms | 11.0 / 9.8 / 4.4 ms |
 
-Frames making tiles:
+Frames making tiles (all three from the first run, tiles made again in a frame included):
 
 | Phase | Frames | Tiles made | Their worst: llvmpipe / Vulkan / D3D12 |
 |---|---|---|---|

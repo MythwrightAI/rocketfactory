@@ -1,9 +1,13 @@
 //! A view's CPU oracle: its level, the pixels it shows, the tiles it reaches, and mip levels made from their children.
 
 use rocketfactory_colour::half;
+use rocketfactory_core::Limits;
 use rocketfactory_core::Rect;
-use rocketfactory_raster::view::{TileKey, VIEW_TILE, View, composite_tile, downsample, quantize, render};
-use rocketfactory_raster::{Format, composite};
+use rocketfactory_raster::view::{
+    MOST_VIEW_PIXELS, MOST_VIEW_SIDE, TILE_BYTES, TileKey, VIEW_TILE, View, composite_tile, downsample, quantize,
+    render,
+};
+use rocketfactory_raster::{Format, StackError, composite};
 
 use super::{noise, rgba, stack};
 
@@ -84,4 +88,70 @@ fn at_actual_size_a_view_is_the_composite_and_zoomed_out_its_means_as_halves() {
     // Far from anything, nothing.
     let away = View { x: 5000.0, y: 5000.0, scale: 1.0, width: 8, height: 8 };
     assert!(render(&stack, &away).expect("drawn").iter().all(|p| *p == [0.0; 4]));
+}
+
+#[test]
+fn a_view_is_checked_before_anything_is_worked_out_for_it() {
+    let view = View { x: 0.0, y: 0.0, scale: 1.0, width: 640, height: 480 };
+    assert_eq!(view.check(), Ok(()));
+    for (bad, past) in [
+        (View { width: MOST_VIEW_SIDE + 1, ..view }, true),
+        (View { width: MOST_VIEW_SIDE, height: MOST_VIEW_SIDE, ..view }, true),
+        (View { x: f32::NAN, ..view }, false),
+        (View { y: f32::INFINITY, ..view }, false),
+        (View { scale: 0.0, ..view }, false),
+        (View { scale: f32::NAN, ..view }, false),
+    ] {
+        let refused = bad.check().expect_err("refused");
+        assert_eq!(matches!(refused, StackError::PastLimit(_)), past, "{bad:?}: {refused}");
+        assert!(refused.to_string().ends_with('.'), "{refused}");
+    }
+    assert!(u64::from(MOST_VIEW_SIDE) * u64::from(MOST_VIEW_SIDE / 2) <= MOST_VIEW_PIXELS);
+    // What a render holds at once is counted against the stack's bytes before anything is made: a level-3 view of
+    // one tile holds 1 + 3 × 3 + 1 = 11 tiles of 512 KiB.
+    assert_eq!(View::held_at_once(1, 3), 11);
+    assert_eq!(View::held_at_once(6, 0), 6);
+    let small = Limits { decompressed_bytes: 10 * TILE_BYTES, ..Limits::DEFAULT };
+    let mut stack = stack(Format::F16, 256).with_limits(small);
+    let layer = stack.insert(0, "layer").expect("inserted");
+    stack.fill_region(layer, Rect::new(0, 0, 2048, 2048), rgba(0.5, 0.5, 0.5, 1.0)).expect("filled");
+    let out = View { x: 0.0, y: 0.0, scale: 8.0, width: 200, height: 200 };
+    assert!(matches!(render(&stack, &out), Err(StackError::PastLimit(_))));
+    let near = View { x: 0.0, y: 0.0, scale: 1.0, width: 200, height: 200 };
+    assert_eq!(render(&stack, &near).expect("one tile and its frame").len(), 200 * 200);
+}
+
+#[test]
+fn a_tile_cut_where_the_canvas_ends_keeps_each_pixel_at_its_place() {
+    let mut stack = stack(Format::F16, 64);
+    let layer = stack.insert(0, "layer").expect("inserted");
+    let mut next = noise(57);
+    // Along the canvas's right edge, where the last tile is cut by a pixel, and its left, where a tile begins.
+    let right = Rect::new(i32::MAX - 300, 0, i32::MAX, 40);
+    let left = Rect::new(i32::MIN, 0, i32::MIN + 300, 40);
+    for rect in [right, left] {
+        let pixels: Vec<_> = (0..rect.area()).map(|_| rgba(next(), next(), next(), 1.0)).collect();
+        stack.write(layer, rect, &pixels).expect("written");
+    }
+    // The last tile's rect is 255 pixels wide, and the first's begins where the canvas does.
+    let last = TileKey { level: 0, x: i32::MAX / 256, y: 0 };
+    assert_eq!(last.rect().width(), 255);
+    let first = TileKey { level: 0, x: i32::MIN / 256, y: 0 };
+    assert_eq!((first.rect().x0, first.origin().0), (i32::MIN, i64::from(i32::MIN)));
+    // Each view pixel is the composite's pixel at its column, and nothing past the canvas.
+    for x in [(i32::MAX - 512) as f32, i32::MIN as f32] {
+        let view = View { x, y: 0.0, scale: 1.0, width: 600, height: 40 };
+        let drawn = render(&stack, &view).expect("drawn");
+        let columns = view.columns();
+        for (i, pixel) in drawn.iter().enumerate() {
+            let (column, row) = (columns[i % 600], (i / 600) as i32);
+            let expected = if column == i32::MAX {
+                [0.0; 4]
+            } else {
+                let one = composite(&stack, Rect::new(column, row, column + 1, row + 1)).expect("a pixel");
+                quantize(one[0]).map(half::decode)
+            };
+            assert_eq!(*pixel, expected, "column {column}, row {row}");
+        }
+    }
 }
