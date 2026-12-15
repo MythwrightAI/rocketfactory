@@ -1437,7 +1437,9 @@ gate_wasm_test() {
   [[ -n "$bins" ]] || { fail wasm-test 'no WebAssembly test binary was built'; return; }
   : > "$TMP/counted-wasm"
   while IFS=$'\t' read -r bin package target; do
-    if [[ " ${BROWSER_PACKAGES[*]} " == *" $package "* ]]; then
+    # A browser package's tests run in the browser step; its examples, which hold no test and so link nothing of the
+    # browser's, run here.
+    if [[ " ${BROWSER_PACKAGES[*]} " == *" $package "* && "$target" == test:* ]]; then
       printf '  -- %s (%s %s) runs in the browser step\n' "$(basename "$bin")" "$package" "$target"
       continue
     fi
@@ -1481,7 +1483,7 @@ gate_browser() {
   out=$(env -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS -u RUSTC_BOOTSTRAP \
     "${CARGO[@]}" test "${OFFLINE[@]}" --target wasm32-unknown-unknown "${packages[@]}" --no-run --message-format json) ||
     { fail browser "the browser packages' WebAssembly tests did not build"; return; }
-  bins=$(test_binaries <<< "$out")
+  bins=$(test_binaries <<< "$out" | awk -F'\t' '$3 ~ /^test:/')
   out=$(env -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS -u RUSTC_BOOTSTRAP \
     "${CARGO[@]}" test "${OFFLINE[@]}" --target wasm32-unknown-unknown -p rocketfactory-gpu --test browser_canary --no-run --message-format json) ||
     { fail browser 'the browser canary did not build'; return; }

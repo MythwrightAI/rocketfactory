@@ -41,6 +41,9 @@ wasm   rocketfactory-raster example:memory    0
 wasm   rocketfactory-raster example:selection 0
 wasm   rocketfactory-paint  lib               0
 wasm   rocketfactory-paint  test:paint       36
+# The gpu crate's examples hold no test, link nothing of the browser's, and run under node.
+wasm   rocketfactory-gpu    example:frames    0
+wasm   rocketfactory-gpu    example:strokes   0
 
 # The gpu crate's tests run in WebAssembly in a browser, not under node (card rocketfactory-32): a test binary linking it
 # links wgpu's WebGPU backend, which imports from the browser. The browser step runs each test in headless Chromium's
@@ -48,5 +51,3 @@ wasm   rocketfactory-paint  test:paint       36
 browser rocketfactory-gpu   test:list         3
 browser rocketfactory-gpu   test:shaders     15
 browser rocketfactory-gpu   test:viewer       5
-browser rocketfactory-gpu   example:frames    0
-browser rocketfactory-gpu   example:strokes   0

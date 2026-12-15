@@ -138,12 +138,14 @@ entry, how the tests are run in a page and counted, is proposed with the card's 
 - The sockets gate holds the crates' Rust sources and what they depend on, what ships. The runner is a tool of the
   gate: it listens on 127.0.0.1 and starts a browser, and review holds it.
 - The gpu crate's WebAssembly tests run: its 3 list tests, 15 shader tests and 5 viewer tests are counted as `browser`
-  in `test-counts`, where they were 0 under node, and its two examples are run there with none. In SwiftShader the
+  in `test-counts`, where they were 0 under node. Its two examples hold no test and link nothing of the browser's, so they
+  are run under node, as every other crate's are. In SwiftShader the
   display table came within 1.8e-6 of its oracle, inside the same 1e-5 bound llvmpipe is held to.
 - **Rebased onto main at 2db450e**, the blend modes, the composite, the brush's dabs and the viewer, which main added
   natively, are written in `tests!` too, each awaiting what it blocked on, so they run in the browser at the bounds
   they are held to natively. In a trial (`--trial`) only the display table measures in place of holding; the others
-  hold their bounds there too.
+  hold their bounds there too. The brush's tests found the same fault the first run did: `PaintCanvas::finish` waited
+  on the device, which a browser's WebGPU refuses, so there it now only awaits the work done, as a readback does.
 - Its tests are written in `tests!`, and a test there returns what it found and panics to fail.
 - A trial on a hardware GPU runs the same binaries through the same runner (`--trial`, `--cdp`), where no bound is held
   and each is measured instead (`docs/trials-results.md`).

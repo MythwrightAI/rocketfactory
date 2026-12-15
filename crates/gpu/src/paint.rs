@@ -570,6 +570,9 @@ impl PaintCanvas {
                 waker.wake();
             }
         });
+        // Natively the work is seen done when the device is polled. A browser's WebGPU says so from its own loop and
+        // cannot be waited on (wgpu says so as an error, as the browser tests found), so there it is only awaited.
+        #[cfg(not(target_arch = "wasm32"))]
         gpu.device()
             .poll(wgpu::PollType::Wait { submission_index: None, timeout: None })
             .map_err(|e| GpuError::new("readback_failed", format!("waiting for {} failed: {e}", gpu.adapter())))?;
