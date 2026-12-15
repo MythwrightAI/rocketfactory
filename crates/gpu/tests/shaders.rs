@@ -556,6 +556,8 @@ browser::tests! {
         String::new()
     }
 
+    /// A stack's tiles spilled to a disk and read back: each is sent to the device once, and the composite run again
+    /// finds it kept there with nothing read from the disk.
     async fn a_spilled_tile_is_known_by_its_cell_so_it_is_sent_once_and_found_kept_with_nothing_read_from_the_disk() {
         let gpu = gpu().await;
         // Eight 32-pixel tiles kept in memory, of the 147 three layers of noise over 224 square hold: the rest spilled.
