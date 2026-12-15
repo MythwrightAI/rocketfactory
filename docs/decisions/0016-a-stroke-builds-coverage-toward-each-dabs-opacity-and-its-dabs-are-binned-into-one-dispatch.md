@@ -1,4 +1,4 @@
-# 0010: A stroke builds coverage toward each dab's opacity over the layer as it was, a smudge drags the layer as it is, and a frame's dabs are binned into one dispatch
+# 0016: A stroke builds coverage toward each dab's opacity over the layer as it was, a smudge drags the layer as it is, and a frame's dabs are binned into one dispatch
 
 ## Status
 
@@ -14,9 +14,9 @@ Card rocketfactory-43 begins paint M1 (docs/spec.md, Pieces and sizes). It asks 
 samples (pressure, tilt and time), with spacing, dynamics curves (size, opacity and flow by pressure), hardness,
 flow, an eraser and smudge. Dabs are to be written into raster's layers through its bounded changes, one undo step a
 stroke, honouring a mask where one is given. It asks for a CPU oracle for every operation, and GPU dabs within one
-frame of input, held to the oracle within F16. It builds on raster 1 to 4 (decisions 0006 to 0009). It is written as
-0010 on its lane, since a gap fails the ledger's gate. Raster 5 and 6, under review, hold 0010 and 0011, so this
-takes 0012 once they land.
+frame of input, held to the oracle within F16. It builds on raster 1 to 4 (decisions 0006 to 0009). Its number is
+0016, above the numbers lanes ahead of it hold (0011 to 0015), so the ledger's gate fails on the gap on this lane
+alone, and on nothing else, until those land.
 
 **What Argo gives, as a contract** (`argo-raster`'s `brush.rs`, read only):
 - dabs at even steps along the segments between samples, the step carried across segments, and the step a share of
@@ -96,7 +96,14 @@ layer of opaque noise, the brush half hard with pressure on.
   (the step from the dab before), read bilinearly from the layer the dabs before it left. It moves it by the brush's
   strength times the dab's flow times its coverage times the mask, premultiplied.
   - Every pixel of a dab reads before any is written.
-  - A read beyond the stroke's region takes the nearest pixel in it.
+  - A read beyond the stroke's region takes the nearest pixel in it, on the CPU and on the device alike. The pixels a
+    dab reads (`Dab::smudge_source`, what the device gathers) are its own shifted back and widened by two, each edge
+    then clamped into the region, never cut by it. A stroke coming in from outside reads the edge row, column or
+    corner nearest it. The council found the cut on ed20747: it left the rect empty or short, which panicked the CPU
+    and set the device apart from it. A test for each side and each corner holds the CPU to a smudge written out
+    plainly over the whole region, and the device to the CPU, every word equal on llvmpipe. Each of the sixteen
+    failed before the fix: the CPU's eight on a missing patch, and the device's eight 0.67 to 0.88 from the CPU, with
+    the CPU's read patched to clamp.
   - The stroke's first dab only picks up.
 - **The mask is a raster `Mask`**, passed in: a selection's, once selection M1 gives one. It scales what each pixel
   takes, and changes nothing where it hides.
@@ -149,7 +156,7 @@ layer of opaque noise, the brush half hard with pressure on.
 
 ## Consequences
 
-- The viewer (raster 5 and 6, under review) draws from the stack's tiles. A stroke reaches it through
+- The viewer (raster 5, decision 0010, and raster 6, under review) draws from the stack's tiles. A stroke reaches it through
   `Painting::show` on the CPU, or a canvas read back and written. Drawing the canvas's `under` buffer straight into
   the viewer's tiles, with no readback, is the step after both lanes land.
 - The canvas holds its region whole on the device: 20 bytes a pixel for paint, 36 for smudge, 166 and 299 MB at 4k.

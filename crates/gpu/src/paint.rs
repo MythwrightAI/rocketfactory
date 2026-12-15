@@ -141,6 +141,9 @@ fn smudge_gather(@builtin(global_invocation_id) id: vec3<u32>) {
     scratch[id.y * u32(g.z) + id.x] = work[y * canvas.size.x + x];
 }
 
+// A read at pixel (x, y), clamped into the canvas (the region) as the CPU clamps it. `Dab::smudge_source` makes the
+// gather hold every pixel so clamped, so the second clamp, into the gather, changes nothing: it only keeps a read in
+// the scratch buffer.
 fn gathered(g: vec4<i32>, x: f32, y: f32) -> vec4<f32> {
     let last = vec2<i32>(i32(canvas.size.x) - 1, i32(canvas.size.y) - 1);
     let cx = clamp(clamp(i32(x) - canvas.origin.x, 0, last.x), g.x, g.x + g.z - 1);

@@ -372,11 +372,18 @@ impl Painting {
     }
 }
 
-/// The pixels a smudge dab over `area` reads: `area` its shift back, two more each way, held to the region.
+/// The pixels a smudge dab over `area` (in the region) reads: `area` its shift back, two more each way, each edge then
+/// held into the region. A read beyond the region takes the region's nearest pixel, so where the shifted rect lies
+/// partly or wholly outside, what is read is the edge row or column (or corner) nearest it: the rect is clamped into
+/// the region, never cut by it, which would leave it empty, or short of the pixels the reads are clamped to.
 pub(crate) fn source(dab: &Dab, area: Rect, region: Rect) -> Rect {
     let (dx, dy) = dab.shift();
     let shift = |v: f32| v.round().clamp(-2.0e9, 2.0e9) as i32;
-    area.translate(-shift(dx), -shift(dy)).expand(2).intersect(region)
+    let wide = area.translate(-shift(dx), -shift(dy)).expand(2);
+    let into = |lo: i32, hi: i32, first: i32, end: i32| (lo.clamp(first, end - 1), hi.clamp(first + 1, end));
+    let (x0, x1) = into(wide.x0, wide.x1, region.x0, region.x1);
+    let (y0, y1) = into(wide.y0, wide.y1, region.y0, region.y1);
+    Rect::new(x0, y0, x1, y1)
 }
 
 /// The patch holding pixel `(x, y)`, `(row, column)`, and the pixel's place in it.

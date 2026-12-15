@@ -221,3 +221,101 @@ fn a_canvas_too_large_a_layer_held_by_a_lock_or_too_many_dabs_is_refused_before_
     assert_eq!(canvas.apply(gpu, &pass, &many).expect_err("too many").code(), "too_large");
     assert_eq!(canvas.touched(), Rect::EMPTY);
 }
+
+/// The region of the strokes coming in from outside, its edges set against the paint crate's patches of 64 as its
+/// own tests set them.
+const INSIDE: Rect = Rect { x0: 60, y0: 60, x1: 257, y1: 193 };
+
+/// A smudge stroke heading `way` from 240 pixels outside `INSIDE` in, at the usual spacing and at a spacing of 2,
+/// whose first dab inside reads from 120 pixels beyond the edge (the council's finding on ed20747): the device held
+/// to the CPU, every stored word equal on the software device.
+fn coming_in(way: (f32, f32)) {
+    let gpu = crate::gpu();
+    let pass = block_on(DabPass::new(gpu)).expect("the pass");
+    let mut stack = Stack::new(Format::F16, TileSize::new(64).expect("64"), WorkingSpace::LinearSrgb);
+    let id = stack.insert(0, "photo").expect("a layer");
+    let around = Rect::new(-200, -200, 500, 450);
+    let pixels: Vec<Rgba> = (0..around.area())
+        .map(|i| {
+            let v = (i % 7919) as f32 / 7919.0;
+            Rgba { r: v, g: 1.0 - v, b: (i % 13) as f32 / 13.0, a: 0.5 + 0.5 * v }
+        })
+        .collect();
+    stack.write(id, around, &pixels).expect("written");
+    let depth = if way.0 != 0.0 && way.1 != 0.0 { 45.0 } else { 50.0 };
+    let across = |v: f32, lo: i32, hi: i32| match v {
+        v if v > 0.0 => lo as f32 + depth,
+        v if v < 0.0 => hi as f32 - depth,
+        _ => (lo + hi) as f32 / 2.0,
+    };
+    let first = (across(way.0, INSIDE.x0, INSIDE.x1), across(way.1, INSIDE.y0, INSIDE.y1));
+    let unit = 1.0 / way.0.hypot(way.1);
+    let (ux, uy) = (way.0 * unit, way.1 * unit);
+    for spacing in [0.125, 2.0] {
+        let brush =
+            Brush { spacing, hardness: 0.4, ..Brush::paint([0.0; 3], 30.0) }.doing(Tool::Smudge { strength: 0.8 });
+        let mut stroke = Stroke::new(brush.clone()).expect("a brush");
+        let mut dabs = stroke.push(Sample::at(first.0 - 240.0 * ux, first.1 - 240.0 * uy, 0.0)).expect("outside");
+        dabs.extend(stroke.push(Sample::at(first.0 + 60.0 * ux, first.1 + 60.0 * uy, 40.0)).expect("inside"));
+        let mut painting = Painting::begin(&stack, id, &brush, None, INSIDE).expect("begun");
+        painting.apply(&dabs).expect("applied");
+        let mut canvas = block_on(PaintCanvas::new(gpu, &pass, &stack, id, &brush, None, INSIDE)).expect("made");
+        canvas.apply(gpu, &pass, &dabs).expect("applied");
+        let cpu = painting.pixels(INSIDE).expect("shown");
+        let device = block_on(canvas.read(gpu, INSIDE)).expect("read");
+        let (mut worst, mut differ) = (0.0f32, 0);
+        for (c, g) in cpu.iter().zip(&device) {
+            let (c, g) = (stored(*c), g.to_array());
+            let off = (0..4).map(|k| (g[k] - c[k]).abs()).fold(0.0, f32::max);
+            worst = if off.is_nan() { f32::INFINITY } else { worst.max(off) };
+            differ += usize::from(off > 0.0);
+        }
+        assert!(worst <= F16_TOLERANCE, "spacing {spacing}, coming in {way:?}: {worst:e} from the CPU");
+        if gpu.software() {
+            assert_eq!(
+                differ, 0,
+                "spacing {spacing}, coming in {way:?}: {differ} pixels differ on the software device"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_smudge_coming_in_across_the_left_side_is_the_cpus_on_the_device() {
+    coming_in((1.0, 0.0));
+}
+
+#[test]
+fn a_smudge_coming_in_across_the_right_side_is_the_cpus_on_the_device() {
+    coming_in((-1.0, 0.0));
+}
+
+#[test]
+fn a_smudge_coming_in_across_the_top_is_the_cpus_on_the_device() {
+    coming_in((0.0, 1.0));
+}
+
+#[test]
+fn a_smudge_coming_in_across_the_bottom_is_the_cpus_on_the_device() {
+    coming_in((0.0, -1.0));
+}
+
+#[test]
+fn a_smudge_coming_in_across_the_top_left_corner_is_the_cpus_on_the_device() {
+    coming_in((1.0, 1.0));
+}
+
+#[test]
+fn a_smudge_coming_in_across_the_top_right_corner_is_the_cpus_on_the_device() {
+    coming_in((-1.0, 1.0));
+}
+
+#[test]
+fn a_smudge_coming_in_across_the_bottom_left_corner_is_the_cpus_on_the_device() {
+    coming_in((1.0, -1.0));
+}
+
+#[test]
+fn a_smudge_coming_in_across_the_bottom_right_corner_is_the_cpus_on_the_device() {
+    coming_in((-1.0, -1.0));
+}

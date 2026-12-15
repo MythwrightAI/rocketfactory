@@ -157,8 +157,10 @@ impl Dab {
         )
     }
 
-    /// The pixels it reaches in `region`, and, smudging, the pixels it reads there: those its shift back, two more
-    /// each way (as far as its bilinear read and the rounding of the shift may go), held to `region`. Empty where it
+    /// The pixels a smudge dab reads in `region`: those it reaches there, its shift back, two more each way (as far as
+    /// its bilinear read and the rounding of the shift may go), each edge then clamped into `region`. A read beyond
+    /// the region takes its nearest pixel, so a dab whose shift reaches outside reads the edge nearest it: this holds
+    /// every pixel the read is clamped to, and is never empty for a dab that reaches the region. Empty where it
     /// reaches nothing.
     #[must_use]
     pub fn smudge_source(&self, region: Rect) -> Rect {

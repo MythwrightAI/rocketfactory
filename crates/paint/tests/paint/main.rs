@@ -7,6 +7,7 @@
 
 mod brush;
 mod dabs;
+mod edges;
 mod painting;
 mod samples;
 mod stroke;
