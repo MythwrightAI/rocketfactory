@@ -37,6 +37,8 @@
 //! - **Tiles kept on a device.** A layer's and a mask's stored tiles are read as they are ([`Pixels::stored`],
 //!   [`Mask::stored`]), each with a place that stays its pixels for as long as a [`Held`] of it is kept, so a device
 //!   keeps a copy of each and sends it once (raster 6, decision 0013).
+//! - **A session** ([`session`]) answers commands as data, each a handle of the manifest ([`session::register`]),
+//!   and draws frames of a view from kept tiles for a host: the WebAssembly worker and the native host (host M1).
 //! - **Bounded before allocating.** Every change, read ([`Stack::read`], [`Stack::read_mask`]) and composite is held
 //!   to the stack's limits, pixels and bytes, and refused in a sentence past them.
 //!
@@ -53,6 +55,7 @@ mod mask;
 mod pixels;
 mod sample;
 mod selection;
+pub mod session;
 mod spill;
 mod stack;
 mod stored;

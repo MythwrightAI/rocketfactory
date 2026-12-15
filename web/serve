@@ -1,0 +1,19 @@
+#!/bin/sh
+# Serves web/dist/ on http://127.0.0.1:7795 (Python's http.server, this machine only) in the background, its process
+# id in web/.serve.pid. Build it first (web/build).
+#
+#   web/serve           serve in the background
+#   web/serve --stop    stop the server this script started
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+port=${ROCKETFACTORY_PORT:-7795}
+pidfile=$here/.serve.pid
+if [ "${1:-}" = --stop ]; then
+  [ -f "$pidfile" ] && kill "$(cat "$pidfile")" 2>/dev/null && echo "stopped"
+  rm -f "$pidfile"
+  exit 0
+fi
+[ -f "$here/dist/index.html" ] || { echo "web/serve: web/dist/ is not built; run web/build." >&2; exit 1; }
+nohup python3 -m http.server "$port" --bind 127.0.0.1 --directory "$here/dist" > "$here/.serve.log" 2>&1 &
+echo $! > "$pidfile"
+echo "serving on http://127.0.0.1:$port (process $!); web/serve --stop stops it"

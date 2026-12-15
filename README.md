@@ -66,6 +66,13 @@ and clipping. Its deflate and checksums are its own, and each writer streams to 
 same formats from outside: PNG, 16-bit TIFF and the layered format with 16-bit layers into a stack, every read bounded
 and every refusal a sentence, fuzzed in the gate by a fuzzer of its own (decision
 0022).
+
+Host M1 puts the engines where people use them. A document's session (`rocketfactory_raster::session`) answers
+commands as data, each a handle of the manifest, and draws frames from kept tiles. In a browser it runs as WebAssembly
+in a worker (`crates/wasm`), shown by moon glass's image-editor template through a surface on its own device ladder
+(`web/`). Beside the desktop window, `rocketfactory-host` serves it to its starter alone, over a Unix socket only
+they may open (`crates/host`). The 8k test picture pans and zooms at 60 frames a second in headless Chromium on every
+rung (host M1's draft decision).
 Ideas are taken from the owner's earlier project Argo (read only, as contracts, without its history).
 
 ## Building and checking
@@ -77,3 +84,10 @@ fetched: every cargo run is `--offline --locked`, and node needs no npm and no p
 runner reports a failure; the gate fails if it does not. Each test binary's count of tests is kept in `test-counts`,
 and a binary that runs any other number fails the gate, so one that silently stops running its tests is seen. Before
 anything runs cargo, `rust-toolchain.toml` is held to stable with no path, as decision 0003 says.
+
+The editor's page is built and checked apart from `./check`, which has no browser yet (card rocketfactory-32).
+`web/build` builds it into `web/dist/`: the worker's WebAssembly, wasm-bindgen's JavaScript (its command line at the
+lock's version), and the page bundled by esbuild after a type check. It needs moon glass beside this repository, and
+borrows esbuild, preact and TypeScript read only from the `node_modules` moon glass's build borrows; nothing is
+fetched. `web/check.mjs` runs the end to end in headless Chromium (`--webgpu`, or `--gpu webgl2` or `canvas2d`), and
+`web/serve` serves the page on `127.0.0.1:7795`, where `?measure` measures it in any browser.

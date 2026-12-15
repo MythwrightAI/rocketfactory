@@ -4,6 +4,36 @@ What the trials in [trials](trials.md) measured, on this machine (AMD Ryzen 9 79
 Linux 6.6 under WSL2, glibc 2.43, g++ 15.2) and on the Windows host it runs in. The kernels' exact definitions are in
 [the brief](../trials/BRIEF.md).
 
+## Host M1: the 8k test picture in the browser's worker and through the native host (2026-12-15)
+
+Host M1's draft decision (card rocketfactory-44) runs a document's session in a browser's worker as WebAssembly,
+shown by moon glass's image-editor template, and behind a native host on a Unix socket. The figures are of the
+8192 × 8192 test picture on this machine, with other work on it.
+
+**The engine as WebAssembly, under node:** the picture opened in 2.5 s; a level-0 tile made in 1.5 ms; a
+1920 × 1080 frame drawn in 8 ms; the whole picture, every level, made in 2.4 s.
+
+**In headless Chromium** (`web/check.mjs`), a page of 1440 × 900, the canvas under the panels, on each rung's software
+device. A frame's time is the gap between one animation frame and the next while the view moves each frame: a pan
+of 120 frames at 100%, a zoom out of 70 frames 6% each, and back in.
+
+| Rung | Opened | The whole picture sharp after | Pan: p95, worst | Zoom out: p95, worst | Zoom in: p95, worst | Over 16.7 ms |
+|---|---|---|---|---|---|---|
+| WebGPU (SwiftShader) | 2.4 s | 4.4 s | 16.7, 16.8 ms | 16.7, 16.8 ms | 16.7, 16.8 ms | 0 of 260 |
+| WebGL2 (SwiftShader) | 2.3 s | 4.0 s | 16.8, 16.8 ms | 16.8, 16.8 ms | 16.8, 16.8 ms | 0 of 260 |
+| Canvas 2D | 2.3 s | 3.7 s | 16.8, 16.8 ms | 16.8, 16.8 ms | 16.7, 16.8 ms | 0 of 260 |
+
+- The pan had a frame from the worker for each animation frame, nearly all sharp; the worker drew each in about 4 ms.
+  The zooms were sharp as they ended, their tiles made meanwhile.
+- A layer added and undone by its keys shows in Layers and History, and every handle is in the palette and the `?`
+  sheet, on every rung.
+
+**The native host** over its socket (`cargo run --release -p rocketfactory-host --example through`), raster 5's path at
+1920 × 1080, tiles made for up to 8 ms and then the frame read back: the pan's frames 5.9 ms at the median and 7.9 ms
+at p95, the zooms' 6.4 to 6.5 ms and 10.4 to 12.1 ms.
+
+**On the RTX's machine**: still to run, in the host's own browser with `?measure`.
+
 ## Raster 7: children made into their parent let go first (2026-12-15)
 
 Decision 0014 (card rocketfactory-46) lets go first of children made into their parent. The same `frames` example

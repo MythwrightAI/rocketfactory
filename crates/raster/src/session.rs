@@ -1,0 +1,452 @@
+//! A document's session, for a host to drive with commands as data and to ask for frames of (host M1, card
+//! rocketfactory-44): what the WebAssembly worker and the native host both run, so that the browser and the desktop
+//! window see the same engine.
+//!
+//! - **Commands are data**: a handle's id and its parameters as `name=value` words, one line
+//!   (`raster.document.open-test-image width=8192 height=8192`). Every command is a handle of the manifest
+//!   ([`register`]), checked against it: an unknown id, parameter or value is refused in a sentence.
+//! - **Frames are pixels**: a view drawn from tiles of the composite at mip levels, as [`crate::view::render`] draws
+//!   it, each pixel 8-bit sRGB with straight alpha, for a canvas. A tile not made yet is drawn from the nearest coarser
+//!   level made, or left transparent; [`Session::make`] makes a few more of what a view wants, nearest its centre
+//!   first, so a host makes tiles between frames and draws whatever is made.
+//! - **Tiles are kept** up to a number of them, the least lately used let go first and the children of a tile made
+//!   from them before any (decision 0013). Where a change reaches, a kept tile is marked stale, not let go: it is
+//!   drawn, standing in, until its replacement is made, so an edit never shows a hole.
+
+mod handles;
+mod picture;
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use rocketfactory_colour::WorkingSpace;
+use rocketfactory_core::handle::{Handle, ParamKind};
+use rocketfactory_core::{HandleError, HandleRegistry, Rect, Value};
+
+use crate::view::{MOST_LEVEL, TileKey, TileWords, VIEW_TILE, View, composite_tile, content, downsample};
+use crate::{Document, Format, Stack, StackError, TileSize};
+
+pub use handles::HANDLES;
+pub use picture::{display_word, test_picture};
+
+/// The tiles a session keeps unless told another number: 256, 128 MiB of half floats.
+pub const KEPT_TILES: usize = 256;
+
+/// The largest test picture a session opens, a side.
+pub const MOST_SIDE: u32 = 16_384;
+
+/// Registers the session's handles: what `rocketfactory handles` and a host's palette list.
+///
+/// # Errors
+///
+/// A handle that is not well formed, or an id another engine claims.
+pub fn register(registry: &mut HandleRegistry) -> Result<(), HandleError> {
+    registry.register_all(HANDLES)
+}
+
+/// What a command did: a sentence for the person, and the region of the document that looks different.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reply {
+    /// What was done, for the foot of the editor.
+    pub said: String,
+    /// What looks different now; the whole document when one was opened.
+    pub changed: Rect,
+}
+
+/// What a frame showed: tiles drawn from their own level, from a coarser one, or as nothing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FrameStats {
+    /// Tiles of the view's level drawn from themselves.
+    pub own: usize,
+    /// Tiles drawn from a coarser level made.
+    pub stood_in: usize,
+    /// Tiles with something in them drawn as nothing, neither they nor a coarser one made yet.
+    pub blank: usize,
+    /// Whether every tile with something in it was its own: the frame is the oracle's.
+    pub sharp: bool,
+}
+
+/// A tile kept: its half floats, which coarser tiles are made from, its pixels as a canvas shows them, and whether a
+/// change has reached it since it was made.
+#[derive(Clone, Debug)]
+struct Kept {
+    words: Arc<TileWords>,
+    shown: Arc<Vec<u32>>,
+    stale: bool,
+}
+
+/// A document, its kept tiles, and what a host has asked of it.
+#[derive(Debug)]
+pub struct Session {
+    document: Option<Document>,
+    size: (u32, u32),
+    tiles: HashMap<TileKey, Kept>,
+    used: HashMap<TileKey, u64>,
+    tick: u64,
+    most: usize,
+}
+
+impl Default for Session {
+    fn default() -> Self {
+        Self::new(KEPT_TILES)
+    }
+}
+
+impl Session {
+    /// A session with no document, keeping at most `most` tiles (at least 16).
+    #[must_use]
+    pub fn new(most: usize) -> Self {
+        Self { document: None, size: (0, 0), tiles: HashMap::new(), used: HashMap::new(), tick: 0, most: most.max(16) }
+    }
+
+    /// The document's size in pixels, `(0, 0)` with none open.
+    #[must_use]
+    pub const fn size(&self) -> (u32, u32) {
+        self.size
+    }
+
+    /// The document, if one is open.
+    #[must_use]
+    pub const fn document(&self) -> Option<&Document> {
+        self.document.as_ref()
+    }
+
+    /// Tiles kept now.
+    #[must_use]
+    pub fn kept(&self) -> usize {
+        self.tiles.len()
+    }
+
+    /// The session as JSON, for a host's panels: the document's size, its layers top first, and what undo and redo
+    /// would do.
+    #[must_use]
+    pub fn state_json(&self) -> String {
+        let quote = |text: &str| {
+            let mut out = String::from("\"");
+            for c in text.chars() {
+                match c {
+                    '"' => out.push_str("\\\""),
+                    '\\' => out.push_str("\\\\"),
+                    c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+                    c => out.push(c),
+                }
+            }
+            out.push('"');
+            out
+        };
+        let list = |items: Vec<String>| format!("[{}]", items.join(","));
+        let Some(document) = &self.document else {
+            return r#"{"open":false,"width":0,"height":0,"layers":[],"undo":[],"redo":[]}"#.to_owned();
+        };
+        let layers = document
+            .stack()
+            .entries()
+            .iter()
+            .rev()
+            .map(|entry| format!("{{\"id\":{},\"name\":{}}}", entry.id().0, quote(entry.name())))
+            .collect();
+        let undo = document.undo_labels().map(quote).collect();
+        let redo = document.redo_labels().map(quote).collect();
+        format!(
+            "{{\"open\":true,\"width\":{},\"height\":{},\"layers\":{},\"undo\":{},\"redo\":{}}}",
+            self.size.0,
+            self.size.1,
+            list(layers),
+            list(undo),
+            list(redo)
+        )
+    }
+
+    /// Runs one command: a handle's id and its parameters as `name=value` words.
+    ///
+    /// # Errors
+    ///
+    /// A sentence: the id is no handle's, a parameter is not the handle's or its value does not fit, or the command
+    /// cannot be done now (nothing to undo, no document open).
+    pub fn command(&mut self, line: &str) -> Result<Reply, String> {
+        let mut words = line.split_whitespace();
+        let Some(id) = words.next() else { return Err("A command names a handle, and this one is empty.".to_owned()) };
+        let Some(handle) = HANDLES.iter().find(|handle| handle.id == id) else {
+            return Err(format!("{id} is no handle of this session's: the manifest lists what it offers."));
+        };
+        let mut values: Vec<Value> = handle.params.iter().map(|param| param.default_value()).collect();
+        for word in words {
+            let Some((name, text)) = word.split_once('=') else {
+                return Err(format!("{word:?} is not a parameter: write it as name=value."));
+            };
+            let Some(at) = handle.params.iter().position(|param| param.name == name) else {
+                return Err(format!("{id} has no parameter {name:?}."));
+            };
+            let param = &handle.params[at];
+            let value = match param.kind {
+                ParamKind::Scalar { .. } => text.parse::<f64>().ok().map(Value::Scalar),
+                ParamKind::Bool { .. } => text.parse::<bool>().ok().map(Value::Bool),
+                ParamKind::Text { .. } | ParamKind::Choice { .. } => Some(Value::Text(text.into())),
+                _ => None,
+            };
+            match value {
+                Some(value) if param.accepts(&value) => values[at] = value,
+                _ => return Err(format!("{text:?} is not a value {id}'s {name} takes.")),
+            }
+        }
+        let scalar = |name: &str| {
+            let at = handle.params.iter().position(|param| param.name == name).expect("the handle's own parameter");
+            values[at].as_scalar().expect("a scalar parameter holds a number")
+        };
+        match id {
+            handles::OPEN_TEST => {
+                let (width, height) = (scalar("width") as u32, scalar("height") as u32);
+                self.open(width, height, scalar("seed") as u64)
+            }
+            handles::LAYER_ADD => {
+                let document = self.open_document()?;
+                let place = document.stack().entries().len();
+                let mut added = None;
+                document
+                    .change("New layer", |stack| {
+                        let id = stack.insert(place, &format!("Layer {}", place + 1))?;
+                        added = Some(id);
+                        Ok(stack.affected(id))
+                    })
+                    .map_err(|e| e.to_string())
+                    .map(|changed| self.changed(changed, "Added a layer."))
+            }
+            handles::UNDO => {
+                let document = self.open_document()?;
+                let undone = document.undo().ok_or_else(|| "There is nothing to undo.".to_owned())?;
+                Ok(self.changed(undone.dirty, &format!("Undid {}.", undone.label)))
+            }
+            handles::REDO => {
+                let document = self.open_document()?;
+                let redone = document.redo().ok_or_else(|| "There is nothing to redo.".to_owned())?;
+                Ok(self.changed(redone.dirty, &format!("Redid {}.", redone.label)))
+            }
+            _ => unreachable!("every handle of the session is answered above"),
+        }
+    }
+
+    fn open_document(&mut self) -> Result<&mut Document, String> {
+        self.document.as_mut().ok_or_else(|| "No document is open: open one first.".to_owned())
+    }
+
+    /// Lets go of every kept tile `changed` reaches, at every level, and says so.
+    fn changed(&mut self, changed: Rect, said: &str) -> Reply {
+        if !changed.is_empty() {
+            for (key, kept) in &mut self.tiles {
+                if !key.rect().intersect(changed).is_empty() {
+                    kept.stale = true;
+                }
+            }
+        }
+        Reply { said: said.to_owned(), changed }
+    }
+
+    /// Opens the test picture, `width` by `height`, as a document of one layer.
+    fn open(&mut self, width: u32, height: u32, seed: u64) -> Result<Reply, String> {
+        if width == 0 || height == 0 || width > MOST_SIDE || height > MOST_SIDE {
+            return Err(format!("A test picture is 1 to {MOST_SIDE} pixels a side, and {width} × {height} is not."));
+        }
+        let mut stack = Stack::new(Format::F16, TileSize::DEFAULT, WorkingSpace::LinearSrgb);
+        let layer = stack.insert(0, "Test picture").map_err(|e| e.to_string())?;
+        // Written a band of tile rows at a time: what is held besides the stack is one band of pixels.
+        let band = VIEW_TILE as i32;
+        for top in (0..height as i32).step_by(band as usize) {
+            let rect = Rect::new(0, top, width as i32, (top + band).min(height as i32));
+            let pixels = test_picture(rect, width, height, seed);
+            stack.write(layer, rect, &pixels).map_err(|e| e.to_string())?;
+        }
+        self.document = Some(Document::new(stack));
+        self.size = (width, height);
+        self.tiles.clear();
+        self.used.clear();
+        Ok(Reply {
+            said: format!("Opened a test picture, {width} × {height}."),
+            changed: Rect::new(0, 0, width as i32, height as i32),
+        })
+    }
+
+    /// Makes up to `most` tiles of what `view` wants that are not kept: its own tiles nearest its centre first, each
+    /// made from the tiles below it, depth first. The number made; 0 once the view is sharp.
+    ///
+    /// # Errors
+    ///
+    /// As [`View::check`], [`StackError::PastLimit`] where the view holds more tiles at once than are kept, and as
+    /// [`composite_tile`].
+    pub fn make(&mut self, view: &View, most: usize) -> Result<usize, StackError> {
+        let Some(document) = &self.document else { return Ok(0) };
+        let stack = document.stack().clone();
+        let keys = self.wanted(view, &stack)?;
+        let bounds = content(&stack);
+        let started = self.tick;
+        let mut made = 0;
+        for key in by_nearness(view, keys) {
+            while made < most {
+                let Some(next) = self.next_piece(key, bounds) else { break };
+                self.make_one(&stack, next, started)?;
+                made += 1;
+            }
+            if made == most {
+                break;
+            }
+        }
+        Ok(made)
+    }
+
+    /// The view's tiles, once it is known to fit what is kept.
+    fn wanted(&self, view: &View, stack: &Stack) -> Result<Vec<TileKey>, StackError> {
+        view.check()?;
+        let keys = view.tiles();
+        let bounds = content(stack);
+        let shown = keys.iter().filter(|key| !key.rect().intersect(bounds).is_empty()).count() as u64;
+        let needed = View::held_at_once(shown, view.level());
+        if needed > self.most as u64 {
+            return Err(StackError::PastLimit(rocketfactory_core::Refusal::PastLimit {
+                what: "tiles held at once for a view",
+                asked: Some(needed),
+                limit: self.most as u64,
+            }));
+        }
+        Ok(keys)
+    }
+
+    /// The next tile toward `key` to make, depth first, or none once it is kept or has nothing in it.
+    fn next_piece(&self, key: TileKey, bounds: Rect) -> Option<TileKey> {
+        if self.tiles.get(&key).is_some_and(|kept| !kept.stale) || key.rect().intersect(bounds).is_empty() {
+            return None;
+        }
+        let Some(children) = key.children() else { return Some(key) };
+        children.into_iter().find_map(|child| self.next_piece(child, bounds)).or(Some(key))
+    }
+
+    /// Makes `key`, whose children are kept or empty, and keeps it, letting go of what it must to make room.
+    fn make_one(&mut self, stack: &Stack, key: TileKey, started: u64) -> Result<(), StackError> {
+        let made = match key.children() {
+            None => composite_tile(stack, key)?,
+            Some(children) => {
+                let made = children.map(|child| self.tiles.get(&child).map(|kept| Arc::clone(&kept.words)));
+                let tile = downsample([0, 1, 2, 3].map(|k| made[k].as_deref()));
+                // Children made into their parent go first (decision 0013).
+                for child in children {
+                    if let Some(used) = self.used.get_mut(&child) {
+                        *used = 0;
+                    }
+                }
+                tile
+            }
+        };
+        while self.tiles.len() >= self.most && !self.tiles.contains_key(&key) {
+            // The least lately used tile not touched since this make began; children made into a parent first.
+            let victim = self
+                .used
+                .iter()
+                .filter(|(_, used)| **used == 0 || **used <= started)
+                .min_by_key(|(_, used)| **used)
+                .map(|(key, _)| *key);
+            let Some(victim) = victim else { break };
+            self.tiles.remove(&victim);
+            self.used.remove(&victim);
+        }
+        self.tick += 1;
+        let shown = made.iter().map(|words| u32::from_le_bytes(display_word(*words))).collect();
+        self.tiles.insert(key, Kept { words: Arc::new(made), shown: Arc::new(shown), stale: false });
+        self.used.insert(key, self.tick);
+        Ok(())
+    }
+
+    /// Draws `view` into `out`: a pixel a word, its four bytes (little-endian) 8-bit sRGB red, green, blue and
+    /// straight alpha, row by row, each pixel the nearest of the view's level from its own tile, or from the nearest
+    /// coarser tile kept, or transparent.
+    ///
+    /// # Errors
+    ///
+    /// As [`View::check`].
+    pub fn frame(&mut self, view: &View, out: &mut Vec<u32>) -> Result<FrameStats, StackError> {
+        view.check()?;
+        let (width, height) = (view.width as usize, view.height as usize);
+        out.clear();
+        out.resize(width * height, 0);
+        let Some(document) = &self.document else { return Ok(FrameStats { sharp: true, ..FrameStats::default() }) };
+        let bounds = content(document.stack());
+        let level = view.level();
+        let side = VIEW_TILE as i32;
+        let mut stats = FrameStats::default();
+        let keys = view.tiles();
+        let (Some(first), Some(last)) = (keys.first().copied(), keys.last().copied()) else { return Ok(stats) };
+        let cols = (last.x - first.x + 1) as usize;
+        // What draws each tile of the view: its own, a coarser one and how much coarser, or nothing, row by row.
+        let mut drawn: Vec<Drawn> = Vec::with_capacity(keys.len());
+        for key in &keys {
+            if key.rect().intersect(bounds).is_empty() {
+                drawn.push(None);
+                continue;
+            }
+            let found = (0..=MOST_LEVEL.saturating_sub(level)).find_map(|coarser| {
+                let at = TileKey { level: level + coarser, x: key.x >> coarser, y: key.y >> coarser };
+                self.tiles.get(&at).map(|kept| (at, Arc::clone(&kept.shown), coarser, kept.stale))
+            });
+            match &found {
+                Some((_, _, 0, false)) => stats.own += 1,
+                Some(_) => stats.stood_in += 1,
+                None => stats.blank += 1,
+            }
+            drawn.push(found.map(|(at, shown, coarser, _)| {
+                self.tick += 1;
+                self.used.insert(at, self.tick);
+                (shown, coarser)
+            }));
+        }
+        stats.sharp = stats.stood_in == 0 && stats.blank == 0;
+        // The view's columns in runs that fall in one tile column, each run whether its columns step by one.
+        let (columns, rows) = (view.columns(), view.rows());
+        let mut runs: Vec<(usize, usize, usize, bool)> = Vec::new();
+        for (x, &column) in columns.iter().enumerate() {
+            let tile = (column.div_euclid(side) - first.x) as usize;
+            match runs.last_mut() {
+                Some(run) if run.2 == tile => {
+                    run.3 &= column == columns[x - 1] + 1;
+                    run.1 = x + 1;
+                }
+                _ => runs.push((x, x + 1, tile, true)),
+            }
+        }
+        for (y, &row) in rows.iter().enumerate() {
+            let line = &mut out[y * width..(y + 1) * width];
+            let ty = (row.div_euclid(side) - first.y) as usize;
+            let tiles = &drawn[ty * cols..(ty + 1) * cols];
+            for &(start, end, tile, stepping) in &runs {
+                let Some((shown, coarser)) = &tiles[tile] else { continue };
+                let at = (((row >> coarser) & (side - 1)) * side) as usize;
+                if *coarser == 0 && stepping {
+                    let from = at + (columns[start] & (side - 1)) as usize;
+                    line[start..end].copy_from_slice(&shown[from..from + end - start]);
+                } else {
+                    for x in start..end {
+                        line[x] = shown[at + ((columns[x] >> coarser) & (side - 1)) as usize];
+                    }
+                }
+            }
+        }
+        Ok(stats)
+    }
+
+    /// Every handle the session answers.
+    #[must_use]
+    pub const fn handles() -> &'static [Handle] {
+        HANDLES
+    }
+}
+
+/// What draws a tile of a frame: a kept tile's pixels and how many levels coarser it is than the view's, or nothing.
+type Drawn = Option<(Arc<Vec<u32>>, u32)>;
+
+/// `keys` ordered nearest the view's centre first.
+fn by_nearness(view: &View, mut keys: Vec<TileKey>) -> Vec<TileKey> {
+    let side = f64::from(VIEW_TILE) * f64::from(1u32 << view.level());
+    let (cx, cy) = (
+        f64::from(view.x) + f64::from(view.width) * f64::from(view.scale) / 2.0,
+        f64::from(view.y) + f64::from(view.height) * f64::from(view.scale) / 2.0,
+    );
+    let far = |k: &TileKey| ((f64::from(k.x) + 0.5) * side - cx).powi(2) + ((f64::from(k.y) + 0.5) * side - cy).powi(2);
+    keys.sort_by(|a, b| far(a).total_cmp(&far(b)));
+    keys
+}

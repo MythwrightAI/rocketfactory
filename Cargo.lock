@@ -592,6 +592,7 @@ name = "rocketfactory-cli"
 version = "0.1.0"
 dependencies = [
  "rocketfactory-core",
+ "rocketfactory-raster",
 ]
 
 [[package]]
@@ -628,6 +629,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rocketfactory-host"
+version = "0.1.0"
+dependencies = [
+ "rocketfactory-core",
+ "rocketfactory-raster",
+]
+
+[[package]]
 name = "rocketfactory-paint"
 version = "0.1.0"
 dependencies = [
@@ -652,6 +661,15 @@ dependencies = [
  "rocketfactory-core",
  "rocketfactory-formats",
  "rocketfactory-raster",
+]
+
+[[package]]
+name = "rocketfactory-wasm"
+version = "0.1.0"
+dependencies = [
+ "rocketfactory-core",
+ "rocketfactory-raster",
+ "wasm-bindgen",
 ]
 
 [[package]]

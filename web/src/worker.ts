@@ -1,0 +1,91 @@
+// The engine's worker (host M1, its draft decision): rocketfactory as WebAssembly, a document's session behind
+// wasm-bindgen's exports, so the page never waits on it. It answers commands, makes tiles of the view it was last
+// given between frames (within a budget of time, nearest the view's middle first), and hands the page a frame whenever
+// the view changed or more of it was made, one frame at a time: the next waits until the page says it drew the last.
+
+import init, { Engine, manifest } from '../dist/pkg/rocketfactory_wasm.js';
+import type { FromWorker, HandleInfo, SessionState, ToWorker, ViewAsk } from './protocol.ts';
+
+/** How long the worker makes tiles before it hands over a frame, in milliseconds. */
+const BUDGET_MS = 12;
+
+const self_ = globalThis as unknown as { postMessage(message: FromWorker, transfer?: Transferable[]): void; onmessage: ((event: MessageEvent<ToWorker>) => void) | null };
+let engine: Engine | null = null;
+let view: ViewAsk | null = null;
+/** Whether the page has drawn the last frame handed over. */
+let drawn = true;
+/** Whether something changed since the last frame: a view, a command, tiles made. */
+let owed = false;
+let scheduled = false;
+
+const post = (message: FromWorker, transfer: Transferable[] = []) => self_.postMessage(message, transfer);
+const stateOf = (): SessionState => JSON.parse(engine!.state()) as SessionState;
+
+/** Makes tiles for the view within the budget, then hands over a frame if the page is ready for one. */
+function work(): void {
+  scheduled = false;
+  if (!engine || !view) return;
+  const started = performance.now();
+  let made = 0;
+  let more = true;
+  while (performance.now() - started < BUDGET_MS) {
+    const n = engine.make(view.x, view.y, view.scale, view.width, view.height, 1);
+    if (n < 0) {
+      more = false;
+      break;
+    }
+    if (n === 0) {
+      more = false;
+      break;
+    }
+    made += n;
+  }
+  const makeMs = performance.now() - started;
+  if (made > 0) owed = true;
+  if (owed && drawn) {
+    const at = performance.now();
+    const words = engine.frame(view.x, view.y, view.scale, view.width, view.height);
+    const frameMs = performance.now() - at;
+    const stats = JSON.parse(engine.stats());
+    owed = false;
+    drawn = false;
+    post({ kind: 'frame', view, pixels: words.buffer as ArrayBuffer, stats, made, makeMs, frameMs }, [words.buffer as ArrayBuffer]);
+  }
+  if (more) schedule();
+}
+
+function schedule(): void {
+  if (scheduled) return;
+  scheduled = true;
+  setTimeout(work, 0);
+}
+
+self_.onmessage = async (event) => {
+  const said = event.data;
+  if (said.kind === 'open') {
+    try {
+      await init({ module_or_path: said.wasm });
+      engine = new Engine(said.kept);
+      const handles = (JSON.parse(manifest()) as { handle: HandleInfo[] }).handle;
+      post({ kind: 'ready', handles, state: stateOf() });
+    } catch (error) {
+      post({ kind: 'failed', why: `The engine could not start: ${(error as Error).message}` });
+    }
+    return;
+  }
+  if (!engine) return;
+  if (said.kind === 'command') {
+    const at = performance.now();
+    const reply = JSON.parse(engine.command(said.line)) as { ok: boolean; said: string; changed: [number, number, number, number] | null };
+    post({ kind: 'done', id: said.id, ...reply, state: stateOf(), ms: performance.now() - at });
+    owed = true;
+    schedule();
+  } else if (said.kind === 'view') {
+    view = said.view;
+    owed = true;
+    schedule();
+  } else if (said.kind === 'shown') {
+    drawn = true;
+    if (owed) schedule();
+  }
+};
