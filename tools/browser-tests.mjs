@@ -23,8 +23,12 @@
 //   --host <name>     the host the pages are opened at (127.0.0.1; `localhost` for a browser across WSL)
 //   --timeout <s>     how long one test may take, held in the page (600)
 //   --beyond <s>      how much longer the runner waits, in node, before it ends a test from outside (5)
+//   --browser-version <v>  the one version of Chrome's headless shell a browser launched here may be (./check pins
+//                     it): any other is refused, saying the command that fetches this one. Needed unless --cdp
 //
-// The browser launched is the one RF_BROWSER names, else the newest headless shell in Playwright's cache;
+// The browser launched is the one RF_BROWSER names, else the pinned headless shell where the command the runner says
+// puts it (~/.cache/ms-playwright/rocketfactory/chrome-headless-shell, inside the folder the factory's workers may
+// read), else the newest headless shell in Playwright's cache; whichever it is, it must be the version pinned.
 // RF_BROWSER_LIBS names folders of libraries it needs (colon-separated). It is started with a profile of its own, made
 // and removed here, and offers WebGPU on SwiftShader's Vulkan (the flags moonglass's GPU checks use). Nothing is
 // fetched: node's own WebSocket speaks the DevTools protocol, so no package is needed.
@@ -32,7 +36,7 @@
 // It exits 0 when every test passed, 1 when one failed, and 2, saying why in a sentence, when it could not run them:
 // no browser, a browser that would not start, a page that would not load.
 
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { appendFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -90,7 +94,7 @@ const cannot = (why) => {
   process.exit(2);
 };
 
-const options = { counts: null, json: null, trial: false, cdp: null, host: '127.0.0.1', timeout: 600, beyond: 5 };
+const options = { counts: null, json: null, trial: false, cdp: null, host: '127.0.0.1', timeout: 600, beyond: 5, version: null };
 const files = [];
 for (let i = 2; i < process.argv.length; i++) {
   const arg = process.argv[i];
@@ -102,10 +106,14 @@ for (let i = 2; i < process.argv.length; i++) {
   else if (arg === '--host') options.host = value();
   else if (arg === '--timeout') options.timeout = Number(value());
   else if (arg === '--beyond') options.beyond = Number(value());
+  else if (arg === '--browser-version') options.version = value();
   else if (arg.startsWith('--')) cannot(`${arg} is not an option`);
   else files.push(resolve(arg));
 }
 if (!files.length) cannot('no test binary was given (the glue wasm-bindgen made of one, <name>.js)');
+if (!options.cdp && !/^\d+\.\d+\.\d+\.\d+$/.test(options.version ?? '')) cannot('--browser-version is the pinned headless shell\'s version, four numbers (./check gives it)');
+/** The one command that fetches the pinned headless shell to where the runner looks for it. */
+const fetchCommand = () => `npx @puppeteer/browsers install chrome-headless-shell@${options.version} --path ~/.cache/ms-playwright/rocketfactory`;
 for (const key of ['timeout', 'beyond']) if (!(options[key] > 0)) cannot(`--${key} is a number of seconds above 0`);
 const folder = dirname(files[0]);
 if (files.some((f) => dirname(f) !== folder || !f.endsWith('.js'))) cannot('every test binary is a .js file in one folder');
@@ -324,15 +332,18 @@ async function inSession(devtools, sessionId, args) {
 
 function browserPath() {
   if (process.env.RF_BROWSER) return existsSync(process.env.RF_BROWSER) ? process.env.RF_BROWSER : null;
+  // Where the fetch command puts the pinned version: @puppeteer/browsers' layout under the path it is given.
+  const os = { win32: ['win64', 'chrome-headless-shell-win64', 'chrome-headless-shell.exe'], darwin: ['mac-arm64', 'chrome-headless-shell-mac-arm64', 'chrome-headless-shell'] }[platform()] ?? ['linux', 'chrome-headless-shell-linux64', 'chrome-headless-shell'];
+  const found = [join(homedir(), '.cache', 'ms-playwright', 'rocketfactory', 'chrome-headless-shell', `${os[0]}-${options.version}`, os[1], os[2])];
   const cache = join(homedir(), '.cache', 'ms-playwright');
   const shells = existsSync(cache) ? readdirSync(cache).filter((name) => /^chromium_headless_shell-\d+$/.test(name)) : [];
-  shells.sort((a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]));
-  const inside = platform() === 'win32' ? ['chrome-headless-shell-win64', 'chrome-headless-shell.exe'] : ['chrome-headless-shell-linux64', 'chrome-headless-shell'];
-  for (const shell of shells.reverse()) {
-    const path = join(cache, shell, ...inside);
-    if (existsSync(path)) return path;
-  }
-  return null;
+  shells.sort((a, b) => Number(b.split('-')[1]) - Number(a.split('-')[1]));
+  found.push(...shells.map((shell) => join(cache, shell, os[1], os[2])));
+  const there = found.filter((path) => existsSync(path));
+  // The one that says it is the pinned version, where a shell says its version (not on Windows); else the first, which
+  // the version asked of it once started then holds to the pin.
+  const says = (path) => spawnSync(path, ['--version'], { encoding: 'utf8', timeout: 10000 }).stdout ?? '';
+  return there.find((path) => platform() !== 'win32' && says(path).includes(` ${options.version}`)) ?? there[0] ?? null;
 }
 
 /** A Chromium of its own, with a profile of its own: its DevTools address, and how to stop it. */
@@ -342,7 +353,7 @@ async function launch() {
     cannot(
       process.env.RF_BROWSER
         ? `RF_BROWSER names ${process.env.RF_BROWSER}, which is not there`
-        : "no Chromium was found to run the GPU tests in WebGPU: set RF_BROWSER to a Chromium (or Chrome's headless shell), or put Playwright's headless shell in its cache; the gate cannot pass without one",
+        : `no headless shell was found to run the GPU tests in WebGPU, and the gate cannot pass without its pinned one, ${options.version}: fetch it with \`${fetchCommand()}\``,
     );
   }
   const profile = await mkdtemp(join(tmpdir(), 'rf-browser-'));
@@ -410,12 +421,22 @@ async function connect() {
     await limited(devtools.open(), 30, 'the DevTools connection');
     // Every browser launched here, the first and each started again after a page was ended, is checked before it is
     // given a test; a `--cdp` browser was started by somebody else, without these flags, and is not held to them.
+    if (browser.launched) await limited(pinnedHolds(devtools), 30, "asking the browser its version");
     if (browser.launched) await limited(resolverHolds(devtools), 30, 'the resolver and proxy check');
   } catch (error) {
     await browser.stop();
     cannot(error.message);
   }
   return { browser, devtools };
+}
+
+/** A browser launched here is the pinned headless shell, that version and no other. */
+async function pinnedHolds(devtools) {
+  const { product } = await devtools.send('Browser.getVersion');
+  const version = /^HeadlessChrome\/(\d+\.\d+\.\d+\.\d+)$/.exec(product ?? '')?.[1];
+  if (version !== options.version) {
+    throw new Error(`the browser is ${product || 'one that did not say its version'}, and the gate is pinned to Chrome's headless shell ${options.version} and no other: fetch it with \`${fetchCommand()}\``);
+  }
 }
 
 /**

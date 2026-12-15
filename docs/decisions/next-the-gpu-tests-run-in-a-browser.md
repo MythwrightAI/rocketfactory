@@ -1,4 +1,4 @@
-# 0006: The GPU tests run in a browser, with wasm-bindgen's command line as a tool the gate uses
+# next: The GPU tests run in a browser, with wasm-bindgen's command line as a tool the gate uses
 
 ## Status
 
@@ -34,9 +34,13 @@ Three things stood in the way, each read in the sources or tried in lane rocketf
 
 **The owner's word, 2026-12-14**, on card rocketfactory-32: wasm-bindgen 0.2.130, matching the lock, put on the machine
 (`wasm-bindgen-cli`, in the cargo home's `bin`), to be recorded as a tool the gate uses like node, pinned to the lock.
-That part has the word. The browser has no word yet: making Playwright's headless shell a tool of the gate, like node,
-is put to the owner below. The rest of this entry, how the tests are run in a page and counted, is proposed with the
-card's change and goes to the council with it.
+That part has the word.
+
+**The owner's word, 2026-12-15**, on the same card ("ok lets do A"): Playwright's headless shell is a tool of the gate,
+required and pinned to one version. `./check` refuses any other version and says the one command that fetches the right
+one, and `./check --fast` skips the browser step. The owner widened what the factory's workers may read the same day
+(the cargo home's `bin` and `~/.cache/ms-playwright` among it), so a walled lane can run the step. The rest of this
+entry, how the tests are run in a page and counted, is proposed with the card's change and goes to the council with it.
 
 ## Decision
 
@@ -44,13 +48,23 @@ card's change and goes to the council with it.
   the gate, and pinned to the lock: the gate reads the version of the `wasm-bindgen` package in `Cargo.lock` and
   refuses any other (`wasm-bindgen --version`), saying in a sentence what to install. A new version of the crate in the
   lock is a new version of the tool, installed with the owner's word, as the crate is admitted with it (decision 0004).
-- **The browser is a tool too, by the owner's word, still to be given.** The gate runs the tests in the Chromium
-  `RF_BROWSER` names, else the newest headless shell in Playwright's cache, with WebGPU on SwiftShader's Vulkan (the
-  flags moonglass's checks use), on 127.0.0.1. On the machine this was built on, that is Playwright's headless shell
-  149.0.7827.55, already there, the one Mythwright's and moonglass's browser checks use. The gate never fetches it.
-  It is borrowed and not pinned: its version is whichever Playwright put in the cache last. The runner prints it on
-  every run, so a change shows in the log. A machine with no browser fails the step, saying so; nothing is skipped
-  and nothing passes silently.
+- **The browser is a tool of the gate, pinned**: Chrome's headless shell 149.0.7827.55 and no other, by the owner's
+  word. The gate names the version once (`BROWSER_VERSION` in `./check`) and gives it to the runner, with WebGPU on
+  SwiftShader's Vulkan (the flags moonglass's checks use), on 127.0.0.1. The gate never fetches it.
+  - **Where it is looked for**: the one `RF_BROWSER` names; else where the fetch command below puts it,
+    `~/.cache/ms-playwright/rocketfactory/`, inside the folder the workers may read; else Playwright's cache, where
+    149.0.7827.55 already is on the machine this was built on. Among those, the one whose `--version` says the pin is
+    taken (Windows, where a shell says none, takes the first).
+  - **Any other version is refused.** Once started, the browser is asked its version (DevTools' `Browser.getVersion`);
+    another than the pin's stops the step before any test, saying the one command that fetches the right one:
+    `npx @puppeteer/browsers install chrome-headless-shell@149.0.7827.55 --path ~/.cache/ms-playwright/rocketfactory`.
+    A machine with no headless shell at all fails the step with the same command. That command is written from
+    `@puppeteer/browsers`' documentation and not run here, since nothing is fetched.
+  - **A canary holds the pin.** The gate asks the runner for version 1.2.3.4, which the browser is not, and the step
+    fails unless that is refused before any test, with the command for 1.2.3.4.
+  - **`./check --fast` skips the browser step**, as it skips every step that builds.
+  - A browser a trial reaches with `--cdp` (Chrome on the Windows side) is not held to the pin: it is not the gate's.
+  - The runner prints the version on every run.
 - **The browser is kept off the network, as far as flags can.** The runner starts it with its background services off:
   background networking, component updates, sync, default apps, extensions, domain reliability, safe browsing's
   phishing checks, crash reports and pings. A resolver rule (`--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE
@@ -115,20 +129,21 @@ card's change and goes to the council with it.
 
 ## Consequences
 
-- `./check` needs two more things installed: wasm-bindgen's command line at the lock's version, and a Chromium that
-  offers WebGPU (Playwright's headless shell, or one `RF_BROWSER` names). AGENTS.md says so.
-- **For the owner: the browser as a tool of the gate.** Playwright's headless shell, already on the machine and used
-  by Mythwright's and moonglass's browser checks, would become a tool `./check` needs, like node, never fetched by the
-  gate and not pinned. That is the open part of this entry.
-- **A walled lane cannot pass the browser step yet.** A factory worker sees its lane and the cargo home, not
-  Playwright's cache or wasm-bindgen's command line, so its `./check` fails there, saying so, until the owner widens
-  what the workers may read. The council seats cannot see them either. The only passes so far ran outside the wall.
-  Whether Chromium's own sandbox starts inside the factory's wall is untried. The merge waits for one walled pass.
+- `./check` needs two more things installed: wasm-bindgen's command line at the lock's version, and Chrome's headless
+  shell at the pinned version. AGENTS.md says so.
+- **The pinned shell is a tool `./check` needs**, like node and wasm-bindgen's command line. A new version is a new
+  pin, by the owner's word, written in `BROWSER_VERSION` and here.
+- **A walled lane can now see both tools**, since the owner widened what the workers may read (2026-12-15). Whether
+  Chromium's own sandbox starts inside the factory's wall is still untried. The merge waits for one walled pass.
 - The sockets gate holds the crates' Rust sources and what they depend on, what ships. The runner is a tool of the
   gate: it listens on 127.0.0.1 and starts a browser, and review holds it.
-- The gpu crate's WebAssembly tests run: its 3 list tests and 3 shader tests are counted as `browser` in
-  `test-counts`, where they were 0 under node. In SwiftShader the display table came within 1.8e-6 of its oracle, inside
-  the same 1e-5 bound llvmpipe is held to.
+- The gpu crate's WebAssembly tests run: its 3 list tests, 15 shader tests and 5 viewer tests are counted as `browser`
+  in `test-counts`, where they were 0 under node, and its two examples are run there with none. In SwiftShader the
+  display table came within 1.8e-6 of its oracle, inside the same 1e-5 bound llvmpipe is held to.
+- **Rebased onto main at 2db450e**, the blend modes, the composite, the brush's dabs and the viewer, which main added
+  natively, are written in `tests!` too, each awaiting what it blocked on, so they run in the browser at the bounds
+  they are held to natively. In a trial (`--trial`) only the display table measures in place of holding; the others
+  hold their bounds there too.
 - Its tests are written in `tests!`, and a test there returns what it found and panics to fail.
 - A trial on a hardware GPU runs the same binaries through the same runner (`--trial`, `--cdp`), where no bound is held
   and each is measured instead (`docs/trials-results.md`).

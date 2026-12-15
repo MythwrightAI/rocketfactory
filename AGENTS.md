@@ -29,29 +29,31 @@ and `rocketfactory-raster`, its tiles, layer stack and undo (decision 0006). Pai
   comes with the system. A machine with none fails those tests, each saying so and what to install; none is skipped.
   macOS has no software adapter for Metal, so the gate cannot pass there: the owner accepted that (2026-12-14), and
   `./check` says so in a sentence when it runs on macOS.
-- And, for the GPU tests in a browser (decision 0006), two tools the gate never fetches. A machine without either
-  fails the `browser` step, saying so in a sentence.
+- And, for the GPU tests in a browser (decision next-the-gpu-tests-run-in-a-browser), two tools the gate never
+  fetches. A machine without either fails the `browser` step, saying so in a sentence.
   - **wasm-bindgen's command line**, at the version of the `wasm-bindgen` package in `Cargo.lock` (0.2.130). The
     gate refuses any other. It was installed on the owner's word (2026-12-14), as a tool the gate uses, like node.
-  - **A Chromium that offers WebGPU.** It is the one `RF_BROWSER` names, else the newest Playwright headless shell in
-    its cache (`RF_BROWSER_LIBS` names folders of libraries it needs). On the machine this was built on, that is the
-    headless shell already there, which Mythwright's and moonglass's browser checks also use. It is borrowed, not
-    pinned: its version is whichever Playwright put there last, and the runner prints it. Making it a tool of the
-    gate, like node, needs the owner's word, still to be given.
-  - **A lane behind the factory's wall cannot see either yet.** Its worker sees only its lane and the cargo home, so
-    until the owner widens what the workers may read, a walled lane fails the `browser` step. Whether Chromium's own
-    sandbox starts inside the wall is untried.
-- **wgpu's WebGPU backend runs in the browser step** (card rocketfactory-32, decision 0006). A test binary of
-  `rocketfactory-gpu` links the backend, which imports from the browser, so in WebAssembly its binaries run in headless
-  Chromium's software WebGPU (SwiftShader), never under node: each built, made a page's module by wasm-bindgen, and
-  each test run in a page of its own by `tools/browser-tests.mjs`, which speaks the DevTools protocol over node's own
-  WebSocket. Every shader is held to its CPU oracle there at the same bounds as natively. libtest cannot await the
-  browser's loop, so each test of the crate is written once in `tests!` (`crates/gpu/tests/browser/mod.rs`): natively
-  a libtest test, and in WebAssembly an async function exported to the page. Time is held twice: by a timer in the
-  page, and by one in node around everything a page does, which also fails a page that crashes and stops the
-  browser by the PID the runner started it with. The step has two canaries, in `crates/gpu/tests/browser_canary.rs`,
-  each failing after one wait on the page's loop. One panics, and its words must be read back. The other never
-  yields, and must be ended by node's limit. Both must come out failed, counted as two.
+  - **Chrome's headless shell, 149.0.7827.55 and no other**, by the owner's word (2026-12-15): `BROWSER_VERSION` in
+    `./check`. The runner takes the one `RF_BROWSER` names, else the one in `~/.cache/ms-playwright/rocketfactory/`,
+    else Playwright's cache (`RF_BROWSER_LIBS` names folders of libraries it needs), and refuses any other version
+    before a test runs, saying the one command that fetches the right one:
+    `npx @puppeteer/browsers install chrome-headless-shell@149.0.7827.55 --path ~/.cache/ms-playwright/rocketfactory`.
+    A canary asks for another version and must see it refused. `./check --fast` skips the browser step.
+  - **A walled lane can see both**: the owner widened what the factory's workers may read (2026-12-15), the cargo
+    home's `bin` and `~/.cache/ms-playwright` among it. Whether Chromium's own sandbox starts inside the wall is
+    untried.
+- **wgpu's WebGPU backend runs in the browser step** (card rocketfactory-32, decision
+  next-the-gpu-tests-run-in-a-browser). A test binary of `rocketfactory-gpu` links the backend, which imports from the
+  browser, so in WebAssembly its binaries run in headless Chromium's software WebGPU (SwiftShader), never under node:
+  each built, made a page's module by wasm-bindgen, and each test run in a page of its own by
+  `tools/browser-tests.mjs`, which speaks the DevTools protocol over node's own WebSocket. Every shader is held to its
+  CPU oracle there at the same bounds as natively. libtest cannot await the browser's loop, so each test of the crate
+  is written once in `tests!` (`crates/gpu/tests/browser/mod.rs`): natively a libtest test, and in WebAssembly an
+  async function exported to the page. Time is held twice: by a timer in the page, and by one in node around
+  everything a page does, which also fails a page that crashes and stops the browser by the PID the runner started it
+  with. The step has two canaries, in `crates/gpu/tests/browser_canary.rs`, each failing after one wait on the page's
+  loop. One panics, and its words must be read back. The other never yields, and must be ended by node's limit. Both
+  must come out failed, counted as two.
 - **The browser is kept off the network, as far as flags can.** Its background services are off (component updates,
   sync, metrics, crash reports, pings), and a resolver rule maps every host name to "not found". It uses no proxy
   (`--proxy-server=direct://`; `--no-proxy-server` was tried and did not hold in the headless shell), and is given

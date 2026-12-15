@@ -24,4 +24,4 @@ gives it the next free number as the lane lands (decision 0016).
 | [0014](0014-children-made-into-their-parent-are-let-go-first.md) | Children made into their parent are let go first | proposed | 2026-12-15 |
 | [0015](0015-threads-through-cores-executor-on-scoped-threads.md) | Threads go through core's one executor, on the standard library's scoped threads until rayon is admitted, and the same work gives the same answer on any number of them | proposed | 2026-12-15 |
 | [0016](0016-a-lanes-decision-is-a-draft-numbered-as-it-lands.md) | A lane's new decision is a draft with no number, checked whole by the ledger, and numbered as it lands | proposed | 2026-12-15 |
-| [0006](0006-the-gpu-tests-run-in-a-browser.md) | The GPU tests run in a browser, with wasm-bindgen's command line as a tool the gate uses | proposed | 2026-12-14 |
+| [next](next-the-gpu-tests-run-in-a-browser.md) | The GPU tests run in a browser, with wasm-bindgen's command line as a tool the gate uses | proposed | 2026-12-14 |

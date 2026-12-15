@@ -4,9 +4,9 @@
 #
 #   ./check            everything (the WebAssembly tests run under node, and the GPU tests in headless Chromium's
 #                      software WebGPU)
-#   ./check --fast     the source gates alone, no cargo build (the platform, fmt, sizes, ledger, unsafe, fuzz, formats,
-#                      sockets, shaders, every Cargo.lock, .cargo/ configuration, rust-toolchain.toml, the form of
-#                      test-counts, local paths)
+#   ./check --fast     the source gates alone, no cargo build and no browser step (the platform, fmt, sizes, ledger,
+#                      unsafe, fuzz, formats, sockets, shaders, every Cargo.lock, .cargo/ configuration,
+#                      rust-toolchain.toml, the form of test-counts, local paths)
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -21,10 +21,14 @@ CRATE_LINES=25000
 # The one crate allowed `unsafe` (decision 0003) and the one allowed a socket (AGENTS.md, Security).
 SIMD_CRATE=rocketfactory-simd
 HOST_CRATE=rocketfactory-host
+# The one version of Chrome's headless shell the browser step runs the GPU tests in (decision
+# next-the-gpu-tests-run-in-a-browser; the owner's word, 2026-12-15): a tool of the gate, required, and pinned. The
+# runner refuses any other, saying the one command that fetches this one.
+BROWSER_VERSION=149.0.7827.55
 # The oldest node the WebAssembly tests are run under (AGENTS.md, The workspace and its gate): the oldest line of
 # node still maintained. The gate refuses an older one.
 NODE_MIN=22
-# The crates whose WebAssembly tests run in a browser, not under node (card rocketfactory-32, decision 0006): a test
+# The crates whose WebAssembly tests run in a browser, not under node (card rocketfactory-32, decision next-the-gpu-tests-run-in-a-browser): a test
 # binary linking one links wgpu's WebGPU backend, which imports from the browser. The browser step builds them, makes
 # each a page's module with wasm-bindgen (the lock's version, a tool the gate uses like node) and runs every test in
 # headless Chromium's software WebGPU (tools/browser-tests.mjs); the wasm-test step leaves them to it.
@@ -1449,14 +1453,16 @@ gate_wasm_test() {
   (( ran_all )) && hold_counts wasm "$TMP/counted-wasm"
 }
 
-# The browser packages' tests, in headless Chromium's software WebGPU (card rocketfactory-32, decision 0006): each test
+# The browser packages' tests, in headless Chromium's software WebGPU (card rocketfactory-32, decision next-the-gpu-tests-run-in-a-browser): each test
 # binary built for wasm32-unknown-unknown, made a page's module by wasm-bindgen, the lock's version and no other (its
 # glue must match the wasm-bindgen crate compiled in), and run by tools/browser-tests.mjs, each test in a page of its
 # own, against its CPU oracle at the same bounds as natively. First the canaries (crates/gpu/tests/browser_canary.rs),
 # each run with a short time limit, must both come out failed, counted as two: one panics, and its words must be read
 # back; the other spins and never yields, and must be ended by the runner's limit held in node, outside the page,
 # whose own timer cannot fire. A machine with no browser, no wasm-bindgen or another version of it fails here, saying
-# so in a sentence: nothing is skipped.
+# so in a sentence: nothing is skipped. The browser is a tool of the gate, Chrome's headless shell at $BROWSER_VERSION
+# and no other (the owner's word, 2026-12-15): the runner refuses another version, saying the one command that fetches
+# this one, and a canary asks it for another version and must see it refused so. `./check --fast` skips this step.
 BROWSER_CANARY_SAYS="the browser step's canary fails on purpose"
 BROWSER_CANARY_ENDED="the test the_canary_spins did not end within 4 s, held by the runner outside the page"
 gate_browser() {
@@ -1466,11 +1472,11 @@ gate_browser() {
   wanted=$(awk '/^name = "wasm-bindgen"$/ { getline; gsub(/version = |"/, ""); print }' Cargo.lock)
   [[ -n "$wanted" && "$wanted" != *$'\n'* ]] || { fail browser 'Cargo.lock holds no one version of wasm-bindgen, so the glue the browser tests need cannot be matched to it'; return; }
   if ! command -v wasm-bindgen >/dev/null; then
-    fail browser "wasm-bindgen $wanted is not installed, so the GPU tests cannot be made into a page and run in a browser; it is a tool the gate uses, like node (decision 0006): with the owner's word, install wasm-bindgen-cli $wanted, the lock's version"
+    fail browser "wasm-bindgen $wanted is not installed, so the GPU tests cannot be made into a page and run in a browser; it is a tool the gate uses, like node (decision next-the-gpu-tests-run-in-a-browser): with the owner's word, install wasm-bindgen-cli $wanted, the lock's version"
     return
   fi
   have=$(wasm-bindgen --version 2>/dev/null | awk '{ print $2 }')
-  [[ "$have" == "$wanted" ]] || { fail browser "wasm-bindgen $have is installed, and the lock holds $wanted: its glue would not match the crate compiled in; install wasm-bindgen-cli $wanted (decision 0006)"; return; }
+  [[ "$have" == "$wanted" ]] || { fail browser "wasm-bindgen $have is installed, and the lock holds $wanted: its glue would not match the crate compiled in; install wasm-bindgen-cli $wanted (decision next-the-gpu-tests-run-in-a-browser)"; return; }
   for package in "${BROWSER_PACKAGES[@]}"; do packages+=(-p "$package"); done
   out=$(env -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS -u RUSTC_BOOTSTRAP \
     "${CARGO[@]}" test "${OFFLINE[@]}" --target wasm32-unknown-unknown "${packages[@]}" --no-run --message-format json) ||
@@ -1489,7 +1495,20 @@ gate_browser() {
     wasm-bindgen --target web --no-typescript --out-dir "$TMP/browser" --out-name "$name" "$bin" ||
       { fail browser "wasm-bindgen could not make $(basename "$bin") a page's module"; return; }
   done <<< "$bins"
-  status=0; said=$(node tools/browser-tests.mjs --timeout 2 --beyond 2 --counts "$TMP/browser/canary" "$TMP/browser/rocketfactory-gpu__test__browser_canary.js" 2>&1) || status=$?
+  # The pin's canary: asked to hold the browser to a version it is not, the runner must refuse before any test, saying
+  # the command that fetches the one asked for.
+  status=0; said=$(node tools/browser-tests.mjs --browser-version 1.2.3.4 --timeout 2 --beyond 2 "$TMP/browser/rocketfactory-gpu__test__browser_canary.js" 2>&1) || status=$?
+  if (( status != 2 )) || [[ "$said" != *"is pinned to Chrome's headless shell 1.2.3.4 and no other: fetch it with \`npx @puppeteer/browsers install chrome-headless-shell@1.2.3.4"* ]]; then
+    printf '%s\n' "$said"
+    if [[ "$said" == *"no headless shell was found"* ]]; then
+      fail browser "no headless shell is on the machine, and the gate runs the GPU tests in Chrome's headless shell $BROWSER_VERSION and no other: fetch it with \`npx @puppeteer/browsers install chrome-headless-shell@$BROWSER_VERSION --path ~/.cache/ms-playwright/rocketfactory\`"
+    else
+      fail browser "the runner, asked to hold the browser to a version it is not, did not refuse it before any test and say the command that fetches the one asked for (exit $status), so the pin cannot be believed"
+    fi
+    return
+  fi
+  printf '  ok the pin: a browser of another version than asked was refused before any test, with the command that fetches the one asked for\n'
+  status=0; said=$(node tools/browser-tests.mjs --browser-version "$BROWSER_VERSION" --timeout 2 --beyond 2 --counts "$TMP/browser/canary" "$TMP/browser/rocketfactory-gpu__test__browser_canary.js" 2>&1) || status=$?
   printf '%s\n' "$said"
   case $status in
     1)
@@ -1505,7 +1524,7 @@ gate_browser() {
     [[ "$target" == test:browser_canary ]] || files+=("$TMP/browser/${package}__${target/:/__}.js")
   done <<< "$bins"
   status=0
-  node tools/browser-tests.mjs --counts "$TMP/browser/counts" "${files[@]}" || status=$?
+  node tools/browser-tests.mjs --browser-version "$BROWSER_VERSION" --counts "$TMP/browser/counts" "${files[@]}" || status=$?
   case $status in
     0) ;;
     1) fail browser 'a test failed in the browser (above)'; return ;;

@@ -303,7 +303,7 @@ rocketfactory-32.
 ## The gpu crate in a browser, 2026-12-14
 
 Card rocketfactory-32 runs `rocketfactory-gpu`'s tests through wgpu's WebGPU backend, built for WebAssembly
-([decision 0006](decisions/0006-the-gpu-tests-run-in-a-browser.md)). They ran in two browsers, each test in a page
+([decision next-the-gpu-tests-run-in-a-browser](decisions/next-the-gpu-tests-run-in-a-browser.md)). They ran in two browsers, each test in a page
 of its own, by `tools/browser-tests.mjs`. Every result is kept in `trials/results/browser-gpu-2026-12-14/`, three
 runs of each build in each browser.
 
