@@ -15,7 +15,7 @@ VideoToolbox on macOS) run without trusting them. AGENTS.md says a codec written
 interface, is isolated for good. The system's codecs cannot be compiled to WebAssembly, so they run in a helper process
 of their own, locked down. The proposal is page @-topics-1407, with its trial in `trials/codec-helper/`. The trial is
 a native helper and its host in Rust, with `libc` its one dependency. It is committed with this entry, as it stands,
-its results under `results/` and the page's draft beside it (`PROPOSAL.md`).
+its results under `results/`; the page is the record of the proposal, and no draft of it is kept beside the trial.
 
 The council approved the page, 3 of 3, after four rounds, each finding measured both ways. The analyst then made a
 short pass. What the trial measured, on Linux under WSL2 (kernel 6.6.114, Landlock ABI 3, no render node visible), is

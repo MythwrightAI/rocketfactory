@@ -64,7 +64,7 @@ filter's two rules:
 They fail with the close guard put back to the full-word compare, with `close_range` allowed, and with the stat rule's
 null-path test on the low word alone (`results/mutation.txt`).
 
-It is a trial, outside the workspace and its gate. Its lock holds one outside crate, `libc` 0.2.191, which is admitted
-for the workspace (`docs/dependencies.md`, through wgpu). The trial's own lock still waits on the owner's word under
-decision 0004 before it is committed. Its `unsafe`, each block with a `SAFETY` comment, is what the page's decision
-0006 is about.
+It is a trial, outside the workspace's members, its lock held by the gate's locks step as every lock is. Its lock holds
+one outside crate, `libc` 0.2.191, admitted for the workspace (`docs/dependencies.md`, through wgpu); the owner gave
+the word to commit it with the trial (2026-12-15, card rocketfactory-6). Its `unsafe`, each block with a `SAFETY`
+comment, is what decision next-a-sandboxed-codec-helper-on-linux-one-crate-allowed-unsafe is about.
