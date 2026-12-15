@@ -41,7 +41,7 @@ fn an_adjustments_parameters_out_of_range_are_refused_in_a_sentence() {
     let cases = [
         (
             levels(LevelsChannel { input_black: 0.6, input_white: 0.4, ..LevelsChannel::IDENTITY }),
-            "The red levels' input black must be below its input white.",
+            "The red levels' input black must be below its input white, by 1/65536 at least.",
         ),
         (levels(LevelsChannel { gamma: 0.05, ..LevelsChannel::IDENTITY }), "The red levels' gamma is from 0.1 to 10."),
         (
@@ -272,4 +272,45 @@ fn adding_and_changing_an_adjustment_are_steps_undone_and_the_region_they_change
     document.redo().expect("redone");
     assert_eq!(document.stack(), &lifted);
     assert!(lifted.adjustment(adjustment).is_some_and(|a| matches!(a.adjustment(), Adjustment::Curves(_))));
+}
+
+#[test]
+fn points_closer_than_the_least_gap_are_refused_so_no_slope_or_division_can_overflow() {
+    use rocketfactory_raster::LEAST_GAP;
+    let curve = |points: Vec<(f32, f32)>| Adjustment::Curves(Curves { master: points, ..Curves::identity() });
+    let levels = |black: f32, white: f32| {
+        Adjustment::Levels(Levels {
+            master: LevelsChannel { input_black: black, input_white: white, ..LevelsChannel::IDENTITY },
+            ..Levels::IDENTITY
+        })
+    };
+    // The council's cases: a slope of infinity near 0, and between two points far from it.
+    for refused in [
+        curve(vec![(0.0, 0.0), (1.0e-40, 0.5), (1.0, 1.0)]),
+        curve(vec![(0.0, 0.0), (2.0e-38, 0.2), (2.5e-38, 0.9), (1.0, 1.0)]),
+        curve(vec![(0.0, 0.0), (0.5, 0.2), (0.5 + LEAST_GAP / 2.0, 0.9), (1.0, 1.0)]),
+    ] {
+        assert_eq!(
+            refused.check().map_err(|e| e.to_string()),
+            Err("The master curve's points must be 1/65536 apart along x at least.".to_owned())
+        );
+    }
+    assert_eq!(
+        levels(0.0, 1.0e-40).check().map_err(|e| e.to_string()),
+        Err("The master levels' input black must be below its input white, by 1/65536 at least.".to_owned())
+    );
+    // The least gap, and neighbouring 16-bit values, are a curve, and its spline stays finite everywhere.
+    for gap in [LEAST_GAP, 1.0 / 65535.0] {
+        let tight = curve(vec![(0.0, 0.0), (0.5, 0.0), (0.5 + gap, 1.0), (1.0, 1.0)]);
+        tight.check().expect("a curve");
+        let Adjustment::Curves(curves) = &tight else { unreachable!() };
+        let spline = Spline::through(&curves.master);
+        assert!(spline.m.iter().all(|m| m.is_finite() && m.abs() < 3.0 * 65536.0), "{:?}", spline.m);
+        let mut next = noise(71);
+        for _ in 0..2000 {
+            let x = if next() < 0.5 { next() } else { 0.5 + next() * gap };
+            assert!(spline.at(x).is_finite() && (-1.0e-6..=1.0 + 1.0e-6).contains(&spline.at(x)), "at {x}");
+        }
+        levels(0.25, 0.25 + gap).check().expect("levels");
+    }
 }

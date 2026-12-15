@@ -116,14 +116,17 @@ pub const MOST_PIXELS: usize = (128 << 20) / 16;
 pub const MOST_BYTES: u64 = 1 << 30;
 
 /// What running `plan` holds at once, at most: on the device its buffers, every source (16 bytes a pixel) and mask
-/// (4) it reads, kept until the work is done, and the readback; on the host one source being made ready (its pixels,
-/// their floats and their bytes: 48 bytes a pixel) and one mask (12).
+/// (4) it reads, kept until the work is done, the readback, and each step's uniform and parameters (1 KiB a step at
+/// most); on the host one source being made ready (its pixels, their floats and their bytes: 48 bytes a pixel) and one
+/// mask (12).
 #[must_use]
 pub fn bytes_held(plan: &Plan<'_>) -> u64 {
     let n = plan.pixels() as u64;
     let device = 16 * (plan.buffers() as u64 + 1 + plan.sources() as u64) + 4 * plan.masks() as u64;
     let host = 48 + 12;
-    n.saturating_mul(device + host)
+    // Each step's own small buffers besides: its uniform, and an adjustment's parameters (under 1 KiB).
+    let steps = plan.ops().len() as u64 * 1024;
+    n.saturating_mul(device + host).saturating_add(steps)
 }
 
 /// The composite's operations as a compute pipeline.

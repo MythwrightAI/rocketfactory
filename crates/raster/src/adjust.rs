@@ -12,6 +12,11 @@
 
 use std::fmt;
 
+/// The least gap between two of a curve's points along x, and between a levels channel's input black and white:
+/// 1/65536. Neighbouring 16-bit values (1/65535 apart) are wider. A slope across a gap so small stays finite (under
+/// 3 × 65536), and its division is safe on a device that flushes tiny numbers to zero.
+pub const LEAST_GAP: f32 = 1.0 / 65536.0;
+
 /// What a levels channel does: inputs at or below `input_black` become `output_black`, at or above `input_white`
 /// become `output_white`, and between them follow `t^(1/gamma)`, `t` their place from black to white.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -46,7 +51,7 @@ impl LevelsChannel {
         if !(unit(self.input_black) && unit(self.input_white) && unit(self.output_black) && unit(self.output_white)) {
             return Err(AdjustmentError::LevelsOutsideZeroToOne(which));
         }
-        if self.input_black >= self.input_white {
+        if self.input_white - self.input_black < LEAST_GAP {
             return Err(AdjustmentError::LevelsBlackNotBelowWhite(which));
         }
         if !(0.1..=10.0).contains(&self.gamma) {
@@ -131,7 +136,11 @@ pub struct Spline {
 }
 
 impl Spline {
-    /// The spline through `points`, which must be a curve as [`Curves`] says.
+    /// The spline through `points`, which must be a curve as [`Curves`] says and [`Adjustment::check`] holds it to.
+    ///
+    /// # Panics
+    ///
+    /// For fewer than two points.
     #[must_use]
     pub fn through(points: &[(f32, f32)]) -> Self {
         let (x, y): (Vec<f32>, Vec<f32>) = points.iter().copied().unzip();
@@ -300,6 +309,9 @@ impl Adjustment {
                     if points.windows(2).any(|w| w[1].0 <= w[0].0) {
                         return Err(AdjustmentError::CurveNotAscending(which));
                     }
+                    if points.windows(2).any(|w| w[1].0 - w[0].0 < LEAST_GAP) {
+                        return Err(AdjustmentError::CurvePointsTooClose(which));
+                    }
                 }
                 Ok(())
             }
@@ -312,7 +324,12 @@ impl Adjustment {
         }
     }
 
-    /// Made ready to apply to many colours: curves made splines once.
+    /// Made ready to apply to many colours: curves made splines once. For an adjustment [`Adjustment::check`] holds;
+    /// a stack takes no other.
+    ///
+    /// # Panics
+    ///
+    /// For a curve of fewer than two points, which [`Adjustment::check`] refuses.
     #[must_use]
     pub fn prepared(&self) -> Prepared {
         match self {
@@ -459,6 +476,8 @@ pub enum AdjustmentError {
     CurveOutsideZeroToOne(&'static str),
     /// A curve's points do not run left to right.
     CurveNotAscending(&'static str),
+    /// Two of a curve's points are closer along x than [`LEAST_GAP`].
+    CurvePointsTooClose(&'static str),
     /// Hue is not within −180 to 180, or saturation or lightness within −1 to 1.
     HueSaturationRange,
 }
@@ -470,13 +489,16 @@ impl fmt::Display for AdjustmentError {
                 write!(f, "The {which} levels' blacks and whites, in and out, are each from 0 to 1.")
             }
             Self::LevelsBlackNotBelowWhite(which) => {
-                write!(f, "The {which} levels' input black must be below its input white.")
+                write!(f, "The {which} levels' input black must be below its input white, by 1/65536 at least.")
             }
             Self::LevelsGamma(which) => write!(f, "The {which} levels' gamma is from 0.1 to 10."),
             Self::CurvePoints(which, n) => write!(f, "The {which} curve has {n} points, and a curve has 2 to 16."),
             Self::CurveOutsideZeroToOne(which) => write!(f, "The {which} curve's points are each within 0 to 1."),
             Self::CurveNotAscending(which) => {
                 write!(f, "The {which} curve's points must run left to right, each x past the one before.")
+            }
+            Self::CurvePointsTooClose(which) => {
+                write!(f, "The {which} curve's points must be 1/65536 apart along x at least.")
             }
             Self::HueSaturationRange => {
                 f.write_str("Hue is from −180 to 180 degrees, and saturation and lightness each from −1 to 1.")

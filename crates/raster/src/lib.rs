@@ -43,7 +43,9 @@ mod sample;
 mod stack;
 mod tile;
 
-pub use adjust::{Adjustment, AdjustmentError, Curves, HueSaturation, Levels, LevelsChannel, Prepared, Spline};
+pub use adjust::{
+    Adjustment, AdjustmentError, Curves, HueSaturation, LEAST_GAP, Levels, LevelsChannel, Prepared, Spline,
+};
 pub use blend::{BlendMode, F16_TOLERANCE};
 pub use composite::{Op, Plan, composite, plan};
 pub use error::StackError;

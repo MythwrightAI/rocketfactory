@@ -61,13 +61,18 @@ All three act on the straight colour, held to 0 to 1.
   As in raster 3, a clipped entry needs a pixel layer as its base. A clipped adjustment with none under it adjusts
   as if unclipped.
 - **Levels.** Each of red, green and blue has its own channel, then the master is applied over all three.
-  - A channel has an input black and white (0 to 1, black below white), a gamma (0.1 to 10) and an output black
-    and white (0 to 1, either way round, so a channel may invert).
+  - A channel has an input black and white (0 to 1, black below white by `LEAST_GAP` at least), a gamma (0.1 to 10)
+    and an output black and white (0 to 1, either way round, so a channel may invert).
   - It maps `x` to `ob + t^(1/γ) × (ow − ob)`, where `t` is `x`'s place from the input black to the white, held
     to 0 to 1.
   - `t^(1/γ)` is computed as `exp2(log2(t) / γ)`, 0 at `t` = 0, on both sides.
 - **Curves.** Each of red, green and blue has its own curve, then the master is applied over all three.
-  - A curve is 2 to 16 points `(x, y)`, each within 0 to 1, `x` strictly rising.
+  - A curve is 2 to 16 points `(x, y)`, each within 0 to 1, `x` rising by `LEAST_GAP` at least.
+  - **The least gap is 1/65536**, between a curve's points and between levels' input black and white. The council
+    found that points closer than that could make a slope infinite (points at 0 and 1e-40, or at 2.0e-38 and
+    2.5e-38). Levels' division could also meet a number a device flushes to zero. Across 1/65536 a slope stays under
+    3 × 65536, and neighbouring 16-bit values (1/65535 apart) are still a curve. Tests hold both refusals, and hold a
+    curve at the least gap finite everywhere.
   - It is a monotone cubic through them: Fritsch and Carlson's, with Fritsch and Butland's tangents for uneven
     spacing (a slope of 0 where the curve turns). On each span it stays between that span's two `y`, so it never
     overshoots a point, and a rising curve never falls.
@@ -83,8 +88,12 @@ All three act on the straight colour, held to 0 to 1.
   - The three act on linear values, as the card asks, not on values encoded for a display.
   - They are tone tools defined on 0 to 1, so a working value below 0 or above 1 is held to it before the map, and
     what they give is within it.
-- **Regions.** A change to an adjustment layer, or to a group or clipping run holding one, returns the bounds of
-  every entry in the stack. It changes whatever is below it, and once its base goes it may reach past any base.
+- **Regions.** A change's region is raster 3's (decision 0008: the runs the composite reads, one function for both),
+  and where an entry it reaches is or holds an adjustment layer, the bounds of every entry in the stack. An
+  adjustment layer changes whatever is below it, and once its base goes it may reach past any base. raster 3's
+  seeded random test holds it exactly with adjustment layers in its trees. Those adjustment layers are of every kind,
+  clipped or not, masked, in random modes and opacities, and the random changes include inserting one and changing
+  its parameters.
 - **The GPU.**
   - The functions are `Adjustment::WGSL` (shader `raster.adjust`): `rocketfactory_levels`, `rocketfactory_hermite`
     for a span, and `rocketfactory_hue_saturation`. `gpu.composite` uses them.
