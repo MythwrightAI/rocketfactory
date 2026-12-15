@@ -20,7 +20,7 @@ use rocketfactory_raster::{Format as Words, Stack};
 
 use crate::bytes::{Cursor, Order};
 use crate::decode::Decoder;
-use crate::error::{invalid, not_yet, within};
+use crate::error::{corrupt, invalid, not_yet, within};
 use crate::{ReadError, ReadOptions, inflate, place};
 
 const TIFF: &str = "TIFF";
@@ -70,6 +70,9 @@ pub fn read(bytes: &[u8], options: &ReadOptions) -> Result<Stack, ReadError> {
             field: directory.tag("directory entry")?,
         };
         limits.entry(entry.kind, entry.count, field(entry, order), bytes.len() as u64)?;
+        if entries.iter().any(|before: &Entry| before.tag == entry.tag) {
+            return corrupt(TIFF, "its directory gives a field twice, and which of them it means is not said");
+        }
         entries.push(entry);
     }
     // The next directory's place, which ends the directory; no other directory is read.

@@ -9,6 +9,9 @@
 //! other special layers, effects, vector masks, zip-compressed channels, masks turned off or given a density or a
 //! feather, blending held to a range of greys, saved selections, and a profile other than sRGB's.
 //!
+//! Nor is a thing said twice read as either, or a thing named and not there read as nothing: a channel or a block given
+//! twice, a mask with no channel, and a block cut short are each refused.
+//!
 //! A layer says most of what it is in blocks named by a key, and new keys come with new versions of the format. So the
 //! rule is a short list of the keys known not to change the picture ([`HARMLESS`]) and of those that do not at the one
 //! value they are given ([`NEUTRAL`]); a block by any other key is refused by its name. What the harmless ones say is
@@ -124,6 +127,9 @@ pub fn read(bytes: &[u8], options: &ReadOptions) -> Result<Stack, ReadError> {
             }
         }
     }
+    if !info.only_zeros() {
+        return corrupt(PSD, "the layer and mask information ends within a tagged block");
+    }
     let colours = 3 + u16::from(read_any && transparency);
     if header.channels > colours {
         return not_yet(
@@ -216,6 +222,9 @@ fn layer_info(
     for (place, record) in records.iter().enumerate() {
         layer(&mut cursor, place, record, header, decoder, stack, budget)?;
     }
+    if !cursor.only_zeros() {
+        return corrupt(PSD, "the layer information goes on after its last layer's channels");
+    }
     Ok((count > 0, given < 0))
 }
 
@@ -300,12 +309,17 @@ fn record(cursor: &mut Cursor<'_>, header: PsdHeader, limits: &PsdLimits) -> Res
     let pascal: String = extra.take(u64::from(length), "name")?.iter().map(|b| char::from(*b)).collect();
     extra.skip(u64::from((4 - (1 + u32::from(length)) % 4) % 4).min(extra.remaining() as u64), "name's padding")?;
     let (mut name, mut fill) = (None, None);
+    let mut keys = Vec::new();
     while extra.remaining() >= 12 {
         let signature = extra.tag("tagged block")?;
         if &signature != b"8BIM" && &signature != b"8B64" {
             return corrupt(PSD, "a layer's tagged block has neither signature the format gives one");
         }
         let key = extra.tag("tagged block")?;
+        if keys.contains(&key) {
+            return corrupt(PSD, "a layer has two tagged blocks of one key, and which of them it means is not said");
+        }
+        keys.push(key);
         let length = extra.u32("tagged block's length")?;
         let mut data = Cursor::new(extra.take(u64::from(length), "tagged block")?, PSD, Order::Big);
         extra.padding(3);
@@ -345,6 +359,9 @@ fn record(cursor: &mut Cursor<'_>, header: PsdHeader, limits: &PsdLimits) -> Res
                 None => return unread(PSD, "layer's block", key),
             },
         }
+    }
+    if !extra.only_zeros() {
+        return corrupt(PSD, "a layer's extra data ends within a tagged block");
     }
     Ok(Record {
         rect: Rect::new(left, top, right, bottom),
@@ -395,7 +412,10 @@ fn layer(
 ) -> Result<(), ReadError> {
     let bytes = usize::from(header.depth / 8);
     let (mut colour, mut alpha, mut mask) = ([None, None, None], None, None);
-    for &(id, length) in &record.channels {
+    for (i, &(id, length)) in record.channels.iter().enumerate() {
+        if record.channels[..i].iter().any(|(before, _)| *before == id) {
+            return corrupt(PSD, "a layer lists one of its channels twice");
+        }
         let data = cursor.take(u64::from(length), "channel's data")?;
         let rect = match id {
             -2 => record
@@ -418,6 +438,9 @@ fn layer(
     let [Some(r), Some(g), Some(b)] = colour else {
         return corrupt(PSD, "a layer lacks one of its red, green and blue channels");
     };
+    if record.mask.is_some() && mask.is_none() {
+        return corrupt(PSD, "a layer has a mask and no mask's channel");
+    }
     let id: LayerId = stack.insert(place, &record.name)?;
     let most = if bytes == 1 { 255 } else { u16::MAX };
     let width = record.rect.width() as usize;
@@ -530,7 +553,8 @@ fn whole(file: &mut Cursor<'_>, header: PsdHeader) -> Result<(), ReadError> {
             }
             file.skip(total, "composite")
         }
-        2 | 3 => Ok(()),
+        // Its length is in the stream alone, so whether it is all there is not known without inflating it.
+        zip @ (2 | 3) => not_yet(PSD, "composite compression (zip)", zip),
         other => invalid(PSD, "composite compression", other),
     }
 }

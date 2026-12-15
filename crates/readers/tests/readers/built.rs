@@ -7,13 +7,15 @@ pub(crate) struct Layer {
     /// The mask data, whole: none where empty.
     pub(crate) mask: Vec<u8>,
     pub(crate) ranges: Vec<u8>,
+    /// Its channels' ids: alpha, red, green and blue, and the mask's where it has a mask, unless they are given.
+    pub(crate) channels: Option<Vec<i16>>,
     /// Tagged blocks: each key, its data and how many zeros pad it, which its length does not count.
     pub(crate) blocks: Vec<([u8; 4], Vec<u8>, usize)>,
 }
 
 impl Layer {
     pub(crate) fn plain() -> Self {
-        Self { flags: 8, mask: Vec::new(), ranges: Vec::new(), blocks: Vec::new() }
+        Self { flags: 8, mask: Vec::new(), ranges: Vec::new(), channels: None, blocks: Vec::new() }
     }
 
     /// With one tagged block.
@@ -57,10 +59,14 @@ pub(crate) fn information(layer: &Layer, count: i16) -> Vec<u8> {
     for edge in [0i32, 0, 1, 2] {
         out.extend(edge.to_be_bytes());
     }
-    let mut channels = vec![(-1i16, [255u8, 128]), (0, [200, 100]), (1, [100, 50]), (2, [50, 25])];
-    if !layer.mask.is_empty() {
-        channels.push((-2, [255, 0]));
-    }
+    let held = |id: i16| match id {
+        -2 => [255u8, 0],
+        -1 => [255, 128],
+        c => [200 >> c, 100 >> c],
+    };
+    let mask: &[i16] = if layer.mask.is_empty() { &[] } else { &[-2] };
+    let ids = layer.channels.clone().unwrap_or_else(|| [&[-1, 0, 1, 2], mask].concat());
+    let channels: Vec<(i16, [u8; 2])> = ids.into_iter().map(|id| (id, held(id))).collect();
     out.extend((channels.len() as u16).to_be_bytes());
     for (id, data) in &channels {
         out.extend(id.to_be_bytes());

@@ -63,6 +63,11 @@ impl<'a> Cursor<'a> {
         self.at += self.data[self.at..].iter().take(most).take_while(|b| **b == 0).count();
     }
 
+    /// Whether what is left is zeros alone, or nothing: padding, and no part of anything cut short.
+    pub(crate) fn only_zeros(&self) -> bool {
+        self.data[self.at..].iter().all(|b| *b == 0)
+    }
+
     fn array<const N: usize>(&mut self, what: &'static str) -> Result<[u8; N], ReadError> {
         let mut out = [0; N];
         out.copy_from_slice(self.take(N as u64, what)?);

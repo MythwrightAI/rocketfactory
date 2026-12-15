@@ -111,6 +111,100 @@ fn a_mask_with_a_density_a_feather_or_a_second_mask_is_refused_and_so_is_one_tur
     assert!(refusal(&of(&Layer { flags: 0x18, ..Layer::plain() })).contains("layer's flags"));
 }
 
+/// A mask's data: its edges, the layer's own; white outside them; its flags, and two bytes of padding.
+fn plain_mask() -> Vec<u8> {
+    let mut data: Vec<u8> = [0i32, 0, 1, 2].iter().flat_map(|edge| edge.to_be_bytes()).collect();
+    data.extend([255, 0, 0, 0]);
+    data
+}
+
+#[test]
+fn a_composite_compressed_as_zip_is_refused_beside_layers_and_without_them() {
+    for (file, channels) in [(of(&Layer::plain()), 4), (document(&[], &[], 3), 3)] {
+        opened(&file);
+        // Two pixels a channel, after the compression's two bytes.
+        let at = file.len() - 2 * channels - 2;
+        for zip in [2, 3] {
+            let mut zipped = file.clone();
+            zipped[at + 1] = zip;
+            assert!(refusal(&zipped).contains("composite compression (zip)"), "{channels} channels, {zip}");
+            // Nor is one with nothing after that word, which named a composite and brought none.
+            assert!(refusal(&zipped[..at + 2]).contains("composite compression (zip)"));
+        }
+    }
+}
+
+#[test]
+fn a_mask_with_no_channel_is_refused_and_so_is_a_channel_with_no_mask() {
+    opened(&of(&Layer { mask: plain_mask(), ..Layer::plain() }));
+    let bare = Layer { mask: plain_mask(), channels: Some(vec![-1, 0, 1, 2]), ..Layer::plain() };
+    assert!(refusal(&of(&bare)).contains("a mask and no mask's channel"));
+    let stray = Layer { channels: Some(vec![-1, 0, 1, 2, -2]), ..Layer::plain() };
+    assert!(refusal(&of(&stray)).contains("a mask's channel and no mask"));
+    // A layer with no alpha is one that is opaque, as the format's own backgrounds are: that is said by its leaving out.
+    let opaque = opened(&of(&Layer { channels: Some(vec![0, 1, 2]), ..Layer::plain() }));
+    let pixels = opaque.read(opaque.layers()[0].id(), Rect::new(0, 0, 2, 1)).expect("read");
+    assert!(pixels.iter().all(|pixel| pixel.a == 1.0));
+}
+
+#[test]
+fn a_channel_listed_twice_is_refused_whichever_it_is() {
+    for id in [-2, -1, 0, 1, 2] {
+        let mut ids = vec![-1, 0, 1, 2, -2];
+        opened(&of(&Layer { mask: plain_mask(), channels: Some(ids.clone()), ..Layer::plain() }));
+        ids.push(id);
+        let twice = Layer { mask: plain_mask(), channels: Some(ids), ..Layer::plain() };
+        assert!(refusal(&of(&twice)).contains("one of its channels twice"), "channel {id}");
+    }
+}
+
+#[test]
+fn a_block_or_a_field_given_twice_is_refused_and_not_one_of_them_taken() {
+    // Two fills, two names, and two of a block that changes nothing: which is meant is not said.
+    let fill = |v: u8| (*b"iOpa", vec![v, 0, 0, 0], 0);
+    let name = |v: u8| (*b"luni", vec![0, 0, 0, 1, 0, v], 2);
+    let number = (*b"lyid", vec![0, 0, 0, 1], 0);
+    opened(&of(&Layer { blocks: vec![fill(128), name(b'b'), number.clone()], ..Layer::plain() }));
+    for twice in
+        [vec![fill(128), fill(255)], vec![name(b'b'), number.clone(), name(b'c')], vec![number.clone(), number]]
+    {
+        assert!(refusal(&of(&Layer { blocks: twice, ..Layer::plain() })).contains("two tagged blocks of one key"));
+    }
+    // A TIFF's width given twice, and its first kept, would be another picture than its second says.
+    let twice = small_tiff(vec![super::built::longs(256, &[1])]);
+    assert!(refusal(&twice).contains("gives a field twice"));
+}
+
+#[test]
+fn a_block_cut_short_or_layers_past_the_count_are_refused_and_not_passed_over_as_padding() {
+    // A layer's block of effects named, with less than its length and data after it: too short to be read as a block.
+    let layer = information(&Layer::plain(), -1);
+    let extra = layer.windows(4).position(|w| w == [0, 0, 0, 12]).expect("the extra data's length");
+    for cut in [&b"8BIMlfx2"[..], b"8BIMlfx2\0\0\0", b"8BIM"] {
+        let mut short = layer.clone();
+        short[extra + 3] += cut.len() as u8;
+        short.splice(extra + 16..extra + 16, cut.iter().copied());
+        assert!(refusal(&document(&short, &[], 4)).contains("ends within a tagged block"), "{cut:?}");
+    }
+    // The document's own, the same: a whole document whose layer and mask information is a few bytes longer.
+    let whole = document(&layer, &[], 4);
+    let section = 26 + 4 + 4;
+    let length = u32::from_be_bytes(whole[section..section + 4].try_into().expect("four"));
+    let longer = |more: &[u8]| {
+        let mut file = whole.clone();
+        file[section..section + 4].copy_from_slice(&(length + more.len() as u32).to_be_bytes());
+        let end = section + 4 + length as usize;
+        file.splice(end..end, more.iter().copied());
+        file
+    };
+    opened(&longer(&[0; 6]));
+    assert!(refusal(&longer(b"8BIMLr32")).contains("ends within a tagged block"));
+    // Layers after the last the count says there are.
+    let mut more = layer.clone();
+    more.extend(b"more");
+    assert!(refusal(&document(&more, &[], 4)).contains("goes on after its last layer's channels"));
+}
+
 #[test]
 fn a_document_of_no_layers_is_its_red_green_and_blue_opaque() {
     for packed in [false, true] {

@@ -111,7 +111,8 @@ after a review of the readers and of wasmtime's sources, and the answer is part 
     Each checksum must match, IHDR must come first, the image data must be one run of chunks, and the stream must
     inflate to exactly what the header says.
   - **TIFF:** the first image of either byte order: grey or RGB, with or without unassociated alpha, 8 or 16 bits,
-    chunky, in strips, raw or deflated, with or without horizontal differencing. A profile is read only where it is
+    chunky, in strips, raw or deflated, with or without horizontal differencing. A directory that gives a field twice is
+    refused. A profile is read only where it is
     one this repository's writers embed, sRGB's or a working space's linear light, since no profile is read from a
     file yet; tiles, sub-images, an orientation and a sample format other than whole numbers are not read yet. A white
     point (318) or primaries (319) must be sRGB's; a transfer function (301) and bits filled from the lowest (266) are
@@ -138,6 +139,11 @@ after a review of the readers and of wasmtime's sources, and the answer is part 
   - **No saved selection is taken for transparency, nor dropped.** The composite's fourth channel is transparency only
     where a negative layer count says so, or the document's `Mtrn` or `Mt16` block. Any channel past the colours and
     that one is refused. A document of no layers has no such count: it is read as its red, green and blue, opaque.
+  - **A thing said twice is not read as either, nor a thing named and not there read as nothing.** Refused, each by its
+    own sentence: a channel a layer lists twice, two of a layer's blocks with one key, a mask with no channel and a
+    channel with no mask, a block cut short at the end of its section, and layers past the count given. A composite
+    compressed as zip is refused beside layers too, where it was passed over unread: whether it is all there cannot be
+    told without inflating it. A layer with no alpha channel is opaque, since that is how the format says so.
   - **Padding after a block** is skipped, to two bytes or to four, since files pad both ways.
   - **Inflate is this crate's own**, held to the bytes its header says, decoded a bit at a time against each code's
     counts, the checksum after it checked.
@@ -153,7 +159,7 @@ after a review of the readers and of wasmtime's sources, and the answer is part 
   - **Work, counted and not timed:** streams of 1 to 20,000 empty blocks lay out no fixed code and at most 32 code
     lengths a byte; the council's file at 16 KB is refused for its strips' length before any is inflated, and kept in
     `fuzz/crashes/`.
-  - **16 faults put back** one at a time, each of the council's among them, and each refused by the test made for it.
+  - **24 faults put back** one at a time, each of the council's among them, and each refused by the test made for it.
   - **Untried on files from other programs.** Every layered file read here was written here or built by hand. None
     from another program is on this machine, and none was fetched. The first such file may well be refused for a
     block the list above does not know.
@@ -206,7 +212,7 @@ after a review of the readers and of wasmtime's sources, and the answer is part 
 - **The readers under wasmtime.**
   - Its build compiles a C file: its `runtime` feature takes `cc`, and its build script builds `helpers.c` with it
     (wasmtime 51.0.1, read in the local cargo cache). Decision 0004 refuses such a crate until a later one admits it.
-  - It guards little with much. The readers are about 1,900 lines with no `unsafe`; wasmtime's own crate is 125,000 lines,
+  - It guards little with much. The readers are under 2,000 lines with no `unsafe`; wasmtime's own crate is 125,000 lines,
     some 1,700 of them with unsafe code, beside a compiler of as many lines again.
   - It would stop a file that asks for endless work only after its whole allowance was used. The readers' own bounds
     refuse it at once.
