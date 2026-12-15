@@ -1202,17 +1202,65 @@ gate_toolchain() {
 }
 
 # $COUNTS is well formed: after comments (#) and blank lines, `<native|wasm|browser> <package> <target> <count>`, the package
-# a member of the workspace, the target `lib`, `doc` or `<kind>:<name>`, and no binary given two counts. The counts
-# themselves are held by the test and wasm-test gates.
+# a member of the workspace, the target `lib`, `doc` or `<kind>:<name>`, and no binary given two counts; or
+# `native-only <package> <target> <count> <why...>`, how many of a browser binary's tests run natively alone, and why.
+# The counts themselves are held by the test, wasm-test and browser gates. A browser package's binary must run in the
+# browser every test it runs natively, but for the native-only ones its line gives: a test left out of `tests!` is
+# skipped in the browser with no word, so the two counts are held to each other here.
 gate_counts() {
   [[ -f "$COUNTS" ]] || { fail counts "$COUNTS is not there; it keeps each test binary's count of tests"; return; }
   awk -v m="$(cut -f 1 <<< "$MEMBERS" | tr '\n' ' ')" -v f="$COUNTS" '
     BEGIN { n = split(m, list, " "); for (i = 1; i <= n; i++) member[list[i]] = 1 }
     /^[[:space:]]*(#|$)/ { next }
+    $1 == "native-only" && NF >= 5 && ($2 in member) && $3 ~ /^[a-z-]+:[A-Za-z0-9_-]+$/ && $4 ~ /^[0-9]+$/ {
+      if (seen[$1 " " $2 " " $3]++) { print f ":" FNR ": a second count for " $1 " " $2 " " $3; bad = 1 }
+      next }
+    $1 == "native-only" { print f ":" FNR ": " $0 " (want native-only <package> <target> <count> <why>)"; bad = 1; next }
     NF != 4 || $1 !~ /^(native|wasm|browser)$/ || !($2 in member) || $3 !~ /^(lib|doc|[a-z-]+:[A-Za-z0-9_-]+)$/ || $4 !~ /^[0-9]+$/ {
       print f ":" FNR ": " $0 " (want <native|wasm|browser> <package> <target> <count>, the package a member)"; bad = 1; next }
     seen[$1 " " $2 " " $3]++ { print f ":" FNR ": a second count for " $1 " " $2 " " $3; bad = 1 }
     END { exit bad }' "$COUNTS" || fail counts "$COUNTS is not well formed"
+  local problems
+  problems=$(browser_count_problems "$COUNTS")
+  [[ -z "$problems" ]] || { printf '%s\n' "$problems"; fail counts "a browser package's tests run natively and not in the browser, with no word in $COUNTS of how many or why"; }
+  browser_count_canaries
+}
+
+# browser_count_problems <counts file>: each browser binary whose native count is not its browser count and the
+# native-only count its file gives, a line each.
+browser_count_problems() {
+  awk '
+    /^[[:space:]]*(#|$)/ { next }
+    $1 == "native" { native[$2 " " $3] = $4 }
+    $1 == "browser" { browser[$2 " " $3] = $4 }
+    $1 == "native-only" { only[$2 " " $3] = $4 }
+    END {
+      for (b in browser) {
+        if (!(b in native)) { print b ": runs in the browser and has no native count"; continue }
+        if (native[b] != browser[b] + only[b])
+          print b ": " native[b] " tests natively, " browser[b] " in the browser, and " (only[b] + 0) " said to run natively alone (native-only)"
+      }
+      for (o in only) if (!(o in browser)) print o ": native-only tests said of a binary that does not run in the browser"
+    }' "$1"
+}
+
+# The count check's canaries: two binaries whose counts agree pass; a browser count short by a test with no word, a
+# native-only count that does not make up the difference, and native-only tests of a binary with no browser count are
+# each refused.
+browser_count_canaries() {
+  local name want lines problems before=${#failures[@]}
+  local control=$'native p t:a 5\nbrowser p t:a 3\nnative-only p t:a 2 no clock here\nnative p t:b 4\nbrowser p t:b 4'
+  problems=$(browser_count_problems <(printf '%s\n' "$control"))
+  [[ -z "$problems" ]] || fail counts "the count check's control, whose counts agree, was refused: $problems"
+  while IFS='|' read -r name want lines; do
+    problems=$(browser_count_problems <(printf '%b\n' "$lines"))
+    [[ "$problems" == *"$want"* ]] || fail counts "the count check's canary '$name' was not refused ('$want')"
+  done <<'CANARIES'
+short-with-no-word|5 tests natively, 4 in the browser, and 0|native p t:a 5\nbrowser p t:a 4
+native-only-short|5 tests natively, 2 in the browser, and 2|native p t:a 5\nbrowser p t:a 2\nnative-only p t:a 2 no clock
+native-only-of-no-browser-binary|does not run in the browser|native p t:a 5\nnative-only p t:a 1 no clock
+CANARIES
+  (( ${#failures[@]} > before )) || printf '  ok each browser binary runs in the browser what it runs natively but what its native-only line says, and the 3 canaries were each refused\n'
 }
 
 # --all-targets leaves out a test whose manifest says `test = false`, so the wasm-test gate's canary is named too. The

@@ -13,11 +13,14 @@ use rocketfactory_core::{Rect, Rgba};
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Duration;
 
+#[cfg(not(target_arch = "wasm32"))]
 use rocketfactory_colour::half;
 #[cfg(not(target_arch = "wasm32"))]
 use rocketfactory_gpu::block_on;
 use rocketfactory_gpu::{Gpu, MOST_SLOTS, SLOT_BYTES, Viewer};
-use rocketfactory_raster::view::{TileKey, TileWords, View, composite_tile, content, downsample, render};
+#[cfg(not(target_arch = "wasm32"))]
+use rocketfactory_raster::view::{TileKey, TileWords, composite_tile, downsample};
+use rocketfactory_raster::view::{View, content, render};
 use rocketfactory_raster::{
     Adjustment, BlendMode, Curves, F16_TOLERANCE, Format, HueSaturation, MaskDepth, Stack, TileSize,
 };

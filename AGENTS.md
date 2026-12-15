@@ -77,6 +77,10 @@ and `rocketfactory-raster`, its tiles, layer stack and undo (decision 0006). Pai
   `test::__rust_begin_short_backtrace`, once for each test run, and the canary must be counted as one. The gate
   never writes the file: change a count by hand, in the change that adds or removes the tests, and the gate's
   message gives the line to write.
+- A browser package's binary must run in the browser every test it runs natively, but for those a `native-only` line
+  of `test-counts` counts and gives a reason for (`native-only <package> <target> <count> <why>`): a test left out of
+  `tests!` would be skipped in the browser with no word, so the gate holds the two counts to each other. Today that is
+  the viewer's 15 budgeted tests, which need a clock and a device wait a browser lacks here (card rocketfactory-51).
 - Its last line but one is the build-times line, `build-times: fmt=0.1s ... total=0.8s`: each step's time and the
   whole, the same shape every run, for a pipeline step to read. Hand it back with the check's output.
 
