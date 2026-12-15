@@ -13,11 +13,18 @@
 //! its place.
 //!
 //! The working space is linear, and a 16-bit float layer holds values below 0 and above 1, where the specification
-//! defines nothing. There each formula is evaluated as written, with three guards (decision 0009): colour dodge and
-//! colour burn compare with `≤ 0` and `≥ 1` where it says `= 0` and `= 1`; `ClipColor` moves a colour toward grey
-//! only when its luminosity is within 0 to 1, where that can bring it into 0 to 1, and leaves it as it is otherwise;
-//! and a colour that is all one value is never divided by its zero range. On colours within 0 to 1 none of them
-//! changes a result.
+//! defines nothing. There each formula is evaluated as written, with three guards (decision 0009):
+//!
+//! - colour dodge and colour burn compare with `≤ 0` and `≥ 1` where it says `= 0` and `= 1`, and, as written,
+//!   return within 0 to 1 whatever they are given;
+//! - `ClipColor` holds a colour not to 0 to 1 but to 0 to 1 widened to take in both colours blended (`min(0, …)`
+//!   and `max(1, …)` of their channels), its factor held to 0 to 1: within 0 to 1 that is W3C's formula, it has no
+//!   step where a luminosity crosses 0 or 1, and a luminosity past white is held to the brightest channel given (a
+//!   colour taken to luminosity 2 by a grey of 2 becomes that grey);
+//! - a colour that is all one value is never divided by its zero range.
+//!
+//! On colours within 0 to 1 the modes are W3C's: the crate's tests hold the four non-separable ones to W3C's
+//! formulas written with no guard, over a grid with black and white and values a float inside them.
 //!
 //! [`BlendMode::WGSL`] is the same, a function each, for the GPU; `rocketfactory-gpu`'s tests hold it to
 //! [`BlendMode::over`] over a grid of colours, alphas and modes, within [`F16_TOLERANCE`].
@@ -153,10 +160,10 @@ impl BlendMode {
             Self::ColourDodge => each(colour_dodge),
             Self::Difference => each(|b, s| (b - s).abs()),
             Self::Exclusion => each(|b, s| b + s - 2.0 * b * s),
-            Self::Hue => set_lum(set_sat(cs, sat(cb)), lum(cb)),
-            Self::Saturation => set_lum(set_sat(cb, sat(cs)), lum(cb)),
-            Self::Colour => set_lum(cs, lum(cb)),
-            Self::Luminosity => set_lum(cb, lum(cs)),
+            Self::Hue => set_lum(set_sat(cs, sat(cb)), lum(cb), limits(cb, cs)),
+            Self::Saturation => set_lum(set_sat(cb, sat(cs)), lum(cb), limits(cb, cs)),
+            Self::Colour => set_lum(cs, lum(cb), limits(cb, cs)),
+            Self::Luminosity => set_lum(cb, lum(cs), limits(cb, cs)),
             Self::Add => each(|b, s| b + s),
         }
     }
@@ -250,23 +257,27 @@ fn rocketfactory_set_sat(c: vec3<f32>, s: f32) -> vec3<f32> {
     return (c - vec3<f32>(n)) * s / (x - n);
 }
 
-fn rocketfactory_clip_colour(c: vec3<f32>) -> vec3<f32> {
+fn rocketfactory_clip_colour(c: vec3<f32>, lo: f32, hi: f32) -> vec3<f32> {
     let l = rocketfactory_lum(c);
     let n = min(min(c.r, c.g), c.b);
     let x = max(max(c.r, c.g), c.b);
     var out = c;
-    if n < 0.0 && l >= 0.0 && l > n {
-        out = vec3<f32>(l) + (out - vec3<f32>(l)) * l / (l - n);
+    if n < lo && l > n {
+        let k = clamp((l - lo) / (l - n), 0.0, 1.0);
+        out = vec3<f32>(l) + (out - vec3<f32>(l)) * k;
     }
-    if x > 1.0 && l <= 1.0 && x > l {
-        out = vec3<f32>(l) + (out - vec3<f32>(l)) * (1.0 - l) / (x - l);
+    if x > hi && x > l {
+        let k = clamp((hi - l) / (x - l), 0.0, 1.0);
+        out = vec3<f32>(l) + (out - vec3<f32>(l)) * k;
     }
     return out;
 }
 
-fn rocketfactory_set_lum(c: vec3<f32>, l: f32) -> vec3<f32> {
+fn rocketfactory_set_lum(c: vec3<f32>, l: f32, cb: vec3<f32>, cs: vec3<f32>) -> vec3<f32> {
+    let lo = min(min(min(min(min(min(0.0, cb.r), cb.g), cb.b), cs.r), cs.g), cs.b);
+    let hi = max(max(max(max(max(max(1.0, cb.r), cb.g), cb.b), cs.r), cs.g), cs.b);
     let d = l - rocketfactory_lum(c);
-    return rocketfactory_clip_colour(c + vec3<f32>(d));
+    return rocketfactory_clip_colour(c + vec3<f32>(d), lo, hi);
 }
 
 fn rocketfactory_blend(mode: u32, cb: vec3<f32>, cs: vec3<f32>) -> vec3<f32> {
@@ -298,13 +309,15 @@ fn rocketfactory_blend(mode: u32, cb: vec3<f32>, cs: vec3<f32>) -> vec3<f32> {
         case 10u: { return abs(cb - cs); }
         case 11u: { return cb + cs - 2.0 * cb * cs; }
         case 12u: {
-            return rocketfactory_set_lum(rocketfactory_set_sat(cs, rocketfactory_sat(cb)), rocketfactory_lum(cb));
+            let c = rocketfactory_set_sat(cs, rocketfactory_sat(cb));
+            return rocketfactory_set_lum(c, rocketfactory_lum(cb), cb, cs);
         }
         case 13u: {
-            return rocketfactory_set_lum(rocketfactory_set_sat(cb, rocketfactory_sat(cs)), rocketfactory_lum(cb));
+            let c = rocketfactory_set_sat(cb, rocketfactory_sat(cs));
+            return rocketfactory_set_lum(c, rocketfactory_lum(cb), cb, cs);
         }
-        case 14u: { return rocketfactory_set_lum(cs, rocketfactory_lum(cb)); }
-        case 15u: { return rocketfactory_set_lum(cb, rocketfactory_lum(cs)); }
+        case 14u: { return rocketfactory_set_lum(cs, rocketfactory_lum(cb), cb, cs); }
+        case 15u: { return rocketfactory_set_lum(cb, rocketfactory_lum(cs), cb, cs); }
         case 16u: { return cb + cs; }
         default: { return cs; }
     }
@@ -387,22 +400,34 @@ fn set_sat(c: [f32; 3], s: f32) -> [f32; 3] {
     c.map(|v| (v - n) * s / (x - n))
 }
 
-/// W3C's `ClipColor`, guarded as the module says.
-fn clip_colour(c: [f32; 3]) -> [f32; 3] {
+/// W3C's `ClipColor`, toward the limits the module says: a colour reaching below `lo` or above `hi` is moved toward
+/// its grey of the same luminosity until it is within them, its factor held to 0 to 1, and a colour with no range is
+/// never divided by it. Continuous everywhere: no step where the luminosity crosses 0 or 1.
+fn clip_colour(c: [f32; 3], [lo, hi]: [f32; 2]) -> [f32; 3] {
     let l = lum(c);
     let (n, x) = (c[0].min(c[1]).min(c[2]), c[0].max(c[1]).max(c[2]));
     let mut out = c;
-    if n < 0.0 && l >= 0.0 && l > n {
-        out = out.map(|v| l + (v - l) * l / (l - n));
+    if n < lo && l > n {
+        let k = ((l - lo) / (l - n)).clamp(0.0, 1.0);
+        out = out.map(|v| l + (v - l) * k);
     }
-    if x > 1.0 && l <= 1.0 && x > l {
-        out = out.map(|v| l + (v - l) * (1.0 - l) / (x - l));
+    if x > hi && x > l {
+        let k = ((hi - l) / (x - l)).clamp(0.0, 1.0);
+        out = out.map(|v| l + (v - l) * k);
     }
     out
 }
 
-/// W3C's `SetLum`.
-fn set_lum(c: [f32; 3], l: f32) -> [f32; 3] {
+/// The range `ClipColor` holds a colour to: 0 to 1 widened to take in both colours blended, so that colours within
+/// 0 to 1 are held to it exactly as W3C holds them, and a working value beyond it is held to its own reach.
+fn limits(cb: [f32; 3], cs: [f32; 3]) -> [f32; 2] {
+    let lo = cb.iter().chain(&cs).fold(0.0f32, |m, v| m.min(*v));
+    let hi = cb.iter().chain(&cs).fold(1.0f32, |m, v| m.max(*v));
+    [lo, hi]
+}
+
+/// W3C's `SetLum`, held to `limits`.
+fn set_lum(c: [f32; 3], l: f32, limits: [f32; 2]) -> [f32; 3] {
     let d = l - lum(c);
-    clip_colour(c.map(|v| v + d))
+    clip_colour(c.map(|v| v + d), limits)
 }

@@ -30,6 +30,15 @@ Written as they stand, three formulas misbehave on such values:
 - `ClipColor` turns a colour inside out when its luminosity is past 1, since its factor `(1 − L) / (x − L)` is then
   negative. That case was found writing the tests.
 
+**What the council found in the first guard.** The first guard clipped only where the luminosity was within 0 to 1.
+The council (3 of 3) found that it changed results within 0 to 1. `ClipColor` takes the luminosity of the shifted
+colour again, and at a target of exactly black or white that rounds to either side of 0 or 1. The colour was then
+left unclipped where W3C makes it black or white: a colour layer of `[0.5, 1, 0]` over black came out
+`[−0.24, 0.26, −0.74]`. Over all 8-bit colours, 34.9% of colour layers over black were more than 1e-3 from W3C,
+and 4.3% over white (the room's measurement, rocketfactory-experiments-9). The guard also stepped: a backdrop one
+float past white jumped from white to `[0.76, 1.26, 0.26]`. The GPU test could not see it, since the WGSL carried
+the same guard. The 2,000 random colours of the test against W3C never landed on a luminosity of 0 or 1.
+
 **Measured.** The pass ran on the software device (llvmpipe, Mesa 26.0.3, through Vulkan), 2026-12-15.
 - The grid has 7 values a channel: −0.25, 0, ¼, ½, 0.8, 1 and 1.5, which takes in every mode's branch points and
   values past both ends.
@@ -59,10 +68,21 @@ Written as they stand, three formulas misbehave on such values:
   - `Lum` keeps W3C's weights (0.3, 0.59, 0.11), whatever the working space's primaries.
 - **Beyond 0 to 1, each formula is evaluated as written, with three guards.** None of them changes a result for
   colours within 0 to 1:
-  - colour dodge and colour burn compare with `≤ 0` and `≥ 1` where the specification says `= 0` and `= 1`;
-  - `ClipColor` moves a colour toward grey only when its luminosity is within 0 to 1, where that can bring it within
-    0 to 1, and leaves it as it is otherwise;
+  - colour dodge and colour burn compare with `≤ 0` and `≥ 1` where the specification says `= 0` and `= 1`. As
+    written, they return within 0 to 1 whatever they are given. So a white burn layer is not neutral over a backdrop
+    above 1: these two clamp, alone among the modes.
+  - `ClipColor` holds a colour to 0 to 1 widened to take in both colours blended: to `min(0, every channel of both)`
+    and `max(1, every channel of both)`, with its factor held to 0 to 1, and the `l > n` and `x > l` checks kept.
+    - Within 0 to 1, the limits are exactly 0 and 1, which is W3C's formula.
+    - Nothing in it steps where a luminosity crosses 0 or 1, so a device that rounds `Lum` otherwise lands within a
+      rounding of the oracle, not on the other side of a branch.
+    - The trade: a colour taken past white is held to the brightest channel given, so a luminosity layer that is a
+      grey of 2 takes a colour to that grey, where the first guard kept the colour's hue.
   - a colour all one value is never divided by its zero range.
+- **Held to W3C at the edges.** The crate's tests hold the four non-separable modes to W3C's formulas, written with
+  no guard. The grid has 8 values a channel within 0 to 1: black, white, values a float inside each, and
+  colours whose luminosity is a float from 0 or 1. Every result is within 1e-5 of W3C's and within 0 to 1. The same
+  test fails on the first guard.
 - **One source each, held to each other.**
   - The CPU oracle is `BlendMode::blend` and `BlendMode::over` in `rocketfactory-raster`. The composite uses them
     for every layer.

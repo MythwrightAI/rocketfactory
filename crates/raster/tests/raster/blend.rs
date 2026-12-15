@@ -87,10 +87,11 @@ fn the_non_separable_modes_trade_hue_saturation_and_luminosity_as_w3c_says() {
 
 #[test]
 fn beyond_zero_to_one_the_modes_are_guarded_and_never_give_not_a_number() {
-    // A luminosity past white is kept: no move toward grey can bring it within 0 to 1, so the colour is left as it is
-    // rather than turned inside out.
-    let out = BlendMode::Luminosity.blend([0.2, 0.4, 0.6], [2.0; 3]);
-    assert!((lum(out) - 2.0).abs() < 1.0e-5 && out[0] < out[1] && out[1] < out[2], "{out:?}");
+    // A luminosity past white is held to the brightest channel of the colours blended, never turned inside out: a
+    // grey of 2 takes a colour to that grey (decision 0009's trade).
+    close(BlendMode::Luminosity.blend([0.2, 0.4, 0.6], [2.0; 3]), [2.0; 3]);
+    let out = BlendMode::Luminosity.blend([0.2, 0.4, 3.0], [2.0; 3]);
+    assert!((lum(out) - 2.0).abs() < 1.0e-5 && out.iter().all(|c| (-1.0e-6..=3.0 + 1.0e-6).contains(c)), "{out:?}");
     // A colour all one value below 0 is not divided by its zero range.
     close(BlendMode::Colour.blend([0.5; 3], [-0.2; 3]), [0.5; 3]);
     close(BlendMode::ColourDodge.blend([-0.3; 3], [0.5; 3]), [0.0; 3]);
@@ -153,4 +154,85 @@ fn a_layers_mode_is_set_undone_with_the_rest_and_refused_on_a_locked_layer() {
         StackError::Locked(top).to_string(),
         "Layer 2 is locked: unlock it before changing its pixels, opacity, fill or blend mode, or removing it."
     );
+}
+
+/// W3C's `SetSat`, by its sort into min, mid and max.
+fn w3c_set_sat(c: [f32; 3], s: f32) -> [f32; 3] {
+    let mut order = [0, 1, 2];
+    order.sort_by(|a, b| c[*a].total_cmp(&c[*b]));
+    let [lo, mid, hi] = order;
+    let mut out = [0.0; 3];
+    if c[hi] > c[lo] {
+        out[mid] = (c[mid] - c[lo]) * s / (c[hi] - c[lo]);
+        out[hi] = s;
+    }
+    out
+}
+
+/// W3C's `ClipColor` and `SetLum`, written with no guard (but for a division by a zero range, which it never meets
+/// within 0 to 1 but by rounding).
+fn w3c_set_lum(c: [f32; 3], l: f32) -> [f32; 3] {
+    let d = l - lum(c);
+    let mut c = c.map(|v| v + d);
+    let l = lum(c);
+    let (n, x) = (c[0].min(c[1]).min(c[2]), c[0].max(c[1]).max(c[2]));
+    if n < 0.0 && l != n {
+        c = c.map(|v| l + (v - l) * l / (l - n));
+    }
+    if x > 1.0 && x != l {
+        c = c.map(|v| l + (v - l) * (1.0 - l) / (x - l));
+    }
+    c
+}
+
+fn w3c_sat(c: [f32; 3]) -> f32 {
+    c[0].max(c[1]).max(c[2]) - c[0].min(c[1]).min(c[2])
+}
+
+#[test]
+fn within_zero_to_one_the_non_separable_modes_are_w3cs_unguarded_formulas_black_and_white_included() {
+    let one_below = 1.0 - f32::EPSILON / 2.0;
+    let levels = [0.0, f32::MIN_POSITIVE, 1.0e-7, 0.25, 0.5, 0.75, one_below, 1.0];
+    let mut colours = Vec::new();
+    for &r in &levels {
+        for &g in &levels {
+            for &b in &levels {
+                colours.push([r, g, b]);
+            }
+        }
+    }
+    // Colours whose luminosity is a float either side of 0 and of 1 (within 0 to 1, they can only be inside).
+    colours.extend([[one_below, 1.0, 1.0], [1.0, one_below, 1.0], [1.0, 1.0, one_below], [1.0e-7, 0.0, 0.0]]);
+    let mut worst = (0.0f32, BlendMode::Normal, [0.0; 3], [0.0; 3]);
+    for &cb in &colours {
+        for &cs in &colours {
+            for (mode, want) in [
+                (BlendMode::Hue, w3c_set_lum(w3c_set_sat(cs, w3c_sat(cb)), lum(cb))),
+                (BlendMode::Saturation, w3c_set_lum(w3c_set_sat(cb, w3c_sat(cs)), lum(cb))),
+                (BlendMode::Colour, w3c_set_lum(cs, lum(cb))),
+                (BlendMode::Luminosity, w3c_set_lum(cb, lum(cs))),
+            ] {
+                let got = mode.blend(cb, cs);
+                let off = (0..3).map(|k| (got[k] - want[k]).abs()).fold(0.0, f32::max);
+                if off > worst.0 || off.is_nan() {
+                    worst = (off, mode, cb, cs);
+                }
+                assert!(
+                    got.iter().all(|c| (-1.0e-6..=1.0 + 1.0e-6).contains(c)),
+                    "{} {cb:?} {cs:?}: {got:?}",
+                    mode.name()
+                );
+            }
+        }
+    }
+    let (off, mode, cb, cs) = worst;
+    assert!(off <= 1.0e-5, "{} of {cb:?} and {cs:?} is {off:e} from W3C's", mode.name());
+    // The case that once stepped: a colour layer over black is black, and over a backdrop a float past white it is
+    // within a float of what it is over white, with no jump.
+    close(BlendMode::Colour.blend([0.0; 3], [0.5, 1.0, 0.0]), [0.0; 3]);
+    let (white, past) = (
+        BlendMode::Colour.blend([1.0; 3], [0.5, 1.0, 0.0]),
+        BlendMode::Colour.blend([1.0 + f32::EPSILON; 3], [0.5, 1.0, 0.0]),
+    );
+    assert!((0..3).all(|k| (white[k] - past[k]).abs() < 1.0e-5), "{white:?} {past:?}");
 }
