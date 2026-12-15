@@ -18,30 +18,69 @@ and `rocketfactory-raster`, its tiles, layer stack and undo (decision 0006). Pai
   run is `--offline --locked`: nothing is downloaded.
 - What it needs installed: the Rust toolchain `rust-toolchain.toml` names (with its `wasm32-unknown-unknown` target),
   `jq`, Python 3.11 or later (its standard library alone: `tomllib`, which reads every `Cargo.toml` as TOML, and
-  `tools/number-decisions`, which the ledger step runs; nothing is installed for it), and Node.js 22 or later (checked with 24.15.0). Node 22 is the oldest line still maintained, and
-  the gate refuses an older one or none. Node only runs the WebAssembly test binaries: nothing is fetched for it (no
-  npm, no package, no `node_modules`), and each binary is given an empty import object, so it reaches nothing.
+  `tools/number-decisions`, which the ledger step runs; nothing is installed for it), and Node.js 22 or later
+  (checked with 24.15.0). Node 22 is the oldest line still maintained, and the gate refuses an older one or none. Node
+  runs two things, and nothing is fetched for it (no npm, no package, no `node_modules`). It runs the WebAssembly test
+  binaries, each given an empty import object, so a binary reaches nothing. And it runs the browser step's runner,
+  `tools/browser-tests.mjs`, which does use the network on the machine itself: it serves the tests on 127.0.0.1,
+  starts a browser and speaks to it over a local WebSocket.
 - And a software GPU adapter, which the GPU tests run every shader on: on Linux, Mesa's llvmpipe through Vulkan
   (lavapipe, in Debian's, Ubuntu's and Fedora's `mesa-vulkan-drivers`); on Windows, WARP, through Direct3D 12, which
   comes with the system. A machine with none fails those tests, each saying so and what to install; none is skipped.
   macOS has no software adapter for Metal, so the gate cannot pass there: the owner accepted that (2026-12-14), and
   `./check` says so in a sentence when it runs on macOS.
-- **wgpu's WebGPU backend is untested.** It is built for WebAssembly (decision 0005), but nothing runs it until card
-  rocketfactory-32 lands, which runs every shader through it in headless Chromium's software WebGPU as a step of
-  `./check`. Until then the gpu crate's WebAssembly test binaries are built and run with no tests (`test-counts`
-  keeps 0 for each): a binary that links the crate links the backend, which imports from the browser, and the runner
-  gives a test nothing to import (and node has no WebGPU). Those 0s are the gap, not a pass.
+- And, for the GPU tests in a browser (decision next-the-gpu-tests-run-in-a-browser), two tools the gate never
+  fetches. A machine without either fails the `browser` step, saying so in a sentence.
+  - **wasm-bindgen's command line**, at the version of the `wasm-bindgen` package in `Cargo.lock` (0.2.130). The
+    gate refuses any other. It was installed on the owner's word (2026-12-14), as a tool the gate uses, like node.
+  - **Chrome's headless shell, 149.0.7827.55 and no other**, by the owner's word (2026-12-15): `BROWSER_VERSION` in
+    `./check`. The runner takes the one `RF_BROWSER` names, else the one in `~/.cache/ms-playwright/rocketfactory/`,
+    else Playwright's cache (`RF_BROWSER_LIBS` names folders of libraries it needs), and refuses any other version
+    before a test runs, saying the one command that fetches the right one:
+    `npx @puppeteer/browsers install chrome-headless-shell@149.0.7827.55 --path ~/.cache/ms-playwright/rocketfactory`.
+    A canary asks for another version and must see it refused. `./check --fast` skips the browser step.
+  - **A walled lane can see both**: the owner widened what the factory's workers may read (2026-12-15), the cargo
+    home's `bin` and `~/.cache/ms-playwright` among it. Whether Chromium's own sandbox starts inside the wall is
+    untried.
+- **wgpu's WebGPU backend runs in the browser step** (card rocketfactory-32, decision
+  next-the-gpu-tests-run-in-a-browser). A test binary of `rocketfactory-gpu` links the backend, which imports from the
+  browser, so in WebAssembly its binaries run in headless Chromium's software WebGPU (SwiftShader), never under node:
+  each built, made a page's module by wasm-bindgen, and each test run in a page of its own by
+  `tools/browser-tests.mjs`, which speaks the DevTools protocol over node's own WebSocket. Every shader is held to its
+  CPU oracle there at the same bounds as natively. libtest cannot await the browser's loop, so each test of the crate
+  is written once in `tests!` (`crates/gpu/tests/browser/mod.rs`): natively a libtest test, and in WebAssembly an
+  async function exported to the page. Time is held twice: by a timer in the page, and by one in node around
+  everything a page does, which also fails a page that crashes and stops the browser by the PID the runner started it
+  with. The step has two canaries, in `crates/gpu/tests/browser_canary.rs`, each failing after one wait on the page's
+  loop. One panics, and its words must be read back. The other never yields, and must be ended by node's limit. Both
+  must come out failed, counted as two.
+- **The browser is kept off the network, as far as flags can.** Its background services are off (component updates,
+  sync, metrics, crash reports, pings), and a resolver rule maps every host name to "not found". It uses no proxy
+  (`--proxy-server=direct://`; `--no-proxy-server` was tried and did not hold in the headless shell), and is given
+  none of the runner's proxy variables. Before any test the runner checks both: `localhost` must not resolve, and a
+  name nothing resolves (`rf-proxy-canary.invalid`), asked for while every proxy variable names a trap the runner
+  listens on, must not reach the trap and must fail as not resolved (`NAME_NOT_RESOLVED`); any connection to the trap
+  in the run fails the step. Every browser the runner launches is checked so, one started again after a page was
+  ended among them. The trap proves something only where the browser reads the proxy variables (Linux, outside a
+  GNOME or KDE session); where it does not (Windows, or a desktop's own proxy settings), the strict
+  `NAME_NOT_RESOLVED` is what shows no proxy took the name. That stops every connection by name. It does not stop a
+  connection to a numeric address, which only a page could ask for; the pages served ask for none but 127.0.0.1.
 - The WebAssembly tests have a canary, `crates/core/tests/wasm_canary.rs`: a test that always fails, left out of
   `cargo test` (`test = false`) and run by the gate exactly as it runs the others. It must come out failed; if it
   passes, the runner runs nothing (or a failure does not reach its exit status), and the gate fails.
-- Each test binary's count of tests is kept in `test-counts`, native (doc tests as the target `doc`) and WebAssembly
-  apart, and a binary that runs any other number fails the gate: one that stops running its tests (cfg'd out,
-  ignored, lost) is seen, even when everything left passes. A native binary that runs and says no sum of its tests
+- Each test binary's count of tests is kept in `test-counts`, native (doc tests as the target `doc`), WebAssembly
+  under node and WebAssembly in the browser (`browser`, counted by the browser runner as the tests it ran) apart, and
+  a binary that runs any other number fails the gate: one that stops running its tests (cfg'd out, ignored, lost) is
+  seen, even when everything left passes. A native binary that runs and says no sum of its tests
   (a test target with `harness = false`) cannot be counted, and fails. A WebAssembly test prints nothing, so the runner counts
   for it: it puts an exported counter in the binary, added to on entry to libtest's
   `test::__rust_begin_short_backtrace`, once for each test run, and the canary must be counted as one. The gate
   never writes the file: change a count by hand, in the change that adds or removes the tests, and the gate's
   message gives the line to write.
+- A browser package's binary must run in the browser every test it runs natively, but for those a `native-only` line
+  of `test-counts` counts and gives a reason for (`native-only <package> <target> <count> <why>`): a test left out of
+  `tests!` would be skipped in the browser with no word, so the gate holds the two counts to each other. Today that is
+  the viewer's 15 budgeted tests, which need a clock and a device wait a browser lacks here (card rocketfactory-51).
 - Its last line but one is the build-times line, `build-times: fmt=0.1s ... total=0.8s`: each step's time and the
   whole, the same shape every run, for a pipeline step to read. Hand it back with the check's output.
 
@@ -98,6 +137,8 @@ layer, and holds nothing: no credential, no session, no key, and no rule of its 
     a format told by its extension or media type anywhere, a table of signatures outside that module, and a
     dependency on a crate that guesses formats.
   - A socket outside `rocketfactory-host` (none yet), in source or through a networking crate among the dependencies.
+    This holds the crates' Rust sources and their dependencies, what ships. The gate's own tools are not engines: the
+    browser step's runner listens on 127.0.0.1 and starts a browser (above), and is held by review.
     tokio counts as one when its `net` feature is on anywhere in the tree, or when cargo cannot say: its sockets are
     all behind `net` (with mio and socket2, refused by name). wgpu brings it without, for one target nothing builds.
   - A `Cargo.lock` that holds what the owner has not admitted (decision 0004). Every lock in the repository is held to
@@ -128,8 +169,9 @@ layer, and holds nothing: no credential, no session, no key, and no rule of its 
     must be on the list, and every name there a shader's; WGSL in a crate's sources outside a named shader is refused;
     and a set of bad sources, kept in `./check`, must each be refused.
   - The build with no threads for WebAssembly (decision 0003) must build, and its tests must pass there too: each test
-    binary for wasm32-unknown-unknown is run under node (22 or later, above), and the canary must fail there first.
-    Every test binary, native and WebAssembly, must run the number of tests `test-counts` keeps for it.
+    binary for wasm32-unknown-unknown is run under node (22 or later, above), and the canary must fail there first;
+    the gpu crate's in headless Chromium instead (above), where its own canary must fail first. Every test binary,
+    native and WebAssembly, must run the number of tests `test-counts` keeps for it.
     No entry named `.cargo` (a folder, a file or a link, in any case: on macOS and Windows a `.CARGO` or `.Cargo` is
     the same folder cargo opens) is let in anywhere outside `target/`, `trials/`, `.git/` and `.lanes/` until a
     decision admits one: its configuration could change how every build is made (compiler flags that cap lints or
@@ -154,7 +196,8 @@ layer, and holds nothing: no credential, no session, no key, and no rule of its 
     untracked and not ignored): rocketfactory is written as if public, and names no folder of one machine. A script
     finds the repository from its own place and takes what is outside it from an environment variable (the trials':
     `RF_ROOT`, `RF_GOLDEN`, `RF_CAPPED`, `RF_LOCKS`, `RF_ZIGBUILD`, `RF_MOONGLASS`, `RF_WINDOWS_SCRATCH`, `EMSDK`),
-    with no machine's default, failing in a sentence where it is needed and unset.
+    with no machine's default, failing in a sentence where it is needed and unset. The browser step's `RF_BROWSER`
+    falls back to Playwright's cache, found from the home folder the system names, never a path written down.
   - Also: rustfmt, clippy with `-D warnings`, the tests, 1,000 lines a file and 25,000 a crate, the layers, and the
     decisions ledger (entries numbered with no gap, each with its sections, and its status and date as the index has
     them). In a lane, a new entry is a draft, `next-<words>.md`, checked whole but for its number and named by its

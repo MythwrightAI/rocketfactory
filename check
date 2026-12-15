@@ -2,10 +2,11 @@
 # rocketfactory's gate. Every step must pass before work lands. Nothing is downloaded: every cargo run is --offline
 # and --locked, and no fuzzing tool is fetched (that waits for the owner's word).
 #
-#   ./check            everything (the WebAssembly tests run under node)
-#   ./check --fast     the source gates alone, no cargo build (the platform, fmt, sizes, ledger, unsafe, fuzz, formats,
-#                      sockets, shaders, every Cargo.lock, .cargo/ configuration, rust-toolchain.toml, the form of
-#                      test-counts, local paths)
+#   ./check            everything (the WebAssembly tests run under node, and the GPU tests in headless Chromium's
+#                      software WebGPU)
+#   ./check --fast     the source gates alone, no cargo build and no browser step (the platform, fmt, sizes, ledger,
+#                      unsafe, fuzz, formats, sockets, shaders, every Cargo.lock, .cargo/ configuration,
+#                      rust-toolchain.toml, the form of test-counts, local paths)
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -20,9 +21,18 @@ CRATE_LINES=25000
 # The one crate allowed `unsafe` (decision 0003) and the one allowed a socket (AGENTS.md, Security).
 SIMD_CRATE=rocketfactory-simd
 HOST_CRATE=rocketfactory-host
+# The one version of Chrome's headless shell the browser step runs the GPU tests in (decision
+# next-the-gpu-tests-run-in-a-browser; the owner's word, 2026-12-15): a tool of the gate, required, and pinned. The
+# runner refuses any other, saying the one command that fetches this one.
+BROWSER_VERSION=149.0.7827.55
 # The oldest node the WebAssembly tests are run under (AGENTS.md, The workspace and its gate): the oldest line of
 # node still maintained. The gate refuses an older one.
 NODE_MIN=22
+# The crates whose WebAssembly tests run in a browser, not under node (card rocketfactory-32, decision next-the-gpu-tests-run-in-a-browser): a test
+# binary linking one links wgpu's WebGPU backend, which imports from the browser. The browser step builds them, makes
+# each a page's module with wasm-bindgen (the lock's version, a tool the gate uses like node) and runs every test in
+# headless Chromium's software WebGPU (tools/browser-tests.mjs); the wasm-test step leaves them to it.
+BROWSER_PACKAGES=(rocketfactory-gpu)
 # Each test binary's count of tests, kept in the repository: the test and wasm-test gates fail when a binary runs any
 # other number, so one that stops running its tests (all of them, or some) is seen.
 COUNTS=test-counts
@@ -1191,24 +1201,80 @@ gate_toolchain() {
     printf '  ok rust-toolchain.toml is stable with no path, and the %d canaries were each refused\n' "${#TOOLCHAIN_CANARIES[@]}"
 }
 
-# $COUNTS is well formed: after comments (#) and blank lines, `<native|wasm> <package> <target> <count>`, the package
-# a member of the workspace, the target `lib`, `doc` or `<kind>:<name>`, and no binary given two counts. The counts
-# themselves are held by the test and wasm-test gates.
+# $COUNTS is well formed: after comments (#) and blank lines, `<native|wasm|browser> <package> <target> <count>`, the package
+# a member of the workspace, the target `lib`, `doc` or `<kind>:<name>`, and no binary given two counts; or
+# `native-only <package> <target> <count> <why...>`, how many of a browser binary's tests run natively alone, and why.
+# The counts themselves are held by the test, wasm-test and browser gates. A browser package's binary must run in the
+# browser every test it runs natively, but for the native-only ones its line gives: a test left out of `tests!` is
+# skipped in the browser with no word, so the two counts are held to each other here.
 gate_counts() {
   [[ -f "$COUNTS" ]] || { fail counts "$COUNTS is not there; it keeps each test binary's count of tests"; return; }
   awk -v m="$(cut -f 1 <<< "$MEMBERS" | tr '\n' ' ')" -v f="$COUNTS" '
     BEGIN { n = split(m, list, " "); for (i = 1; i <= n; i++) member[list[i]] = 1 }
     /^[[:space:]]*(#|$)/ { next }
-    NF != 4 || $1 !~ /^(native|wasm)$/ || !($2 in member) || $3 !~ /^(lib|doc|[a-z-]+:[A-Za-z0-9_-]+)$/ || $4 !~ /^[0-9]+$/ {
-      print f ":" FNR ": " $0 " (want <native|wasm> <package> <target> <count>, the package a member)"; bad = 1; next }
+    $1 == "native-only" && NF >= 5 && ($2 in member) && $3 ~ /^[a-z-]+:[A-Za-z0-9_-]+$/ && $4 ~ /^[0-9]+$/ {
+      if (seen[$1 " " $2 " " $3]++) { print f ":" FNR ": a second count for " $1 " " $2 " " $3; bad = 1 }
+      next }
+    $1 == "native-only" { print f ":" FNR ": " $0 " (want native-only <package> <target> <count> <why>)"; bad = 1; next }
+    NF != 4 || $1 !~ /^(native|wasm|browser)$/ || !($2 in member) || $3 !~ /^(lib|doc|[a-z-]+:[A-Za-z0-9_-]+)$/ || $4 !~ /^[0-9]+$/ {
+      print f ":" FNR ": " $0 " (want <native|wasm|browser> <package> <target> <count>, the package a member)"; bad = 1; next }
     seen[$1 " " $2 " " $3]++ { print f ":" FNR ": a second count for " $1 " " $2 " " $3; bad = 1 }
     END { exit bad }' "$COUNTS" || fail counts "$COUNTS is not well formed"
+  local problems
+  problems=$(browser_count_problems "$COUNTS")
+  [[ -z "$problems" ]] || { printf '%s\n' "$problems"; fail counts "a browser package's tests run natively and not in the browser, with no word in $COUNTS of how many or why"; }
+  browser_count_canaries
 }
 
-# --all-targets leaves out a test whose manifest says `test = false`, so the wasm-test gate's canary is named too.
+# browser_count_problems <counts file>: each browser binary whose native count is not its browser count and the
+# native-only count its file gives, a line each.
+browser_count_problems() {
+  awk '
+    /^[[:space:]]*(#|$)/ { next }
+    $1 == "native" { native[$2 " " $3] = $4 }
+    $1 == "browser" { browser[$2 " " $3] = $4 }
+    $1 == "native-only" { only[$2 " " $3] = $4 }
+    END {
+      for (b in browser) {
+        if (!(b in native)) { print b ": runs in the browser and has no native count"; continue }
+        if (native[b] != browser[b] + only[b])
+          print b ": " native[b] " tests natively, " browser[b] " in the browser, and " (only[b] + 0) " said to run natively alone (native-only)"
+      }
+      for (o in only) if (!(o in browser)) print o ": native-only tests said of a binary that does not run in the browser"
+    }' "$1"
+}
+
+# The count check's canaries: two binaries whose counts agree pass; a browser count short by a test with no word, a
+# native-only count that does not make up the difference, and native-only tests of a binary with no browser count are
+# each refused.
+browser_count_canaries() {
+  local name want lines problems before=${#failures[@]}
+  local control=$'native p t:a 5\nbrowser p t:a 3\nnative-only p t:a 2 no clock here\nnative p t:b 4\nbrowser p t:b 4'
+  problems=$(browser_count_problems <(printf '%s\n' "$control"))
+  [[ -z "$problems" ]] || fail counts "the count check's control, whose counts agree, was refused: $problems"
+  while IFS='|' read -r name want lines; do
+    problems=$(browser_count_problems <(printf '%b\n' "$lines"))
+    [[ "$problems" == *"$want"* ]] || fail counts "the count check's canary '$name' was not refused ('$want')"
+  done <<'CANARIES'
+short-with-no-word|5 tests natively, 4 in the browser, and 0|native p t:a 5\nbrowser p t:a 4
+native-only-short|5 tests natively, 2 in the browser, and 2|native p t:a 5\nbrowser p t:a 2\nnative-only p t:a 2 no clock
+native-only-of-no-browser-binary|does not run in the browser|native p t:a 5\nnative-only p t:a 1 no clock
+CANARIES
+  (( ${#failures[@]} > before )) || printf '  ok each browser binary runs in the browser what it runs natively but what its native-only line says, and the 3 canaries were each refused\n'
+}
+
+# --all-targets leaves out a test whose manifest says `test = false`, so the wasm-test gate's canary is named too. The
+# browser packages' tests are linted for WebAssembly as well, the browser step's canary among them, since what they
+# export to the page is built only there (--no-deps: the crates below them are linted natively above).
 gate_clippy() {
+  local package wasm=()
+  for package in "${BROWSER_PACKAGES[@]}"; do wasm+=(-p "$package"); done
   "${CARGO[@]}" clippy "${OFFLINE[@]}" --workspace --all-targets -- -D warnings &&
-    "${CARGO[@]}" clippy "${OFFLINE[@]}" -p rocketfactory-core --test wasm_canary -- -D warnings
+    "${CARGO[@]}" clippy "${OFFLINE[@]}" -p rocketfactory-core --test wasm_canary -- -D warnings &&
+    { (( ! ${#wasm[@]} )) || env -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS -u RUSTC_BOOTSTRAP "${CARGO[@]}" clippy "${OFFLINE[@]}" \
+      --target wasm32-unknown-unknown "${wasm[@]}" --tests --no-deps -- -D warnings; } &&
+    env -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS -u RUSTC_BOOTSTRAP "${CARGO[@]}" clippy "${OFFLINE[@]}" \
+      --target wasm32-unknown-unknown -p rocketfactory-gpu --test browser_canary --no-deps -- -D warnings
 }
 # The tests, native. Then each test binary's count of tests passed is held to $COUNTS (hold_counts): a library's doc
 # tests are counted as its package's target `doc`.
@@ -1258,9 +1324,10 @@ gate_wasm() {
     "${CARGO[@]}" build "${OFFLINE[@]}" --target wasm32-unknown-unknown "${packages[@]}"
 }
 
-# The WebAssembly test runner: node, the one thing the gate runs that is not Rust's toolchain, and nothing is fetched
-# for it (no npm, no package). `wasm_run <binary>` instantiates the test binary with an empty import object, so it
-# reaches nothing, and calls its `main`. It exits 0 when every test passed, 1 when one failed (`main` returned other
+# The WebAssembly test runner, under node, for which nothing is fetched (no npm, no package). Node is not the only tool
+# beside Rust's toolchain: it also runs the browser step's runner, with wasm-bindgen and a browser (gate_browser).
+# `wasm_run <binary>` instantiates the test binary with an empty import object, so it reaches nothing, and calls its
+# `main`. It exits 0 when every test passed, 1 when one failed (`main` returned other
 # than 0, or trapped: the target aborts on panic, and an abort is a trap), and 2 when the binary could not be run.
 # A test binary there prints nothing (wasm32-unknown-unknown has no output), so before it runs, a counter is put in
 # it: an exported global, and one added to it on entry to test::__rust_begin_short_backtrace, which libtest calls
@@ -1418,6 +1485,12 @@ gate_wasm_test() {
   [[ -n "$bins" ]] || { fail wasm-test 'no WebAssembly test binary was built'; return; }
   : > "$TMP/counted-wasm"
   while IFS=$'\t' read -r bin package target; do
+    # A browser package's tests run in the browser step; its examples, which hold no test and so link nothing of the
+    # browser's, run here.
+    if [[ " ${BROWSER_PACKAGES[*]} " == *" $package "* && "$target" == test:* ]]; then
+      printf '  -- %s (%s %s) runs in the browser step\n' "$(basename "$bin")" "$package" "$target"
+      continue
+    fi
     status=0; n=$(wasm_run "$bin") || status=$?
     case $status in
       0) printf '  ok %s (%s %s, %s tests)\n' "$(basename "$bin")" "$package" "$target" "$n"
@@ -1428,6 +1501,88 @@ gate_wasm_test() {
   done <<< "$bins"
   # Counts are held only when every binary ran to the end: one that failed has no count to hold.
   (( ran_all )) && hold_counts wasm "$TMP/counted-wasm"
+}
+
+# The browser packages' tests, in headless Chromium's software WebGPU (card rocketfactory-32, decision next-the-gpu-tests-run-in-a-browser): each test
+# binary built for wasm32-unknown-unknown, made a page's module by wasm-bindgen, the lock's version and no other (its
+# glue must match the wasm-bindgen crate compiled in), and run by tools/browser-tests.mjs, each test in a page of its
+# own, against its CPU oracle at the same bounds as natively. First the canaries (crates/gpu/tests/browser_canary.rs),
+# each run with a short time limit, must both come out failed, counted as two: one panics, and its words must be read
+# back; the other spins and never yields, and must be ended by the runner's limit held in node, outside the page,
+# whose own timer cannot fire. A machine with no browser, no wasm-bindgen or another version of it fails here, saying
+# so in a sentence: nothing is skipped. The browser is a tool of the gate, Chrome's headless shell at $BROWSER_VERSION
+# and no other (the owner's word, 2026-12-15): the runner refuses another version, saying the one command that fetches
+# this one, and a canary asks it for another version and must see it refused so. `./check --fast` skips this step.
+BROWSER_CANARY_SAYS="the browser step's canary fails on purpose"
+BROWSER_CANARY_ENDED="the test the_canary_spins did not end within 4 s, held by the runner outside the page"
+gate_browser() {
+  local packages=() files=() package wanted have out bins bin target name status said ignored ran failed
+  (( ${#BROWSER_PACKAGES[@]} )) || return 0
+  command -v node >/dev/null || { fail browser "node is not installed, so the GPU tests cannot run in a browser; install node $NODE_MIN or later"; return; }
+  wanted=$(awk '/^name = "wasm-bindgen"$/ { getline; gsub(/version = |"/, ""); print }' Cargo.lock)
+  [[ -n "$wanted" && "$wanted" != *$'\n'* ]] || { fail browser 'Cargo.lock holds no one version of wasm-bindgen, so the glue the browser tests need cannot be matched to it'; return; }
+  if ! command -v wasm-bindgen >/dev/null; then
+    fail browser "wasm-bindgen $wanted is not installed, so the GPU tests cannot be made into a page and run in a browser; it is a tool the gate uses, like node (decision next-the-gpu-tests-run-in-a-browser): with the owner's word, install wasm-bindgen-cli $wanted, the lock's version"
+    return
+  fi
+  have=$(wasm-bindgen --version 2>/dev/null | awk '{ print $2 }')
+  [[ "$have" == "$wanted" ]] || { fail browser "wasm-bindgen $have is installed, and the lock holds $wanted: its glue would not match the crate compiled in; install wasm-bindgen-cli $wanted (decision next-the-gpu-tests-run-in-a-browser)"; return; }
+  for package in "${BROWSER_PACKAGES[@]}"; do packages+=(-p "$package"); done
+  out=$(env -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS -u RUSTC_BOOTSTRAP \
+    "${CARGO[@]}" test "${OFFLINE[@]}" --target wasm32-unknown-unknown "${packages[@]}" --no-run --message-format json) ||
+    { fail browser "the browser packages' WebAssembly tests did not build"; return; }
+  bins=$(test_binaries <<< "$out" | awk -F'\t' '$3 ~ /^test:/')
+  out=$(env -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS -u RUSTC_BOOTSTRAP \
+    "${CARGO[@]}" test "${OFFLINE[@]}" --target wasm32-unknown-unknown -p rocketfactory-gpu --test browser_canary --no-run --message-format json) ||
+    { fail browser 'the browser canary did not build'; return; }
+  bin=$(test_binaries <<< "$out" | cut -f 1)
+  [[ -n "$bins" && -n "$bin" && "$bin" != *$'\n'* ]] || { fail browser 'the browser tests, or their canary, were not built as WebAssembly test binaries'; return; }
+  mkdir -p "$TMP/browser"
+  # Each binary's module is named <package>__<kind>__<name>, so its count is held to its line in $COUNTS.
+  bins=$(printf '%s\trocketfactory-gpu\ttest:browser_canary\n%s' "$bin" "$bins")
+  while IFS=$'\t' read -r bin package target; do
+    name="${package}__${target/:/__}"
+    wasm-bindgen --target web --no-typescript --out-dir "$TMP/browser" --out-name "$name" "$bin" ||
+      { fail browser "wasm-bindgen could not make $(basename "$bin") a page's module"; return; }
+  done <<< "$bins"
+  # The pin's canary: asked to hold the browser to a version it is not, the runner must refuse before any test, saying
+  # the command that fetches the one asked for.
+  status=0; said=$(node tools/browser-tests.mjs --browser-version 1.2.3.4 --timeout 2 --beyond 2 "$TMP/browser/rocketfactory-gpu__test__browser_canary.js" 2>&1) || status=$?
+  if (( status != 2 )) || [[ "$said" != *"is pinned to Chrome's headless shell 1.2.3.4 and no other: fetch it with \`npx @puppeteer/browsers install chrome-headless-shell@1.2.3.4"* ]]; then
+    printf '%s\n' "$said"
+    if [[ "$said" == *"no headless shell was found"* ]]; then
+      fail browser "no headless shell is on the machine, and the gate runs the GPU tests in Chrome's headless shell $BROWSER_VERSION and no other: fetch it with \`npx @puppeteer/browsers install chrome-headless-shell@$BROWSER_VERSION --path ~/.cache/ms-playwright/rocketfactory\`"
+    else
+      fail browser "the runner, asked to hold the browser to a version it is not, did not refuse it before any test and say the command that fetches the one asked for (exit $status), so the pin cannot be believed"
+    fi
+    return
+  fi
+  printf '  ok the pin: a browser of another version than asked was refused before any test, with the command that fetches the one asked for\n'
+  status=0; said=$(node tools/browser-tests.mjs --browser-version "$BROWSER_VERSION" --timeout 2 --beyond 2 --counts "$TMP/browser/canary" "$TMP/browser/rocketfactory-gpu__test__browser_canary.js" 2>&1) || status=$?
+  printf '%s\n' "$said"
+  case $status in
+    1)
+      read -r ignored ran failed < "$TMP/browser/canary"
+      [[ "$ran $failed" == "2 2" ]] || { fail browser "the canaries are two tests that fail, and the runner counted $ran run and $failed failed: no count of browser tests can be believed"; return; }
+      [[ "$said" == *"$BROWSER_CANARY_SAYS"* ]] || { fail browser "the canary failed without its panic's words read back, so a failing test's reason cannot be shown"; return; }
+      [[ "$said" == *"$BROWSER_CANARY_ENDED"* ]] || { fail browser "the spinning canary was not ended by the runner's own limit, so a test that never yields could hang the gate"; return; }
+      printf '  ok both canaries failed, as they must, counted as two tests run: the panic read back, the spinning one ended from outside\n' ;;
+    0) fail browser 'the canaries, tests that always fail, passed in the browser: the runner runs nothing, so no browser test it passes can be believed'; return ;;
+    *) said=$(tail -n 1 <<< "$said"); fail browser "the GPU tests cannot run in a browser here, so they are not passed: ${said#browser tests cannot run: }"; return ;;
+  esac
+  while IFS=$'\t' read -r bin package target; do
+    [[ "$target" == test:browser_canary ]] || files+=("$TMP/browser/${package}__${target/:/__}.js")
+  done <<< "$bins"
+  status=0
+  node tools/browser-tests.mjs --browser-version "$BROWSER_VERSION" --counts "$TMP/browser/counts" "${files[@]}" || status=$?
+  case $status in
+    0) ;;
+    1) fail browser 'a test failed in the browser (above)'; return ;;
+    *) fail browser 'the browser tests could not run (above), so they are not passed'; return ;;
+  esac
+  awk '{ n = index($1, "__"); target = substr($1, n + 2); sub("__", ":", target); print substr($1, 1, n - 1), target, $2 }' \
+    "$TMP/browser/counts" > "$TMP/counted-browser"
+  hold_counts browser "$TMP/counted-browser"
 }
 
 # AGENTS.md: rocketfactory is written as if public, so no file of it names a folder of this machine: no absolute path
@@ -1517,5 +1672,6 @@ if (( ! FAST )); then
   step test gate_test
   step wasm gate_wasm
   step wasm-test gate_wasm_test
+  step browser gate_browser
 fi
 finish

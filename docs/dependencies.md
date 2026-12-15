@@ -110,6 +110,14 @@ crates and others use `unsafe` throughout, as a binding to a graphics API must.
 The council's last condition was in the code: `Adapter::Fastest`'s documentation says the bounds the tests hold a
 shader to hold on llvmpipe alone (the RTX 4070 Ti was 2.2e-3 from the display table's oracle).
 
+**Named directly by the browser tests (card rocketfactory-32).** `rocketfactory-gpu`'s tests name `wasm-bindgen`
+0.2.130 and `wasm-bindgen-futures` 0.4.80 as dev-dependencies for `wasm32` alone, to export each test to a page and
+await it ([decision next-the-gpu-tests-run-in-a-browser](decisions/next-the-gpu-tests-run-in-a-browser.md)). Both came into the lock with wgpu's
+`webgpu` backend under this admission, and are declared in the root at those versions with the features wgpu builds them
+with (`default-features = false`, `std`). The lock gains the two edges and no package, and `tools/dependency-table`
+writes the same table and counts before and after, so no version or feature changes. The browser tests ran the
+backend for the first time, and the `links` key's crate with it.
+
 **tokio, in the lock.** tokio 1.54.2 is there only through wasm-bindgen-futures, for `cfg(all(target_os =
 "emscripten", wasm_bindgen_unstable_tokio))`, a target and an unstable cfg nothing here builds, with its `rt` and
 `time` features. tokio's sockets are all behind its `net` feature, which brings mio and socket2. The sockets gate,

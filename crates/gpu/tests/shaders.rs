@@ -2,23 +2,25 @@
 //!
 //! The device is a software adapter's (Mesa's llvmpipe here), which filters with exact weights, so a shader's output
 //! is held to its oracle at the tolerance `trials/display-gpu` found there: 1e-5 in the canvas's encoding (llvmpipe
-//! came within 1.7e-6 of it), and a soft proof's gamut flag to 1e-4. A machine with no software adapter fails every test here, saying so: none is skipped.
+//! came within 1.7e-6 of it), and a soft proof's gamut flag to 1e-4. A machine with no software adapter fails every
+//! test here, saying so: none is skipped.
 //!
-//! In WebAssembly these are left out: the tests run under node, which has no WebGPU, given nothing to import.
-#![cfg(not(target_arch = "wasm32"))]
+//! The same tests run in a browser, through wgpu's WebGPU backend (card rocketfactory-32): built for WebAssembly, each
+//! is an async function exported to the page (`browser/mod.rs`), which `./check`'s browser step calls in headless
+//! Chromium, on its software WebGPU (SwiftShader), and counts. There the software adapter is the browser's fallback
+//! one, and the same bounds hold.
 
-use std::sync::OnceLock;
+pub mod browser;
 
 #[path = "brush/strokes.rs"]
-mod brush;
+pub mod brush;
 
 use rocketfactory_colour::Premultiplied;
 use rocketfactory_colour::{DISPLAY_LUT_SIZE, DisplayLut, Profile, Transform, TransformOptions, WorkingSpace};
 use rocketfactory_core::Rect;
 use rocketfactory_core::Rgba;
 use rocketfactory_gpu::{
-    Adapter, BlendCase, BlendPass, CompositePass, DisplayLutPass, Gpu, MOST_BYTES, SHADERS, Texels, block_on,
-    bytes_held,
+    BlendCase, BlendPass, CompositePass, DisplayLutPass, Gpu, MOST_BYTES, SHADERS, Texels, bytes_held,
 };
 use rocketfactory_raster::{
     Adjustment, BlendMode, Curves, F16_TOLERANCE, Format, HueSaturation, LayerId, Levels, LevelsChannel, MaskDepth,
@@ -32,74 +34,170 @@ const TOLERANCE: f32 = 1e-5;
 const FLAG_TOLERANCE: f32 = 1e-4;
 
 /// The software device, made once for every test.
-fn gpu() -> &'static Gpu {
+#[cfg(not(target_arch = "wasm32"))]
+async fn gpu() -> &'static Gpu {
+    use std::sync::OnceLock;
     static GPU: OnceLock<Result<Gpu, String>> = OnceLock::new();
-    match GPU.get_or_init(|| block_on(Gpu::new(Adapter::Software)).map_err(|e| e.to_string())) {
+    let made = GPU.get_or_init(|| {
+        rocketfactory_gpu::block_on(Gpu::new(rocketfactory_gpu::Adapter::Software)).map_err(|e| e.to_string())
+    });
+    match made {
         Ok(gpu) => gpu,
         Err(e) => panic!("{e}"),
     }
 }
 
-#[test]
-fn the_software_adapter_gives_a_device() {
-    let gpu = gpu();
-    assert!(gpu.software(), "{} is not a software adapter", gpu.adapter());
-    eprintln!("adapter: {} (float32-filterable: {})", gpu.adapter(), gpu.float32_filterable());
+/// The browser's device: its software one, or in a trial its fastest. Each test runs in a page of its own, so each
+/// makes it once.
+#[cfg(target_arch = "wasm32")]
+async fn gpu() -> &'static Gpu {
+    match Gpu::new(browser::adapter()).await {
+        Ok(gpu) => Box::leak(Box::new(gpu)),
+        Err(e) => panic!("{e}"),
+    }
 }
 
-#[test]
-fn every_shader_on_the_list_compiles_on_the_device() {
-    let gpu = gpu();
-    let refused: Vec<String> =
-        SHADERS.iter().filter_map(|s| block_on(gpu.load(s)).err().map(|e| e.to_string())).collect();
-    assert!(refused.is_empty(), "{}", refused.join("\n"));
+/// Whether the bounds are held: always, but in a browser trial on a hardware adapter, which measures how far each
+/// shader is from its oracle there and fails none (`Adapter::Fastest`'s documentation says why).
+fn held() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    return !browser::trial();
+    #[cfg(not(target_arch = "wasm32"))]
+    true
 }
 
-/// A shader's run against its oracle: what it found, or why it is not its oracle.
-type Run = fn(&Gpu) -> Result<String, String>;
+browser::tests! {
+    /// The adapter asked for gives a device, and in the gate it is a software one.
+    async fn the_software_adapter_gives_a_device() {
+        let gpu = gpu().await;
+        assert!(!held() || gpu.software(), "{} is not a software adapter", gpu.adapter());
+        format!("adapter: {} (float32-filterable: {})", gpu.adapter(), gpu.float32_filterable())
+    }
 
-/// The run that holds the shader named `name` to its oracle.
-fn run_for(name: &str) -> Option<(&'static str, Run)> {
+    /// Every shader on the list is compiled and validated by the device.
+    async fn every_shader_on_the_list_compiles_on_the_device() {
+        let gpu = gpu().await;
+        let mut refused = Vec::new();
+        for shader in SHADERS {
+            if let Err(e) = gpu.load(shader).await {
+                refused.push(e.to_string());
+            }
+        }
+        assert!(refused.is_empty(), "{}", refused.join("\n"));
+        format!("{} shaders compiled: {}", SHADERS.len(), SHADERS.iter().map(|s| s.name).collect::<Vec<_>>().join(", "))
+    }
+
+    /// Every shader on the list is run on the device and held to its CPU oracle.
+    async fn every_shader_on_the_list_runs_against_its_oracle() {
+        let gpu = gpu().await;
+        let mut runs: Vec<&str> = Vec::new();
+        for shader in SHADERS {
+            let run = run_for(shader.name)
+                .unwrap_or_else(|| panic!("nothing runs the shader {} against its oracle; add its run", shader.name));
+            if !runs.contains(&run) {
+                runs.push(run);
+            }
+        }
+        let (mut found, mut failed) = (Vec::new(), Vec::new());
+        for name in runs {
+            match run(name, gpu).await {
+                Ok(said) => found.push(format!("{name}: {said}")),
+                Err(why) => failed.push(format!("{name}: {why}")),
+            }
+        }
+        assert!(failed.is_empty(), "{}", failed.join("\n"));
+        found.join("\n")
+    }
+}
+
+/// A trial's timing of the display table's pass alone (card rocketfactory-32), for the page to time with its own
+/// clock, since WebAssembly here has none: `rf_time_prepare()` makes the device, the pass, both tables and the
+/// colours, and each `rf_time_pass()` then runs the four lookups the oracle test runs (two tables, each with its
+/// texels as floats and as halves), each with its upload, dispatch and readback. The gate never calls them.
+#[cfg(target_arch = "wasm32")]
+pub mod timing {
+    use std::cell::RefCell;
+
+    use rocketfactory_colour::{DisplayLut, Profile, TransformOptions};
+    use rocketfactory_gpu::{DisplayLutPass, Gpu, Texels};
+    use wasm_bindgen::prelude::wasm_bindgen;
+
+    /// What `rf_time_prepare` made.
+    struct Prepared {
+        gpu: &'static Gpu,
+        pass: DisplayLutPass,
+        tables: Vec<DisplayLut>,
+        colours: Vec<[f32; 3]>,
+    }
+
+    thread_local! {
+        static PREPARED: RefCell<Option<&'static Prepared>> = const { RefCell::new(None) };
+    }
+
+    /// Makes what the pass is timed on; says the adapter and how many colours.
+    #[wasm_bindgen]
+    pub async fn rf_time_prepare() -> String {
+        crate::browser::began();
+        let gpu = super::gpu().await;
+        let working = Profile::working_linear_srgb();
+        let options = TransformOptions::default();
+        let proof = DisplayLut::soft_proof(&working, &Profile::synthetic_press(), options).expect("the soft proof");
+        let pass = DisplayLutPass::new(gpu).await.expect("the pass");
+        let prepared: &'static Prepared = Box::leak(Box::new(Prepared {
+            gpu,
+            pass,
+            tables: vec![DisplayLut::display_p3(&working, options), proof],
+            colours: super::colours(),
+        }));
+        PREPARED.with(|p| *p.borrow_mut() = Some(prepared));
+        format!("{} colours on {}", prepared.colours.len(), gpu.adapter())
+    }
+
+    /// The four lookups, once each.
+    #[wasm_bindgen]
+    pub async fn rf_time_pass() {
+        let prepared = PREPARED.with(|p| *p.borrow()).expect("rf_time_prepare first");
+        for lut in &prepared.tables {
+            for texels in [Texels::Full, Texels::Half] {
+                prepared.pass.sample(prepared.gpu, lut, texels, &prepared.colours).await.expect("the lookup");
+            }
+        }
+    }
+}
+
+/// The run that holds the shader named `name` to its oracle, by the run's name.
+fn run_for(name: &str) -> Option<&'static str> {
     match name {
         // The table's lookup is a function; the sample pass is the entry point that runs it over a list of colours.
-        "colour.display-lut" | "gpu.display-lut-sample" => Some(("the display table", display_tables)),
-        "raster.blend" | "gpu.blend-sample" => Some(("the blend modes", blend_modes)),
-        "raster.adjust" | "gpu.composite" => Some(("the composite", composites)),
+        "colour.display-lut" | "gpu.display-lut-sample" => Some("the display table"),
+        "raster.blend" | "gpu.blend-sample" => Some("the blend modes"),
+        "raster.adjust" | "gpu.composite" => Some("the composite"),
         // The viewer's passes are held to the raster crate's view oracle by the tests in tests/viewer.rs.
-        "gpu.view" => Some(("the viewer (tests/viewer.rs)", |_| Ok("held by tests/viewer.rs".to_owned()))),
-        "paint.dab" | "gpu.paint" => Some(("the brush's dabs", brush::strokes)),
+        "gpu.view" => Some("the viewer (tests/viewer.rs)"),
+        "paint.dab" | "gpu.paint" => Some("the brush's dabs"),
         _ => None,
     }
 }
 
-#[test]
-fn every_shader_on_the_list_runs_against_its_oracle() {
-    let gpu = gpu();
-    let mut runs: Vec<(&str, Run)> = Vec::new();
-    for shader in SHADERS {
-        let run = run_for(shader.name)
-            .unwrap_or_else(|| panic!("nothing runs the shader {} against its oracle; add its run", shader.name));
-        if !runs.iter().any(|(name, _)| *name == run.0) {
-            runs.push(run);
-        }
+/// The run named `name`: what it found, or why it is not its oracle.
+async fn run(name: &str, gpu: &Gpu) -> Result<String, String> {
+    match name {
+        "the display table" => display_tables(gpu).await,
+        "the blend modes" => blend_modes(gpu).await,
+        "the composite" => composites(gpu).await,
+        "the viewer (tests/viewer.rs)" => Ok("held by tests/viewer.rs".to_owned()),
+        "the brush's dabs" => brush::strokes(gpu).await,
+        _ => Err(format!("no run is named {name}")),
     }
-    let mut failed = Vec::new();
-    for (name, run) in runs {
-        match run(gpu) {
-            Ok(found) => eprintln!("{name}: {found}"),
-            Err(why) => failed.push(format!("{name}: {why}")),
-        }
-    }
-    assert!(failed.is_empty(), "{}", failed.join("\n"));
 }
 
 /// The display table and a soft proof's (whose fourth channel is the gamut flag), each with its texels as halves and
 /// as floats, over the trial's colours.
-fn display_tables(gpu: &Gpu) -> Result<String, String> {
+async fn display_tables(gpu: &Gpu) -> Result<String, String> {
     let working = Profile::working_linear_srgb();
     let options = TransformOptions::default();
     let colours = colours();
-    let pass = block_on(DisplayLutPass::new(gpu)).map_err(|e| e.to_string())?;
+    let pass = DisplayLutPass::new(gpu).await.map_err(|e| e.to_string())?;
     let proof = DisplayLut::soft_proof(&working, &Profile::synthetic_press(), options).map_err(|e| e.to_string())?;
     let mut found = Vec::new();
     for (name, lut) in [("display-p3", DisplayLut::display_p3(&working, options)), ("soft proof", proof)] {
@@ -114,7 +212,7 @@ fn display_tables(gpu: &Gpu) -> Result<String, String> {
         }
         let mut flagged = 0;
         for texels in [Texels::Full, Texels::Half] {
-            let shown = block_on(pass.sample(gpu, &lut, texels, &colours)).map_err(|e| e.to_string())?;
+            let shown = pass.sample(gpu, &lut, texels, &colours).await.map_err(|e| e.to_string())?;
             let oracle = |c: [f32; 3]| match texels {
                 Texels::Full => lut.sample(c),
                 Texels::Half => sample_nodes(&halves, lut.encoded_domain(), c),
@@ -133,7 +231,7 @@ fn display_tables(gpu: &Gpu) -> Result<String, String> {
                 }
             }
             for ((off, at), bound, what) in [(worst, TOLERANCE, "colour"), (flag, FLAG_TOLERANCE, "gamut flag")] {
-                if off.is_nan() || off > bound {
+                if held() && (off.is_nan() || off > bound) {
                     let c = colours[at];
                     return Err(format!(
                         "{name} ({}): its {what} is {off:e} from the oracle at working {c:?}, beyond {bound:e}: the \
@@ -277,10 +375,10 @@ const ALPHAS: [f32; 3] = [0.0, 0.4, 1.0];
 
 /// Every mode, over every pair of colours of the grid (7³ each) with each pair of alphas taken in turn, held to
 /// `BlendMode::over` within `F16_TOLERANCE`.
-fn blend_modes(gpu: &Gpu) -> Result<String, String> {
+async fn blend_modes(gpu: &Gpu) -> Result<String, String> {
     let colours: Vec<[f32; 3]> =
         LEVELS.iter().flat_map(|&r| LEVELS.iter().flat_map(move |&g| LEVELS.iter().map(move |&b| [r, g, b]))).collect();
-    let pass = block_on(BlendPass::new(gpu)).map_err(|e| e.to_string())?;
+    let pass = BlendPass::new(gpu).await.map_err(|e| e.to_string())?;
     let mut found = Vec::new();
     let mut overall = 0.0f32;
     for mode in BlendMode::ALL {
@@ -297,7 +395,7 @@ fn blend_modes(gpu: &Gpu) -> Result<String, String> {
                 });
             }
         }
-        let shown = block_on(pass.blend(gpu, &cases)).map_err(|e| e.to_string())?;
+        let shown = pass.blend(gpu, &cases).await.map_err(|e| e.to_string())?;
         let mut worst = (0.0f32, 0);
         for (i, (case, got)) in cases.iter().zip(&shown).enumerate() {
             let [r, g, b, a] = case.below;
@@ -333,38 +431,130 @@ fn blend_modes(gpu: &Gpu) -> Result<String, String> {
 /// 5e-7 (raster 4). Set at eight times that, and still far below F16, so a fault of a part in a thousand is seen.
 const SOFTWARE_TOLERANCE: f32 = 4e-6;
 
-#[test]
-fn a_composite_past_its_bytes_is_refused_before_anything_is_created() {
-    let gpu = gpu();
-    let mut pass = block_on(CompositePass::new(gpu)).expect("the pass");
-    let mut stack = Stack::new(Format::F16, TileSize::DEFAULT, rocketfactory_colour::WorkingSpace::LinearSrgb);
-    // Seven isolated groups, one in another, each with a layer: eight buffers at once, 128 bytes a pixel on the device.
-    let mut parent = None;
-    for _ in 0..7 {
-        let group = stack.insert_group(parent, 0, "group").expect("inserted");
-        stack.set_pass_through(group, false).expect("set");
-        let id = stack.insert_layer(Some(group), 0, "layer").expect("inserted");
-        let grey = rocketfactory_core::Rgba { r: 0.5, g: 0.5, b: 0.5, a: 0.5 };
-        stack.fill_region(id, Rect::new(0, 0, 8, 8), grey).expect("filled");
-        parent = Some(group);
+browser::tests! {
+    /// A composite past its bytes is refused before anything is created.
+    async fn a_composite_past_its_bytes_is_refused_before_anything_is_created() {
+        let gpu = gpu().await;
+        let mut pass = CompositePass::new(gpu).await.expect("the pass");
+        let mut stack = Stack::new(Format::F16, TileSize::DEFAULT, rocketfactory_colour::WorkingSpace::LinearSrgb);
+        // Seven isolated groups, one in another, each with a layer: eight buffers at once, 128 bytes a pixel on the device.
+        let mut parent = None;
+        for _ in 0..7 {
+            let group = stack.insert_group(parent, 0, "group").expect("inserted");
+            stack.set_pass_through(group, false).expect("set");
+            let id = stack.insert_layer(Some(group), 0, "layer").expect("inserted");
+            let grey = rocketfactory_core::Rgba { r: 0.5, g: 0.5, b: 0.5, a: 0.5 };
+            stack.fill_region(id, Rect::new(0, 0, 8, 8), grey).expect("filled");
+            parent = Some(group);
+        }
+        let plan = plan(&stack, Rect::new(0, 0, 2000, 4000)).expect("within the CPU's bound: 132 bytes a pixel");
+        assert_eq!(plan.buffers(), 8);
+        assert!(bytes_held(&plan) > MOST_BYTES, "{}", bytes_held(&plan));
+        let refused = pass.run(gpu, &plan).await.expect_err("past the bytes");
+        assert_eq!(refused.code(), "too_large", "{refused}");
+        // Within the bytes, but past what one binding takes on a device that binds 128 MiB at most.
+        let wide = plan_of(&stack, Rect::new(0, 0, 1000, 1500));
+        assert!(bytes_held(&wide) <= MOST_BYTES);
+        let binds = gpu.limits().max_storage_buffer_binding_size;
+        match pass.run(gpu, &wide).await {
+            Ok(pixels) => assert!(8 * 16 * 1_500_000 <= binds && pixels.len() == 1_500_000),
+            Err(refused) => assert!(8 * 16 * 1_500_000 > binds && refused.code() == "too_large", "{refused}"),
+        }
+        // A smaller region of the same stack runs.
+        let small = plan_of(&stack, Rect::new(0, 0, 64, 64));
+        assert!(bytes_held(&small) <= MOST_BYTES);
+        assert_eq!(pass.run(gpu, &small).await.expect("within").len(), 64 * 64);
+        String::new()
     }
-    let plan = plan(&stack, Rect::new(0, 0, 2000, 4000)).expect("within the CPU's bound: 132 bytes a pixel");
-    assert_eq!(plan.buffers(), 8);
-    assert!(bytes_held(&plan) > MOST_BYTES, "{}", bytes_held(&plan));
-    let refused = block_on(pass.run(gpu, &plan)).expect_err("past the bytes");
-    assert_eq!(refused.code(), "too_large", "{refused}");
-    // Within the bytes, but past what one binding takes on a device that binds 128 MiB at most.
-    let wide = plan_of(&stack, Rect::new(0, 0, 1000, 1500));
-    assert!(bytes_held(&wide) <= MOST_BYTES);
-    let binds = gpu.limits().max_storage_buffer_binding_size;
-    match block_on(pass.run(gpu, &wide)) {
-        Ok(pixels) => assert!(8 * 16 * 1_500_000 <= binds && pixels.len() == 1_500_000),
-        Err(refused) => assert!(8 * 16 * 1_500_000 > binds && refused.code() == "too_large", "{refused}"),
+
+    /// A composite keeping few tiles works in parts and dispatches and comes to the same pixels.
+    async fn a_composite_keeping_few_tiles_works_in_parts_and_dispatches_and_comes_to_the_same_pixels() {
+        let gpu = gpu().await;
+        // One chunk of 256 pixels square as halves: 64 chunks of these documents' 32-pixel tiles, and 64 of their masks.
+        let mut pass = CompositePass::keeping(gpu, 512 << 10).await.expect("the pass");
+        // 12 by 11 chunks: three parts of at most 64 chunks each. The documents read few chunks of each part; the wide
+        // one reads up to 35 of a part for every layer and mask, so a part takes a dispatch for every few layers, each
+        // submitted before the chunks of the next are sent.
+        let rect = Rect::new(-40, -40, 300, 260);
+        for (i, stack) in [document(0), document(1), wide()].iter().enumerate() {
+            let before = pass.counts();
+            let shown = pass.run(gpu, &plan_of(stack, rect)).await.expect("composited");
+            held_to_the_cpu(stack, rect, &shown);
+            let counts = pass.counts();
+            assert!(counts.dispatches - before.dispatches >= 3, "{counts:?}");
+            if i == 2 {
+                assert!(counts.submits - before.submits >= 5, "{counts:?}");
+            }
+        }
+        String::new()
     }
-    // A smaller region of the same stack runs.
-    let small = plan_of(&stack, Rect::new(0, 0, 64, 64));
-    assert!(bytes_held(&small) <= MOST_BYTES);
-    assert_eq!(block_on(pass.run(gpu, &small)).expect("within").len(), 64 * 64);
+
+    /// A tile written between composites is sent again and the rest are found kept.
+    async fn a_tile_written_between_composites_is_sent_again_and_the_rest_are_found_kept() {
+        let gpu = gpu().await;
+        let mut pass = CompositePass::new(gpu).await.expect("the pass");
+        let mut stack = document(4);
+        let rect = Rect::new(-20, -12, 76, 68);
+        let first = pass.run(gpu, &plan_of(&stack, rect)).await.expect("composited");
+        held_to_the_cpu(&stack, rect, &first);
+        let sent = pass.counts().sent;
+        assert!(sent > 0);
+        // The same again sends nothing.
+        pass.run(gpu, &plan_of(&stack, rect)).await.expect("composited");
+        assert_eq!(pass.counts().sent, sent);
+        // A stroke on the background, the only holder of its tiles, writes one tile in place: it moves, and only it is
+        // sent again.
+        let background = stack.entries()[0].id();
+        let red = Rgba { r: 1.0, g: 0.0, b: 0.0, a: 1.0 };
+        stack.write(background, Rect::new(3, 3, 9, 9), &[red; 36]).expect("painted");
+        let again = pass.run(gpu, &plan_of(&stack, rect)).await.expect("composited");
+        held_to_the_cpu(&stack, rect, &again);
+        assert_eq!(pass.counts().sent, sent + 1, "{:?}", pass.counts());
+        assert_ne!(first, again);
+        String::new()
+    }
+
+    /// The same plan run again with more chunks than are kept finds some sends the rest and comes to the same pixels.
+    async fn the_same_plan_run_again_with_more_chunks_than_are_kept_finds_some_sends_the_rest_and_comes_to_the_same_pixels() {
+        let gpu = gpu().await;
+        // 64 chunks of 32-pixel tiles kept, and 64 of masks. Two layers, one over 50 chunks and one over 20 inside it,
+        // painted (their tiles kept) or filled and masked (their masks kept). The first run sends all 70, the second
+        // finds 44 of the first layer's and 14 of the second's: the second layer's 14 found and 6 sent are 20 slots
+        // where 14 are free beside the first's 50, so it waits for the first to be submitted. Raster 6 at first counted
+        // only the 6 to send, and found no room for them.
+        let area = Rect::new(0, 0, 320, 160);
+        let inner = Rect::new(32, 0, 192, 128);
+        for masked in [false, true] {
+            let mut pass = CompositePass::keeping(gpu, 512 << 10).await.expect("the pass");
+            let mut stack =
+                Stack::new(Format::F16, TileSize::new(32).expect("32"), rocketfactory_colour::WorkingSpace::LinearSrgb);
+            let mut state = 71u64;
+            let mut next = move || {
+                state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+                (state >> 40) as f32 / (1u64 << 24) as f32
+            };
+            for (i, rect) in [area, inner].into_iter().enumerate() {
+                let id = stack.insert(i, "layer").expect("inserted");
+                if masked {
+                    stack.fill_region(id, rect, Rgba { r: 0.2, g: 0.5, b: 0.9, a: 0.8 }).expect("filled");
+                    stack.add_mask(id, MaskDepth::U8, true).expect("a mask");
+                    let values: Vec<f32> = (0..rect.area()).map(|_| next()).collect();
+                    stack.write_mask(id, rect, &values).expect("masked");
+                } else {
+                    let pixels: Vec<Rgba> =
+                        (0..rect.area()).map(|_| Rgba { r: next(), g: next(), b: next(), a: next() }).collect();
+                    stack.write(id, rect, &pixels).expect("painted");
+                }
+            }
+            for run in 0..3 {
+                let shown = pass.run(gpu, &plan_of(&stack, area)).await.expect("composited");
+                held_to_the_cpu(&stack, area, &shown);
+                let counts = pass.counts();
+                assert!(run == 0 || counts.found > 0, "masked {masked}, run {run}: {counts:?}");
+            }
+        }
+        String::new()
+    }
 }
 
 /// The pixels of `shown` held to the CPU's composite of `stack` over `rect`, within the software device's tolerance.
@@ -379,27 +569,6 @@ fn held_to_the_cpu(stack: &Stack, rect: Rect, shown: &[[f32; 4]]) -> f32 {
         worst = worst.max(off);
     }
     worst
-}
-
-#[test]
-fn a_composite_keeping_few_tiles_works_in_parts_and_dispatches_and_comes_to_the_same_pixels() {
-    let gpu = gpu();
-    // One chunk of 256 pixels square as halves: 64 chunks of these documents' 32-pixel tiles, and 64 of their masks.
-    let mut pass = block_on(CompositePass::keeping(gpu, 512 << 10)).expect("the pass");
-    // 12 by 11 chunks: three parts of at most 64 chunks each. The documents read few chunks of each part; the wide
-    // one reads up to 35 of a part for every layer and mask, so a part takes a dispatch for every few layers, each
-    // submitted before the chunks of the next are sent.
-    let rect = Rect::new(-40, -40, 300, 260);
-    for (i, stack) in [document(0), document(1), wide()].iter().enumerate() {
-        let before = pass.counts();
-        let shown = block_on(pass.run(gpu, &plan_of(stack, rect))).expect("composited");
-        held_to_the_cpu(stack, rect, &shown);
-        let counts = pass.counts();
-        assert!(counts.dispatches - before.dispatches >= 3, "{counts:?}");
-        if i == 2 {
-            assert!(counts.submits - before.submits >= 5, "{counts:?}");
-        }
-    }
 }
 
 /// Eight layers of noise over 224 pixels square, in 32-pixel tiles, every other one masked.
@@ -426,30 +595,6 @@ fn wide() -> Stack {
     stack
 }
 
-#[test]
-fn a_tile_written_between_composites_is_sent_again_and_the_rest_are_found_kept() {
-    let gpu = gpu();
-    let mut pass = block_on(CompositePass::new(gpu)).expect("the pass");
-    let mut stack = document(4);
-    let rect = Rect::new(-20, -12, 76, 68);
-    let first = block_on(pass.run(gpu, &plan_of(&stack, rect))).expect("composited");
-    held_to_the_cpu(&stack, rect, &first);
-    let sent = pass.counts().sent;
-    assert!(sent > 0);
-    // The same again sends nothing.
-    block_on(pass.run(gpu, &plan_of(&stack, rect))).expect("composited");
-    assert_eq!(pass.counts().sent, sent);
-    // A stroke on the background, the only holder of its tiles, writes one tile in place: it moves, and only it is
-    // sent again.
-    let background = stack.entries()[0].id();
-    let red = Rgba { r: 1.0, g: 0.0, b: 0.0, a: 1.0 };
-    stack.write(background, Rect::new(3, 3, 9, 9), &[red; 36]).expect("painted");
-    let again = block_on(pass.run(gpu, &plan_of(&stack, rect))).expect("composited");
-    held_to_the_cpu(&stack, rect, &again);
-    assert_eq!(pass.counts().sent, sent + 1, "{:?}", pass.counts());
-    assert_ne!(first, again);
-}
-
 fn plan_of(stack: &Stack, rect: Rect) -> rocketfactory_raster::Plan<'_> {
     plan(stack, rect).expect("a plan")
 }
@@ -458,8 +603,8 @@ fn plan_of(stack: &Stack, rect: Rect) -> rocketfactory_raster::Plan<'_> {
 /// of both depths; layers with masks; clipping sets; every blend mode, on layers, clipped layers and groups; colours
 /// beyond 0 to 1. Each composited on the device by its plan and held to the CPU's run of the same plan within
 /// `F16_TOLERANCE`.
-fn composites(gpu: &Gpu) -> Result<String, String> {
-    let mut pass = block_on(CompositePass::new(gpu)).map_err(|e| e.to_string())?;
+async fn composites(gpu: &Gpu) -> Result<String, String> {
+    let mut pass = CompositePass::new(gpu).await.map_err(|e| e.to_string())?;
     let rect = Rect::new(-20, -12, 76, 68);
     let mut worst = 0.0f32;
     let mut ops = 0;
@@ -470,7 +615,7 @@ fn composites(gpu: &Gpu) -> Result<String, String> {
         ops += plan.ops().len();
         kinds.extend(plan.ops().iter().map(|op| format!("{op:?}").split([' ', '{']).next().unwrap_or("").to_owned()));
         let cpu = composite(&stack, rect).map_err(|e| e.to_string())?;
-        let shown = block_on(pass.run(gpu, &plan)).map_err(|e| e.to_string())?;
+        let shown = pass.run(gpu, &plan).await.map_err(|e| e.to_string())?;
         for (i, (c, g)) in cpu.iter().zip(&shown).enumerate() {
             let c = c.to_array();
             let off = (0..4).map(|k| (g[k] - c[k]).abs()).fold(0.0, f32::max);
@@ -590,45 +735,4 @@ fn document(seed: u64) -> Stack {
         stack.fill_mask(group, Rect::new(10, 10, 50, 40), 0.3 + 0.7 * next()).expect("masked");
     }
     stack
-}
-
-#[test]
-fn the_same_plan_run_again_with_more_chunks_than_are_kept_finds_some_sends_the_rest_and_comes_to_the_same_pixels() {
-    let gpu = gpu();
-    // 64 chunks of 32-pixel tiles kept, and 64 of masks. Two layers, one over 50 chunks and one over 20 inside it,
-    // painted (their tiles kept) or filled and masked (their masks kept). The first run sends all 70, the second
-    // finds 44 of the first layer's and 14 of the second's: the second layer's 14 found and 6 sent are 20 slots
-    // where 14 are free beside the first's 50, so it waits for the first to be submitted. Raster 6 at first counted
-    // only the 6 to send, and found no room for them.
-    let area = Rect::new(0, 0, 320, 160);
-    let inner = Rect::new(32, 0, 192, 128);
-    for masked in [false, true] {
-        let mut pass = block_on(CompositePass::keeping(gpu, 512 << 10)).expect("the pass");
-        let mut stack =
-            Stack::new(Format::F16, TileSize::new(32).expect("32"), rocketfactory_colour::WorkingSpace::LinearSrgb);
-        let mut state = 71u64;
-        let mut next = move || {
-            state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
-            (state >> 40) as f32 / (1u64 << 24) as f32
-        };
-        for (i, rect) in [area, inner].into_iter().enumerate() {
-            let id = stack.insert(i, "layer").expect("inserted");
-            if masked {
-                stack.fill_region(id, rect, Rgba { r: 0.2, g: 0.5, b: 0.9, a: 0.8 }).expect("filled");
-                stack.add_mask(id, MaskDepth::U8, true).expect("a mask");
-                let values: Vec<f32> = (0..rect.area()).map(|_| next()).collect();
-                stack.write_mask(id, rect, &values).expect("masked");
-            } else {
-                let pixels: Vec<Rgba> =
-                    (0..rect.area()).map(|_| Rgba { r: next(), g: next(), b: next(), a: next() }).collect();
-                stack.write(id, rect, &pixels).expect("painted");
-            }
-        }
-        for run in 0..3 {
-            let shown = block_on(pass.run(gpu, &plan_of(&stack, area))).expect("composited");
-            held_to_the_cpu(&stack, area, &shown);
-            let counts = pass.counts();
-            assert!(run == 0 || counts.found > 0, "masked {masked}, run {run}: {counts:?}");
-        }
-    }
 }

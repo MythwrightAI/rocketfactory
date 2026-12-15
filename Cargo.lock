@@ -613,6 +613,8 @@ dependencies = [
  "rocketfactory-core",
  "rocketfactory-paint",
  "rocketfactory-raster",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
  "wgpu",
 ]
 

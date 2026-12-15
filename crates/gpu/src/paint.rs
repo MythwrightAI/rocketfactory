@@ -561,20 +561,7 @@ impl PaintCanvas {
     ///
     /// `readback_failed` when the device cannot be waited on.
     pub async fn finish(&self, gpu: &Gpu) -> Result<(), GpuError> {
-        let done = Done::default();
-        let state = Arc::clone(&done.0);
-        gpu.queue.on_submitted_work_done(move || {
-            let mut state = state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            state.0 = true;
-            if let Some(waker) = state.1.take() {
-                waker.wake();
-            }
-        });
-        gpu.device()
-            .poll(wgpu::PollType::Wait { submission_index: None, timeout: None })
-            .map_err(|e| GpuError::new("readback_failed", format!("waiting for {} failed: {e}", gpu.adapter())))?;
-        done.await;
-        Ok(())
+        work_done(gpu).await
     }
 
     /// The layer under the stroke over `rect`, straight, row by row, read back once the device has done every frame
@@ -847,6 +834,31 @@ fn words_of(pixel: Rgba) -> [u8; 8] {
         out[2 * k..2 * k + 2].copy_from_slice(&word.to_le_bytes());
     }
     out
+}
+
+/// The work submitted to `gpu` so far, done. Natively it is seen done when the device is polled. A browser's WebGPU
+/// says so from its own loop and cannot be waited on (wgpu says so as an error, as the browser tests found), so there
+/// it is only awaited.
+///
+/// # Errors
+///
+/// `readback_failed` when the device cannot be waited on.
+pub(crate) async fn work_done(gpu: &Gpu) -> Result<(), GpuError> {
+    let done = Done::default();
+    let state = Arc::clone(&done.0);
+    gpu.queue.on_submitted_work_done(move || {
+        let mut state = state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.0 = true;
+        if let Some(waker) = state.1.take() {
+            waker.wake();
+        }
+    });
+    #[cfg(not(target_arch = "wasm32"))]
+    gpu.device()
+        .poll(wgpu::PollType::Wait { submission_index: None, timeout: None })
+        .map_err(|e| GpuError::new("readback_failed", format!("waiting for {} failed: {e}", gpu.adapter())))?;
+    done.await;
+    Ok(())
 }
 
 /// The device's word that the work submitted before has been done, awaited.

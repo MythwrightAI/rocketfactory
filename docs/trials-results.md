@@ -300,6 +300,91 @@ Frames making tiles:
 **Still to run, with the same harness:** SwiftShader in the browser step, the floor. This comes with card
 rocketfactory-32.
 
+## The gpu crate in a browser, 2026-12-14
+
+Card rocketfactory-32 runs `rocketfactory-gpu`'s tests through wgpu's WebGPU backend, built for WebAssembly
+([decision next-the-gpu-tests-run-in-a-browser](decisions/next-the-gpu-tests-run-in-a-browser.md)). They ran in two browsers, each test in a page
+of its own, by `tools/browser-tests.mjs`. Every result is kept in `trials/results/browser-gpu-2026-12-14/`, three
+runs of each build in each browser.
+
+- **Headless Chromium on SwiftShader**, in WSL: Playwright's headless shell 149.0.7827.55, WebGPU on SwiftShader's
+  Vulkan, the adapter `google swiftshader`, a fallback adapter (wgpu: `Cpu`). This is `./check`'s `browser` step.
+- **Chrome on the RTX**, on the Windows host: Chrome 158.0.8127.108 with a throwaway profile in a scratch folder of
+  its own on the Windows side, removed afterwards. It was started from WSL, driven through its DevTools port by a relay,
+  and opened the pages served in WSL as `localhost`. WebGPU there is Dawn's **D3D12 backend on the NVIDIA GeForce RTX
+  4070 Ti** (a discrete GPU, `nvidia lovelace`, driver 32.0.16.1088, D3D12 feature level 12.2), asked for with
+  `powerPreference: high-performance`. The kept JSON names only what WebGPU's adapter info gives (`nvidia lovelace`);
+  the backend, driver and feature level were read from the same Chrome's `chrome://gpu` page (its Dawn Info and
+  driver sections), during the trial. It runs with `--trial`: the fastest adapter, each bound measured, none held.
+
+The tests' first run in a browser found a fault. `Gpu::read` asked the device to wait before awaiting a readback.
+Natively that is how a map is made, but a browser's WebGPU cannot be waited on, and wgpu says so as an error. So every
+readback in a browser failed ("The backend doesn't support synchronously waiting"). It is fixed: in WebAssembly the map
+is only awaited.
+
+### Each shader against its oracle
+
+Both shaders on the list (`colour.display-lut` and `gpu.display-lut-sample`) compiled on both adapters. The oracle
+run puts 330,400 colours through two tables, each with its texels as floats and as halves. It holds the canvas's
+colour to `DisplayLut::sample` (1e-5) and the soft proof's gamut flag (1e-4). The largest difference, the same in all
+six runs on each adapter:
+
+| adapter | table | texels | colour | gamut flag |
+|---|---|---|---|---|
+| llvmpipe, native (for comparison) | display-p3 | rgba32float | 1.63e-6 | 0 |
+| llvmpipe, native | display-p3 | rgba16float | 1.63e-6 | 0 |
+| llvmpipe, native | soft proof | rgba32float | 4.77e-7 | 1.14e-5 |
+| llvmpipe, native | soft proof | rgba16float | 5.36e-7 | 1.14e-5 |
+| SwiftShader, Chromium | display-p3 | rgba32float | 1.78e-6 | 0 |
+| SwiftShader, Chromium | display-p3 | rgba16float | 1.79e-6 | 0 |
+| SwiftShader, Chromium | soft proof | rgba32float | 5.36e-7 | 1.23e-5 |
+| SwiftShader, Chromium | soft proof | rgba16float | 5.36e-7 | 1.23e-5 |
+| RTX 4070 Ti, Chrome (D3D12) | display-p3 | rgba32float | 2.00e-3 | 0 |
+| RTX 4070 Ti, Chrome (D3D12) | display-p3 | rgba16float | 1.99e-3 | 0 |
+| RTX 4070 Ti, Chrome (D3D12) | soft proof | rgba32float | 2.20e-4 | 5.86e-3 |
+| RTX 4070 Ti, Chrome (D3D12) | soft proof | rgba16float | 4.32e-4 | 5.86e-3 |
+
+What it says:
+
+- **SwiftShader holds the same bounds as llvmpipe**: within 1.8e-6 of the oracle, a sixth of the 1e-5 bound, so the
+  gate holds the browser to the bounds it holds natively, with nothing loosened.
+- **The RTX through D3D12 agrees with the RTX through Vulkan.** The display table's 2.00e-3 sits beside the 2.17e-3
+  `trials/display-gpu` measured natively on Vulkan (below), over a different set of colours. No hardware meets 1e-5, as
+  `Adapter::Fastest` says. The soft proof's colour stays within 4.3e-4. Its gamut flag is 5.9e-3 from the oracle, well
+  short of the half that would flip which side of the gamut a colour falls on.
+- **WebGPU offers `float32-filterable` on both**, so both texel formats ran on both adapters.
+
+### Timings
+
+The median of three runs, in milliseconds, each test in a fresh page (so each makes its own device). Debug is how
+`./check` builds the tests; release is the same tests optimised. The oracle test spends nearly all its time on the CPU
+in WebAssembly, building the colours and the tables and running the oracle, so the two adapters take about the same
+time.
+
+| test | SwiftShader, debug | RTX, debug | SwiftShader, release | RTX, release |
+|---|---|---|---|---|
+| the adapter gives a device | 11.2 | 116.2 | 5.9 | 112.3 |
+| every shader compiles | 18.6 | 118.0 | 11.7 | 104.7 |
+| every shader runs against its oracle | 3,302 | 3,307 | 643 | 660 |
+| the 3 list tests, each | 1.8 to 2.0 | 1.9 to 2.1 | 0.5 to 0.6 | 0.6 |
+
+The pass alone (`rf_time_prepare` and `rf_time_pass`, trial only) runs the oracle test's four lookups of 330,400
+colours with the device, the pipeline, the tables and the colours made beforehand. Each lookup uploads its table and the
+colours, dispatches, and reads back. Each run timed it six times; the first is kept apart, since it builds what the
+device keeps. The figures are the median of the other 15, with their range:
+
+| build | SwiftShader | RTX 4070 Ti | the first, SwiftShader | the first, RTX |
+|---|---|---|---|---|
+| debug | 603 (579 to 1,002) | 546 (533 to 560) | 651 | 582 |
+| release | 100 (92 to 109) | 61 (57 to 67) | 134 | 78 |
+
+- **A device costs the RTX about 110 ms** in Chrome, against 6 to 11 ms on SwiftShader. Most of what a GPU test spends
+  there is getting the device, not computing.
+- **The pass is held by the WebAssembly around it, not the GPU.** In release, four lookups of 330,400 colours take 61 ms
+  on the RTX and 100 ms on SwiftShader. In debug both take more than half a second, nearly all in packing the colours
+  into bytes and reading the result back in unoptimised WebAssembly. The GPU's own share is not separated here: the
+  page's clock times the whole round trip.
+
 ## On the RTX, 2026-12-14
 
 The first runs on a real GPU (card rocketfactory-22): the Windows host's **NVIDIA GeForce RTX 4070 Ti** (12 GB,

@@ -188,10 +188,14 @@ pub struct Viewer {
     dummy: wgpu::Buffer,
     /// Level-0 tiles being composited a strip at a time: their slot, and the rows done.
     building: HashMap<TileKey, (u32, u32)>,
-    /// What a strip's row and a downsample have cost, lately, in milliseconds.
+    /// What a strip's row and a downsample have cost, lately, in milliseconds: for drawing within a budget, which
+    /// is native alone (a browser here has no clock to budget by).
+    #[cfg(not(target_arch = "wasm32"))]
     row_ms: Option<f64>,
+    #[cfg(not(target_arch = "wasm32"))]
     down_ms: Option<f64>,
-    /// The view drawn last, for the direction of a pan.
+    /// The view drawn last, for the direction of a pan, which a budgeted frame makes tiles ahead of.
+    #[cfg(not(target_arch = "wasm32"))]
     last: Option<View>,
     /// The level-0 tiles under the frame being drawn, columns then rows, end not included: a tile composited takes
     /// with it the tiles to its right among them.
@@ -277,8 +281,11 @@ impl Viewer {
             frame: None,
             dummy,
             building: HashMap::new(),
+            #[cfg(not(target_arch = "wasm32"))]
             row_ms: None,
+            #[cfg(not(target_arch = "wasm32"))]
             down_ms: None,
+            #[cfg(not(target_arch = "wasm32"))]
             last: None,
             span: [0; 4],
             level: 0,
@@ -298,7 +305,7 @@ impl Viewer {
         self.run(gpu, false, &[down_job(0, [EMPTY; 4])?], None).await?;
         let view = View { x: 0.0, y: 0.0, scale: 1.0, width: 1, height: 1 };
         self.draw_frame(gpu, &view, &[EMPTY, 0], [0, 0], [1, 1]).await?;
-        self.finish(gpu)?;
+        crate::paint::work_done(gpu).await?;
         self.frame = None;
         Ok(())
     }
@@ -456,11 +463,13 @@ impl Viewer {
         }
     }
 
-    /// Waits for the work submitted to finish: a frame's time ends here.
+    /// Waits for the work submitted to finish: a frame's time ends here. Native alone: a browser's WebGPU cannot be
+    /// waited on (a frame there awaits its readback).
     ///
     /// # Errors
     ///
     /// `readback_failed` where the device cannot be waited for.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn finish(&self, gpu: &Gpu) -> Result<(), GpuError> {
         gpu.device()
             .poll(wgpu::PollType::Wait { submission_index: None, timeout: None })
