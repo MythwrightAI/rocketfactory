@@ -4,11 +4,15 @@
 //! Unix only: on Windows the host's pipe is not built yet, and there it refuses to start.
 #![cfg(unix)]
 
+use std::io::{BufRead, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
+use std::process::{Command, Stdio};
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
+use rocketfactory_host::protocol::{MOST_MESSAGE, MOST_REQUEST};
 use rocketfactory_host::{Client, Host, Request};
 use rocketfactory_raster::session::Session;
 use rocketfactory_raster::view::View;
@@ -42,7 +46,11 @@ fn only_the_person_may_open_its_folder_and_socket_and_only_its_secret_is_answere
     assert_eq!(mode(path.parent().expect("its folder")), 0o700);
     assert_eq!(mode(&path), 0o600);
     assert_eq!(secret.len(), 64);
-    assert!(!path.to_string_lossy().contains(&secret), "the secret is never in the address");
+    // No part of the secret is in the address: no eight of its digits in a row.
+    let address = path.to_string_lossy();
+    for at in 0..=secret.len() - 8 {
+        assert!(!address.contains(&secret[at..at + 8]), "the secret's digits {at}.. are in {address}");
+    }
     // A wrong secret, or none, is refused in a sentence and the connection closed.
     for wrong in ["", "0", &"0".repeat(64)] {
         let mut stranger = client(&path, wrong);
@@ -79,7 +87,7 @@ fn the_host_answers_commands_and_frames_as_the_session_does() {
         .expect("asked")
         .expect("done");
     let at = frame.iter().position(|b| *b == b'\n').expect("its statistics, then its pixels");
-    assert_eq!(&frame[..at], br#"{"own":4,"stood_in":0,"blank":0,"sharp":true}"#);
+    assert_eq!(&frame[..at], br#"{"own":4,"stood_in":0,"blank":0,"sharp":true,"coarser":0}"#);
     let mut pixels = Vec::new();
     here.frame(&view, &mut pixels).expect("drawn here");
     let bytes: Vec<u8> = pixels.iter().flat_map(|p| p.to_le_bytes()).collect();
@@ -98,4 +106,118 @@ fn the_host_answers_commands_and_frames_as_the_session_does() {
     // One connection is answered at a time: the starter's is closed before another asks the host to stop.
     drop(starter);
     stop(&path, &secret, serving);
+}
+
+/// Whether the host still answers its starter: the state, asked on a new connection.
+fn answers(path: &PathBuf, secret: &str) -> bool {
+    let mut starter = client(path, secret);
+    starter.ask(&Request::State).is_ok_and(|done| done.is_ok())
+}
+
+#[test]
+fn a_peer_that_fails_closes_its_own_connection_and_the_host_goes_on_with_its_document() {
+    let (path, secret, serving) = started("peers");
+    let mut starter = client(&path, &secret);
+    let open = "raster.document.open-test-image width=600 height=400";
+    starter.ask(&Request::Command(open.to_owned())).expect("asked").expect("opened");
+    drop(starter);
+    // Half a message, then a hang-up.
+    let mut half = UnixStream::connect(&path).expect("connected");
+    half.write_all(&100u32.to_le_bytes()).and_then(|()| half.write_all(b"0123")).expect("written");
+    drop(half);
+    assert!(answers(&path, &secret), "after half a message");
+    // A wrong secret, and a hang-up before the refusal is read, twenty times.
+    for _ in 0..20 {
+        let mut wrong = UnixStream::connect(&path).expect("connected");
+        let request = b"nope\nstate";
+        wrong.write_all(&(request.len() as u32).to_le_bytes()).and_then(|()| wrong.write_all(request)).expect("sent");
+        drop(wrong);
+    }
+    assert!(answers(&path, &secret), "after twenty wrong secrets hung up on");
+    // Four bytes claiming the largest message a reply may be: refused before anything is read or held.
+    for claim in [MOST_MESSAGE as u32, u32::MAX, MOST_REQUEST as u32 + 1] {
+        let mut greedy = UnixStream::connect(&path).expect("connected");
+        greedy.write_all(&claim.to_le_bytes()).expect("written");
+        let mut rest = Vec::new();
+        assert_eq!(greedy.read_to_end(&mut rest).expect("closed"), 0, "a claim of {claim} bytes is closed unanswered");
+    }
+    assert!(answers(&path, &secret), "after claims past a request's size");
+    // The starter hanging up before it reads a frame: the document is still there.
+    let mut starter = client(&path, &secret);
+    let mut frame = UnixStream::connect(&path).expect("connected");
+    drop(starter.ask(&Request::State));
+    drop(starter);
+    let request = format!("{secret}\n{}", Request::Frame([0.0, 0.0, 1.0], [600, 400]).line());
+    frame
+        .write_all(&(request.len() as u32).to_le_bytes())
+        .and_then(|()| frame.write_all(request.as_bytes()))
+        .expect("sent");
+    drop(frame);
+    let mut starter = client(&path, &secret);
+    let state = String::from_utf8(starter.ask(&Request::State).expect("asked").expect("done").to_vec()).expect("text");
+    assert!(state.contains(r#""width":600"#), "the document is kept: {state}");
+    drop(starter);
+    stop(&path, &secret, serving);
+}
+
+#[test]
+fn a_peer_that_shows_no_secret_is_let_go_after_its_wait_and_a_starter_that_pauses_is_not() {
+    let (path, secret, serving) = started("waits");
+    // A starter that has shown its secret pauses longer than a stranger is given, and is still answered.
+    let mut starter = client(&path, &secret);
+    starter.ask(&Request::State).expect("asked").expect("done");
+    let mut paused = Some(starter);
+    // A stranger connected and silent while the starter's connection is open waits its turn, and is then let go
+    // within the wait a stranger is given.
+    let stranger = std::thread::spawn({
+        let path = path.clone();
+        move || {
+            let mut silent = UnixStream::connect(&path).expect("connected");
+            let started = Instant::now();
+            let mut rest = Vec::new();
+            let _ = silent.read_to_end(&mut rest);
+            started.elapsed()
+        }
+    });
+    let mut starter = paused.take().expect("the starter");
+    // The pause: the stranger's connection is queued meanwhile, unanswered.
+    std::thread::sleep(Duration::from_secs(3));
+    starter.ask(&Request::State).expect("asked").expect("answered after a pause longer than a stranger's wait");
+    drop(starter);
+    let waited = stranger.join().expect("the stranger");
+    assert!(waited < Duration::from_secs(10), "the stranger was let go after {waited:?}");
+    assert!(answers(&path, &secret), "the starter is answered after the stranger is let go");
+    stop(&path, &secret, serving);
+}
+
+#[test]
+fn the_program_ends_when_its_starter_is_gone_and_takes_its_socket_with_it() {
+    let under = std::env::temp_dir().join(format!("rocketfactory-host-test-program-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&under);
+    std::fs::create_dir_all(&under).expect("a folder for the test");
+    let mut host = Command::new(env!("CARGO_BIN_EXE_rocketfactory-host"))
+        .env("XDG_RUNTIME_DIR", &under)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("started");
+    let mut lines = std::io::BufReader::new(host.stdout.take().expect("its output")).lines();
+    let mut said = |word: &str| {
+        let line = lines.next().expect("a line").expect("read");
+        line.strip_prefix(&format!("{word} ")).expect("the line it says").to_owned()
+    };
+    let (path, secret) = (PathBuf::from(said("socket")), said("secret"));
+    assert!(answers(&path, &secret), "it answers its starter");
+    // The starter gone: its end of the program's standard input closes.
+    drop(host.stdin.take());
+    let (done, waited) = std::sync::mpsc::channel();
+    let pid = host.id();
+    std::thread::spawn(move || done.send(host.wait()));
+    let Ok(status) = waited.recv_timeout(Duration::from_secs(20)) else {
+        let _ = Command::new("kill").arg(pid.to_string()).status();
+        panic!("the host went on for 20 s after its starter was gone");
+    };
+    assert!(status.expect("waited").success());
+    assert!(!path.exists() && !path.parent().expect("its folder").exists(), "its socket and folder are taken away");
+    let _ = std::fs::remove_dir_all(&under);
 }

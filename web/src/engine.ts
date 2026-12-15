@@ -7,6 +7,7 @@ export interface Frame {
   pixels: Uint8ClampedArray<ArrayBuffer>;
   stats: FrameStats;
   made: number;
+  idle: boolean;
   makeMs: number;
   frameMs: number;
 }
@@ -27,6 +28,8 @@ export class RfEngine {
   private waiting = new Map<number, (done: Done) => void>();
   private heard = new Set<() => void>();
   private framed = new Set<(frame: Frame) => void>();
+  /** What the engine last refused of the view, said on the canvas's foot; empty once a frame comes. */
+  refused = '';
 
   /** Starts the worker at `script`, which loads the module at `wasm`; resolves once it is ready. */
   static async start(script: string, wasm: string, kept = 256): Promise<RfEngine> {
@@ -57,8 +60,12 @@ export class RfEngine {
         this.waiting.delete(said.id);
         for (const one of this.heard) one();
       } else if (said.kind === 'frame') {
-        const frame = { view: said.view, pixels: new Uint8ClampedArray(said.pixels), stats: said.stats, made: said.made, makeMs: said.makeMs, frameMs: said.frameMs };
+        const frame = { view: said.view, pixels: new Uint8ClampedArray(said.pixels), stats: said.stats, made: said.made, idle: said.idle, makeMs: said.makeMs, frameMs: said.frameMs };
+        this.refused = '';
         for (const one of this.framed) one(frame);
+      } else if (said.kind === 'refused') {
+        this.refused = said.said;
+        for (const one of this.heard) one();
       }
     });
   }

@@ -88,11 +88,12 @@ impl Engine {
     pub fn stats(&self) -> String {
         let s = self.stats;
         format!(
-            "{{\"own\":{},\"stood_in\":{},\"blank\":{},\"sharp\":{},\"kept\":{}}}",
+            "{{\"own\":{},\"stood_in\":{},\"blank\":{},\"sharp\":{},\"coarser\":{},\"kept\":{}}}",
             s.own,
             s.stood_in,
             s.blank,
             s.sharp,
+            s.coarser,
             self.session.kept()
         )
     }

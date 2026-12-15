@@ -71,8 +71,9 @@ Host M1 puts the engines where people use them. A document's session (`rocketfac
 commands as data, each a handle of the manifest, and draws frames from kept tiles. In a browser it runs as WebAssembly
 in a worker (`crates/wasm`), shown by moon glass's image-editor template through a surface on its own device ladder
 (`web/`). Beside the desktop window, `rocketfactory-host` serves it to its starter alone, over a Unix socket only
-they may open (`crates/host`). The 8k test picture pans and zooms at 60 frames a second in headless Chromium on every
-rung (host M1's draft decision).
+they may open (`crates/host`). In headless Chromium at 1440 × 900 the page keeps 60 frames a second panning and zooming
+the 8k test picture on every rung, the worker handing it a fresh frame for most of them; a view whose own tiles are
+more than are kept is drawn a level coarser, never refused (host M1's draft decision).
 Ideas are taken from the owner's earlier project Argo (read only, as contracts, without its history).
 
 ## Building and checking

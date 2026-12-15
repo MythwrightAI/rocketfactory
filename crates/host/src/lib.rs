@@ -66,6 +66,9 @@ impl Host {
     /// Serves one connection after another, each until it closes, until a request says `stop` or the listener fails,
     /// each request answered from one session that lives as long as the host. Its starter is its one client.
     ///
+    /// A connection's failure closes that connection alone: a peer gone mid-message, a request over
+    /// [`protocol::MOST_REQUEST`] (refused before it is read), or one that shows no secret within two seconds.
+    ///
     /// # Errors
     ///
     /// Where the listener fails.

@@ -18,6 +18,8 @@ export interface FrameStats {
   stood_in: number;
   blank: number;
   sharp: boolean;
+  /** Levels coarser than the view's its tiles are made at, where the view's own would be more than are kept. */
+  coarser: number;
   kept: number;
 }
 
@@ -50,4 +52,7 @@ export type FromWorker =
   | { kind: 'ready'; handles: HandleInfo[]; state: SessionState }
   | { kind: 'failed'; why: string }
   | { kind: 'done'; id: number; ok: boolean; said: string; changed: [number, number, number, number] | null; state: SessionState; ms: number }
-  | { kind: 'frame'; view: ViewAsk; pixels: ArrayBuffer; stats: FrameStats; made: number; makeMs: number; frameMs: number };
+  /** What the engine refused of the view (a view past its limits), said once each time it changes. */
+  | { kind: 'refused'; said: string }
+  /** A frame; `idle` once nothing is left to make for its view (it is sharp, or as sharp as what is kept allows). */
+  | { kind: 'frame'; view: ViewAsk; pixels: ArrayBuffer; stats: FrameStats; made: number; makeMs: number; frameMs: number; idle: boolean };

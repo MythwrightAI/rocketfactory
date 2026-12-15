@@ -5,21 +5,28 @@ use std::io::{self, Read};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
+use std::time::Duration;
 
 use rocketfactory_core::HandleRegistry;
 use rocketfactory_raster::session::{Session, register};
 use rocketfactory_raster::view::View;
 
 use crate::Host;
-use crate::protocol::{Request, receive_into, send_parts};
+use crate::protocol::{MOST_REQUEST, Request, receive_at_most, send_parts};
+
+/// How long a connection may take to send its first request with the secret: a peer that sends nothing holds the
+/// host up no longer than this. Once the secret is shown, the starter may pause as long as it likes.
+pub(crate) const UNPROVEN_WAIT: Duration = Duration::from_secs(2);
 
 pub(crate) fn start(under: &Path) -> io::Result<Host> {
-    let mut bytes = [0u8; 32];
+    // The secret and the folder's name from separate random bytes: no part of the secret is in the address.
+    let mut bytes = [0u8; 40];
     File::open("/dev/urandom")
         .and_then(|mut random| random.read_exact(&mut bytes))
         .map_err(|e| io::Error::other(format!("the host could not make its secret from /dev/urandom: {e}")))?;
-    let secret: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-    let folder = under.join(format!("rocketfactory-host-{}-{}", std::process::id(), &secret[..8]));
+    let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    let (secret, name) = (hex(&bytes[..32]), hex(&bytes[32..]));
+    let folder = under.join(format!("rocketfactory-host-{}-{name}", std::process::id()));
     DirBuilder::new()
         .mode(0o700)
         .create(&folder)
@@ -35,7 +42,9 @@ pub(crate) fn serve(host: Host) -> io::Result<()> {
     let mut session = Session::default();
     let result = (|| {
         for stream in host.listener.incoming() {
-            if answer(&mut session, stream?, &host.secret)? {
+            // A connection's failure (a peer gone mid-message, a request too long, a wait run out) closes that
+            // connection alone; the host and its document go on.
+            if let Ok(true) = answer(&mut session, stream?, &host.secret) {
                 break;
             }
         }
@@ -51,7 +60,9 @@ pub(crate) fn serve(host: Host) -> io::Result<()> {
 /// Answers one connection's requests until it closes; whether it asked to stop.
 fn answer(session: &mut Session, mut stream: UnixStream, secret: &str) -> io::Result<bool> {
     let mut message = Vec::new();
-    while receive_into(&mut stream, &mut message)? {
+    let mut proven = false;
+    stream.set_read_timeout(Some(UNPROVEN_WAIT))?;
+    while receive_at_most(&mut stream, &mut message, MOST_REQUEST)? {
         let text = String::from_utf8_lossy(&message);
         let (given, line) = text.split_once('\n').unwrap_or((&text, ""));
         if !same(given.as_bytes(), secret.as_bytes()) {
@@ -60,6 +71,10 @@ fn answer(session: &mut Session, mut stream: UnixStream, secret: &str) -> io::Re
                 Err("The request did not carry the host's secret: only its starter may ask it anything.".to_owned()),
             )?;
             return Ok(false);
+        }
+        if !proven {
+            proven = true;
+            stream.set_read_timeout(None)?;
         }
         let request = match Request::parse(line) {
             Ok(request) => request,
@@ -89,8 +104,8 @@ fn answer(session: &mut Session, mut stream: UnixStream, secret: &str) -> io::Re
                     .frame(&View { x, y, scale, width, height }, &mut pixels)
                     .map(|stats| {
                         let mut out = format!(
-                            "{{\"own\":{},\"stood_in\":{},\"blank\":{},\"sharp\":{}}}\n",
-                            stats.own, stats.stood_in, stats.blank, stats.sharp
+                            "{{\"own\":{},\"stood_in\":{},\"blank\":{},\"sharp\":{},\"coarser\":{}}}\n",
+                            stats.own, stats.stood_in, stats.blank, stats.sharp, stats.coarser
                         )
                         .into_bytes();
                         out.reserve(pixels.len() * 4);

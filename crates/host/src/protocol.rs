@@ -7,6 +7,10 @@ use std::io::{self, Read, Write};
 /// The most bytes one message may hold: a frame of 8192 × 4096 pixels and a little more.
 pub const MOST_MESSAGE: usize = (1 << 27) + 4096;
 
+/// The most a request may hold, read before its secret is checked: a command is a line, so a few KiB is plenty, and
+/// a peer without the secret makes the host hold no more than this. [`MOST_MESSAGE`] is for replies.
+pub const MOST_REQUEST: usize = 16 * 1024;
+
 /// What a starter asks.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Request {
@@ -123,6 +127,15 @@ pub fn receive(from: &mut impl Read) -> io::Result<Option<Vec<u8>>> {
 ///
 /// As [`receive`].
 pub fn receive_into(from: &mut impl Read, bytes: &mut Vec<u8>) -> io::Result<bool> {
+    receive_at_most(from, bytes, MOST_MESSAGE)
+}
+
+/// Reads one message of at most `most` bytes into `bytes`: `false` where the other side closed before one began.
+///
+/// # Errors
+///
+/// Where it cannot be read, or says it holds more than `most` (refused before anything is allocated).
+pub fn receive_at_most(from: &mut impl Read, bytes: &mut Vec<u8>, most: usize) -> io::Result<bool> {
     let mut length = [0u8; 4];
     match from.read_exact(&mut length) {
         Ok(()) => {}
@@ -130,10 +143,8 @@ pub fn receive_into(from: &mut impl Read, bytes: &mut Vec<u8>) -> io::Result<boo
         Err(error) => return Err(error),
     }
     let length = u32::from_le_bytes(length) as usize;
-    if length > MOST_MESSAGE {
-        return Err(io::Error::other(format!(
-            "a message of {length} bytes is more than the {MOST_MESSAGE} one may hold"
-        )));
+    if length > most {
+        return Err(io::Error::other(format!("a message of {length} bytes is more than the {most} one may hold")));
     }
     bytes.resize(length, 0);
     from.read_exact(bytes)?;

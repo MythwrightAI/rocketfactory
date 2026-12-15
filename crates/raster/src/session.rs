@@ -29,7 +29,8 @@ use crate::{Document, Format, Stack, StackError, TileSize};
 pub use handles::HANDLES;
 pub use picture::{display_word, test_picture};
 
-/// The tiles a session keeps unless told another number: 256, 128 MiB of half floats.
+/// The tiles a session keeps unless told another number: 256, 192 MiB (each 512 KiB of half floats and 256 KiB of
+/// pixels as a canvas shows them).
 pub const KEPT_TILES: usize = 256;
 
 /// The largest test picture a session opens, a side.
@@ -64,6 +65,9 @@ pub struct FrameStats {
     pub blank: usize,
     /// Whether every tile with something in it was its own: the frame is the oracle's.
     pub sharp: bool,
+    /// How many levels coarser than the view's its tiles are made at, where the view's own would be more than are
+    /// kept: 0 for any view that fits. Its frames are then drawn from that level, never sharp.
+    pub coarser: u32,
 }
 
 /// A tile kept: its half floats, which coarser tiles are made from, its pixels as a canvas shows them, and whether a
@@ -170,6 +174,7 @@ impl Session {
             return Err(format!("{id} is no handle of this session's: the manifest lists what it offers."));
         };
         let mut values: Vec<Value> = handle.params.iter().map(|param| param.default_value()).collect();
+        let mut given = vec![false; values.len()];
         for word in words {
             let Some((name, text)) = word.split_once('=') else {
                 return Err(format!("{word:?} is not a parameter: write it as name=value."));
@@ -177,9 +182,17 @@ impl Session {
             let Some(at) = handle.params.iter().position(|param| param.name == name) else {
                 return Err(format!("{id} has no parameter {name:?}."));
             };
+            if std::mem::replace(&mut given[at], true) {
+                return Err(format!("{id}'s {name} is given twice: give it once."));
+            }
             let param = &handle.params[at];
             let value = match param.kind {
-                ParamKind::Scalar { .. } => text.parse::<f64>().ok().map(Value::Scalar),
+                // A parameter stepped by whole numbers takes whole numbers alone: 100.7 is not a width.
+                ParamKind::Scalar { step, .. } => text
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|v| step < 1.0 || step.fract() != 0.0 || (v / step).fract() == 0.0)
+                    .map(Value::Scalar),
                 ParamKind::Bool { .. } => text.parse::<bool>().ok().map(Value::Bool),
                 ParamKind::Text { .. } | ParamKind::Choice { .. } => Some(Value::Text(text.into())),
                 _ => None,
@@ -266,16 +279,20 @@ impl Session {
     }
 
     /// Makes up to `most` tiles of what `view` wants that are not kept: its own tiles nearest its centre first, each
-    /// made from the tiles below it, depth first. The number made; 0 once the view is sharp.
+    /// made from the tiles below it, depth first. The number made; 0 once the view is sharp, or once it is made as far
+    /// as what is kept allows. A view that would hold more tiles at once than are kept is made a level coarser, or as
+    /// many as it takes, and drawn from there: no view [`View::check`] passes is refused for its tile count.
     ///
     /// # Errors
     ///
-    /// As [`View::check`], [`StackError::PastLimit`] where the view holds more tiles at once than are kept, and as
-    /// [`composite_tile`].
+    /// As [`View::check`], and as [`composite_tile`].
     pub fn make(&mut self, view: &View, most: usize) -> Result<usize, StackError> {
         let Some(document) = &self.document else { return Ok(0) };
         let stack = document.stack().clone();
-        let keys = self.wanted(view, &stack)?;
+        view.check()?;
+        let (view, _) = self.fitted(view, &stack);
+        let view = &view;
+        let keys = view.tiles();
         let bounds = content(&stack);
         let started = self.tick;
         let mut made = 0;
@@ -292,21 +309,24 @@ impl Session {
         Ok(made)
     }
 
-    /// The view's tiles, once it is known to fit what is kept.
-    fn wanted(&self, view: &View, stack: &Stack) -> Result<Vec<TileKey>, StackError> {
-        view.check()?;
-        let keys = view.tiles();
+    /// `view`, or the same region at the first coarser level whose tiles fit what is kept at once, and how many
+    /// levels coarser it is. At the coarsest level a view of any size [`View::check`] passes holds a few tiles.
+    fn fitted(&self, view: &View, stack: &Stack) -> (View, u32) {
         let bounds = content(stack);
-        let shown = keys.iter().filter(|key| !key.rect().intersect(bounds).is_empty()).count() as u64;
-        let needed = View::held_at_once(shown, view.level());
-        if needed > self.most as u64 {
-            return Err(StackError::PastLimit(rocketfactory_core::Refusal::PastLimit {
-                what: "tiles held at once for a view",
-                asked: Some(needed),
-                limit: self.most as u64,
-            }));
+        let fits = |view: &View| {
+            let shown = view.tiles().iter().filter(|key| !key.rect().intersect(bounds).is_empty()).count() as u64;
+            View::held_at_once(shown, view.level()) <= self.most as u64
+        };
+        let mut coarser = 0;
+        let mut at = *view;
+        while !fits(&at) && at.level() < MOST_LEVEL {
+            coarser += 1;
+            // The same region, its pixels each 2^coarser of the view's: the scale that puts it on the next level up.
+            let scale = (1u32 << (view.level() + coarser)) as f32;
+            let span = |pixels: u32| ((pixels as f32 * view.scale / scale).ceil() as u32).max(1);
+            at = View { x: view.x, y: view.y, scale, width: span(view.width), height: span(view.height) };
         }
-        Ok(keys)
+        (at, coarser)
     }
 
     /// The next tile toward `key` to make, depth first, or none once it is kept or has nothing in it.
@@ -367,6 +387,7 @@ impl Session {
         out.resize(width * height, 0);
         let Some(document) = &self.document else { return Ok(FrameStats { sharp: true, ..FrameStats::default() }) };
         let bounds = content(document.stack());
+        let (_, coarser) = self.fitted(view, document.stack());
         let level = view.level();
         let side = VIEW_TILE as i32;
         let mut stats = FrameStats::default();
@@ -396,6 +417,7 @@ impl Session {
             }));
         }
         stats.sharp = stats.stood_in == 0 && stats.blank == 0;
+        stats.coarser = coarser;
         // The view's columns in runs that fall in one tile column, each run whether its columns step by one.
         let (columns, rows) = (view.columns(), view.rows());
         let mut runs: Vec<(usize, usize, usize, bool)> = Vec::new();

@@ -114,7 +114,7 @@ fn a_frame_shows_what_is_made_coarser_tiles_standing_in_and_once_sharp_is_the_or
 }
 
 #[test]
-fn a_view_that_would_hold_more_tiles_than_are_kept_is_refused_before_anything_is_made() {
+fn a_view_that_would_hold_more_tiles_than_are_kept_is_made_a_level_coarser_and_never_refused() {
     let mut session = Session::new(16);
     session.command("raster.document.open-test-image width=4096 height=4096").expect("opened");
     // At level 4 a view of the whole picture holds 1 + 3 × 4 + 1 = 14 tiles at once, within 16.
@@ -128,8 +128,68 @@ fn a_view_that_would_hold_more_tiles_than_are_kept_is_refused_before_anything_is
     }
     assert!(made >= 256 && session.kept() <= 16, "{made} made, {} kept", session.kept());
     let mut frame = Vec::new();
-    assert!(session.frame(&whole, &mut frame).expect("drawn").sharp);
-    // At actual size, a view of 5 × 4 tiles holds 20, more than 16: refused, nothing made.
+    let stats = session.frame(&whole, &mut frame).expect("drawn");
+    assert!(stats.sharp && stats.coarser == 0, "{stats:?}");
+    // At actual size, a view of 5 × 4 tiles holds 20, more than 16. Its region is made at level 1 (3 × 2 tiles, 10
+    // held at once) and drawn from there, each pixel the level-1 pixel under it: what a view of the same region at
+    // scale 2 shows.
     let wide = View { x: 0.0, y: 0.0, scale: 1.0, width: 1200, height: 900 };
-    assert!(session.make(&wide, 1).is_err());
+    let mut rounds = 0;
+    while session.make(&wide, 4).expect("made, not refused") > 0 {
+        rounds += 1;
+        assert!(rounds < 200, "not made within 200 rounds");
+    }
+    assert!(session.kept() <= 16);
+    let stats = session.frame(&wide, &mut frame).expect("drawn");
+    // A level-0 tile kept from making the ones above it is drawn as itself; the rest stand in.
+    assert!(!stats.sharp && stats.blank == 0 && stats.stood_in > 0, "{stats:?}");
+    assert!(stats.own + stats.stood_in == 20 && stats.coarser == 1, "{stats:?}");
+    let stack = session.document().expect("open").stack();
+    let coarse = View { x: 0.0, y: 0.0, scale: 2.0, width: 600, height: 450 };
+    let (fine, coarse) = (render(stack, &wide).expect("the oracle"), render(stack, &coarse).expect("the oracle"));
+    let word = |pixel: [f32; 4]| display_word(pixel.map(rocketfactory_colour::half::encode));
+    for y in 0..900 {
+        for x in 0..1200 {
+            let got = frame[y * 1200 + x].to_le_bytes();
+            let (own, under) = (word(fine[y * 1200 + x]), word(coarse[(y / 2) * 600 + x / 2]));
+            assert!(got == own || got == under, "pixel ({x}, {y}) is neither its own nor the level-1 pixel under it");
+        }
+    }
+}
+
+#[test]
+fn the_opening_fit_of_a_canvas_wider_than_the_cache_holds_is_made_from_its_first_frame() {
+    // A quarter of the council's case: an 8k picture fit on a 3840 × 2160 canvas at a pixel ratio of 1 is 16 × 16
+    // level-1 tiles, 260 held at once, over the 256 kept, and was refused with nothing to stand in: a blank canvas
+    // for good. Here a 4k picture fit at a scale of 3.9 is 8 × 8 level-1 tiles, 68 held at once, over 64 kept.
+    let mut session = Session::new(64);
+    session.command("raster.document.open-test-image width=4096 height=4096").expect("opened");
+    let fit = View { x: -1000.0, y: -140.0, scale: 3.9, width: 2000, height: 1122 };
+    let mut frame = Vec::new();
+    let first = session.frame(&fit, &mut frame).expect("drawn");
+    assert_eq!((first.blank, first.coarser), (64, 1), "{first:?}");
+    let mut rounds = 0;
+    while session.make(&fit, 8).expect("made, not refused") > 0 {
+        rounds += 1;
+        assert!(rounds < 200, "not made within 200 rounds");
+    }
+    let stats = session.frame(&fit, &mut frame).expect("drawn");
+    assert!(stats.blank == 0 && stats.own + stats.stood_in == 64 && stats.coarser == 1, "{stats:?}");
+    assert!(session.kept() <= 64);
+}
+
+#[test]
+fn a_whole_numbered_parameter_takes_whole_numbers_and_each_parameter_is_given_once() {
+    let mut session = Session::default();
+    for (line, why) in [
+        ("raster.document.open-test-image width=100.7", "a width is whole"),
+        ("raster.document.open-test-image width=100 width=200", "given twice"),
+        ("raster.document.open-test-image seed=1.5", "a seed is whole"),
+    ] {
+        let refused = session.command(line).expect_err(why);
+        assert!(refused.ends_with('.'), "{why}: {refused}");
+    }
+    assert_eq!(session.size(), (0, 0));
+    session.command("raster.document.open-test-image width=100 height=80 seed=3").expect("opened");
+    assert_eq!(session.size(), (100, 80));
 }

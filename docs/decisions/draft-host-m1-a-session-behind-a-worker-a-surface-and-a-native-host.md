@@ -34,12 +34,20 @@ host behind a socket only the person may open, every request carrying a secret (
   - **Frames are pixels**: a view drawn from tiles of the composite at mip levels, as raster 5's oracle draws it,
     8-bit sRGB with straight alpha. A tile not made is drawn from the nearest coarser tile kept, or left transparent;
     `make` makes a few more of what a view wants, nearest its middle first.
-  - **Tiles are kept** up to a number (256 by default), the least lately used let go first and children made into
-    their parent before any (decision 0013). A change marks the tiles it reaches stale, not gone: a stale tile is drawn
-    until its replacement is made, so an edit never shows a hole.
+  - **Tiles are kept** up to a number (256 by default, 192 MiB: each tile's half floats and its pixels as shown),
+    the least lately used let go first and children made into their parent before any (decision 0013). A change marks
+    the tiles it reaches stale, not gone: a stale tile is drawn until its replacement is made, so an edit never shows
+    a hole.
+  - **No view is refused for its tile count.** A view whose own tiles would be more than are kept at once (a 4K
+    canvas fitting the 8k picture is 260 at level 1) is made a level coarser, or as many as it takes, and drawn from
+    there; its frames say how many levels coarser, and are never called sharp. How many tiles are kept is a choice of
+    quality and memory, not of which views work.
+  - **A command's values are read strictly**: a parameter stepped by whole numbers takes whole numbers, and each is
+    given once.
 - **The worker** (`crates/wasm`, `web/src/worker.ts`) runs the session as WebAssembly behind wasm-bindgen's exports.
   - It makes tiles for 12 ms, then hands the page a frame if the page drew the last one. The frame's pixels are
-    transferred, never copied twice.
+    transferred, never copied twice. A view the engine refuses (past its limits) is said on the canvas's foot, and the
+    page is never handed an empty frame.
   - Commands, the view and "drawn" go in as plain messages. Nothing reaches outside: no clock in the module, no file,
     no network.
 - **The surface** (`web/src/canvas.tsx`) is moon glass's `gpuSurface`: one canvas, acquired on its ladder (WebGPU,
@@ -54,10 +62,16 @@ host behind a socket only the person may open, every request carrying a secret (
 - **The native host** (`crates/host`, the program `rocketfactory-host`) serves the same session to the process that
   started it.
   - It listens on a Unix socket, mode 0600, in a folder of its own, mode 0700. Its secret is 32 bytes from the
-    system's random source, written on its standard output for its starter alone, never in an address.
+    system's random source, written on its standard output for its starter alone. The folder is named from other
+    random bytes: no part of the secret is in the address.
   - Every request carries the secret, compared in time that does not depend on where it differs; a request without
-    it is refused and its connection closed. Messages are a four-byte length and that many bytes, at most a frame of
-    8192 × 4096 pixels.
+    it is refused and its connection closed. Messages are a four-byte length and that many bytes. A request is at
+    most 16 KiB, refused before it is read; a reply at most a frame of 8192 × 4096 pixels.
+  - A connection's failure closes that connection alone: a peer gone mid-message, a request too long, or a peer
+    that shows no secret within two seconds (once shown, the starter may pause as long as it likes). The host and its
+    document go on.
+  - It ends when its starter does: its starter holds its standard input open, and when that closes, crashed or not,
+    the host takes its socket away and ends, with the document nobody else could reach.
   - It is a program of its own, not `rocketfactory host`: the command line stands beside it in the crates' layers.
     On Windows its pipe is not built: it refuses to start there, in a sentence.
 - **The TypeScript is rocketfactory's**, in `web/`, never in moon glass. `web/build` borrows esbuild, preact and
@@ -74,15 +88,21 @@ The worker's engine under node, as WebAssembly: the picture opened in 2.5 s; a l
 In headless Chromium (`web/check.mjs`), a page of 1440 × 900, the canvas under the panels, on each rung's software
 device. A frame's time is the gap between one animation frame and the next while the view moves each frame:
 
-| Rung | Opened | The whole picture sharp | Pan at 100%, 120 frames: p95, worst | Zoom out, 70: p95, worst | Zoom in, 70: p95, worst | Over 16.7 ms |
-|---|---|---|---|---|---|---|
-| WebGPU (SwiftShader) | 2.4 s | 4.4 s after | 16.7, 16.8 ms | 16.7, 16.8 ms | 16.7, 16.8 ms | 0 of 260 |
-| WebGL2 (SwiftShader) | 2.3 s | 4.0 s after | 16.8, 16.8 ms | 16.8, 16.8 ms | 16.8, 16.8 ms | 0 of 260 |
-| Canvas 2D | 2.3 s | 3.7 s after | 16.8, 16.8 ms | 16.8, 16.8 ms | 16.7, 16.8 ms | 0 of 260 |
+| Rung | Opened | Pan at 100%, 120 animation frames: p95, worst; from the worker | Zoom out, 70: p95, worst; from the worker | Zoom in, 70: p95, worst; from the worker | Late (over 18.7 ms) |
+|---|---|---|---|---|---|
+| WebGPU (SwiftShader) | 2.4 s | 16.8, 16.8 ms; 120 | 16.7, 16.8 ms; 54 | 16.8, 16.8 ms; 43 | 0 of 260 |
+| WebGL2 (SwiftShader) | 2.4 s | 16.7, 16.8 ms; 120 | 16.7, 16.8 ms; 54 | 16.7, 16.8 ms; 45 | 0 of 260 |
+| Canvas 2D | 2.3 s | 16.7, 16.8 ms; 119 | 16.8, 16.8 ms; 56 | 16.7, 16.8 ms; 44 | 0 of 260 |
 
-- **The pan** had a frame from the worker for each of its 120 animation frames, 119 sharp; the worker drew each in
-  about 4 ms. The zooms had one for about two of every three, and were sharp 0 ms after they ended, the tiles made
-  meanwhile.
+- **The figures are the page's cadence**: an animation frame each 16.7 ms, late if it comes more than 2 ms after.
+  The worker handed a fresh frame for each of the pan's (119 sharp) and for about two of every three of the zooms',
+  the present shader moving the last one meanwhile; the zooms were sharp as they ended. Before these fixes the
+  whole picture was sharp 3.7 to 4.4 s after it opened (a2502fa's run); the check now waits first for the opening
+  view to be drawn whole.
+- **A page of 4200 × 2400** at a pixel ratio of 1 (WebGL2, `--size 4200x2400`): the opening Fit is 16 × 16 level-1
+  tiles, more than are kept, and was drawn whole a level coarser, never refused; the check passes. Its animation
+  frames took 83 ms at the median there: the software rung presents a canvas of about 9 million pixels, and the
+  worker draws each frame on the processor. A large canvas wants the GPU's tiles (decision 0013) or a smaller frame.
 - **A layer added and undone** by their keys shows in Layers and History; every handle is in the palette and the `?`
   sheet; every command has keys or is palette-only; no error on the page. On all three rungs.
 

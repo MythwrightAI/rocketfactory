@@ -17,14 +17,21 @@ shown by moon glass's image-editor template, and behind a native host on a Unix 
 device. A frame's time is the gap between one animation frame and the next while the view moves each frame: a pan
 of 120 frames at 100%, a zoom out of 70 frames 6% each, and back in.
 
-| Rung | Opened | The whole picture sharp after | Pan: p95, worst | Zoom out: p95, worst | Zoom in: p95, worst | Over 16.7 ms |
-|---|---|---|---|---|---|---|
-| WebGPU (SwiftShader) | 2.4 s | 4.4 s | 16.7, 16.8 ms | 16.7, 16.8 ms | 16.7, 16.8 ms | 0 of 260 |
-| WebGL2 (SwiftShader) | 2.3 s | 4.0 s | 16.8, 16.8 ms | 16.8, 16.8 ms | 16.8, 16.8 ms | 0 of 260 |
-| Canvas 2D | 2.3 s | 3.7 s | 16.8, 16.8 ms | 16.8, 16.8 ms | 16.7, 16.8 ms | 0 of 260 |
+| Rung | Opened | Pan at 100%, 120 animation frames: p95, worst; from the worker | Zoom out, 70: p95, worst; from the worker | Zoom in, 70: p95, worst; from the worker | Late (over 18.7 ms) |
+|---|---|---|---|---|---|
+| WebGPU (SwiftShader) | 2.4 s | 16.8, 16.8 ms; 120 | 16.7, 16.8 ms; 54 | 16.8, 16.8 ms; 43 | 0 of 260 |
+| WebGL2 (SwiftShader) | 2.4 s | 16.7, 16.8 ms; 120 | 16.7, 16.8 ms; 54 | 16.7, 16.8 ms; 45 | 0 of 260 |
+| Canvas 2D | 2.3 s | 16.7, 16.8 ms; 119 | 16.8, 16.8 ms; 56 | 16.7, 16.8 ms; 44 | 0 of 260 |
 
-- The pan had a frame from the worker for each animation frame, nearly all sharp; the worker drew each in about 4 ms.
-  The zooms were sharp as they ended, their tiles made meanwhile.
+- **The figures are the page's cadence**: an animation frame each 16.7 ms, late if it comes more than 2 ms after.
+  The worker handed a fresh frame for each of the pan's (119 sharp) and for about two of every three of the zooms',
+  the present shader moving the last one meanwhile; the zooms were sharp as they ended. Before these fixes the
+  whole picture was sharp 3.7 to 4.4 s after it opened (a2502fa's run); the check now waits first for the opening
+  view to be drawn whole.
+- **A page of 4200 × 2400** at a pixel ratio of 1 (WebGL2, `--size 4200x2400`): the opening Fit is 16 × 16 level-1
+  tiles, more than are kept, and was drawn whole a level coarser, never refused; the check passes. Its animation
+  frames took 83 ms at the median there: the software rung presents a canvas of about 9 million pixels, and the
+  worker draws each frame on the processor. A large canvas wants the GPU's tiles (decision 0013) or a smaller frame.
 - A layer added and undone by its keys shows in Layers and History, and every handle is in the palette and the `?`
   sheet, on every rung.
 

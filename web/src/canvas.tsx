@@ -25,9 +25,11 @@ const LIMITS = { min: 1 / 64, max: 32 };
 export interface Shown {
   at: number;
   sharp: boolean;
+  coarser: number;
   blank: number;
   stood_in: number;
   made: number;
+  idle: boolean;
   makeMs: number;
   frameMs: number;
   scale: number;
@@ -39,12 +41,13 @@ export interface CanvasStatus {
   zoom: number;
   rung: string;
   sharp: boolean;
+  coarser: number;
   kept: number;
 }
 
 export function CanvasView({ app, engine }: { app: MoonGlass; engine: RfEngine }) {
   const holder = useRef<HTMLDivElement>(null);
-  const [status, setStatus] = useState<CanvasStatus>({ zoom: 1, rung: 'opening graphics…', sharp: false, kept: 0 });
+  const [status, setStatus] = useState<CanvasStatus>({ zoom: 1, rung: 'opening graphics…', sharp: false, coarser: 0, kept: 0 });
   const [plane, setPlane] = useState<View2D>({ x: 0, y: 0, scale: 1 });
   const [size, setSize] = useState({ width: engine.state.width, height: engine.state.height });
 
@@ -145,11 +148,12 @@ export function CanvasView({ app, engine }: { app: MoonGlass; engine: RfEngine }
 
     const unframe = engine.onFrame((frame) => {
       pending = frame;
-      shownFrames.push({ at: performance.now(), sharp: frame.stats.sharp, blank: frame.stats.blank, stood_in: frame.stats.stood_in, made: frame.made, makeMs: frame.makeMs, frameMs: frame.frameMs, scale: frame.view.scale });
-      setStatus((now) => ({ ...now, sharp: frame.stats.sharp, kept: frame.stats.kept }));
+      shownFrames.push({ at: performance.now(), sharp: frame.stats.sharp, coarser: frame.stats.coarser, blank: frame.stats.blank, stood_in: frame.stats.stood_in, made: frame.made, idle: frame.idle, makeMs: frame.makeMs, frameMs: frame.frameMs, scale: frame.view.scale });
+      setStatus((now) => ({ ...now, sharp: frame.stats.sharp, kept: frame.stats.kept, coarser: frame.stats.coarser }));
       invalidate();
     });
     const unhear = engine.listen(() => {
+      setStatus((now) => ({ ...now }));
       setSize({ width: engine.state.width, height: engine.state.height });
       if (!fitted && engine.state.open) {
         fitted = true;
@@ -197,7 +201,11 @@ export function CanvasView({ app, engine }: { app: MoonGlass; engine: RfEngine }
         <span>
           {size.width} × {size.height} px
         </span>
-        <span data-sharp={String(status.sharp)}>{status.sharp ? 'sharp' : 'making tiles…'}</span>
+        {engine.refused ? (
+          <span data-refused>{engine.refused}</span>
+        ) : (
+          <span data-sharp={String(status.sharp)}>{status.sharp ? 'sharp' : status.coarser ? `drawn ${status.coarser === 1 ? 'a level' : `${status.coarser} levels`} coarser: more than ${status.kept} tiles kept` : 'making tiles…'}</span>
+        )}
         <span data-rung>{status.rung}</span>
         <span>{status.kept} tiles kept</span>
       </div>

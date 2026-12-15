@@ -17,6 +17,8 @@ let drawn = true;
 /** Whether something changed since the last frame: a view, a command, tiles made. */
 let owed = false;
 let scheduled = false;
+/** Whether the last frame handed over said nothing was left to make. */
+let idleSaid = false;
 
 const post = (message: FromWorker, transfer: Transferable[] = []) => self_.postMessage(message, transfer);
 const stateOf = (): SessionState => JSON.parse(engine!.state()) as SessionState;
@@ -31,6 +33,7 @@ function work(): void {
   while (performance.now() - started < BUDGET_MS) {
     const n = engine.make(view.x, view.y, view.scale, view.width, view.height, 1);
     if (n < 0) {
+      refuse(engine.said());
       more = false;
       break;
     }
@@ -42,16 +45,34 @@ function work(): void {
   }
   const makeMs = performance.now() - started;
   if (made > 0) owed = true;
+  // The page is told once that nothing is left to make, even by a frame that made nothing.
+  if (!more && !idleSaid) owed = true;
   if (owed && drawn) {
     const at = performance.now();
     const words = engine.frame(view.x, view.y, view.scale, view.width, view.height);
+    // A refused view gives no pixels: it is said on the page, and the page is not handed an empty frame.
+    if (words.length === 0 && view.width * view.height > 0) {
+      refuse(engine.said());
+      owed = false;
+      return;
+    }
     const frameMs = performance.now() - at;
     const stats = JSON.parse(engine.stats());
     owed = false;
     drawn = false;
-    post({ kind: 'frame', view, pixels: words.buffer as ArrayBuffer, stats, made, makeMs, frameMs }, [words.buffer as ArrayBuffer]);
+    idleSaid = !more;
+    post({ kind: 'frame', view, pixels: words.buffer as ArrayBuffer, stats, made, makeMs, frameMs, idle: !more }, [words.buffer as ArrayBuffer]);
   }
   if (more) schedule();
+}
+
+/** What was last said of a refused view, so each refusal is said once. */
+let refusedLast = '';
+
+function refuse(said: string): void {
+  if (said === refusedLast) return;
+  refusedLast = said;
+  post({ kind: 'refused', said });
 }
 
 function schedule(): void {
@@ -82,6 +103,7 @@ self_.onmessage = async (event) => {
     schedule();
   } else if (said.kind === 'view') {
     view = said.view;
+    refusedLast = '';
     owed = true;
     schedule();
   } else if (said.kind === 'shown') {

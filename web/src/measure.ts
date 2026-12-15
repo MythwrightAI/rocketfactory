@@ -36,12 +36,14 @@ type Step = { kind: 'pan'; by: number } | { kind: 'zoom'; by: number } | { kind:
 
 const frame = () => new Promise<number>(requestAnimationFrame);
 
-/** Waits until the last frame handed over is sharp; how long it took, in milliseconds. */
+/** Waits until the last frame handed over is sharp (or as sharp as what is kept allows); how long it took, in
+ *  milliseconds. */
 async function sharp(limit = 120_000): Promise<number> {
   const started = performance.now();
   for (;;) {
+    // Sharp, or, for a view whose own tiles are more than are kept, made whole a level coarser.
     const last = shownFrames.at(-1);
-    if (last?.sharp) return performance.now() - started;
+    if (last?.sharp || (last && last.coarser > 0 && last.blank === 0 && last.idle)) return performance.now() - started;
     if (performance.now() - started > limit) throw new Error(`the view was not sharp within ${limit} ms`);
     await frame();
   }
