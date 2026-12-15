@@ -1,0 +1,26 @@
+[package]
+name = "rocketfactory-raster"
+description = "Raster 1: an image as copy-on-write tiles of 16-bit words (half floats in the working space, or a 16-bit document's own integers), a stack of pixel layers with opacity, fill, visibility and lock, every change an undoable step that keeps only what changed, and a CPU oracle of the composite, natively and in WebAssembly."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# What the crate is, for ./check: `boundary`, `engine`, `parser` (needs fuzz targets and a kept corpus), `simd`
+# (the one crate allowed `unsafe`), `host` (the one crate allowed a socket), `wasm` or `cli`.
+[package.metadata.rocketfactory]
+role = "engine"
+
+[dependencies]
+rocketfactory-core = { workspace = true }
+rocketfactory-colour = { workspace = true }
+
+[lints]
+workspace = true
+
+# The measurement behind decision 0008, run with `cargo run --release --example memory`. Built as a test as well, so
+# that cargo test builds it with libtest and runs it as a binary of no tests, natively and in WebAssembly, rather than
+# as a program the WebAssembly runner cannot run.
+[[example]]
+name = "memory"
+test = true

@@ -271,55 +271,6 @@ fn rocketfactory_display_lut(
     /// The texels as `rgba16float`: each channel an IEEE half, rounded to nearest, ties to even.
     #[must_use]
     pub fn rgba16f(&self) -> Vec<u16> {
-        self.nodes.iter().flatten().map(|v| half(*v)).collect()
-    }
-}
-
-/// `x` as an IEEE 754 half's bits, rounded to nearest, ties to even.
-fn half(x: f32) -> u16 {
-    let bits = x.to_bits();
-    let sign = ((bits >> 16) & 0x8000) as u16;
-    let exponent = ((bits >> 23) & 0xff) as i32;
-    let mantissa = bits & 0x7f_ffff;
-    if exponent == 0xff {
-        return sign | 0x7c00 | if mantissa == 0 { 0 } else { 0x200 };
-    }
-    let e = exponent - 127 + 15;
-    if e >= 0x1f {
-        return sign | 0x7c00;
-    }
-    let round = |value: u32, shift: u32| {
-        let (q, rest, half) = (value >> shift, value & ((1 << shift) - 1), 1 << (shift - 1));
-        if rest > half || (rest == half && q & 1 == 1) { q + 1 } else { q }
-    };
-    if e <= 0 {
-        if e < -10 {
-            return sign;
-        }
-        return sign | round(mantissa | 0x80_0000, (14 - e) as u32) as u16;
-    }
-    sign | round(((e as u32) << 23) | mantissa, 13) as u16
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn halves_round_to_nearest_even_through_the_subnormals() {
-        assert_eq!(half(0.0), 0);
-        assert_eq!(half(-0.0), 0x8000);
-        assert_eq!(half(1.0), 0x3c00);
-        assert_eq!(half(0.5), 0x3800);
-        assert_eq!(half(65504.0), 0x7bff);
-        assert_eq!(half(65520.0), 0x7c00);
-        assert_eq!(half(f32::INFINITY), 0x7c00);
-        assert_eq!(half(f32::NAN) & 0x7e00, 0x7e00);
-        assert_eq!(half(1.0 + 1.0 / 2048.0), 0x3c00); // a tie, to even
-        assert_eq!(half(1.0 + 3.0 / 2048.0), 0x3c02); // a tie, to even
-        assert_eq!(half(2.0f32.powi(-24)), 1); // the smallest subnormal
-        assert_eq!(half(2.0f32.powi(-25)), 0); // half of it: a tie, to even
-        assert_eq!(half(1e-7), 2);
-        assert_eq!(half(2.0f32.powi(-14)), 0x0400); // the smallest normal
+        self.nodes.iter().flatten().map(|v| crate::half::encode(*v)).collect()
     }
 }
