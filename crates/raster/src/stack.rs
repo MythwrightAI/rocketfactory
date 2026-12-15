@@ -3,6 +3,7 @@
 use rocketfactory_colour::WorkingSpace;
 use rocketfactory_core::{Count, Limits, Rect, Refusal, Rgba};
 
+use crate::pixels::Change;
 use crate::{Format, Pixels, StackError, TileSize};
 
 /// A layer's name in its stack: given once, never reused by that stack value, kept as the layer moves. The next id is
@@ -248,7 +249,7 @@ impl Stack {
         if pixels.len() as u64 != rect.area() {
             return Err(StackError::WrongLength { expected: rect.area(), given: pixels.len() });
         }
-        let place = self.within_limits(id, rect, false)?;
+        let place = self.within_limits(id, rect, Change::Write)?;
         self.layers[place].pixels.write(rect, pixels);
         Ok(rect)
     }
@@ -262,7 +263,8 @@ impl Stack {
     /// one change or tiles in one layer.
     pub fn fill_region(&mut self, id: LayerId, rect: Rect, pixel: Rgba) -> Result<Rect, StackError> {
         let clearing = self.format.store(pixel) == [0; 4];
-        let place = self.within_limits(id, rect, clearing)?;
+        let change = if clearing { Change::Clear } else { Change::Fill };
+        let place = self.within_limits(id, rect, change)?;
         self.layers[place].pixels.fill(rect, pixel);
         Ok(rect)
     }
@@ -311,15 +313,24 @@ impl Stack {
         }
     }
 
-    /// The place of layer `id`, unlocked, where a change to `rect` stays within the limits: its pixels, and the
-    /// tiles the layer holds with those the change may add (none for a clear, which only lets tiles go). Checked
-    /// before anything is allocated.
-    fn within_limits(&self, id: LayerId, rect: Rect, clearing: bool) -> Result<usize, StackError> {
+    /// The place of layer `id`, unlocked, where a change to `rect` stays within the limits, all checked before
+    /// anything is allocated: its pixels; the tiles the layer holds with those the change may add (none for a clear,
+    /// which only lets tiles go); and the bytes of tiles it may write pixel by pixel within the decompressed bytes, so
+    /// that a thin fill across many tiles, or a clear cutting through many stored ones, is refused rather than made.
+    fn within_limits(&self, id: LayerId, rect: Rect, change: Change) -> Result<usize, StackError> {
         let place = self.unlocked(id)?;
         self.limits.pixels(u64::from(rect.width()), u64::from(rect.height())).map_err(StackError::PastLimit)?;
         let pixels = &self.layers[place].pixels;
-        let tiles = pixels.tile_count() as u64 + pixels.new_tiles(rect, clearing);
+        let tiles = pixels.tile_count() as u64 + pixels.new_tiles(rect, change == Change::Clear);
         self.limits.count(Count::Tiles, tiles).map_err(StackError::PastLimit)?;
+        let (asked, limit) = (pixels.bytes_written(rect, change), self.limits.decompressed_bytes);
+        if asked > limit {
+            return Err(StackError::PastLimit(Refusal::PastLimit {
+                what: "bytes of tiles",
+                asked: Some(asked),
+                limit,
+            }));
+        }
         Ok(place)
     }
 }

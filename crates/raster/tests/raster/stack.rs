@@ -180,3 +180,37 @@ fn a_read_or_a_composite_past_the_limits_is_refused_before_it_allocates() {
          it is not composited: decode it into a 16-bit float stack to composite it."
     );
 }
+
+#[test]
+fn a_change_is_held_to_the_bytes_of_tiles_it_may_write_before_it_allocates() {
+    // Tiles of 32 pixels are 8 KiB each; the stack allows 64 KiB of them written in one change: eight.
+    let limits = Limits { decompressed_bytes: 64 * 1024, ..Limits::DEFAULT };
+    let mut stack = stack(Format::F16, 32).with_limits(limits);
+    let id = stack.insert(0, "layer").expect("inserted");
+    let red = rgba(1.0, 0.0, 0.0, 1.0);
+    // A fill one pixel high across twenty tiles would spread twenty tiles pixel by pixel: refused, nothing made.
+    let thin = Rect::new(0, 0, 640, 1);
+    assert_eq!(
+        stack.fill_region(id, thin, red).expect_err("past the bytes").to_string(),
+        "Refused before anything was allocated: it asks for 163840 bytes of tiles, and the stack allows at most 65536."
+    );
+    assert_eq!(stack.layer(id).expect("the layer").pixels().tile_count(), 0);
+    // A fill covering those tiles whole keeps each as one pixel's words: nothing to write pixel by pixel.
+    stack.fill_region(id, Rect::new(0, 0, 640, 64), red).expect("whole tiles");
+    assert_eq!(stack.layer(id).expect("the layer").pixels().solid_tile_count(), 40);
+    // A clear cutting through twenty stored tiles would spread them: refused. One that takes them whole lets them go.
+    assert!(matches!(
+        stack.clear_region(id, thin),
+        Err(StackError::PastLimit(Refusal::PastLimit { what: "bytes of tiles", .. }))
+    ));
+    assert_eq!(stack.layer(id).expect("the layer").pixels().solid_tile_count(), 40, "nothing changed");
+    stack.clear_region(id, Rect::new(0, 0, 640, 32)).expect("whole tiles let go");
+    assert_eq!(stack.layer(id).expect("the layer").pixels().tile_count(), 20);
+    // A clear over where nothing is stored writes nothing, however thin and long.
+    stack.clear_region(id, Rect::new(0, 200, 100_000, 201)).expect("nothing stored there");
+    // A write reaches its tiles pixel by pixel: eight are within the bytes, nine are not.
+    let eight = Rect::new(0, 100, 256, 101);
+    stack.write(id, eight, &vec![red; 256]).expect("eight tiles");
+    let nine = Rect::new(0, 100, 288, 101);
+    assert!(matches!(stack.write(id, nine, &vec![red; 288]), Err(StackError::PastLimit(_))));
+}

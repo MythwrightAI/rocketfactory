@@ -112,6 +112,11 @@ counts (`Memory`); "resident" is the process's resident set, from `/proc/self/st
 - **Limits bound every change, read and composite before anything is allocated.**
   - A change is held to the pixels in one change (2²⁸ by default) and to the tiles in one layer (2²⁰). It counts the
     tiles the layer holds and those the change may add, so a clear, which adds none, is never refused for tiles.
+  - A change is also held to the bytes of tiles it may write pixel by pixel, within the decompressed bytes (1 GiB). A
+    write counts every tile it reaches. A fill counts the tiles it covers only in part, since those it covers whole
+    become one pixel's words. A clear counts the stored tiles it covers only in part. So a fill one pixel high across
+    a 16k canvas, or a clear cutting through stored tiles, is refused before a tile is spread; at 256 a change spreads
+    at most 2,048 tiles.
   - A read (`Stack::read`) and a composite are held to the pixels in one change and, at 16 bytes a pixel, to the
     decompressed bytes (1 GiB by default, an 8192 square). Past either they are refused in a sentence, and a larger
     document is read or composited a region at a time. `Pixels` has no public read of its own.

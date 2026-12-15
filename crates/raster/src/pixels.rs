@@ -104,6 +104,29 @@ impl Pixels {
         self.tiles_reached(rect) - self.tiles_in(rect).count() as u64
     }
 
+    /// The most bytes of tiles a change over `rect` may allocate before it is done: every tile it reaches for a
+    /// write, which writes them pixel by pixel; for a fill, the tiles it covers only in part (those it covers whole
+    /// become one pixel's words); for a clear, the stored tiles it covers only in part (whole ones are let go, and
+    /// absent ones stay absent).
+    pub(crate) fn bytes_written(&self, rect: Rect, change: Change) -> u64 {
+        if rect.is_empty() {
+            return 0;
+        }
+        let tile = self.size.bytes() as u64;
+        let tiles = match change {
+            Change::Write => self.tiles_reached(rect),
+            Change::Fill => self.tiles_reached(rect) - whole_tiles(self.size, rect),
+            Change::Clear => self
+                .tiles_in(rect)
+                .filter(|((ty, tx), _)| {
+                    let whole = self.tile_rect(*tx, *ty);
+                    whole.intersect(rect) != whole || cut(self.size, whole)
+                })
+                .count() as u64,
+        };
+        tiles.saturating_mul(tile)
+    }
+
     /// How many tiles `rect` reaches, stored or not: what a write over it may copy.
     #[must_use]
     pub fn tiles_reached(&self, rect: Rect) -> u64 {
@@ -193,6 +216,28 @@ fn tile_rect_of(size: TileSize, tx: i32, ty: i32) -> Rect {
     };
     let ((x0, x1), (y0, y1)) = (edge(tx), edge(ty));
     Rect::new(x0, y0, x1, y1)
+}
+
+/// What a change does to the tiles it reaches, for what it may allocate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Change {
+    /// Pixels written one by one.
+    Write,
+    /// Every pixel set to the same words, not all zero.
+    Fill,
+    /// Every pixel set to zero words.
+    Clear,
+}
+
+/// How many tiles `rect` covers whole: those every pixel of which it reaches.
+fn whole_tiles(size: TileSize, rect: Rect) -> u64 {
+    let side = i64::from(size.side());
+    let span = |a: i32, b: i32| {
+        let first = (i64::from(a) + side - 1).div_euclid(side);
+        let last = i64::from(b).div_euclid(side) - 1;
+        (last - first + 1).max(0) as u64
+    };
+    span(rect.x0, rect.x1) * span(rect.y0, rect.y1)
 }
 
 /// Whether tile rect `whole` was cut where the canvas ends.
