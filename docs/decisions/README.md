@@ -4,7 +4,7 @@ Each architectural decision, with its reasons, the alternatives that lost and th
 longer holds is superseded by a later entry, never rewritten or deleted.
 
 A lane's new entry is a draft, `next-<words>.md`, listed after the numbered ones as `[next]`; `tools/number-decisions`
-gives it the next free number as the lane lands (decision next).
+gives it the next free number as the lane lands (decision next-a-lanes-decision-is-a-draft-numbered-as-it-lands).
 
 | Entry | Decision | Status | Date |
 |---|---|---|---|

@@ -17,8 +17,8 @@ and `rocketfactory-raster`, its tiles, layer stack and undo (decision 0006). Pai
 - `./check` is the gate: run it before handing work back. `./check --fast` runs the source gates alone. Every cargo
   run is `--offline --locked`: nothing is downloaded.
 - What it needs installed: the Rust toolchain `rust-toolchain.toml` names (with its `wasm32-unknown-unknown` target),
-  `jq`, Python 3.11 or later (for its standard `tomllib` alone, which reads every `Cargo.toml` as TOML; nothing is
-  installed for it), and Node.js 22 or later (checked with 24.15.0). Node 22 is the oldest line still maintained, and
+  `jq`, Python 3.11 or later (its standard library alone: `tomllib`, which reads every `Cargo.toml` as TOML, and
+  `tools/number-decisions`, which the ledger step runs; nothing is installed for it), and Node.js 22 or later (checked with 24.15.0). Node 22 is the oldest line still maintained, and
   the gate refuses an older one or none. Node only runs the WebAssembly test binaries: nothing is fetched for it (no
   npm, no package, no `node_modules`), and each binary is given an empty import object, so it reaches nothing.
 - And a software GPU adapter, which the GPU tests run every shader on: on Linux, Mesa's llvmpipe through Vulkan
@@ -157,10 +157,10 @@ layer, and holds nothing: no credential, no session, no key, and no rule of its 
     with no machine's default, failing in a sentence where it is needed and unset.
   - Also: rustfmt, clippy with `-D warnings`, the tests, 1,000 lines a file and 25,000 a crate, the layers, and the
     decisions ledger (entries numbered with no gap, each with its sections, and its status and date as the index has
-    them). In a lane, a new entry is a draft, `next-<words>.md`, checked whole but for its number and named in text as
-    `decision next-<words>` (or `decision next` where it is the lane's one draft); landing runs
+    them). In a lane, a new entry is a draft, `next-<words>.md`, checked whole but for its number and named in text by
+    its token alone, wherever it stands, code included; an entry may be superseded by a draft there. Landing runs
     `tools/number-decisions`, which gives each draft the next free number and rewrites its every name. Main holds no
-    draft, and its canaries hold all of this (decision next).
+    draft and names none, and the ledger's canaries hold all of this (decision next-a-lanes-decision-is-a-draft-numbered-as-it-lands).
   The dependency checks look at every target and every kind of edge, so a dependency built only for WebAssembly or one
   system is seen, and so is a dev-dependency (decision 0004); and they fail when `cargo tree` itself fails. The
   formats and sockets steps each keep a canary for it: a dev-dependency named `mime`, and one named `mio`, planted in

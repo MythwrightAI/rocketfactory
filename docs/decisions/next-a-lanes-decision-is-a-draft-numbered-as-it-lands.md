@@ -22,27 +22,42 @@ status and date. The question is only when an entry gets its number.
 
 - **A lane's new entry is a draft.** Its file is `next-<words>.md`, its title `# next: ...`, and its index row
   `| [next](next-<words>.md) | ... |`, listed after the numbered rows.
-  - Text names it as `decision next-<words>`, or as `decision next` where the lane has one draft.
-  - Text is the repository's .md, .rs, .toml, .txt and .wgsl files, read outside `code`. The gate script and the tools,
-    which spell the convention out in their own words, are not text in this sense, and are never rewritten.
+  - Text names it by its token alone, `next-<words>`: the word `next-` and lower-case words joined by hyphens, with no
+    letter, digit or hyphen either side. It is found wherever it stands, code included, however a line wraps around
+    it and however many drafts a sentence names. A placeholder such as `next-<words>` is no token.
+  - There is no bare form: the words "decision next" name nothing. The bare form needed the word before it, so it was
+    missed where a line wrapped between them, and it read "the decision next to it" as a name.
+  - Text is the repository's .md, .rs, .toml, .txt and .wgsl files. The gate script and the tools, which spell the
+    convention out in their own words, are not text in this sense, and are never rewritten.
+  - An entry may be superseded by a draft in a lane: `superseded by [next](next-<words>.md)`, where that draft is.
 - **The ledger checks a draft whole but for its number**: its title, every section, its status and date, and its index
   row, as it checks a numbered entry.
   - It also refuses a file there named neither way, a draft's row above a numbered one, an index row with no entry,
-    and a name of a draft that is not there.
-  - It refuses `decision next` alone where a lane has more than one draft, since that names none of them.
+    a supersession by a draft that is not there, and a name of a draft that is not there.
+  - It reads names through `tools/number-decisions --names`, the very pattern the tool rewrites by, so the gate and the
+    tool cannot disagree about what is a name. Nothing is told apart as code, so a span that wraps cannot mislead
+    either.
 - **Main holds no draft and names none.** A checkout is a lane when the folder above it is `.lanes`, as ./check
   already tells. Elsewhere a draft, or a name of one, is refused, so main's entries still run from 0001 with no gap.
 - **The landing numbers the drafts**: `tools/number-decisions`, run once the lane is rebased onto main.
   - The drafts take the numbers after main's highest, in the order the index lists them.
-  - Each draft's file is renamed `NNNN-<words>.md`, and its title and index row are numbered.
-  - Every name of it in the repository's text is rewritten to the number, inside `code` left alone.
+  - Each draft's file is renamed `NNNN-<words>.md`, and its title, index row and any entry it supersedes are numbered.
+  - Every name of it in the repository's text is rewritten: `next-<words>.md` to `NNNN-<words>.md`, `next-<words>`
+    to `NNNN`, in code too.
+  - Every change is worked out before any is written, and it refuses to write while a name of a draft it numbers would
+    be left, or where a text file is not UTF-8. So a refusal leaves the tree as it was.
   - Run with no draft it changes nothing, and it refuses an index and a folder that disagree.
   - It is Python's standard library alone, which ./check already needs (3.11, for its `tomllib`).
 - **The gate holds the convention with canaries**, as its other steps do.
-  - A control ledger with a draft named in a note must pass as a lane's.
-  - The tool must number that control into a ledger main passes, with the file, the title, every name rewritten and
-    code left as it was, and a second run must change nothing.
-  - Sixteen trees with one thing wrong each must each be refused, for the reason each plants, in a lane or on main.
+  - A control ledger must pass as a lane's. It holds a draft that supersedes an entry, and a note that names the
+    draft on one line, in the plural, wrapped across lines, in code, and in a code span that wraps with an even number
+    of backticks on its closing line.
+  - The tool must number that control into a ledger main passes. The note must come out as `sed` makes it from the
+    control's, apart from the tool, with every name rewritten, and a second run must change nothing.
+  - Twenty-one trees with one thing wrong each must each be refused, for the reason each plants, in a lane or on main.
+    They include a name of no draft in each of the forms above, and a supersession by a draft that is not there.
+  - Each part of the step was broken in turn on 2026-12-15, and the canaries for it each failed. The council found the
+    wrapped, plural and wrapped-span names and the supersession by a draft in its first review.
 
 ## Alternatives that lost
 
@@ -54,8 +69,12 @@ status and date. The question is only when an entry gets its number.
   the folder, which the ledger refuses, so `next` is the one form.
 - **Numbers reserved on the board as a lane begins.** A lane that never lands leaves a gap on main, which the ledger
   refuses, or a hole someone must fill by hand.
-- **A shell tool.** The rewrite of names outside `code`, with a word's edges, is plainer in Python, and the gate
-  already needs it.
+- **A shell tool.** The rewrite of names by a token's edges is plainer in Python, and the gate already needs it.
+- **Names read after the word "decision", outside code**, the first version on this lane. A name wrapped onto the next
+  line, one in the plural and one in a span that wraps were missed, and the gate and the tool could disagree about
+  where code began. The token is found the same way everywhere.
+- **Pairing backticks across a paragraph** to keep code apart. It would mend the wrapped span, but a draft's path in
+  code is a name of it too, and after landing it would point at nothing. Rewriting in code needs no such pairing.
 
 ## Consequences
 
@@ -63,5 +82,7 @@ status and date. The question is only when an entry gets its number.
 - Landing is: rebase onto main, `tools/number-decisions`, `./check`, commit, merge.
 - Lanes now open with numbered entries above main's (selection's 0013 and 0015, formats' 0014) are turned into drafts
   by hand once, and from then on numbered by the tool.
-- The words `decision next` followed by a word other than a draft's (as in `the decision next to it`) read as a name
-  of a draft; text writes around them, or in `code`.
+- Any word shaped like a draft's token in the repository's text is read as one: in a lane it must be a draft there,
+  and on main it is refused. Main holds none today. Text writes around such a word, as the convention's own
+  placeholder `next-<words>` does.
+- The tool is one way. A lane numbered and then overtaken on main is renumbered by hand; the gate sees the clash.

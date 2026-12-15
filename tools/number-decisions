@@ -1,16 +1,23 @@
 #!/usr/bin/env python3
 """Gives each draft decision the next free number, as its lane lands (card rocketfactory-48).
 
-    tools/number-decisions            the repository this tool is in
-    tools/number-decisions <folder>   another tree laid out the same way (./check's canaries)
+    tools/number-decisions                    number the drafts of the repository this tool is in
+    tools/number-decisions <folder>           the same for another tree laid out alike (./check's canaries)
+    tools/number-decisions --names [folder]   list every name of a draft in the tree's text, a line each:
+                                              the file, a tab, the name; ./check reads names through this alone
 
-A draft is docs/decisions/next-<words>.md, titled `# next: ...`, its index row `| [next](next-<words>.md) |`. Text
-names it as `decision next-<words>`, or `decision next` where there is one draft. Run it on the lane once it is
-rebased onto main, before it lands: the drafts take the numbers after the highest there, in the order the index lists
-them. Each draft's file is renamed `NNNN-<words>.md`, its title and index row numbered, and every name of it rewritten
-to the number in the repository's text: its .md, .rs, .toml, .txt and .wgsl files, outside `code`, the trials, target,
-.git and .lanes aside. This tool and ./check, which spell the convention out, are none of them. Run with no draft, it
-changes nothing. It uses Python's standard library alone, as ./check does.
+A draft is docs/decisions/next-<words>.md, titled `# next: ...`, its index row `| [next](next-<words>.md) |`. It is
+named by its token alone, `next-<words>`, wherever that stands in the repository's text, code included: its .md, .rs,
+.toml, .txt and .wgsl files, the trials, target, .git and .lanes aside (this tool and ./check, which spell the
+convention out, are none of them). A token is the word `next-` and lower-case words joined by hyphens, with no letter,
+digit or hyphen either side, so it is found however a line wraps around it; a placeholder such as `next-<words>` is
+none.
+
+Run it on the lane once it is rebased onto main, before it lands. The drafts take the numbers after the highest
+there, in the order the index lists them. Each draft's file becomes `NNNN-<words>.md`, its title and index row are
+numbered, `next-<words>.md` becomes `NNNN-<words>.md` and `next-<words>` becomes `NNNN` everywhere. Every change is
+worked out before any is written, and it refuses to write while a name of a draft it numbers would be left. Run with
+no draft, it changes nothing. It uses Python's standard library alone, as ./check does.
 """
 
 import os
@@ -20,7 +27,7 @@ import sys
 TEXT = (".md", ".rs", ".toml", ".txt", ".wgsl")
 PRUNED = ("target", "trials", ".git", ".lanes")
 WORDS = r"[a-z0-9]+(?:-[a-z0-9]+)*"
-BARE = re.compile(r"([Dd]ecision) next(?![a-z0-9-])")
+TOKEN = re.compile(rf"(?<![A-Za-z0-9-])next-({WORDS})(?![A-Za-z0-9-])")
 
 
 def refuse(sentence):
@@ -39,20 +46,27 @@ def text_files(root):
                 yield os.path.join(folder, name)
 
 
-def outside_code(line, change):
-    """`line` with `change` applied to what is outside `code` spans."""
-    parts = line.split("`")
-    return "`".join(change(part) if i % 2 == 0 else part for i, part in enumerate(parts))
+def read(path, root):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except UnicodeDecodeError:
+        refuse(f"{os.path.relpath(path, root)} is not UTF-8, so its names of drafts cannot be read.")
 
 
-def main(argv):
-    root = argv[1] if len(argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+def names(root):
+    for path in text_files(root):
+        for match in TOKEN.finditer(read(path, root)):
+            print(f"{os.path.relpath(path, root)}\t{match.group(0)}")
+    return 0
+
+
+def number(root):
     folder = os.path.join(root, "docs", "decisions")
     index = os.path.join(folder, "README.md")
     if not os.path.isfile(index):
         refuse(f"{index} is not there.")
-    with open(index, encoding="utf-8") as f:
-        listed = re.findall(rf"^\| \[next\]\(next-({WORDS})\.md\)", f.read(), re.M)
+    listed = re.findall(rf"^\| \[next\]\(next-({WORDS})\.md\)", read(index, root), re.M)
     held = sorted(name[5:-3] for name in os.listdir(folder) if name.startswith("next-") and name.endswith(".md"))
     if sorted(listed) != held:
         refuse(f"the index lists the drafts {sorted(listed)} and the folder holds {held}; ./check says what is amiss.")
@@ -62,39 +76,42 @@ def main(argv):
     highest = max((int(name[:4]) for name in os.listdir(folder) if re.match(r"^\d{4}-.*\.md$", name)), default=0)
     given = {words: f"{highest + i + 1:04d}" for i, words in enumerate(listed)}
 
-    def number(part):
+    def renumbered(text):
         for words, n in given.items():
             w = re.escape(words)
-            part = re.sub(rf"\[next\]\(next-{w}\.md\)", f"[{n}]({n}-{words}.md)", part)
-            part = re.sub(rf"(?<![a-z0-9-])next-{w}\.md", f"{n}-{words}.md", part)
-            part = re.sub(rf"([Dd]ecision) next-{w}(?![a-z0-9-])", rf"\g<1> {n}", part)
-        if len(given) == 1:
-            part = BARE.sub(rf"\g<1> {next(iter(given.values()))}", part)
-        return part
+            text = re.sub(rf"\[next\]\(next-{w}\.md\)", f"[{n}]({n}-{words}.md)", text)
+            text = re.sub(rf"(?<![A-Za-z0-9-])next-{w}\.md(?![A-Za-z0-9])", f"{n}-{words}.md", text)
+            text = re.sub(rf"(?<![A-Za-z0-9-])next-{w}(?![A-Za-z0-9-])", n, text)
+        return text
 
-    files = list(text_files(root))
-    if len(given) > 1:
-        for path in files:
-            with open(path, encoding="utf-8", errors="replace") as f:
-                if any(BARE.search(outside_code(line, lambda p: p)) for line in f):
-                    refuse(f"{os.path.relpath(path, root)} names a draft as decision next, and there are {len(given)}.")
-    for path in files:
-        with open(path, encoding="utf-8") as f:
-            before = f.read()
-        after = "".join(outside_code(line, number) for line in before.splitlines(keepends=True))
+    # Every change worked out first, then held to: no name of a draft numbered left.
+    changed = {}
+    for path in text_files(root):
+        before = read(path, root)
+        after = renumbered(before)
+        if os.path.dirname(os.path.abspath(path)) == os.path.abspath(folder) and os.path.basename(path)[5:-3] in given:
+            after = re.sub(r"\A# next: ", f"# {given[os.path.basename(path)[5:-3]]}: ", after)
+        left = [m.group(1) for m in TOKEN.finditer(after) if m.group(1) in given]
+        if left:
+            refuse(f"{os.path.relpath(path, root)} would still name next-{left[0]} after numbering.")
         if after != before:
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(after)
+            changed[path] = after
+    for path, text in changed.items():
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
     for words, n in given.items():
-        draft = os.path.join(folder, f"next-{words}.md")
-        with open(draft, encoding="utf-8") as f:
-            lines = f.read().splitlines(keepends=True)
-        lines[0] = re.sub(r"^# next: ", f"# {n}: ", lines[0])
-        with open(draft, "w", encoding="utf-8") as f:
-            f.write("".join(lines))
-        os.rename(draft, os.path.join(folder, f"{n}-{words}.md"))
+        os.rename(os.path.join(folder, f"next-{words}.md"), os.path.join(folder, f"{n}-{words}.md"))
         print(f"docs/decisions/next-{words}.md is decision {n}: docs/decisions/{n}-{words}.md")
     return 0
+
+
+def main(argv):
+    args = argv[1:]
+    listing = bool(args) and args[0] == "--names"
+    if listing:
+        args = args[1:]
+    root = args[0] if args else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+    return names(root) if listing else number(root)
 
 
 if __name__ == "__main__":
