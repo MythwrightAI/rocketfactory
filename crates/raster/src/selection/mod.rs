@@ -87,6 +87,12 @@ impl Selection {
         Self { workers: workers.clamp(1, parallel::MOST_WORKERS), ..self }
     }
 
+    /// The same, its changes from now on held to `limits`; what it holds is kept as it is.
+    #[must_use]
+    pub fn with_limits(self, limits: Limits) -> Self {
+        Self { limits, ..self }
+    }
+
     /// Threads its slow changes spread over.
     #[must_use]
     pub const fn workers(&self) -> usize {

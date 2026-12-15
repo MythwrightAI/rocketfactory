@@ -52,9 +52,10 @@ fn next<I: Iterator>(queue: &Mutex<I>) -> Option<I::Item> {
     queue.lock().unwrap_or_else(std::sync::PoisonError::into_inner).next()
 }
 
-/// `work` run on `workers` threads at once, the calling thread one of them, and what each gave, joined. A thread that
-/// cannot be started leaves its share to those that did, the calling thread at least.
+/// `work` run on `workers` threads at once, held to [`MOST_WORKERS`], the calling thread one of them, and what each
+/// gave, joined. A thread that cannot be started leaves its share to those that did, the calling thread at least.
 fn spread<R: Send>(workers: usize, work: impl Fn() -> Vec<R> + Sync) -> Vec<R> {
+    let workers = workers.min(MOST_WORKERS);
     if workers <= 1 {
         return work();
     }
@@ -93,6 +94,22 @@ mod tests {
             each_mut(&mut items, workers, |i, item| *item += i + 1);
             assert!(items.iter().enumerate().all(|(i, item)| *item == i + 1), "{workers} threads");
         }
+    }
+
+    #[test]
+    fn no_more_threads_work_than_the_cap_however_many_are_asked() {
+        // Each thread that works gives its id once: as many as were started, the calling thread among them.
+        let ran = spread(1_000, || vec![std::thread::current().id()]);
+        assert!(
+            (1..=MOST_WORKERS).contains(&ran.len()),
+            "{} threads worked, past the cap of {MOST_WORKERS}",
+            ran.len()
+        );
+        let items: Vec<u64> = (0..4_000).collect();
+        assert_eq!(map(&items, 1_000, |x| x + 1), items.iter().map(|x| x + 1).collect::<Vec<_>>());
+        let mut changed = items.clone();
+        each_mut(&mut changed, 1_000, |_, x| *x += 1);
+        assert_eq!(changed, items.iter().map(|x| x + 1).collect::<Vec<_>>());
     }
 
     #[test]

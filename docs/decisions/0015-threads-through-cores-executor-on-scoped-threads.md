@@ -53,7 +53,8 @@ The layer is 8192 square; the ellipse and the wand's sky are as decision 0012 ha
   items' order) and `each_mut` (each item changed by one thread). Every other crate spreads work through it alone, so
   rayon, once admitted, replaces it in one place.
 - **On the standard library's scoped threads** (`std::thread::scope`), started for each call, up to `workers()`: the
-  machine's count as the system gives it, within the process's limits, and at most 64.
+  machine's count as the system gives it, within the process's limits, and at most 64 (`MOST_WORKERS`). A call that
+  asks for more is held to 64 all the same: a test counts the threads that work when 1,000 are asked.
   - A piece goes to whichever thread is free, so pieces of uneven cost even out.
   - The calling thread works too.
   - A thread that cannot be started leaves its share to those that did, the calling thread at least. That is how the
@@ -65,6 +66,16 @@ The layer is 8192 square; the ellipse and the wand's sky are as decision 0012 ha
 - **Threads never refuse what one thread would do.** Each thread holds its own window (feather, grow, shrink) or a
   tile's colours (the wand), and the bound counts them all. Where that passes the bytes, fewer threads are used, down to
   one, and only a change one thread could not make within the limits is refused.
+  - **A merged wand counts each thread's composite by its plan**: 16 bytes a pixel for each of the plan's buffers (one,
+    and one for each group or clipping set not folded away), 4 for the mask an operation reads, and 16 for the colours
+    unpremultiplied. A fixed 32 bytes a pixel undercounted a nested stack. Threads multiplied that, and the council
+    measured 1,524 MiB held under a 1 GiB limit with 64 threads asked. One thread now counts more too, so a deep stack
+    under a tight limit may be refused where it passed before: rightly, since one thread held more than it counted.
+  - **Tested at the edge**: for feather, grow and shrink at 40 pixels over a 700-pixel ellipse, and the merged wand
+    over a stack flat and eight groups deep, the fewest bytes one thread succeeds with are found. At them, 2, 8 and 64
+    threads succeed with the same words; one byte under, all refuse alike. The wand's fewest bytes differ between the
+    two stacks by exactly a tile's 16 bytes a pixel for each buffer the nested plan adds.
+  - `Selection::with_limits` gives a selection other limits, keeping what it holds; the tests use it.
 - **What is spread:**
   - feather, grow and shrink: the tiles they remake, each from its own window;
   - the wand: the colour map a band of tile rows at a time, each band's rows a slice of its own, and the fresh mask's
@@ -89,5 +100,9 @@ The layer is 8192 square; the ellipse and the wand's sky are as decision 0012 ha
   does, and can be spread the same way when measured to need it; a flood over threads needs a different algorithm.
 - Memory held grows with the threads, within the limits, as the bound says.
 - When rayon is admitted, `parallel` is rewritten over it and nothing else changes.
-- In a browser, threads need cross-origin isolation and the threaded build (decision 0003); until then the code runs
-  on one thread there, the same answer, slower.
+- In a browser it runs on one thread, the same answer, slower. The standard library starts no thread on
+  `wasm32-unknown-unknown`, even with atomics, so the threaded build of decision 0003 needs `parallel` backed by
+  threads the host starts, as the trials' rayon was (`spawn_handler`), besides cross-origin isolation. That backing is
+  a follow-up; until then nothing in a browser says it is on one thread.
+- Nested calls to `map` would multiply the threads; nothing nests today. A piece that panics reaches the caller once
+  the other threads have finished the queue.

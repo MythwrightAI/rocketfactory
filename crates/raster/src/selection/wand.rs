@@ -10,7 +10,7 @@
 use rocketfactory_core::{Rect, Refusal, Rgba, linear_to_srgb, parallel};
 
 use super::{Combine, Selection, SelectionError};
-use crate::{Format, LayerId, Mask, Stack, composite};
+use crate::{Format, LayerId, Mask, Stack, composite, plan};
 
 /// Where the wand reads colours.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -79,14 +79,21 @@ impl Selection {
         let reached = size.reached(within);
         self.tiles(reached)?;
         let queue = if wand.contiguous { 4 } else { 0 };
+        // A tile's colours, for each thread: a layer's as read and unpremultiplied, 16 bytes a pixel each; or the
+        // stack's composite, its plan's buffers (16 bytes a pixel each, one more for each group or clipping set that
+        // is not folded away) and the mask an operation reads, then its colours unpremultiplied.
+        let colours = match wand.sample {
+            Sample::Layer(_) => 32,
+            Sample::Merged => 16 * plan(stack, Rect::at(wand.at, 1, 1))?.buffers() as u64 + 4 + 16,
+        };
         // Held at once: a byte a pixel and, contiguous, four more for the queue; the tiles the region reaches; and a
-        // tile's colours, composited and unpremultiplied, for each thread. Threads that would pass the bytes are
-        // fewer, down to one, so threads never refuse what one thread would do.
+        // tile's colours for each thread. Threads that would pass the bytes are fewer, down to one, so threads never
+        // refuse what one thread would do.
         let held = |workers: u64| {
             pixels
                 .checked_mul(1 + queue)?
                 .checked_add(reached.checked_mul(self.tile_bytes())?)?
-                .checked_add(size.pixels() as u64 * 32 * workers)
+                .checked_add((size.pixels() as u64).checked_mul(colours)?.checked_mul(workers)?)
         };
         let workers = self.fitting(self.workers.min(reached as usize), |w| held(w as u64))?;
 

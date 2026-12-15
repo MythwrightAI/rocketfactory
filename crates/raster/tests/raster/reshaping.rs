@@ -2,10 +2,10 @@
 //! own over the colours the stack gives, feather to the Gaussian summed in two dimensions, grow and shrink to the
 //! most and least over every pixel of the disc, and a transform to bilinear sampling of the words.
 
-use rocketfactory_core::{Limits, Rect, linear_to_srgb};
+use rocketfactory_core::{Limits, Rect, Refusal, linear_to_srgb};
 use rocketfactory_raster::{
     Affine, Combine, Format, LayerId, MOST_SHRINK, MaskDepth, Sample, Selection, SelectionError, Shape, Stack,
-    StackError, TileSize, Wand, composite,
+    StackError, TileSize, Wand, composite, plan,
 };
 
 use super::selecting::{selection, star, words};
@@ -341,4 +341,81 @@ fn the_slow_changes_give_the_same_words_on_any_number_of_threads() {
     }
     assert!(results[1] == results[0] && results[2] == results[0], "every step equal to the word on 1, 3 and 8 threads");
     assert!(soft(32).workers() >= 1);
+}
+
+/// A change made to `selection` held to `bytes` at once, on `workers` threads: what it said and what it left.
+fn limited(
+    selection: &Selection,
+    bytes: u64,
+    workers: usize,
+    change: &dyn Fn(&mut Selection) -> Result<Rect, SelectionError>,
+) -> (Result<Rect, SelectionError>, Selection) {
+    let limits = Limits { decompressed_bytes: bytes, ..Limits::DEFAULT };
+    let mut s = selection.clone().with_limits(limits).with_workers(workers);
+    (change(&mut s), s)
+}
+
+/// The fewest bytes at once with which `change` succeeds on one thread, found by asking for what each refusal says it
+/// needed; and that, at it, any number of threads succeed with the same words, and one byte under refuse alike.
+fn least_bytes(
+    selection: &Selection,
+    what: &str,
+    change: &dyn Fn(&mut Selection) -> Result<Rect, SelectionError>,
+) -> u64 {
+    let mut low = 1;
+    loop {
+        match limited(selection, low, 1, change).0 {
+            Ok(_) => break,
+            Err(SelectionError::PastLimit(Refusal::PastLimit { asked: Some(asked), .. })) if asked > low => low = asked,
+            other => panic!("{what} at {low} bytes: {other:?}"),
+        }
+    }
+    let (done, one) = limited(selection, low, 1, change);
+    let (refused, _) = limited(selection, low - 1, 1, change);
+    assert!(matches!(refused, Err(SelectionError::PastLimit(_))), "{what}: {refused:?}");
+    for workers in [2, 8, 64] {
+        let (result, many) = limited(selection, low, workers, change);
+        assert_eq!(result, done, "{what} at the least bytes on {workers} threads");
+        assert_eq!(many.mask(), one.mask(), "{what} on {workers} threads");
+        assert_eq!(limited(selection, low - 1, workers, change).0, refused, "{what} a byte under on {workers} threads");
+    }
+    low
+}
+
+#[test]
+fn threads_never_refuse_what_one_thread_does_and_a_byte_under_refuse_alike() {
+    let mut s = selection(64);
+    let bounds = Rect::new(0, 0, 700, 640);
+    s.select(&Shape::Ellipse { bounds, anti_alias: true }, Combine::Replace).expect("selected");
+    least_bytes(&s, "feather", &|s| s.feather(40.0));
+    least_bytes(&s, "grow", &|s| s.grow(40.0));
+    least_bytes(&s, "shrink", &|s| s.shrink(40.0));
+}
+
+#[test]
+fn the_merged_wand_counts_each_threads_composite_by_the_buffers_its_plan_holds() {
+    // A layer at the top, and the same layer within eight groups of opacity 0.9, none folded into its parent.
+    let paint = |stack: &mut Stack, parent: Option<LayerId>| {
+        let id = stack.insert_layer(parent, 0, "paint").expect("inserted");
+        stack.fill_region(id, Rect::new(0, 40, 32, 300), rgba(0.2, 0.6, 0.3, 1.0)).expect("filled");
+    };
+    let mut flat = stack(Format::F16, 32);
+    paint(&mut flat, None);
+    let mut nested = stack(Format::F16, 32);
+    let mut parent = None;
+    for depth in 0..8 {
+        let group = nested.insert_group(parent, 0, &format!("group {depth}")).expect("a group");
+        nested.set_opacity(group, 0.9).expect("set");
+        parent = Some(group);
+    }
+    paint(&mut nested, parent);
+    let within = Rect::new(0, 0, 32, 512);
+    let wand = Wand { at: (5, 100), within, tolerance: 0.05, contiguous: true, sample: Sample::Merged };
+    let buffers = |stack: &Stack| plan(stack, within).expect("planned").buffers() as u64;
+    assert!(buffers(&nested) > buffers(&flat), "the groups are not folded away");
+    let blank = selection(32);
+    let least_flat = least_bytes(&blank, "the wand, flat", &|s| s.wand(&flat, &wand, Combine::Replace));
+    let least_nested = least_bytes(&blank, "the wand, nested", &|s| s.wand(&nested, &wand, Combine::Replace));
+    // One thread holds a tile's composite: 16 bytes a pixel for each buffer of its plan.
+    assert_eq!(least_nested - least_flat, 32 * 32 * 16 * (buffers(&nested) - buffers(&flat)));
 }
