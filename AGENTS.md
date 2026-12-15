@@ -6,7 +6,9 @@ touch an area before you propose new structure there. The trials in `trials/` ch
 the workspace and its gate stand, and the first engine, `rocketfactory-colour`, has colour M1 in two slices. Raster
 M1 has begun with `rocketfactory-gpu`, on wgpu, the workspace's first outside dependency (`docs/dependencies.md`),
 and `rocketfactory-raster`, its tiles, layer stack and undo (decision 0006). Paint M1 has begun with
-`rocketfactory-paint`, a brush engine writing its dabs into raster's layers (decision 0011).
+`rocketfactory-paint`, a brush engine writing its dabs into raster's layers (decision 0011). Formats M1's writers are
+in `rocketfactory-formats`, which reads no file; its readers come next, with the gate's own fuzzer (decision
+next-the-writers-come-first-streaming-with-a-deflate-of-their-own).
 
 ## The workspace and its gate
 
