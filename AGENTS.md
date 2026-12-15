@@ -57,9 +57,12 @@ and `rocketfactory-raster`, its tiles, layer stack and undo (decision 0006). Pai
   (`--proxy-server=direct://`; `--no-proxy-server` was tried and did not hold in the headless shell), and is given
   none of the runner's proxy variables. Before any test the runner checks both: `localhost` must not resolve, and a
   name nothing resolves (`rf-proxy-canary.invalid`), asked for while every proxy variable names a trap the runner
-  listens on, must not reach the trap; any connection to it in the run fails the step. That stops every connection by
-  name. It does not stop a connection to a numeric address, which only a page could ask for; the pages served ask for
-  none but 127.0.0.1.
+  listens on, must not reach the trap and must fail as not resolved (`NAME_NOT_RESOLVED`); any connection to the trap
+  in the run fails the step. Every browser the runner launches is checked so, one started again after a page was
+  ended among them. The trap proves something only where the browser reads the proxy variables (Linux, outside a
+  GNOME or KDE session); where it does not (Windows, or a desktop's own proxy settings), the strict
+  `NAME_NOT_RESOLVED` is what shows no proxy took the name. That stops every connection by name. It does not stop a
+  connection to a numeric address, which only a page could ask for; the pages served ask for none but 127.0.0.1.
 - The WebAssembly tests have a canary, `crates/core/tests/wasm_canary.rs`: a test that always fails, left out of
   `cargo test` (`test = false`) and run by the gate exactly as it runs the others. It must come out failed; if it
   passes, the runner runs nothing (or a failure does not reach its exit status), and the gate fails.

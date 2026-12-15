@@ -51,21 +51,27 @@ card's change and goes to the council with it.
   It is borrowed and not pinned: its version is whichever Playwright put in the cache last. The runner prints it on
   every run, so a change shows in the log. A machine with no browser fails the step, saying so; nothing is skipped
   and nothing passes silently.
-- **The browser is kept off the network, as far as flags can.** The runner starts it with its background services
-  off: background networking, component updates, sync, default apps, extensions, domain reliability, safe browsing's
+- **The browser is kept off the network, as far as flags can.** The runner starts it with its background services off:
+  background networking, component updates, sync, default apps, extensions, domain reliability, safe browsing's
   phishing checks, crash reports and pings. A resolver rule (`--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE
   127.0.0.1`) maps every host name to "not found", and before any test the runner checks that `localhost` does not
   resolve. It uses no proxy (`--proxy-server=direct://`) and is given none of the runner's own proxy variables
-  (`http_proxy`, `https_proxy`, `all_proxy`, `no_proxy`, `ftp_proxy`, `socks_proxy`, in either case), so a proxy
-  cannot carry a name past the rule. `--no-proxy-server` was tried first and does not hold in the headless shell:
-  given a proxy in its environment, the browser went through it. So the runner checks it on every run, with a trap: a
-  listener on 127.0.0.1, which the only proxy variables the browser is given (`http_proxy`, `https_proxy` and
-  `all_proxy`, in either case) all name. Before any test the browser is sent to `http://rf-proxy-canary.invalid/`,
-  which a browser using a proxy would hand to the trap, and any connection to the trap in the run fails the step.
-  With the proxy flag removed and the runner's environment passed whole, the trap caught the browser's request, and
-  the step failed. That stops every connection by name. It does not stop a connection to an address written in
-  numbers, which only a page could ask for; the pages served ask for none but 127.0.0.1's. A browser reached with `--cdp` (a
-  trial's) is started by whoever runs the trial, without these flags.
+  (`http_proxy`, `https_proxy`, `all_proxy`, `no_proxy`, `ftp_proxy`, `socks_proxy`, `auto_proxy`, `SOCKS_SERVER` and
+  `SOCKS_VERSION`, in either case), so a proxy cannot carry a name past the rule. `--no-proxy-server` was tried first
+  and does not hold in the headless shell: given a proxy in its environment, the browser went through it. So the
+  runner checks it on every run, with a trap: a listener on 127.0.0.1, which the only proxy variables the browser is
+  given (`http_proxy`, `https_proxy` and `all_proxy`, in either case) all name. Before any test the browser is sent to
+  `http://rf-proxy-canary.invalid/`, which a browser using a proxy would hand to the trap. It must fail as not
+  resolved (`NAME_NOT_RESOLVED`), and any connection to the trap in the run fails the step. Every browser the runner
+  launches is checked so before its first test, one started again after a page was ended among them. With the proxy
+  flag removed and the runner's environment passed whole, the trap caught the browser's request, and the step failed.
+  The check has a limit that depends on the environment: the trap proves something only where the browser reads the
+  proxy variables (on Linux, outside a GNOME or KDE session, whose own settings it reads instead). Where it does not
+  (Windows, or a desktop's proxy settings), the strict `NAME_NOT_RESOLVED` is what shows no proxy took the name: a
+  proxy from the system, working or dead, would answer with another error or a page of its own. That stops every
+  connection by name. It does not stop a connection to an address written in numbers, which only a page could ask for;
+  the pages served ask for none but 127.0.0.1's. A browser reached with `--cdp` (a trial's) is started by whoever runs
+  the trial, without these flags, and is not checked.
 - **No package drives it.** `tools/browser-tests.mjs` speaks the DevTools protocol over node's own WebSocket (node 22
   and later). Nothing is installed for node, as before.
 - **libtest stays the harness natively; a page is the harness in the browser.** Each test of a browser crate is
