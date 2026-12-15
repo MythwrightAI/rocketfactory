@@ -20,7 +20,8 @@
 //!   a frame's paint or erase dabs in one dispatch binned by place, a smudge's two dispatches a dab in one pass (card
 //!   rocketfactory-43).
 //!   changed, only the tiles in view made and drawn (card rocketfactory-37); and within a budget a frame, coarser
-//!   tiles standing in for those not yet made, as many slots as the device binds (card rocketfactory-40).
+//!   tiles standing in for those not yet made, as many slots as the device binds (card rocketfactory-40); children
+//!   made into their parent let go first (card rocketfactory-46).
 //!
 //! The backends are one a platform: Vulkan on Linux, Vulkan and Direct3D 12 on Windows, Metal on macOS, and the
 //! browser's WebGPU in WebAssembly, where a device is awaited from the worker. wgpu came in by the owner's word

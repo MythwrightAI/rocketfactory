@@ -47,7 +47,9 @@ Raster 5 draws the stack for a view on the GPU from a cache of composited tiles 
 changed, only the tiles in view made and drawn; its frame times are in [the trials' results](docs/trials-results.md)
 (decision 0010). Raster 6 makes tiles off the frame, within a budget a frame, the nearest coarser level standing in
 until they arrive and the tiles ahead of a pan made first; the composite runs every operation in one dispatch, keeps
-the stack's tiles on the device, and composites up to eight tiles a run (decision 0012).
+the stack's tiles on the device, and composites up to eight tiles a run (decision 0012). Raster 7 lets children made
+into their parent go first, so that with the cache full a zoom out and back makes about half the tiles (decision
+0013).
 `rocketfactory-paint` holds paint M1: a brush fed by pointer samples (pressure, tilt and time), its dabs spaced along
 the stroke and shaped by dynamics curves, hardness, opacity and flow; paint, erase and smudge written into a layer as
 one undo step, a mask honoured; a CPU oracle for each pixel's arithmetic, and the gpu crate laying a frame's dabs on

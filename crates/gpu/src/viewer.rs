@@ -12,9 +12,11 @@
 //! once ([`View::held_at_once`]): a view refused leaves the cache as it was. The cached tiles of the view's own level
 //! are then held, so that making the others never lets go of them. The tiles below them that missing ones are made
 //! from are held only once they are reached, until their parent is made, so making one may let go of another the frame
-//! then makes again, but never of a child its parent is yet to be made from. A tile
-//! with nothing in it is never cached: the stack's bounds say so each frame. A tile cut where the canvas ends is 256
-//! pixels a side, transparent past the canvas; the canvas begins at a tile's edge at every level.
+//! then makes again, but never of a child its parent is yet to be made from. Children made into their parent are let
+//! go before any other tile (raster 7, decision 0013), so the cache keeps the coarser levels a zoom passes through over
+//! level-0 tiles their parents stand for. A tile with nothing in it is never cached: the stack's bounds say so each
+//! frame. A tile cut where the canvas ends is 256 pixels a side, transparent past the canvas; the canvas begins at a
+//! tile's edge at every level.
 //!
 //! [`Viewer::draw`] makes every tile its view reaches that is not cached, depth first, then draws: the frame is the
 //! oracle's, however long it takes. [`Viewer::draw_within`] (raster 6, decision 0012) makes only what a budget
@@ -322,6 +324,12 @@ impl Viewer {
         self.cached.len()
     }
 
+    /// Whether tile `key` is cached.
+    #[must_use]
+    pub fn holds(&self, key: TileKey) -> bool {
+        self.cached.contains_key(&key)
+    }
+
     /// Lets go of tile `key` alone, if it is cached: the next frame that wants it makes it again.
     pub fn forget(&mut self, key: TileKey) {
         if let Some(slot) = self.cached.remove(&key) {
@@ -440,6 +448,14 @@ impl Viewer {
         self.level = keys.first().map_or(0, |key| key.level);
     }
 
+    /// Children made into their parent are let go before any other tile: nothing reads them again until a view at
+    /// their level does, and their parent stands for them meanwhile.
+    pub(crate) fn let_go_first(&mut self, children: [u32; 4]) {
+        for child in children.into_iter().filter(|slot| *slot != EMPTY) {
+            self.used[child as usize] = 0;
+        }
+    }
+
     /// Waits for the work submitted to finish: a frame's time ends here.
     ///
     /// # Errors
@@ -532,6 +548,7 @@ impl Viewer {
                         self.pinned.remove(&child);
                     }
                     self.keep(at, slot);
+                    self.let_go_first(slots);
                     stats.downsampled += 1;
                 }
             }

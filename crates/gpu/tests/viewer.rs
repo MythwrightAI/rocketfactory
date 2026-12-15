@@ -617,3 +617,95 @@ fn a_still_view_whose_cache_cannot_make_the_level_above_stops_making_tiles_once_
     assert!(made[4..].iter().all(|n| *n == 0), "tiles made a frame once sharp: {made:?}");
     oracle(&viewer, &stack, &still, "held still in 5 slots");
 }
+
+/// The tiles a frame of `view` must make: those not cached that have something in them, and, under each, the same.
+fn to_make(viewer: &Viewer, stack: &Stack, view: &View) -> usize {
+    let bounds = content(stack);
+    let mut walk = view.tiles();
+    let mut count = 0;
+    while let Some(at) = walk.pop() {
+        if viewer.holds(at) || at.rect().intersect(bounds).is_empty() {
+            continue;
+        }
+        count += 1;
+        walk.extend(at.children().into_iter().flatten());
+    }
+    count
+}
+
+#[test]
+fn a_frame_makes_each_tile_it_needs_once_through_a_small_cache_zooming_out_and_in() {
+    let gpu = gpu();
+    let mut stack = Stack::new(Format::F16, TileSize::DEFAULT, WorkingSpace::LinearSrgb);
+    let photo = stack.insert(0, "photo").expect("inserted");
+    let mut next = noise(47);
+    let rect = Rect::new(0, 0, 3072, 2048);
+    let pixels: Vec<Rgba> = (0..rect.area()).map(|_| Rgba { r: next(), g: next(), b: next(), a: 1.0 }).collect();
+    stack.write(photo, rect, &pixels).expect("written");
+    // A photo of noise over 3072 × 2048, zoomed out from actual size to level 3 and back, 6% a frame, through 24
+    // slots: each frame makes exactly the tiles it needs that are not cached, none of them twice, and is the oracle's.
+    // Holding only the view's own level, frame 24 made 111 tiles where it needed fewer.
+    let mut viewer = block_on(Viewer::new(gpu, 24)).expect("a viewer");
+    let mut scales = vec![1.0f32];
+    while scales[scales.len() - 1] < 9.0 {
+        scales.push(scales[scales.len() - 1] * 1.06);
+    }
+    let back: Vec<f32> = scales.iter().rev().copied().collect();
+    scales.extend(back);
+    let (mut made, mut needed) = (0, 0);
+    for (n, scale) in scales.into_iter().enumerate() {
+        let view = View { x: 1536.0 - 160.0 * scale, y: 1024.0 - 120.0 * scale, scale, width: 320, height: 240 };
+        let wanted = to_make(&viewer, &stack, &view);
+        let stats = block_on(viewer.draw(gpu, &stack, &view)).expect("drawn");
+        assert_eq!(stats.composited + stats.downsampled, wanted, "frame {n} at {scale}: {stats:?}");
+        made += wanted;
+        needed += 1;
+        if n % 8 == 0 {
+            let frame = block_on(viewer.read_frame(gpu)).expect("read");
+            held(&frame, &render(&stack, &view).expect("the oracle"), &format!("frame {n}"));
+        }
+    }
+    eprintln!("{needed} frames made {made} tiles, none twice in a frame");
+}
+
+#[test]
+fn a_budgeted_frame_lets_go_of_children_made_into_their_parent_and_makes_a_zoomed_out_view_in_the_slots_it_holds() {
+    let (gpu, stack) = (gpu(), document());
+    // A level-2 view of two tiles, made of 20 level-0 tiles and their parents, through exactly the 2 + 3 × 2 + 1 = 9
+    // slots a frame holds at once making it depth first. Within a budget it does not run out: each child made into
+    // its parent is let go and its slot used again, so one frame with time enough makes the whole view.
+    let view = View { x: 0.0, y: 0.0, scale: 4.0, width: 300, height: 250 };
+    let shown = view.tiles().iter().filter(|key| !key.rect().intersect(content(&stack)).is_empty()).count() as u64;
+    let slots = View::held_at_once(shown, view.level());
+    assert_eq!((shown, slots), (2, 9));
+    let mut viewer = block_on(Viewer::new(gpu, slots as u32)).expect("a viewer");
+    assert_eq!(until_sharp(&mut viewer, &stack, &view, Duration::from_secs(30), 1), 1);
+    held(&block_on(viewer.read_frame(gpu)).expect("read"), &render(&stack, &view).expect("oracle"), "level 2");
+}
+
+#[test]
+fn a_frame_within_a_budget_over_a_wide_sparse_document_takes_its_budget_not_the_documents_breadth() {
+    let gpu = gpu();
+    // Two specks a million pixels apart on the diagonal, both in view at level 12: the stack's bounds hold 4,096 by
+    // 4,096 level-0 tiles, nearly all empty. A frame works on the tiles with something in them, and walks nothing
+    // between them. Raster 7 at first walked every tile under the view in the bounds before any work: 461 to 471 ms a
+    // frame on such a document against an 8 ms budget, in the council's run.
+    let mut stack = Stack::new(Format::F16, TileSize::DEFAULT, WorkingSpace::LinearSrgb);
+    let id = stack.insert(0, "specks").expect("inserted");
+    let speck = Rgba { r: 0.9, g: 0.2, b: 0.1, a: 1.0 };
+    for at in [0, 1 << 20] {
+        stack.fill_region(id, Rect::new(at, at, at + 64, at + 64), speck).expect("filled");
+    }
+    let view = View { x: -1000.0, y: -1000.0, scale: 4096.0, width: 512, height: 512 };
+    let mut viewer = block_on(Viewer::new(gpu, 64)).expect("a viewer");
+    // What a frame spends besides its work (which the budget holds), waiting for nothing: the other tests share the
+    // device, so a frame's whole time says little here.
+    let mut most = 0.0f64;
+    for _ in 0..20 {
+        let started = std::time::Instant::now();
+        let stats = block_on(viewer.draw_within(gpu, &stack, &view, Duration::from_millis(8))).expect("drawn");
+        most = most.max(started.elapsed().as_secs_f64() * 1000.0 - stats.work_ms);
+        viewer.finish(gpu).expect("finished");
+    }
+    assert!(most < 200.0, "a frame spent {most:.0} ms besides its work");
+}

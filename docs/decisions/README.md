@@ -17,3 +17,4 @@ longer holds is superseded by a later entry, never rewritten or deleted.
 | [0010](0010-a-cache-of-composited-tiles-at-mip-levels-drawn-by-lookup.md) | A view is drawn from a cache of composited tiles at mip levels, invalidated by what changed, each pixel looked up nearest | proposed | 2026-12-15 |
 | [0011](0011-a-stroke-builds-coverage-toward-each-dabs-opacity-and-its-dabs-are-binned-into-one-dispatch.md) | A stroke builds coverage toward each dab's opacity over the layer as it was, a smudge drags the layer as it is, and a frame's dabs are binned into one dispatch | proposed | 2026-12-15 |
 | [0012](0012-tiles-made-off-the-frame-within-a-budget-from-tiles-kept-on-the-device.md) | Tiles are made off the frame within a budget, coarser tiles standing in, from layers' tiles kept on the device | proposed | 2026-12-15 |
+| [0013](0013-children-made-into-their-parent-are-let-go-first.md) | Children made into their parent are let go first | proposed | 2026-12-15 |
