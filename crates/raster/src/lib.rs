@@ -1,7 +1,8 @@
 //! Raster: an image as tiles, a stack of layers, groups and adjustment layers, a selection, and undo.
 //!
-//! Raster 1 to 5, the first slices of raster M1 (docs/spec.md, Pieces and sizes; cards rocketfactory-33 to 37), and
-//! selection M1 (card rocketfactory-42), and what their decisions 0006 to 0010 and 0012 say of their shape:
+//! Raster 1 to 6, the first slices of raster M1 (docs/spec.md, Pieces and sizes; cards rocketfactory-33 to 37 and
+//! 40), and selection M1 (card rocketfactory-42), and what their decisions 0006 to 0010, 0012 and 0013 say of their
+//! shape:
 //!
 //! - **Tiles of 16-bit words.** A layer's [`Pixels`] are square tiles over an unbounded canvas, 256 pixels a side
 //!   unless the stack asks for another [`TileSize`], each pixel four 16-bit words, straight alpha. What the words mean
@@ -31,6 +32,9 @@
 //!   nothing or everything: marquees and lassos ([`Shape`]) met with it as [`Combine`] says, the [`Wand`], feather,
 //!   grow and shrink, invert, select all and none, and an [`Affine`] transform with resampling, each exact or held to
 //!   a stated rule, and kept beside the stack in every undo step of a [`Document`] (decision 0012).
+//! - **Tiles kept on a device.** A layer's and a mask's stored tiles are read as they are ([`Pixels::stored`],
+//!   [`Mask::stored`]), each with a place that stays its pixels for as long as a [`Held`] of it is kept, so a device
+//!   keeps a copy of each and sends it once (raster 6, decision 0013).
 //! - **Bounded before allocating.** Every change, read ([`Stack::read`], [`Stack::read_mask`]) and composite is held
 //!   to the stack's limits, pixels and bytes, and refused in a sentence past them.
 //!
@@ -48,6 +52,7 @@ mod pixels;
 mod sample;
 mod selection;
 mod stack;
+mod stored;
 mod tile;
 pub mod view;
 
@@ -67,4 +72,5 @@ pub use selection::{
     SelectionError, Shape, Wand,
 };
 pub use stack::Stack;
+pub use stored::{Held, Shared, Stored, StoredMask};
 pub use tile::TileSize;

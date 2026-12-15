@@ -336,25 +336,118 @@ const SOFTWARE_TOLERANCE: f32 = 4e-6;
 #[test]
 fn a_composite_past_its_bytes_is_refused_before_anything_is_created() {
     let gpu = gpu();
-    let pass = block_on(CompositePass::new(gpu)).expect("the pass");
-    let mut stack =
-        Stack::new(Format::F16, TileSize::new(32).expect("32"), rocketfactory_colour::WorkingSpace::LinearSrgb);
-    // 300 layers, each one stored tile: over a 512 square each is a source of 4 MiB on the device.
-    for i in 0..300 {
-        let id = stack.insert(i, "layer").expect("inserted");
-        stack
-            .fill_region(id, Rect::new(0, 0, 8, 8), rocketfactory_core::Rgba { r: 0.5, g: 0.5, b: 0.5, a: 0.5 })
-            .expect("filled");
+    let mut pass = block_on(CompositePass::new(gpu)).expect("the pass");
+    let mut stack = Stack::new(Format::F16, TileSize::DEFAULT, rocketfactory_colour::WorkingSpace::LinearSrgb);
+    // Seven isolated groups, one in another, each with a layer: eight buffers at once, 128 bytes a pixel on the device.
+    let mut parent = None;
+    for _ in 0..7 {
+        let group = stack.insert_group(parent, 0, "group").expect("inserted");
+        stack.set_pass_through(group, false).expect("set");
+        let id = stack.insert_layer(Some(group), 0, "layer").expect("inserted");
+        let grey = rocketfactory_core::Rgba { r: 0.5, g: 0.5, b: 0.5, a: 0.5 };
+        stack.fill_region(id, Rect::new(0, 0, 8, 8), grey).expect("filled");
+        parent = Some(group);
     }
-    let rect = Rect::new(0, 0, 512, 512);
-    let plan = plan(&stack, rect).expect("within the CPU's bound: one buffer");
+    let plan = plan(&stack, Rect::new(0, 0, 2000, 4000)).expect("within the CPU's bound: 132 bytes a pixel");
+    assert_eq!(plan.buffers(), 8);
     assert!(bytes_held(&plan) > MOST_BYTES, "{}", bytes_held(&plan));
     let refused = block_on(pass.run(gpu, &plan)).expect_err("past the bytes");
     assert_eq!(refused.code(), "too_large", "{refused}");
+    // Within the bytes, but past what one binding takes on a device that binds 128 MiB at most.
+    let wide = plan_of(&stack, Rect::new(0, 0, 1000, 1500));
+    assert!(bytes_held(&wide) <= MOST_BYTES);
+    let binds = gpu.limits().max_storage_buffer_binding_size;
+    match block_on(pass.run(gpu, &wide)) {
+        Ok(pixels) => assert!(8 * 16 * 1_500_000 <= binds && pixels.len() == 1_500_000),
+        Err(refused) => assert!(8 * 16 * 1_500_000 > binds && refused.code() == "too_large", "{refused}"),
+    }
     // A smaller region of the same stack runs.
     let small = plan_of(&stack, Rect::new(0, 0, 64, 64));
     assert!(bytes_held(&small) <= MOST_BYTES);
     assert_eq!(block_on(pass.run(gpu, &small)).expect("within").len(), 64 * 64);
+}
+
+/// The pixels of `shown` held to the CPU's composite of `stack` over `rect`, within the software device's tolerance.
+fn held_to_the_cpu(stack: &Stack, rect: Rect, shown: &[[f32; 4]]) -> f32 {
+    let cpu = composite(stack, rect).expect("composited");
+    assert_eq!(cpu.len(), shown.len());
+    let mut worst = 0.0f32;
+    for (i, (c, g)) in cpu.iter().zip(shown).enumerate() {
+        let c = c.to_array();
+        let off = (0..4).map(|k| (g[k] - c[k]).abs()).fold(0.0, f32::max);
+        assert!(off <= SOFTWARE_TOLERANCE, "pixel {i} is {off:e} from the CPU: the device {g:?}, the CPU {c:?}");
+        worst = worst.max(off);
+    }
+    worst
+}
+
+#[test]
+fn a_composite_keeping_few_tiles_works_in_parts_and_dispatches_and_comes_to_the_same_pixels() {
+    let gpu = gpu();
+    // One chunk of 256 pixels square as halves: 64 chunks of these documents' 32-pixel tiles, and 64 of their masks.
+    let mut pass = block_on(CompositePass::keeping(gpu, 512 << 10)).expect("the pass");
+    // 12 by 11 chunks: three parts of at most 64 chunks each. The documents read few chunks of each part; the wide
+    // one reads up to 35 of a part for every layer and mask, so a part takes a dispatch for every few layers, each
+    // submitted before the chunks of the next are sent.
+    let rect = Rect::new(-40, -40, 300, 260);
+    for (i, stack) in [document(0), document(1), wide()].iter().enumerate() {
+        let before = pass.counts();
+        let shown = block_on(pass.run(gpu, &plan_of(stack, rect))).expect("composited");
+        held_to_the_cpu(stack, rect, &shown);
+        let counts = pass.counts();
+        assert!(counts.dispatches - before.dispatches >= 3, "{counts:?}");
+        if i == 2 {
+            assert!(counts.submits - before.submits >= 5, "{counts:?}");
+        }
+    }
+}
+
+/// Eight layers of noise over 224 pixels square, in 32-pixel tiles, every other one masked.
+fn wide() -> Stack {
+    let mut stack =
+        Stack::new(Format::F16, TileSize::new(32).expect("32"), rocketfactory_colour::WorkingSpace::LinearSrgb);
+    let mut state = 7u64;
+    let mut next = move || {
+        state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        (state >> 40) as f32 / (1u64 << 24) as f32
+    };
+    let area = Rect::new(0, 0, 224, 224);
+    for i in 0..8 {
+        let id = stack.insert(i, "layer").expect("inserted");
+        let pixels: Vec<Rgba> = (0..area.area()).map(|_| Rgba { r: next(), g: next(), b: next(), a: next() }).collect();
+        stack.write(id, area, &pixels).expect("painted");
+        stack.set_blend(id, BlendMode::ALL[i * 2]).expect("set");
+        if i % 2 == 1 {
+            stack.add_mask(id, MaskDepth::U16, true).expect("a mask");
+            let values: Vec<f32> = (0..area.area()).map(|_| next()).collect();
+            stack.write_mask(id, area, &values).expect("masked");
+        }
+    }
+    stack
+}
+
+#[test]
+fn a_tile_written_between_composites_is_sent_again_and_the_rest_are_found_kept() {
+    let gpu = gpu();
+    let mut pass = block_on(CompositePass::new(gpu)).expect("the pass");
+    let mut stack = document(4);
+    let rect = Rect::new(-20, -12, 76, 68);
+    let first = block_on(pass.run(gpu, &plan_of(&stack, rect))).expect("composited");
+    held_to_the_cpu(&stack, rect, &first);
+    let sent = pass.counts().sent;
+    assert!(sent > 0);
+    // The same again sends nothing.
+    block_on(pass.run(gpu, &plan_of(&stack, rect))).expect("composited");
+    assert_eq!(pass.counts().sent, sent);
+    // A stroke on the background, the only holder of its tiles, writes one tile in place: it moves, and only it is
+    // sent again.
+    let background = stack.entries()[0].id();
+    let red = Rgba { r: 1.0, g: 0.0, b: 0.0, a: 1.0 };
+    stack.write(background, Rect::new(3, 3, 9, 9), &[red; 36]).expect("painted");
+    let again = block_on(pass.run(gpu, &plan_of(&stack, rect))).expect("composited");
+    held_to_the_cpu(&stack, rect, &again);
+    assert_eq!(pass.counts().sent, sent + 1, "{:?}", pass.counts());
+    assert_ne!(first, again);
 }
 
 fn plan_of(stack: &Stack, rect: Rect) -> rocketfactory_raster::Plan<'_> {
@@ -366,7 +459,7 @@ fn plan_of(stack: &Stack, rect: Rect) -> rocketfactory_raster::Plan<'_> {
 /// beyond 0 to 1. Each composited on the device by its plan and held to the CPU's run of the same plan within
 /// `F16_TOLERANCE`.
 fn composites(gpu: &Gpu) -> Result<String, String> {
-    let pass = block_on(CompositePass::new(gpu)).map_err(|e| e.to_string())?;
+    let mut pass = block_on(CompositePass::new(gpu)).map_err(|e| e.to_string())?;
     let rect = Rect::new(-20, -12, 76, 68);
     let mut worst = 0.0f32;
     let mut ops = 0;
@@ -497,4 +590,45 @@ fn document(seed: u64) -> Stack {
         stack.fill_mask(group, Rect::new(10, 10, 50, 40), 0.3 + 0.7 * next()).expect("masked");
     }
     stack
+}
+
+#[test]
+fn the_same_plan_run_again_with_more_chunks_than_are_kept_finds_some_sends_the_rest_and_comes_to_the_same_pixels() {
+    let gpu = gpu();
+    // 64 chunks of 32-pixel tiles kept, and 64 of masks. Two layers, one over 50 chunks and one over 20 inside it,
+    // painted (their tiles kept) or filled and masked (their masks kept). The first run sends all 70, the second
+    // finds 44 of the first layer's and 14 of the second's: the second layer's 14 found and 6 sent are 20 slots
+    // where 14 are free beside the first's 50, so it waits for the first to be submitted. Raster 6 at first counted
+    // only the 6 to send, and found no room for them.
+    let area = Rect::new(0, 0, 320, 160);
+    let inner = Rect::new(32, 0, 192, 128);
+    for masked in [false, true] {
+        let mut pass = block_on(CompositePass::keeping(gpu, 512 << 10)).expect("the pass");
+        let mut stack =
+            Stack::new(Format::F16, TileSize::new(32).expect("32"), rocketfactory_colour::WorkingSpace::LinearSrgb);
+        let mut state = 71u64;
+        let mut next = move || {
+            state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            (state >> 40) as f32 / (1u64 << 24) as f32
+        };
+        for (i, rect) in [area, inner].into_iter().enumerate() {
+            let id = stack.insert(i, "layer").expect("inserted");
+            if masked {
+                stack.fill_region(id, rect, Rgba { r: 0.2, g: 0.5, b: 0.9, a: 0.8 }).expect("filled");
+                stack.add_mask(id, MaskDepth::U8, true).expect("a mask");
+                let values: Vec<f32> = (0..rect.area()).map(|_| next()).collect();
+                stack.write_mask(id, rect, &values).expect("masked");
+            } else {
+                let pixels: Vec<Rgba> =
+                    (0..rect.area()).map(|_| Rgba { r: next(), g: next(), b: next(), a: next() }).collect();
+                stack.write(id, rect, &pixels).expect("painted");
+            }
+        }
+        for run in 0..3 {
+            let shown = block_on(pass.run(gpu, &plan_of(&stack, area))).expect("composited");
+            held_to_the_cpu(&stack, area, &shown);
+            let counts = pass.counts();
+            assert!(run == 0 || counts.found > 0, "masked {masked}, run {run}: {counts:?}");
+        }
+    }
 }

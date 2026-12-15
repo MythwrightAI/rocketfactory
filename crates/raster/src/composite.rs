@@ -6,7 +6,7 @@ use rocketfactory_colour::Premultiplied;
 use rocketfactory_core::{Rect, Rgba};
 
 use crate::layer::runs;
-use crate::{Adjustment, AdjustmentLayer, BlendMode, Entry, Format, Group, Layer, Mask, Stack, StackError};
+use crate::{Adjustment, AdjustmentLayer, BlendMode, Entry, Format, Group, Layer, Mask, Stack, StackError, TileSize};
 
 /// One operation of a [`Plan`], on its buffers (premultiplied pixels of the plan's rect, buffer 0 the result) from
 /// its sources (layers, read straight from their tiles) and its masks.
@@ -100,6 +100,7 @@ pub enum Op {
 pub struct Plan<'a> {
     rect: Rect,
     format: Format,
+    size: TileSize,
     buffers: usize,
     sources: Vec<&'a Layer>,
     masks: Vec<&'a Mask>,
@@ -135,6 +136,7 @@ pub fn plan(stack: &Stack, rect: Rect) -> Result<Plan<'_>, StackError> {
         plan: Plan {
             rect,
             format: stack.format(),
+            size: stack.tile_size(),
             buffers: 1,
             sources: Vec::new(),
             masks: Vec::new(),
@@ -275,7 +277,7 @@ fn shows(entry: &Entry) -> bool {
     }
 }
 
-impl Plan<'_> {
+impl<'a> Plan<'a> {
     /// The rect it composites.
     #[must_use]
     pub const fn rect(&self) -> Rect {
@@ -311,6 +313,24 @@ impl Plan<'_> {
     #[must_use]
     pub fn masks(&self) -> usize {
         self.masks.len()
+    }
+
+    /// Source `source`: a layer, whose stored tiles a device may keep ([`Pixels::stored`](crate::Pixels::stored)).
+    #[must_use]
+    pub fn source(&self, source: usize) -> &'a Layer {
+        self.sources[source]
+    }
+
+    /// Mask `mask`, whose stored tiles a device may keep ([`Mask::stored`]).
+    #[must_use]
+    pub fn mask(&self, mask: usize) -> &'a Mask {
+        self.masks[mask]
+    }
+
+    /// The side of the stack's tiles, every source's and mask's.
+    #[must_use]
+    pub const fn tile_size(&self) -> TileSize {
+        self.size
     }
 
     /// Source `source`'s pixels in the rect, straight alpha, row by row: for a device to be given.
