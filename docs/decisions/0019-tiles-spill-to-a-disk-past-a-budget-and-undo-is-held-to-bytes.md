@@ -1,4 +1,4 @@
-# next: A stack's pixel tiles spill to a disk past a budget and are read back when read, and undo is held to bytes as well as steps
+# 0019: A stack's pixel tiles spill to a disk past a budget and are read back when read, and undo is held to bytes as well as steps
 
 ## Status
 
