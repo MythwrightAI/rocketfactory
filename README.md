@@ -62,7 +62,7 @@ and each change an undo step of the document (decision 0012).
 `rocketfactory-formats` holds formats M1's writers: PNG in sRGB, 8 or 16 bits; 16-bit TIFF, sRGB or the working
 space's linear light, its profile embedded; and the layered document format of pixel layers with their modes, masks
 and clipping. Its deflate and checksums are its own, and each writer streams to its destination. It reads no file: the
-limits a reader will be held to are there as plain values, and the readers come next, with the gate's own fuzzer (decision next-the-writers-come-first-streaming-with-a-deflate-of-their-own).
+limits a reader will be held to are there as plain values, and the readers come next, with the gate's own fuzzer (decision 0020).
 Ideas are taken from the owner's earlier project Argo (read only, as contracts, without its history).
 
 ## Building and checking

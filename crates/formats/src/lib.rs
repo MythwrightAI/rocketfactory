@@ -1,7 +1,7 @@
 //! Formats: writing a raster stack as PNG, 16-bit TIFF and the layered document format, and the limits a reader of
 //! each is to be held to.
 //!
-//! Formats M1's first part (docs/spec.md, Pieces and sizes; card rocketfactory-45), and decision next-the-writers-come-first-streaming-with-a-deflate-of-their-own on its shape.
+//! Formats M1's first part (docs/spec.md, Pieces and sizes; card rocketfactory-45), and decision 0020 on its shape.
 //! Writers only: reading a file is a parser's, and no parser is let in until the gate fuzzes it (AGENTS.md, Security).
 //! What a reader will be held to is here already, as plain values ([`limits`]).
 //!

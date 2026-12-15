@@ -1,4 +1,4 @@
-//! What writing a picture costs: the figures decision next-the-writers-come-first-streaming-with-a-deflate-of-their-own gives, measured.
+//! What writing a picture costs: the figures decision 0020 gives, measured.
 //!
 //! `cargo run --release --offline --locked -p rocketfactory-formats --example write [side] [folder]`
 //!

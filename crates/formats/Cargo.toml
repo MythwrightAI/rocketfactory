@@ -8,7 +8,7 @@ publish.workspace = true
 
 # What the crate is, for ./check: `boundary`, `engine`, `parser` (needs fuzz targets and a kept corpus), `simd`
 # (the one crate allowed `unsafe`), `host` (the one crate allowed a socket), `wasm` or `cli`. It writes files and reads
-# none, so it is no parser; a reader of a file from outside comes as a crate of role `parser` (decision next-the-writers-come-first-streaming-with-a-deflate-of-their-own).
+# none, so it is no parser; a reader of a file from outside comes as a crate of role `parser` (decision 0020).
 [package.metadata.rocketfactory]
 role = "engine"
 

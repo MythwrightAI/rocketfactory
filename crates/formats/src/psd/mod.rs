@@ -6,7 +6,7 @@
 //! time; sixteen-bit ones are written raw, and their layer records go in an `Lr16` block, where readers of 16-bit
 //! files look for them. The composite is written raw at both depths, so each band of it is put in place in its four
 //! channels as it is made. It is the stack's own, in linear light; a reader that blends the layers itself, in the
-//! file's encoded values, may make a slightly different one, and in 8 bits it is laid over white, which those readers take out again (decision next-the-writers-come-first-streaming-with-a-deflate-of-their-own). Groups and adjustment layers are not
+//! file's encoded values, may make a slightly different one, and in 8 bits it is laid over white, which those readers take out again (decision 0020). Groups and adjustment layers are not
 //! written yet, and are refused in a sentence rather than flattened silently.
 
 mod packbits;

@@ -8,7 +8,7 @@ M1 has begun with `rocketfactory-gpu`, on wgpu, the workspace's first outside de
 and `rocketfactory-raster`, its tiles, layer stack and undo (decision 0006). Paint M1 has begun with
 `rocketfactory-paint`, a brush engine writing its dabs into raster's layers (decision 0011). Formats M1's writers are
 in `rocketfactory-formats`, which reads no file; its readers come next, with the gate's own fuzzer (decision
-next-the-writers-come-first-streaming-with-a-deflate-of-their-own).
+0020).
 
 ## The workspace and its gate
 

@@ -2,7 +2,7 @@
 //! are given only bytes a writer here made in the same test, never a file from outside (AGENTS.md: no parser reads a
 //! file from outside until the gate fuzzes it). Each panics, with what it found, where the bytes are not
 //! what the specification says, which fails the test. They read the specifications' own terms independently of the
-//! writers' code, and a scratch check against independent readers stands beside them (decision next-the-writers-come-first-streaming-with-a-deflate-of-their-own).
+//! writers' code, and a scratch check against independent readers stands beside them (decision 0020).
 
 pub(super) mod inflate;
 pub(super) mod layered;
