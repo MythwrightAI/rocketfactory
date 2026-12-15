@@ -8,6 +8,7 @@
 //! that computes other than its oracle, fails `./check`, and a shader left off the list cannot be shipped.
 
 use rocketfactory_colour::DisplayLut;
+use rocketfactory_raster::BlendMode;
 
 use crate::device::{Gpu, GpuError};
 
@@ -26,6 +27,8 @@ pub struct Shader {
 pub const SHADERS: &[Shader] = &[
     Shader { name: "colour.display-lut", source: DisplayLut::WGSL, uses: &[] },
     Shader { name: "gpu.display-lut-sample", source: crate::display::SAMPLE_WGSL, uses: &["colour.display-lut"] },
+    Shader { name: "raster.blend", source: BlendMode::WGSL, uses: &[] },
+    Shader { name: "gpu.blend-sample", source: crate::blend::BLEND_SAMPLE_WGSL, uses: &["raster.blend"] },
 ];
 
 /// The line that names a shader, its first.

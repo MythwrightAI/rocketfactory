@@ -208,6 +208,6 @@ impl DisplayLutPass {
 }
 
 /// `values` as little-endian bytes, as the device takes them.
-fn le_bytes<T: Copy, const N: usize>(values: &[T], each: fn(T) -> [u8; N]) -> Vec<u8> {
+pub(crate) fn le_bytes<T: Copy, const N: usize>(values: &[T], each: fn(T) -> [u8; N]) -> Vec<u8> {
     values.iter().flat_map(|v| each(*v)).collect()
 }

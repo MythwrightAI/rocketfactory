@@ -1,9 +1,10 @@
 //! The raster crate's tests, one binary, which ./check runs natively and as WebAssembly.
 //!
-//! `sample` holds the two formats' words to the values they store; `pixels` the tiles over the canvas; `stack` the
+//! `blend` holds the blend modes' oracle to W3C's formulas; `sample` holds the two formats' words to the values they store; `pixels` the tiles over the canvas; `stack` the
 //! layer stack as a plain value and every refusal; `history` undo and redo and what a step costs; `composite` the
 //! CPU oracle to the blend written out by hand.
 
+mod blend;
 mod composite;
 mod history;
 mod pixels;

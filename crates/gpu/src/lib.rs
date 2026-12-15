@@ -9,15 +9,19 @@
 //! - [`SHADERS`]: every shader the crates ship, each named by its first line, held to the sources by `./check`, and
 //!   each loaded on the software device and run against its oracle by this crate's tests.
 //! - [`DisplayLutPass`]: the display table's lookup, `DisplayLut::WGSL`, as a compute pass over a list of colours.
+//! - [`BlendPass`]: the 17 blend modes, `BlendMode::WGSL`, as a compute pass over a list of cases (card
+//!   rocketfactory-34).
 //!
 //! The backends are one a platform: Vulkan on Linux, Vulkan and Direct3D 12 on Windows, Metal on macOS, and the
 //! browser's WebGPU in WebAssembly, where a device is awaited from the worker. wgpu came in by the owner's word
 //! (decision 0004); `docs/dependencies.md` says what it brings.
 
+mod blend;
 mod device;
 mod display;
 mod shaders;
 
+pub use blend::{BLEND_SAMPLE_WGSL, BlendCase, BlendPass, MOST_CASES};
 #[cfg(not(target_arch = "wasm32"))]
 pub use device::block_on;
 pub use device::{Adapter, Gpu, GpuError};
