@@ -18,28 +18,44 @@ and `rocketfactory-raster`, its tiles, layer stack and undo (decision 0006). Pai
   run is `--offline --locked`: nothing is downloaded.
 - What it needs installed: the Rust toolchain `rust-toolchain.toml` names (with its `wasm32-unknown-unknown` target),
   `jq`, Python 3.11 or later (its standard library alone: `tomllib`, which reads every `Cargo.toml` as TOML, and
-  `tools/number-decisions`, which the ledger step runs; nothing is installed for it), and Node.js 22 or later (checked with 24.15.0). Node 22 is the oldest line still maintained, and
-  the gate refuses an older one or none. Node only runs the WebAssembly test binaries: nothing is fetched for it (no
-  npm, no package, no `node_modules`), and each binary is given an empty import object, so it reaches nothing.
+  `tools/number-decisions`, which the ledger step runs; nothing is installed for it), and Node.js 22 or later
+  (checked with 24.15.0). Node 22 is the oldest line still maintained, and the gate refuses an older one or none. Node
+  runs two things, and nothing is fetched for it (no npm, no package, no `node_modules`). It runs the WebAssembly test
+  binaries, each given an empty import object, so a binary reaches nothing. And it runs the browser step's runner,
+  `tools/browser-tests.mjs`, which does use the network on the machine itself: it serves the tests on 127.0.0.1,
+  starts a browser and speaks to it over a local WebSocket.
 - And a software GPU adapter, which the GPU tests run every shader on: on Linux, Mesa's llvmpipe through Vulkan
   (lavapipe, in Debian's, Ubuntu's and Fedora's `mesa-vulkan-drivers`); on Windows, WARP, through Direct3D 12, which
   comes with the system. A machine with none fails those tests, each saying so and what to install; none is skipped.
   macOS has no software adapter for Metal, so the gate cannot pass there: the owner accepted that (2026-12-14), and
   `./check` says so in a sentence when it runs on macOS.
-- And, for the GPU tests in a browser (decision 0006), wasm-bindgen's command line at the version of the
-  `wasm-bindgen` package in `Cargo.lock` (0.2.130; the gate refuses any other), and a Chromium that offers WebGPU:
-  the one `RF_BROWSER` names, else the newest headless shell in Playwright's cache (`RF_BROWSER_LIBS` names folders of
-  libraries it needs). Both are tools, like node, installed with the owner's word and never fetched by the gate. A
-  machine without either fails the `browser` step, saying so in a sentence.
+- And, for the GPU tests in a browser (decision 0006), two tools the gate never fetches. A machine without either
+  fails the `browser` step, saying so in a sentence.
+  - **wasm-bindgen's command line**, at the version of the `wasm-bindgen` package in `Cargo.lock` (0.2.130). The
+    gate refuses any other. It was installed on the owner's word (2026-12-14), as a tool the gate uses, like node.
+  - **A Chromium that offers WebGPU.** It is the one `RF_BROWSER` names, else the newest Playwright headless shell in
+    its cache (`RF_BROWSER_LIBS` names folders of libraries it needs). On the machine this was built on, that is the
+    headless shell already there, which Mythwright's and moonglass's browser checks also use. It is borrowed, not
+    pinned: its version is whichever Playwright put there last, and the runner prints it. Making it a tool of the
+    gate, like node, needs the owner's word, still to be given.
+  - **A lane behind the factory's wall cannot see either yet.** Its worker sees only its lane and the cargo home, so
+    until the owner widens what the workers may read, a walled lane fails the `browser` step. Whether Chromium's own
+    sandbox starts inside the wall is untried.
 - **wgpu's WebGPU backend runs in the browser step** (card rocketfactory-32, decision 0006). A test binary of
   `rocketfactory-gpu` links the backend, which imports from the browser, so in WebAssembly its binaries run in headless
   Chromium's software WebGPU (SwiftShader), never under node: each built, made a page's module by wasm-bindgen, and
   each test run in a page of its own by `tools/browser-tests.mjs`, which speaks the DevTools protocol over node's own
   WebSocket. Every shader is held to its CPU oracle there at the same bounds as natively. libtest cannot await the
   browser's loop, so each test of the crate is written once in `tests!` (`crates/gpu/tests/browser/mod.rs`): natively
-  a libtest test, and in WebAssembly an async function exported to the page. The step has its own canary,
-  `crates/gpu/tests/browser_canary.rs`, a test that fails after waiting once on the page's loop: it must come out
-  failed, counted as one, with its panic's words read back.
+  a libtest test, and in WebAssembly an async function exported to the page. Time is held twice: by a timer in the
+  page, and by one in node around everything a page does, which also fails a page that crashes and stops the
+  browser by the PID the runner started it with. The step has two canaries, in `crates/gpu/tests/browser_canary.rs`,
+  each failing after one wait on the page's loop. One panics, and its words must be read back. The other never
+  yields, and must be ended by node's limit. Both must come out failed, counted as two.
+- **The browser is kept off the network, as far as flags can.** Its background services are off (component updates,
+  sync, metrics, crash reports, pings), and a resolver rule maps every host name to "not found", which the runner
+  checks before any test (`localhost` must not resolve). That stops every connection by name. It does not stop a
+  connection to a numeric address, which only a page could ask for; the pages served ask for none but 127.0.0.1.
 - The WebAssembly tests have a canary, `crates/core/tests/wasm_canary.rs`: a test that always fails, left out of
   `cargo test` (`test = false`) and run by the gate exactly as it runs the others. It must come out failed; if it
   passes, the runner runs nothing (or a failure does not reach its exit status), and the gate fails.
@@ -108,6 +124,8 @@ layer, and holds nothing: no credential, no session, no key, and no rule of its 
     a format told by its extension or media type anywhere, a table of signatures outside that module, and a
     dependency on a crate that guesses formats.
   - A socket outside `rocketfactory-host` (none yet), in source or through a networking crate among the dependencies.
+    This holds the crates' Rust sources and their dependencies, what ships. The gate's own tools are not engines: the
+    browser step's runner listens on 127.0.0.1 and starts a browser (above), and is held by review.
     tokio counts as one when its `net` feature is on anywhere in the tree, or when cargo cannot say: its sockets are
     all behind `net` (with mio and socket2, refused by name). wgpu brings it without, for one target nothing builds.
   - A `Cargo.lock` that holds what the owner has not admitted (decision 0004). Every lock in the repository is held to

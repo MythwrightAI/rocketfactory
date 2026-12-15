@@ -1272,9 +1272,10 @@ gate_wasm() {
     "${CARGO[@]}" build "${OFFLINE[@]}" --target wasm32-unknown-unknown "${packages[@]}"
 }
 
-# The WebAssembly test runner: node, the one thing the gate runs that is not Rust's toolchain, and nothing is fetched
-# for it (no npm, no package). `wasm_run <binary>` instantiates the test binary with an empty import object, so it
-# reaches nothing, and calls its `main`. It exits 0 when every test passed, 1 when one failed (`main` returned other
+# The WebAssembly test runner, under node, for which nothing is fetched (no npm, no package). Node is not the only tool
+# beside Rust's toolchain: it also runs the browser step's runner, with wasm-bindgen and a browser (gate_browser).
+# `wasm_run <binary>` instantiates the test binary with an empty import object, so it reaches nothing, and calls its
+# `main`. It exits 0 when every test passed, 1 when one failed (`main` returned other
 # than 0, or trapped: the target aborts on panic, and an abort is a trap), and 2 when the binary could not be run.
 # A test binary there prints nothing (wasm32-unknown-unknown has no output), so before it runs, a counter is put in
 # it: an exported global, and one added to it on entry to test::__rust_begin_short_backtrace, which libtest calls
@@ -1451,11 +1452,13 @@ gate_wasm_test() {
 # The browser packages' tests, in headless Chromium's software WebGPU (card rocketfactory-32, decision 0006): each test
 # binary built for wasm32-unknown-unknown, made a page's module by wasm-bindgen, the lock's version and no other (its
 # glue must match the wasm-bindgen crate compiled in), and run by tools/browser-tests.mjs, each test in a page of its
-# own, against its CPU oracle at the same bounds as natively. First the canary (crates/gpu/tests/browser_canary.rs),
-# a test that fails after waiting once on the page's loop, must come out failed, counted as one, with its panic's words
-# read back. A machine with no browser, no wasm-bindgen or another version of it fails here, saying so in a sentence:
-# nothing is skipped.
+# own, against its CPU oracle at the same bounds as natively. First the canaries (crates/gpu/tests/browser_canary.rs),
+# each run with a short time limit, must both come out failed, counted as two: one panics, and its words must be read
+# back; the other spins and never yields, and must be ended by the runner's limit held in node, outside the page,
+# whose own timer cannot fire. A machine with no browser, no wasm-bindgen or another version of it fails here, saying
+# so in a sentence: nothing is skipped.
 BROWSER_CANARY_SAYS="the browser step's canary fails on purpose"
+BROWSER_CANARY_ENDED="the test the_canary_spins did not end within 4 s, held by the runner outside the page"
 gate_browser() {
   local packages=() files=() package wanted have out bins bin target name status said ignored ran failed
   (( ${#BROWSER_PACKAGES[@]} )) || return 0
@@ -1486,15 +1489,16 @@ gate_browser() {
     wasm-bindgen --target web --no-typescript --out-dir "$TMP/browser" --out-name "$name" "$bin" ||
       { fail browser "wasm-bindgen could not make $(basename "$bin") a page's module"; return; }
   done <<< "$bins"
-  status=0; said=$(node tools/browser-tests.mjs --counts "$TMP/browser/canary" "$TMP/browser/rocketfactory-gpu__test__browser_canary.js" 2>&1) || status=$?
+  status=0; said=$(node tools/browser-tests.mjs --timeout 2 --beyond 2 --counts "$TMP/browser/canary" "$TMP/browser/rocketfactory-gpu__test__browser_canary.js" 2>&1) || status=$?
   printf '%s\n' "$said"
   case $status in
     1)
       read -r ignored ran failed < "$TMP/browser/canary"
-      [[ "$ran $failed" == "1 1" ]] || { fail browser "the canary is one test that fails, and the runner counted $ran run and $failed failed: no count of browser tests can be believed"; return; }
+      [[ "$ran $failed" == "2 2" ]] || { fail browser "the canaries are two tests that fail, and the runner counted $ran run and $failed failed: no count of browser tests can be believed"; return; }
       [[ "$said" == *"$BROWSER_CANARY_SAYS"* ]] || { fail browser "the canary failed without its panic's words read back, so a failing test's reason cannot be shown"; return; }
-      printf '  ok the canary failed, as it must, counted as one test run, its panic read back\n' ;;
-    0) fail browser 'the canary, a test that always fails, passed in the browser: the runner runs nothing, so no browser test it passes can be believed'; return ;;
+      [[ "$said" == *"$BROWSER_CANARY_ENDED"* ]] || { fail browser "the spinning canary was not ended by the runner's own limit, so a test that never yields could hang the gate"; return; }
+      printf '  ok both canaries failed, as they must, counted as two tests run: the panic read back, the spinning one ended from outside\n' ;;
+    0) fail browser 'the canaries, tests that always fail, passed in the browser: the runner runs nothing, so no browser test it passes can be believed'; return ;;
     *) said=$(tail -n 1 <<< "$said"); fail browser "the GPU tests cannot run in a browser here, so they are not passed: ${said#browser tests cannot run: }"; return ;;
   esac
   while IFS=$'\t' read -r bin package target; do

@@ -9,7 +9,10 @@
 // `default`, `initSync` and the `rf_` ones. For each, a page is opened, the module loaded, the test called and awaited:
 // it passes when its promise resolves, and fails when it rejects, when the page reports an error (a panic aborts, and
 // the abort is a trap thrown from the page's loop), or when it does not end in time. What a failing test's panic said
-// is read back with `rf_panic()`.
+// is read back with `rf_panic()`. Time is held twice: by a timer in the page, for a test that yields, and by one here
+// in node around everything a page does (loading, listing, the test), which also fails a page that crashes. A page
+// ended from here has its browser stopped, by the PID this runner started it with, and started again for the next
+// test; with `--cdp`, the page is closed instead.
 //
 //   --counts <file>   adds a line `<name> <tests run> <tests failed>` for each binary, for the gate to hold
 //   --json <file>     writes every test's result, its time and what it found, as JSON
@@ -18,7 +21,8 @@
 //                     the first run of six apart (it builds what the device keeps)
 //   --cdp <address>   uses the Chrome whose DevTools answer there (http://host:port) instead of launching one
 //   --host <name>     the host the pages are opened at (127.0.0.1; `localhost` for a browser across WSL)
-//   --timeout <s>     how long one test may take (600)
+//   --timeout <s>     how long one test may take, held in the page (600)
+//   --beyond <s>      how much longer the runner waits, in node, before it ends a test from outside (5)
 //
 // The browser launched is the one RF_BROWSER names, else the newest headless shell in Playwright's cache;
 // RF_BROWSER_LIBS names folders of libraries it needs (colon-separated). It is started with a profile of its own, made
@@ -29,20 +33,46 @@
 // no browser, a browser that would not start, a page that would not load.
 
 import { spawn } from 'node:child_process';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { appendFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { homedir, platform, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 
 const WEBGPU_FLAGS = ['--enable-unsafe-webgpu', '--use-angle=swiftshader', '--enable-features=Vulkan', '--use-vulkan=swiftshader', '--use-webgpu-adapter=swiftshader'];
+// What the launched browser is told not to do on the network: its background services off (component and safe-browsing
+// updates, sync, metrics, crash reports, pings, default apps and extensions), and no host name resolves (every name
+// maps to "not found"). That stops every connection by name; it does not stop one to an address written in numbers,
+// which only a page or a test could ask for, and the pages served here ask for none but 127.0.0.1's. The runner
+// checks the rule holds before any test runs: `localhost` must not resolve.
+const QUIET_FLAGS = [
+  '--disable-background-networking',
+  '--disable-component-update',
+  '--disable-default-apps',
+  '--disable-extensions',
+  '--disable-sync',
+  '--disable-domain-reliability',
+  '--disable-client-side-phishing-detection',
+  '--disable-breakpad',
+  '--no-pings',
+  '--metrics-recording-only',
+  '--no-service-autorun',
+  '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
+];
+// How long the runner itself, in node, gives a page: 60 s to load the module and list its tests, and `--beyond` past a
+// test's own timer (`--timeout`, held in the page) before it is ended from outside. The page's timer cannot fire while a test
+// keeps the page's thread (a loop that never yields), and a crashed page answers nothing: these fire anyway.
+const LIST_LIMIT = 60;
+// The functions a binary exports for the runner, beside its tests (crates/gpu/tests/browser/mod.rs). Any other `rf_`
+// function fails the binary: a test named so would never run.
+const HELPERS = ['rf_panic', 'rf_trial', 'rf_time_prepare', 'rf_time_pass'];
 
 const cannot = (why) => {
   console.error(`browser tests cannot run: ${why}`);
   process.exit(2);
 };
 
-const options = { counts: null, json: null, trial: false, cdp: null, host: '127.0.0.1', timeout: 600 };
+const options = { counts: null, json: null, trial: false, cdp: null, host: '127.0.0.1', timeout: 600, beyond: 5 };
 const files = [];
 for (let i = 2; i < process.argv.length; i++) {
   const arg = process.argv[i];
@@ -53,10 +83,12 @@ for (let i = 2; i < process.argv.length; i++) {
   else if (arg === '--cdp') options.cdp = value();
   else if (arg === '--host') options.host = value();
   else if (arg === '--timeout') options.timeout = Number(value());
+  else if (arg === '--beyond') options.beyond = Number(value());
   else if (arg.startsWith('--')) cannot(`${arg} is not an option`);
   else files.push(resolve(arg));
 }
 if (!files.length) cannot('no test binary was given (the glue wasm-bindgen made of one, <name>.js)');
+for (const key of ['timeout', 'beyond']) if (!(options[key] > 0)) cannot(`--${key} is a number of seconds above 0`);
 const folder = dirname(files[0]);
 if (files.some((f) => dirname(f) !== folder || !f.endsWith('.js'))) cannot('every test binary is a .js file in one folder');
 const names = files.map((f) => basename(f, '.js'));
@@ -154,7 +186,8 @@ const inPage = async ({ name, test, trial, timeout, reps }) => {
     const offered = await navigator.gpu?.requestAdapter(trial ? { powerPreference: 'high-performance' } : {});
     const info = offered?.info;
     const adapter = info ? [info.vendor, info.architecture, info.device, info.description].filter(Boolean).join(' ') + (info.isFallbackAdapter ? ' (fallback)' : '') : 'none';
-    return { tests, adapter };
+    const helpers = Object.keys(glue).filter((key) => key.startsWith('rf_'));
+    return { tests, adapter, helpers };
   }
   if (trial) glue.rf_trial();
   if (reps) {
@@ -192,35 +225,69 @@ const inPage = async ({ name, test, trial, timeout, reps }) => {
   }
 };
 
-/** `inPage` run in a page of its own, opened at the server and closed after. */
-async function page(devtools, args) {
-  const { targetId } = await devtools.send('Target.createTarget', { url: 'about:blank' });
+/** What ended a page from outside it: the runner's own limit, or the page's crash. */
+class Ended extends Error {}
+
+/** `promise`, or an `Ended` after `seconds`, as node's clock has it. */
+function limited(promise, seconds, what) {
+  let timer;
+  const late = new Promise((_, failed) => (timer = setTimeout(() => failed(new Ended(`${what} did not end within ${seconds} s, held by the runner outside the page`)), seconds * 1000)));
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+}
+
+/** `inPage` run in a page of its own, opened at the server and closed after, within `seconds` held here. */
+async function page(devtools, args, seconds) {
+  const { targetId } = await limited(devtools.send('Target.createTarget', { url: 'about:blank' }), 30, 'opening a page');
+  let stopListening = () => {};
   try {
-    const { sessionId } = await devtools.send('Target.attachToTarget', { targetId, flatten: true });
-    await devtools.send('Page.enable', {}, sessionId);
-    // A browser across WSL reaches the server through a port WSL hands on a moment after it is listened on, so a
-    // refusal is asked again, for ten seconds at most.
-    for (let tries = 1; ; tries++) {
-      const loaded = devtools.event('Page.loadEventFired', sessionId, 30000);
-      const { errorText } = await devtools.send('Page.navigate', { url: origin }, sessionId);
-      if (!errorText) {
-        await loaded;
-        break;
-      }
-      loaded.catch(() => {});
-      if (tries === 20) throw new Error(`the page ${origin} would not load: ${errorText}`);
-      await new Promise((done) => setTimeout(done, 500));
-    }
-    const { result, exceptionDetails } = await devtools.send(
-      'Runtime.evaluate',
-      { expression: `(${inPage})(${JSON.stringify(args)})`, awaitPromise: true, returnByValue: true },
-      sessionId,
+    return await limited(
+      (async () => {
+        const { sessionId } = await devtools.send('Target.attachToTarget', { targetId, flatten: true });
+        // A crashed page, or one detached from under the runner, ends what it was doing.
+        const crashed = new Promise((_, failed) => {
+          const listener = (message) => {
+            if (message.method === 'Inspector.targetCrashed' && message.sessionId === sessionId) failed(new Ended('the page crashed'));
+            if (message.method === 'Target.detachedFromTarget' && message.params?.sessionId === sessionId) failed(new Ended('the page was taken away'));
+          };
+          devtools.listeners.add(listener);
+          stopListening = () => devtools.listeners.delete(listener);
+        });
+        crashed.catch(() => {});
+        await devtools.send('Inspector.enable', {}, sessionId);
+        return await Promise.race([crashed, inSession(devtools, sessionId, args)]);
+      })(),
+      seconds,
+      args.test ? `the test ${args.test}` : `loading ${args.name}`,
     );
-    if (exceptionDetails) throw new Error(`the page could not load ${args.name}: ${exceptionDetails.exception?.description ?? exceptionDetails.text}`);
-    return result.value;
   } finally {
-    await devtools.send('Target.closeTarget', { targetId }).catch(() => {});
+    stopListening();
+    await limited(devtools.send('Target.closeTarget', { targetId }), 5, 'closing the page').catch(() => {});
   }
+}
+
+/** The page loaded from the server, and `inPage` evaluated in it. */
+async function inSession(devtools, sessionId, args) {
+  await devtools.send('Page.enable', {}, sessionId);
+  // A browser across WSL reaches the server through a port WSL hands on a moment after it is listened on, so a
+  // refusal is asked again, for ten seconds at most.
+  for (let tries = 1; ; tries++) {
+    const loaded = devtools.event('Page.loadEventFired', sessionId, 30000);
+    const { errorText } = await devtools.send('Page.navigate', { url: origin }, sessionId);
+    if (!errorText) {
+      await loaded;
+      break;
+    }
+    loaded.catch(() => {});
+    if (tries === 20) throw new Error(`the page ${origin} would not load: ${errorText}`);
+    await new Promise((done) => setTimeout(done, 500));
+  }
+  const { result, exceptionDetails } = await devtools.send(
+    'Runtime.evaluate',
+    { expression: `(${inPage})(${JSON.stringify(args)})`, awaitPromise: true, returnByValue: true },
+    sessionId,
+  );
+  if (exceptionDetails) throw new Error(`the page could not load ${args.name}: ${exceptionDetails.exception?.description ?? exceptionDetails.text}`);
+  return result.value;
 }
 
 function browserPath() {
@@ -249,11 +316,19 @@ async function launch() {
   const profile = await mkdtemp(join(tmpdir(), 'rf-browser-'));
   const libs = (process.env.RF_BROWSER_LIBS ?? '').split(':').filter(Boolean);
   const env = libs.length ? { ...process.env, LD_LIBRARY_PATH: [...libs, process.env.LD_LIBRARY_PATH].filter(Boolean).join(':') } : process.env;
-  const child = spawn(path, ['--headless', ...WEBGPU_FLAGS, `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check', 'about:blank'], {
+  const child = spawn(path, ['--headless', ...WEBGPU_FLAGS, ...QUIET_FLAGS, `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check', 'about:blank'], {
     stdio: ['ignore', 'ignore', 'pipe'],
     env,
   });
+  // However the runner ends, even by an error nothing caught, the browser it started goes with it, by its own PID.
+  const leaving = () => {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+    rmSync(profile, { recursive: true, force: true });
+  };
+  process.once('exit', leaving);
+  // Stopped by the PID it was started with, and no other.
   const stop = async () => {
+    process.removeListener('exit', leaving);
     if (child.exitCode === null && child.signalCode === null) {
       const gone = new Promise((done) => child.once('exit', done));
       child.kill();
@@ -285,63 +360,111 @@ async function launch() {
   }
 }
 
-let browser;
-if (options.cdp) {
-  try {
-    const version = await (await fetch(new URL('/json/version', options.cdp))).json();
-    browser = { address: version.webSocketDebuggerUrl, stop: async () => {} };
-  } catch (error) {
-    cannot(`no Chrome's DevTools answered at ${options.cdp} (${error.message})`);
+/** A browser and its DevTools, connected: launched here, or the one `--cdp` names. */
+async function connect() {
+  let browser;
+  if (options.cdp) {
+    try {
+      const version = await (await fetch(new URL('/json/version', options.cdp))).json();
+      browser = { address: version.webSocketDebuggerUrl, stop: async () => {}, launched: false };
+    } catch (error) {
+      cannot(`no Chrome's DevTools answered at ${options.cdp} (${error.message})`);
+    }
+  } else {
+    browser = { ...(await launch()), launched: true };
   }
-} else {
-  browser = await launch();
+  const devtools = new Devtools(browser.address);
+  try {
+    await limited(devtools.open(), 30, 'the DevTools connection');
+  } catch (error) {
+    await browser.stop();
+    cannot(error.message);
+  }
+  return { browser, devtools };
 }
 
-const results = [];
-let status = 0;
-try {
-  const devtools = new Devtools(browser.address);
-  await devtools.open();
+/** In a browser launched here, `localhost` must not resolve: the resolver rule holds. */
+async function resolverHolds(devtools) {
+  const { targetId } = await devtools.send('Target.createTarget', { url: 'about:blank' });
   try {
-    const { product } = await devtools.send('Browser.getVersion');
-    console.log(`  browser: ${product}`);
-    for (const name of names) {
-      const base = { name, trial: options.trial, timeout: options.timeout };
-      const { tests, adapter } = await page(devtools, { ...base, test: null });
-      console.log(`  ${name}: WebGPU offers ${adapter || 'an adapter with no name'}`);
-      let failed = 0;
-      for (const test of tests) {
-        const result = await page(devtools, { ...base, test });
-        results.push({ binary: name, browser: product, adapter, test, ...result });
-        const time = `${(result.ms / 1000).toFixed(2)} s`;
-        if (result.ok) {
-          console.log(`  ok ${name} ${test} (${time})`);
-          for (const line of result.found.split('\n').filter(Boolean)) console.log(`       ${line}`);
-        } else {
-          failed += 1;
-          console.log(`  failed ${name} ${test} (${time}): ${result.why}`);
-        }
-      }
-      if (options.trial) {
-        const timed = await page(devtools, { ...base, test: null, reps: 6 }).catch((error) => ({ why: error.message }));
-        if (timed?.ms) {
-          const [first, ...rest] = timed.ms;
-          const sorted = [...rest].sort((a, b) => a - b);
-          console.log(`  timed ${name}: ${timed.said}; the pass ${sorted.map((ms) => ms.toFixed(1)).join(', ')} ms (median ${sorted[2].toFixed(1)}), first ${first.toFixed(1)} ms`);
-          results.push({ binary: name, browser: product, adapter, timing: timed });
-        } else if (timed?.why) console.log(`  could not time ${name}: ${timed.why}`);
-      }
-      if (failed) status = 1;
-      if (options.counts) await appendFile(options.counts, `${name} ${tests.length} ${failed}\n`);
+    const { sessionId } = await devtools.send('Target.attachToTarget', { targetId, flatten: true });
+    const { errorText } = await devtools.send('Page.navigate', { url: `http://localhost:${server.address().port}/` }, sessionId);
+    if (!/NAME_NOT_RESOLVED/.test(errorText ?? '')) {
+      throw new Error(`the browser resolved localhost (${errorText || 'the page loaded'}), so its rule that no host name resolves did not hold`);
     }
   } finally {
-    devtools.close();
+    await devtools.send('Target.closeTarget', { targetId }).catch(() => {});
+  }
+}
+
+// Output read by a reader that has gone (a pipe closed early) is not a reason to leave a browser behind.
+process.stdout.on('error', () => {});
+const results = [];
+let status = 0;
+let connected = await connect();
+try {
+  if (connected.browser.launched) await limited(resolverHolds(connected.devtools), 30, 'the resolver check');
+  const { product } = await limited(connected.devtools.send('Browser.getVersion'), 30, 'asking the browser its version');
+  console.log(`  browser: ${product}`);
+  // A page ended from outside (its limit, or a crash): its browser stopped and started again, or with --cdp left be.
+  const restart = async () => {
+    connected.devtools.close();
+    await connected.browser.stop();
+    if (connected.browser.launched) connected = await connect();
+  };
+  for (const name of names) {
+    const base = { name, trial: options.trial, timeout: options.timeout };
+    let listed;
+    try {
+      listed = await page(connected.devtools, { ...base, test: null }, LIST_LIMIT);
+    } catch (error) {
+      throw new Error(`${name} could not be loaded and its tests listed: ${error.message}`);
+    }
+    const { tests, adapter, helpers } = listed;
+    console.log(`  ${name}: WebGPU offers ${adapter || 'an adapter with no name'}`);
+    let failed = 0;
+    for (const helper of helpers.filter((helper) => !HELPERS.includes(helper))) {
+      failed += 1;
+      console.log(`  failed ${name}: it exports ${helper}, which is no helper of the runner's (${HELPERS.join(', ')}), and a test named rf_ would never run`);
+    }
+    for (const test of tests) {
+      const began = performance.now();
+      let result;
+      try {
+        result = await page(connected.devtools, { ...base, test }, options.timeout + options.beyond);
+      } catch (error) {
+        const ended = error instanceof Ended;
+        result = { ok: false, why: `${error.message}${connected.browser.launched ? '; its browser was stopped and started again' : ''}`, ms: performance.now() - began };
+        if (ended || connected.devtools.socket.readyState !== WebSocket.OPEN) await restart();
+      }
+      results.push({ binary: name, browser: product, adapter, test, ...result });
+      const time = `${(result.ms / 1000).toFixed(2)} s`;
+      if (result.ok) {
+        console.log(`  ok ${name} ${test} (${time})`);
+        for (const line of result.found.split('\n').filter(Boolean)) console.log(`       ${line}`);
+      } else {
+        failed += 1;
+        console.log(`  failed ${name} ${test} (${time}): ${result.why}`);
+      }
+    }
+    if (options.trial) {
+      const timed = await page(connected.devtools, { ...base, test: null, reps: 6 }, options.timeout + options.beyond).catch((error) => ({ why: error.message }));
+      if (timed?.ms) {
+        const [first, ...rest] = timed.ms;
+        const sorted = [...rest].sort((a, b) => a - b);
+        console.log(`  timed ${name}: ${timed.said}; the pass ${sorted.map((ms) => ms.toFixed(1)).join(', ')} ms (median ${sorted[2].toFixed(1)}), first ${first.toFixed(1)} ms`);
+        results.push({ binary: name, browser: product, adapter, timing: timed });
+      } else if (timed?.why) console.log(`  could not time ${name}: ${timed.why}`);
+    }
+    if (failed) status = 1;
+    if (options.counts) await appendFile(options.counts, `${name} ${tests.length} ${failed}\n`);
   }
 } catch (error) {
   console.error(`browser tests cannot run: ${error.message}`);
   status = 2;
 } finally {
-  await browser.stop();
+  connected.devtools.close();
+  await connected.browser.stop();
   server.close();
 }
 if (options.json) await writeFile(options.json, JSON.stringify(results, null, 2) + '\n');

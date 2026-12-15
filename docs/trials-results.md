@@ -313,7 +313,9 @@ runs of each build in each browser.
   its own on the Windows side, removed afterwards. It was started from WSL, driven through its DevTools port by a relay,
   and opened the pages served in WSL as `localhost`. WebGPU there is Dawn's **D3D12 backend on the NVIDIA GeForce RTX
   4070 Ti** (a discrete GPU, `nvidia lovelace`, driver 32.0.16.1088, D3D12 feature level 12.2), asked for with
-  `powerPreference: high-performance`. It runs with `--trial`: the fastest adapter, each bound measured, none held.
+  `powerPreference: high-performance`. The kept JSON names only what WebGPU's adapter info gives (`nvidia lovelace`);
+  the backend, driver and feature level were read from the same Chrome's `chrome://gpu` page (its Dawn Info and
+  driver sections), during the trial. It runs with `--trial`: the fastest adapter, each bound measured, none held.
 
 The tests' first run in a browser found a fault. `Gpu::read` asked the device to wait before awaiting a readback.
 Natively that is how a map is made, but a browser's WebGPU cannot be waited on, and wgpu says so as an error. So every
