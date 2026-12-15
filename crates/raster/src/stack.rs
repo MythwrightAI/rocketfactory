@@ -513,6 +513,15 @@ impl Stack {
         Ok(mask.read(rect))
     }
 
+    /// That `bytes` held at once stay within the decompressed bytes the stack allows.
+    pub(crate) fn holds(&self, bytes: u64) -> Result<(), StackError> {
+        let limit = self.limits.decompressed_bytes;
+        if bytes <= limit {
+            return Ok(());
+        }
+        Err(StackError::PastLimit(Refusal::PastLimit { what: "bytes held at once", asked: Some(bytes), limit }))
+    }
+
     /// That buffers of `rect`, `bytes` a pixel in all, stay within the limits: their pixels, and their bytes within
     /// the decompressed bytes. The pixels, which then fit a `usize` anywhere the crate is built.
     pub(crate) fn region(&self, rect: Rect, bytes: u64) -> Result<usize, StackError> {

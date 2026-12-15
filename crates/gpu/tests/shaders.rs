@@ -62,6 +62,8 @@ fn run_for(name: &str) -> Option<(&'static str, Run)> {
         "colour.display-lut" | "gpu.display-lut-sample" => Some(("the display table", display_tables)),
         "raster.blend" | "gpu.blend-sample" => Some(("the blend modes", blend_modes)),
         "raster.adjust" | "gpu.composite" => Some(("the composite", composites)),
+        // The viewer's passes are held to the raster crate's view oracle by the tests in tests/viewer.rs.
+        "gpu.view" => Some(("the viewer (tests/viewer.rs)", |_| Ok("held by tests/viewer.rs".to_owned()))),
         _ => None,
     }
 }

@@ -4,6 +4,78 @@ What the trials in [trials](trials.md) measured, on this machine (AMD Ryzen 9 79
 Linux 6.6 under WSL2, glibc 2.43, g++ 15.2) and on the Windows host it runs in. The kernels' exact definitions are in
 [the brief](../trials/BRIEF.md).
 
+## Raster 5: pan and zoom frame times (2026-12-15)
+
+The viewer of decision 0010 (card rocketfactory-37) draws a stack for a view through a cache of composited tiles at
+mip levels. `rocketfactory-gpu`'s `frames` example measures it:
+- **The document.** 8192 × 8192, 20 layers and three adjustments: a photo of noise everywhere, fills over the whole
+  canvas in their modes, painted squares, masked layers in a group, then levels, curves, and hue and saturation.
+- **The view.** 1920 × 1080, with 256 tile slots.
+- **The path.** A cold frame, a pan of 120 frames at actual size, a zoom out 6% a frame to the whole document, a pan
+  of 60 frames there, and the zoom back in.
+
+A frame runs from asking for it until the device has finished it (no presenting). Each frame's own line is written
+with `--tsv`.
+
+**On llvmpipe** (Mesa 26.0.3, LLVM 21, through Vulkan, on this machine under WSL2), with the viewer holding the
+cached tiles of the view's own level before it makes any:
+
+| Phase | Frames | Frames making no tile: p50 | p95 | worst | Frames making tiles | Their worst | Tiles made |
+|---|---|---|---|---|---|---|---|
+| cold | 1 | | | | 1 | 1,282 ms | 48 |
+| pan at 100% | 120 | 5.8 ms | 9.1 ms | 11.3 ms | 11 | 163 ms | 66 |
+| zoom out | 35 | 4.0 ms | 5.8 ms | 6.3 ms | 13 | 14,325 ms | 2,062 |
+| pan zoomed out | 60 | 4.4 ms | 6.9 ms | 7.7 ms | 0 | | 0 |
+| zoom in | 35 | 4.4 ms | 6.3 ms | 6.8 ms | 2 | 14,820 ms | 960 |
+
+The first run, at f762f61, before frames held those tiles, made 2,202 tiles zooming out; its cached frames were 4.6
+to 6.3 ms at the median and 13.1 ms at worst. Zooming out composites 1,584 level-0 tiles of the document's 1,024.
+Tiles below the view's level are held only once reached, and the zoom out still makes 258 tiles again within a frame;
+with everything a frame reads held first, the same 256 slots would make 1,268. Both figures are the council's
+simulation of the cache's bookkeeping on this path, with no device, not measured.
+
+- **Cached frames.** Frames drawn from cached tiles are within 16.7 ms even on the processor.
+- **Tile cost.** A level-0 tile costs about 22 ms to composite here.
+- **The frames that make tiles** are the cost to bring down. The decision names the next steps: tiles made off the
+  frame, more slots, and prefetching along a pan.
+
+**On the RTX 4070 Ti** (driver 610.88), the target of 60 frames a second, through Vulkan and through Direct3D 12.
+The harness at e670566 was cross-built in WSL for `x86_64-pc-windows-gnu` with cargo-zigbuild, offline and locked.
+It was started on the Windows host from WSL, headless, with `--adapter fastest`, once with `WGPU_BACKEND=vulkan` and
+once with `dx12`. The scratch folder was removed afterwards. It made the same tiles in every phase as llvmpipe above.
+
+Frames making no tile:
+
+| Phase | Frames | p50: llvmpipe / Vulkan / D3D12 | p95 | worst |
+|---|---|---|---|---|
+| pan at 100% | 109 | 5.8 / 1.2 / 0.4 ms | 9.1 / 3.0 / 1.0 ms | 11.3 / 6.6 / 2.9 ms |
+| zoom out | 22 | 4.0 / 4.7 / 1.9 ms | 5.8 / 9.7 / 3.2 ms | 6.3 / 10.7 / 4.0 ms |
+| pan zoomed out | 60 | 4.4 / 3.2 / 1.6 ms | 6.9 / 7.5 / 1.8 ms | 7.7 / 8.1 / 3.0 ms |
+| zoom in | 33 | 4.4 / 4.5 / 1.9 ms | 6.3 / 10.1 / 3.5 ms | 6.8 / 10.8 / 3.5 ms |
+
+Frames making tiles:
+
+| Phase | Frames | Tiles made | Their worst: llvmpipe / Vulkan / D3D12 |
+|---|---|---|---|
+| cold | 1 | 48 | 1,282 / 2,210 / 1,268 ms |
+| pan at 100% | 11 | 66 | 163 / 287 / 189 ms |
+| zoom out | 13 | 2,062 | 14,325 / 32,968 / 18,940 ms |
+| pan zoomed out | 0 | 0 | |
+| zoom in | 2 | 960 | 14,820 / 27,677 / 15,941 ms |
+
+- **Cached frames.** On the RTX they are within 10.8 ms through Vulkan and 4.0 ms through Direct3D 12, under the
+  16.7 ms of 60 frames a second.
+- **Frames making tiles are slower on the RTX than on llvmpipe.** Fitted over those frames, a composited tile costs
+  about 43 ms through Vulkan and 25 ms through Direct3D 12; llvmpipe takes about 22 ms. The whole path took 109 s
+  through Vulkan and 64 s through Direct3D 12, nearly all of it in frames that made tiles.
+- **The first run**, at f762f61, before frames held the view's cached tiles, made 2,202 tiles zooming out; its
+  worst frames there were 35,743 ms (Vulkan) and 20,657 ms (Direct3D 12), and a tile cost about 48 and 25 ms.
+- **Where a tile's time goes** is raster 6's to find (card rocketfactory-40). Each tile's sources, masks and steps
+  are made as new buffers on the device, which on a discrete card crosses the bus.
+
+**Still to run, with the same harness:** SwiftShader in the browser step, the floor. This comes with card
+rocketfactory-32.
+
 ## On the RTX, 2026-12-14
 
 The first runs on a real GPU (card rocketfactory-22): the Windows host's **NVIDIA GeForce RTX 4070 Ti** (12 GB,

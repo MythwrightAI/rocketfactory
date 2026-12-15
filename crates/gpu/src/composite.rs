@@ -167,9 +167,38 @@ impl CompositePass {
     /// refused before anything is created; `pass_refused` when the device refuses the work, `out_of_memory` when it
     /// runs out, and `readback_failed` when its result cannot be read.
     pub async fn run(&self, gpu: &Gpu, plan: &Plan<'_>) -> Result<Vec<[f32; 4]>, GpuError> {
+        let Some(result) = self.run_on_device(gpu, plan).await? else { return Ok(Vec::new()) };
+        let size = result.size();
+        let staging = gpu
+            .validated("pass_refused", "the composite's readback", |device| {
+                let staging = device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("readback"),
+                    size,
+                    usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+                encoder.copy_buffer_to_buffer(&result, 0, &staging, 0, None);
+                gpu.queue.submit([encoder.finish()]);
+                staging
+            })
+            .await?;
+        let bytes = gpu.read(&staging).await?;
+        let (words, _) = bytes.as_chunks::<4>();
+        let (pixels, _) = words.as_chunks::<4>();
+        Ok(pixels.iter().map(|pixel| pixel.map(f32::from_le_bytes)).collect())
+    }
+
+    /// `plan` run on the device and submitted, its result left there: buffer 0, premultiplied `vec4<f32>` row by row,
+    /// for another pass to read (the tile cache packs it into a tile). `None` for a plan of no pixels.
+    ///
+    /// # Errors
+    ///
+    /// As [`CompositePass::run`], but for the readback.
+    pub async fn run_on_device(&self, gpu: &Gpu, plan: &Plan<'_>) -> Result<Option<wgpu::Buffer>, GpuError> {
         let pixels = plan.pixels();
         if pixels == 0 {
-            return Ok(Vec::new());
+            return Ok(None);
         }
         if pixels > MOST_PIXELS {
             return Err(GpuError::new(
@@ -189,7 +218,7 @@ impl CompositePass {
         let size = pixels as u64 * 16;
         // Out of memory is a second line behind the bound above: the device may have less than it.
         let memory = gpu.device().push_error_scope(wgpu::ErrorFilter::OutOfMemory);
-        let staging = gpu
+        let result = gpu
             .validated("pass_refused", "the composite", |device| {
                 let storage = |label: &str, contents: &[u8]| {
                     device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -222,12 +251,6 @@ impl CompositePass {
                 let (no_source, no_params) = (storage("no source", &[0; 16]), storage("no adjustment", &[0; 4]));
                 let mut adjusting = None;
                 let unmasked = storage("no mask", &[0; 4]);
-                let staging = device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("readback"),
-                    size,
-                    usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
                 let groups = pixels.div_ceil(64) as u32;
                 let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
                 for op in plan.ops() {
@@ -289,9 +312,8 @@ impl CompositePass {
                     drop(pass);
                     kept.extend([src, mask, step, params]);
                 }
-                encoder.copy_buffer_to_buffer(&buffers[0], 0, &staging, 0, None);
                 gpu.queue.submit([encoder.finish()]);
-                staging
+                buffers[0].clone()
             })
             .await;
         if let Some(error) = memory.pop().await {
@@ -300,10 +322,7 @@ impl CompositePass {
                 format!("{} ran out of memory compositing: {error}", gpu.adapter()),
             ));
         }
-        let bytes = gpu.read(&staging?).await?;
-        let (words, _) = bytes.as_chunks::<4>();
-        let (pixels, _) = words.as_chunks::<4>();
-        Ok(pixels.iter().map(|pixel| pixel.map(f32::from_le_bytes)).collect())
+        result.map(Some)
     }
 }
 

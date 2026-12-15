@@ -54,6 +54,8 @@ pub enum StackError {
     /// A 16-bit integer stack keeps its file's own words in the file's encoding, which the stack cannot yet name, so
     /// it is not composited (decision 0006).
     EncodedWords,
+    /// A view that cannot be drawn, and why.
+    NotAView(&'static str),
 }
 
 impl fmt::Display for StackError {
@@ -99,6 +101,7 @@ impl fmt::Display for StackError {
                 "A 16-bit integer stack keeps its file's words in the file's own encoding, which the stack cannot name \
                  yet, so it is not composited: decode it into a 16-bit float stack to composite it.",
             ),
+            Self::NotAView(why) => write!(f, "The view cannot be drawn: {why}."),
         }
     }
 }
