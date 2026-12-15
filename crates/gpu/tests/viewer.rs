@@ -388,3 +388,67 @@ fn the_cache_takes_as_many_slots_as_the_devices_binding_allows() {
         Viewer::slots_for(gpu, 1 << 30)
     );
 }
+
+#[test]
+fn tiles_begun_and_left_by_a_pan_give_their_slots_back_and_the_view_still_becomes_sharp() {
+    let (gpu, stack) = (gpu(), document());
+    // A budget so small that each frame makes only its first piece, the fewest rows of a tile, while the view pans on:
+    // each frame begins a tile and leaves it. Through 8 slots, raster 6 at first held every one of them for good.
+    let mut viewer = block_on(Viewer::new(gpu, 8)).expect("a viewer");
+    let tiny = Duration::from_micros(1);
+    for frame in 0..120 {
+        let x = -60.0 + 90.0 * f32::from(u8::try_from(frame % 10).expect("small"));
+        let y = -40.0 + 80.0 * f32::from(u8::try_from(frame / 10 % 8).expect("small"));
+        block_on(viewer.draw_within(gpu, &stack, &View { x, y, scale: 1.0, width: 256, height: 256 }, tiny))
+            .expect("drawn");
+    }
+    let view = View { x: 300.0, y: 200.0, scale: 1.0, width: 256, height: 256 };
+    until_sharp(&mut viewer, &stack, &view, Duration::from_secs(1), 20);
+    block_on(viewer.draw(gpu, &stack, &view_at_origin())).expect("drawn whole through the same 8 slots");
+    held(
+        &block_on(viewer.read_frame(gpu)).expect("read"),
+        &render(&stack, &view_at_origin()).expect("oracle"),
+        "after",
+    );
+}
+
+fn view_at_origin() -> View {
+    View { x: 0.0, y: 0.0, scale: 1.0, width: 512, height: 512 }
+}
+
+#[test]
+fn a_view_that_fills_the_cache_exactly_becomes_sharp_a_strip_at_a_time() {
+    let (gpu, stack) = (gpu(), document());
+    // Four tiles in four slots: the last tile, begun in a slot of its own, goes on in it though none is to spare.
+    let mut viewer = block_on(Viewer::new(gpu, 4)).expect("a viewer");
+    let frames = until_sharp(&mut viewer, &stack, &view_at_origin(), Duration::from_millis(3), 3_000);
+    held(&block_on(viewer.read_frame(gpu)).expect("read"), &render(&stack, &view_at_origin()).expect("oracle"), "full");
+    eprintln!("four tiles in four slots: sharp after {frames} frames");
+}
+
+#[test]
+fn a_run_of_tiles_too_wide_for_the_devices_binding_is_cut_to_fit_on_both_paths() {
+    let gpu = gpu();
+    // Sixteen isolated groups, one in another, each with a layer: 17 buffers. Eight tiles side by side would need
+    // 17 × 8 × 65,536 × 16 bytes, 142,606,336, past a binding of 128 MiB (WebGPU's default, and llvmpipe's).
+    let mut stack = Stack::new(Format::F16, TileSize::DEFAULT, WorkingSpace::LinearSrgb);
+    let mut parent = None;
+    let mut next = noise(53);
+    for _ in 0..16 {
+        let group = stack.insert_group(parent, 0, "group").expect("inserted");
+        stack.set_pass_through(group, false).expect("set");
+        stack.set_opacity(group, 0.9).expect("set");
+        let id = stack.insert_layer(Some(group), 0, "layer").expect("inserted");
+        let colour = Rgba { r: next(), g: next(), b: next(), a: 0.3 };
+        stack.fill_region(id, Rect::new(0, 0, 2048, 256), colour).expect("filled");
+        parent = Some(group);
+    }
+    let view = View { x: 0.0, y: 0.0, scale: 1.0, width: 2048, height: 256 };
+    let mut whole = block_on(Viewer::new(gpu, 16)).expect("a viewer");
+    let stats = block_on(whole.draw(gpu, &stack, &view)).expect("drawn, the run cut to fit");
+    assert_eq!(stats.composited, 8);
+    held(&block_on(whole.read_frame(gpu)).expect("read"), &render(&stack, &view).expect("oracle"), "whole");
+    let mut budgeted = block_on(Viewer::new(gpu, 16)).expect("a viewer");
+    until_sharp(&mut budgeted, &stack, &view, Duration::from_secs(5), 10);
+    held(&block_on(budgeted.read_frame(gpu)).expect("read"), &render(&stack, &view).expect("oracle"), "budgeted");
+}

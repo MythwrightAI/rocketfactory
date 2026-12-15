@@ -363,6 +363,7 @@ impl Viewer {
         let mut stats = FrameStats::default();
         let bounds = content(stack);
         let keys = self.drawable(gpu, view, bounds)?;
+        self.reclaim(keys.iter().fold(Rect::EMPTY, |area, key| area.union(key.rect())));
         self.hold(&keys);
         stats.drawn = keys.len();
         for key in &keys {
@@ -379,6 +380,18 @@ impl Viewer {
         let rows = (keys.len() as u32).checked_div(cols).unwrap_or(0);
         self.draw_frame(gpu, view, &table, [tx0, ty0], [cols, rows]).await?;
         Ok(stats)
+    }
+
+    /// Lets go of every tile being made a strip at a time outside `area`: one begun for a view since left would
+    /// otherwise hold its slot for good.
+    pub(crate) fn reclaim(&mut self, area: Rect) {
+        let left: Vec<TileKey> =
+            self.building.keys().filter(|key| key.rect().intersect(area).is_empty()).copied().collect();
+        for key in left {
+            if let Some((slot, _)) = self.building.remove(&key) {
+                self.holder[slot as usize] = None;
+            }
+        }
     }
 
     /// The view's tiles, once it is known it can be drawn: refused in a sentence where it cannot.
@@ -490,11 +503,11 @@ impl Viewer {
             match at.children() {
                 None => {
                     let batch = self.batch(at, bounds);
-                    let slots = self.composite_into(gpu, stack, &batch, [0, VIEW_TILE]).await?;
-                    for (key, slot) in batch.iter().zip(slots) {
-                        self.keep(*key, slot);
+                    let made = self.composite_into(gpu, stack, &batch, [0, VIEW_TILE]).await?;
+                    stats.composited += made.len();
+                    for (key, slot) in made {
+                        self.keep(key, slot);
                     }
-                    stats.composited += batch.len();
                 }
                 Some(children) if !asked => {
                     work.push((at, true));
@@ -566,13 +579,27 @@ impl Viewer {
         stack: &Stack,
         keys: &[TileKey],
         [row0, rows]: [u32; 2],
-    ) -> Result<Vec<u32>, GpuError> {
-        let (first, last) = (keys[0].rect(), keys[keys.len() - 1].rect());
-        let top = first.y0.saturating_add(row0 as i32);
-        let rect = Rect::new(first.x0, top, last.x1, top.saturating_add(rows as i32).min(first.y1));
-        let plan = plan(stack, rect).map_err(|e| {
-            GpuError::new("pass_refused", format!("the tiles from {:?} could not be planned: {e}", keys[0]))
-        })?;
+    ) -> Result<Vec<(TileKey, u32)>, GpuError> {
+        let planned = |keys: &[TileKey]| {
+            let (first, last) = (keys[0].rect(), keys[keys.len() - 1].rect());
+            let top = first.y0.saturating_add(row0 as i32);
+            let rect = Rect::new(first.x0, top, last.x1, top.saturating_add(rows as i32).min(first.y1));
+            let plan = plan(stack, rect).map_err(|e| {
+                GpuError::new("pass_refused", format!("the tiles from {:?} could not be planned: {e}", keys[0]))
+            })?;
+            Ok::<_, GpuError>((rect, plan))
+        };
+        // The run's buffers share one binding: a run of tiles too wide for it is cut to as many as fit, one at least,
+        // and the rest are left for a later run.
+        let mut keys = keys;
+        let (mut rect, mut plan) = planned(keys)?;
+        let binds = gpu.limits().max_storage_buffer_binding_size;
+        let bytes = |plan: &rocketfactory_raster::Plan<'_>| plan.pixels() as u64 * 16 * plan.buffers() as u64;
+        if keys.len() > 1 && bytes(&plan) > binds {
+            let per_tile = bytes(&plan) / keys.len() as u64;
+            keys = &keys[..(binds / per_tile).clamp(1, keys.len() as u64) as usize];
+            (rect, plan) = planned(keys)?;
+        }
         let result = self.composite.run_on_device(gpu, &plan).await?;
         let mut slots = Vec::with_capacity(keys.len());
         for key in keys {
@@ -599,7 +626,7 @@ impl Viewer {
             })
             .collect();
         self.run(gpu, true, &jobs, result.as_ref()).await?;
-        Ok(slots)
+        Ok(keys.iter().copied().zip(slots).collect())
     }
 
     /// A free slot, or the one least lately used that no tile of this frame holds, its tile let go.

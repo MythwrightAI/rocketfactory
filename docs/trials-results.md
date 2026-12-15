@@ -12,38 +12,49 @@ view and path as raster 5's below. `--budget` draws each frame within 16.7 ms, l
 eight frames, less 2 ms. It also draws the whole document until it is sharp before the zoom back in, and the last view
 after the path. `--tile-cost 48` says where a tile's time goes.
 
-**On llvmpipe** (as raster 5's), with other work on the machine at a load average of 9 to 14 on its 32 threads. 256
-slots, llvmpipe's binding.
+**On llvmpipe** (as raster 5's), at this lane's head after the council's four fixes, with other work on the machine at
+a load average of 7 on its 32 threads. 256 slots, llvmpipe's binding. A blank tile is one drawn as nothing, neither it
+nor a coarser one made yet; a stand-in is one drawn from a coarser level.
 
 Frames within a budget:
 
-| Phase | Frames | Over 16.7 ms | p50 | p95 | Worst | Sharp | Longest wait for sharp | Tiles made |
-|---|---|---|---|---|---|---|---|---|
-| cold | 1 | 1 | 32.6 ms | | | 0 | | 1 |
-| pan at 100% | 120 | 1 | 12.1 ms | 15.1 ms | 18.4 ms | 86 | 369 ms | 165 |
-| zoom out | 35 | 2 | 13.4 ms | 15.7 ms | 17.2 ms | 0 | not sharp in the zoom | 77 |
-| pan zoomed out | 60 | 2 | 12.6 ms | 15.2 ms | 19.0 ms | 0 | not sharp in the pan | 86 |
-| the whole document until sharp | 510 | 3 | 13.5 ms | 15.5 ms | 17.4 ms | 1 | 6.9 s | 1,103 |
-| zoom in | 35 | 0 | 12.3 ms | 15.4 ms | 16.3 ms | 10 | 331 ms | 58 |
-| the last view until sharp | 2 | 0 | 14.0 ms | | | 1 | 27 ms | 3 |
+| Phase | Frames | Over 16.7 ms | p50 | p95 | Worst | Sharp | With blank tiles (most) | With stand-ins | Longest wait for sharp | Tiles made |
+|---|---|---|---|---|---|---|---|---|---|---|
+| cold | 1 | 1 | 32.2 ms | | | 0 | 1 (47) | 0 | | 1 |
+| pan at 100% | 120 | 0 | 12.1 ms | 15.0 ms | 16.2 ms | 92 | 28 (53) | 0 | 304 ms | 179 |
+| zoom out | 35 | 0 | 13.8 ms | 15.1 ms | 16.0 ms | 0 | 35 (115) | 0 | not sharp in the zoom | 78 |
+| pan zoomed out | 60 | 0 | 14.3 ms | 15.3 ms | 15.8 ms | 0 | 60 (58) | 0 | not sharp in the pan | 142 |
+| the whole document until sharp | 334 | 1 | 14.2 ms | 15.2 ms | 16.9 ms | 1 | 333 (50) | 0 | 4.7 s | 1,029 |
+| zoom in | 35 | 0 | 14.1 ms | 15.1 ms | 15.5 ms | 12 | 0 (0) | 23 | 333 ms | 67 |
+| the last view until sharp | 1 | 0 | 14.6 ms | | | 1 | 0 (0) | 0 | 0 ms | 1 |
 
-Frames that make every tile they reach, raster 5's path, the worst frame making tiles: cold 368 ms (raster 5:
-1,282), the pan 32 ms (163), the zoom out 2,838 ms (14,325), the zoom in 2,770 ms (14,820).
+Frames that make every tile they reach, raster 5's path, the worst frame making tiles: cold 194 ms (raster 5:
+1,282), the pan 27 ms (163), the zoom out 2,592 ms (14,325), the zoom in 2,128 ms (14,820).
 
-A level-0 tile: planning 0.02 ms; recording and submitting 0.3 to 0.7 ms (raster 5: about 12); the device 7 to 14
-ms with its chunks sent, 3.6 to 9 ms with them kept, and 3.6 to 5.3 ms a tile eight a run (raster 5: 9.7). The ranges
-are three runs under the machine's load.
+A level-0 tile, measured before the fixes, which do not touch it: planning 0.02 ms; recording and submitting 0.3 to
+0.7 ms (raster 5: about 12); the device 7 to 14 ms with its chunks sent, 3.6 to 9 ms with them kept, and 3.6 to 5.3 ms
+a tile eight a run (raster 5: 9.7). The ranges are three runs under the machine's load. The document is mostly solid
+fills (91 chunks sent for 48 tiles), so this says little of what keeping costs on a painted one.
 
-- **Within the budget**, 8 of 762 frames after the cold one passed 16.7 ms, the worst 19.0 ms. Their work stayed
-  within 0.36 ms of its budget; drawing the 1920 × 1080 frame on the processor, 5 to 10 ms, varied with the load.
-- **Sharp**: the pan at actual size in 86 of 120 frames, waiting at most 369 ms; the whole document 6.9 s after the
-  zoom out, at the processor's two tiles a frame.
+- **Within the budget**, 1 of 586 frames after the cold one passed 16.7 ms, at 16.9 ms. Drawing the 1920 × 1080 frame
+  on the processor takes 5 to 10 ms and varies with the load: at 615f83c, under a load of 9 to 14, 8 of 762 passed.
+- **Sharp**: the pan at actual size in 92 of 120 frames, waiting at most 304 ms; the whole document 4.7 s after the
+  zoom out. The longest unbroken run of frames not sharp was 6.1 s over 428 frames, from the zoom out to the whole
+  document sharp.
+- **Holes, not blur.** Every frame not sharp before the zoom in drew blank tiles, up to 115; stand-ins were drawn only
+  zooming in, where the coarser levels exist. Card rocketfactory-47 is to keep the old tile until its replacement is
+  made and to make a coarse copy in idle frames.
+- **No edit was measured.** `Viewer::invalidate` lets go of a changed region's tiles at every level, so an edited
+  area draws blank until it is made again (card rocketfactory-47).
 
 **On the RTX 4070 Ti** (driver 610.88), through Vulkan and through Direct3D 12. The harness at 615f83c was
 cross-built in WSL for `x86_64-pc-windows-gnu` with cargo-zigbuild, offline and locked. It was started on the Windows
 host from WSL, headless, with `--adapter fastest` in every run, once with `WGPU_BACKEND=vulkan` and once with `dx12`.
-The scratch folder was removed afterwards. Unless `--slots` is given, the card's largest storage binding gives 2,048
-slots; llvmpipe's gives 256.
+The scratch folder was removed afterwards. These figures were taken at 615f83c, before the four fixes of the council's
+review (a repeated run's slots counted, strips left behind given back, a view filling the cache finished, a run cut
+to fit the binding), and have not been taken again since; one run each. Unless `--slots` is given, the harness asks
+for as many slots as the card binds within 1 GiB: 2,048, the harness's own cap. The card's own limit was not
+recorded; llvmpipe binds 128 MiB, 256 slots.
 
 Frames within a budget (`--budget`), Vulkan / Direct3D 12:
 
@@ -58,11 +69,15 @@ Frames within a budget (`--budget`), Vulkan / Direct3D 12:
 | the last view until sharp | 1 | 0 / 0 | 0.3 / 0.3 ms | | | 1 / 1 | 0 ms | 0 / 0 |
 
 - **No frame passed 16.7 ms** on either backend, of 253 each; the worst was 15.1 ms (Vulkan) and 15.2 ms (Direct3D
-  12). The zoom out's frames, each making tiles, took about 15 ms, their budget; the medians of the pans
-  and the zoom in are 0.2 to 0.4 ms.
-- **Sharp after the zoom out.** The zoom's last 13 frames, 193 ms (Vulkan) and 190 ms (Direct3D 12), were not yet
-  sharp. The view was sharp 3 frames and 44 ms into the pan that follows (Vulkan), and 4 frames and 49 ms (Direct3D
-  12). So the whole document needed no more frames by the time it was asked for, where llvmpipe took 6.9 s.
+  12), 1.5 ms to spare in one run. About 30 frames sat at their budget, and work overran its budget by up to 0.49 ms
+  (Vulkan) and 0.96 ms (Direct3D 12). The frames are drawn headless, nothing presented.
+- **Sharp after the zoom out.** The longest unbroken run of frames not sharp was 222 ms over 15 frames (Vulkan) and
+  234 ms over 16 (Direct3D 12), through the zoom out's last frames into the pan after it; the view was sharp 44 ms
+  and 49 ms into that pan. The whole document needed no more frames by the time it was asked for.
+- **Holes, not blur.** Every frame not sharp drew blank tiles: 18 frames (Vulkan) and 20 (Direct3D 12), at most 38
+  and 42 tiles (the cold frame), 24 and 26 in the zoom out. No frame drew a stand-in. Card rocketfactory-47 is to
+  fill them.
+- **No edit was measured** here either.
 
 Frames that make every tile they reach (without `--budget`), the worst frame making tiles, Vulkan / Direct3D 12:
 
@@ -73,7 +88,7 @@ Frames that make every tile they reach (without `--budget`), the worst frame mak
 | zoom out | 32,968 / 18,940 ms | 323 / 253 ms | 97.8 / 72.5 ms |
 | zoom in | 27,677 / 15,941 ms | 293 / 212 ms | no tile made |
 
-- **Like for like, with 256 slots**, both made the same tiles: 48, 66, 2,062 and 960. Raster 6's worst frames are 56
+- **Like for like, with 256 slots**, both made the same tiles: 48, 66, 2,062 and 960. Raster 6's worst frames are 55
   to 102 times faster than raster 5's, and its whole path took 1.1 s (Vulkan) and 0.9 s (Direct3D 12), against raster
   5's 109 s and 64 s. With 2,048 slots it composites each of the 1,024 level-0 tiles once, makes no tile on the way
   back in, and takes 0.5 s and 0.4 s.

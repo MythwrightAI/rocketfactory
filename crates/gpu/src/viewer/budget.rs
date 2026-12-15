@@ -51,10 +51,18 @@ impl Viewer {
         let mut wanted = by_nearness(view, &keys);
         wanted.extend(self.ahead(view));
         wanted.extend(above(view));
+        // A tile begun a strip at a time that this frame does not want gives its slot back.
+        let area = wanted.iter().fold(Rect::EMPTY, |area, key| area.union(key.rect()));
+        self.reclaim(area);
         'work: for key in wanted {
             while let Some(piece) = self.next_piece(key, bounds) {
-                // What the frame has made is held until it is drawn: past the slots to spare, the rest waits.
-                if self.spare() == 0 {
+                // What the frame has made is held until it is drawn: a piece that needs a slot when none is to
+                // spare waits. A strip of a tile being made already has its slot.
+                let needs = match piece {
+                    Piece::Strip(tile) => usize::from(!self.building.contains_key(&tile)),
+                    Piece::Down(_) => 1,
+                };
+                if needs > self.spare() {
                     break 'work;
                 }
                 let left = budget_ms - stats.work_ms;
@@ -74,15 +82,15 @@ impl Viewer {
                             let per_tile = self.row_ms.unwrap_or(f64::INFINITY) * f64::from(VIEW_TILE);
                             let fit = (left / per_tile).floor().max(1.0) as usize;
                             batch = self.batch(tile, bounds);
-                            batch.truncate(fit.min(self.spare()));
+                            batch.truncate(fit.min(self.spare()).max(1));
                         }
-                        self.strip(gpu, stack, &batch, rows).await?;
+                        let made = self.strip(gpu, stack, &batch, rows).await?;
                         self.finish(gpu)?;
                         let ms = started.elapsed().as_secs_f64() * 1000.0;
-                        self.row_ms = Some(blend(self.row_ms, ms / f64::from(rows) / batch.len() as f64));
+                        self.row_ms = Some(blend(self.row_ms, ms / f64::from(rows) / made as f64));
                         stats.strips += 1;
                         if !self.building.contains_key(&tile) {
-                            stats.composited += batch.len();
+                            stats.composited += made;
                         }
                     }
                     Piece::Down(tile) => {
@@ -140,8 +148,8 @@ impl Viewer {
         Some(Piece::Down(key))
     }
 
-    /// How many rows of a strip fit in `left` milliseconds, as rows have cost lately: a power of two from 8 to
-    /// `most`; `None` if not even 8 do. Before anything is measured, 8.
+    /// How many rows of a strip fit in `left` milliseconds, as rows have cost lately: a power of two from 4 to
+    /// `most`; `None` if not even 4 do. Before anything is measured, 4.
     fn rows_within(&self, left: f64, most: u32) -> Option<u32> {
         let Some(per_row) = self.row_ms else { return (left > 0.0).then_some(LEAST_ROWS.min(most)) };
         let mut rows = VIEW_TILE;
@@ -153,19 +161,21 @@ impl Viewer {
 
     /// The next `rows` rows of level-0 tiles `keys`, side by side and at the same row, composited on the device and
     /// packed into their slots; each tile is kept once its last row is.
-    async fn strip(&mut self, gpu: &Gpu, stack: &Stack, keys: &[TileKey], rows: u32) -> Result<(), GpuError> {
+    /// Returns how many of them were composited: fewer where the run was cut to fit the device's binding.
+    async fn strip(&mut self, gpu: &Gpu, stack: &Stack, keys: &[TileKey], rows: u32) -> Result<usize, GpuError> {
         let done = self.building.get(&keys[0]).map_or(0, |(_, done)| *done);
-        let slots = self.composite_into(gpu, stack, keys, [done, rows]).await?;
-        for (key, slot) in keys.iter().zip(slots) {
+        let made = self.composite_into(gpu, stack, keys, [done, rows]).await?;
+        let count = made.len();
+        for (key, slot) in made {
             if done + rows >= VIEW_TILE {
-                self.building.remove(key);
-                self.keep(*key, slot);
+                self.building.remove(&key);
+                self.keep(key, slot);
             } else {
-                self.holder[slot as usize] = Some(*key);
-                self.building.insert(*key, (slot, done + rows));
+                self.holder[slot as usize] = Some(key);
+                self.building.insert(key, (slot, done + rows));
             }
         }
-        Ok(())
+        Ok(count)
     }
 
     /// Coarser tile `key` made from its four children, which are made.
@@ -193,9 +203,11 @@ impl Viewer {
         (EMPTY, 0)
     }
 
-    /// Slots that may still be given out this frame: those it holds and those being made a strip at a time are not.
+    /// Slots that may still be given out this frame: not one it holds, nor one a tile is being made in a strip at a
+    /// time (a slot both is counted once).
     fn spare(&self) -> usize {
-        self.holder.len().saturating_sub(self.pinned.len() + self.building.len())
+        let building = self.building.values().filter(|(slot, _)| !self.pinned.contains(slot)).count();
+        self.holder.len().saturating_sub(self.pinned.len() + building)
     }
 
     /// The tiles of the view's level just past its edge in the direction it last moved: a pan's next tiles.

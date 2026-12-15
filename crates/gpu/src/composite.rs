@@ -398,11 +398,20 @@ impl CompositePass {
         // Out of memory is a second line behind the bounds above: the device may have less than they allow.
         let memory = gpu.device().push_error_scope(wgpu::ErrorFilter::OutOfMemory);
         let result = gpu.validated("pass_refused", "the composite", |_| self.record(gpu, plan, work)).await;
-        if let Some(error) = memory.pop().await {
-            return Err(GpuError::new(
+        let failed = match memory.pop().await {
+            Some(error) => Some(GpuError::new(
                 "out_of_memory",
                 format!("{} ran out of memory compositing: {error}", gpu.adapter()),
-            ));
+            )),
+            None => result.as_ref().err().cloned(),
+        };
+        if let Some(error) = failed {
+            // What the failed run made or sent may not be on the device: nothing of it is kept for the next.
+            self.work = None;
+            self.program = None;
+            self.tiles.forget();
+            self.masks.forget();
+            return Err(error);
         }
         result.map(Some)
     }
@@ -520,7 +529,9 @@ impl CompositePass {
         batch.add(segment, self.align);
     }
 
-    /// How many chunks `op` reads in `part` that are not kept: of its source and of its mask.
+    /// How many slots `op` takes in `part` that are not already taken by what is waiting: the chunks it reads that are
+    /// not kept, and those kept but not yet pinned, of its source and of its mask. Finding a kept chunk pins it, so it
+    /// counts against the slots free as a chunk sent does.
     fn wanted(&self, plan: &Plan<'_>, part: Part, op: Op) -> (u32, u32) {
         let (source, mask) = match op {
             Op::Over { source, mask, .. } | Op::Atop { source, mask, .. } => (Some(source), mask),
@@ -534,7 +545,7 @@ impl CompositePass {
                 Stored::Words(shared) => Some((at, shared.place())),
                 Stored::Solid(_) => None,
             });
-            places.map(|(at, place)| self.tiles.missing(part, at, k, place)).sum()
+            places.map(|(at, place)| self.tiles.taking(part, at, k, place)).sum()
         });
         let masks = mask.map_or(0, |m| {
             let stored = plan.mask(m).stored(part.rect);
@@ -543,7 +554,7 @@ impl CompositePass {
                 StoredMask::Words(shared) => Some((at, shared.place())),
                 StoredMask::Solid(_) => None,
             });
-            places.map(|(at, place)| self.masks.missing(part, at, k, place)).sum()
+            places.map(|(at, place)| self.masks.taking(part, at, k, place)).sum()
         });
         (sources, masks)
     }
@@ -741,15 +752,16 @@ impl Part {
 }
 
 impl Kept {
-    /// How many chunks of the tile at `(tx, ty)`, `k` chunks a side, that `part` reaches are not kept.
-    fn missing(&self, part: Part, (tx, ty): (i32, i32), k: i64, place: usize) -> u32 {
+    /// How many chunks of the tile at `(tx, ty)`, `k` chunks a side, that `part` reaches would take a slot not yet
+    /// pinned: those not kept, and those kept but not pinned.
+    fn taking(&self, part: Part, (tx, ty): (i32, i32), k: i64, place: usize) -> u32 {
         let (x0, y0) = (i64::from(tx) * k, i64::from(ty) * k);
         let xs = x0.max(part.cx)..(x0 + k).min(part.cx + i64::from(part.cols));
         let ys = y0.max(part.cy)..(y0 + k).min(part.cy + i64::from(part.rows));
         let mut missing = 0;
         for cy in ys {
             for cx in xs.clone() {
-                missing += u32::from(!self.holds((place, ((cy - y0) * k + (cx - x0)) as u32)));
+                missing += u32::from(!self.pins((place, ((cy - y0) * k + (cx - x0)) as u32)));
             }
         }
         missing

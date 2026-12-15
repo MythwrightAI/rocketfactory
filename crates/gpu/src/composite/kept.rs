@@ -67,6 +67,15 @@ impl Kept {
     }
 
     /// The slots cut for chunks `side` pixels a side: what was kept for another side is let go of.
+    /// Lets go of every chunk kept: the next run sends what it reads again.
+    pub(crate) fn forget(&mut self) {
+        let side = self.side;
+        self.side = 0;
+        if side > 0 {
+            self.cut(side);
+        }
+    }
+
     pub(crate) fn cut(&mut self, side: u32) {
         if side == self.side {
             return;
@@ -138,8 +147,8 @@ impl Kept {
 }
 
 impl Kept {
-    /// Whether chunk `key` is kept.
-    pub(crate) fn holds(&self, key: ChunkKey) -> bool {
-        self.found.contains_key(&key)
+    /// Whether chunk `key` is kept in a slot already pinned for what is waiting.
+    pub(crate) fn pins(&self, key: ChunkKey) -> bool {
+        self.found.get(&key).is_some_and(|slot| self.pinned[*slot as usize])
     }
 }

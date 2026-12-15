@@ -44,12 +44,16 @@ the document, 23 operations and 20 sources a tile on average):
     never another tile's and its pixels are never written: a write copies the tile first. So a tile written since has
     a new place and is sent again, and nothing else is. A solid tile, or one not stored, is sent in the program.
   - A run is cut into parts of at most as many chunks as are kept, and a part's operations into dispatches where they
-    read more chunks than are free. Each part and dispatch is submitted before its slots are used again.
+    would take more slots than are free. A chunk found kept takes a slot as a chunk sent does, since finding it holds
+    it. Each part and dispatch is submitted before its slots are used again.
+  - A run that fails lets go of everything it kept, its buffers and its chunks, so the next is not handed a buffer
+    the device never made.
   - What a run holds is still bounded before anything is made (`bytes_held`, `MOST_BYTES`), and so are its buffers,
     held to the device's largest binding.
 - **Up to eight level-0 tiles side by side in one run.** At a view's own level they are tiles of its row. Zoomed out,
   a tile and its sibling are made together, the pair its parent is made from next. So a run holds no slot more than
-  making the frame depth first does (`View::held_at_once`).
+  making the frame depth first does (`View::held_at_once`). The run's buffers share one binding, so a run too wide
+  for it (deeply nested groups) is cut to as many tiles as fit, one at least, on both paths.
 - **Frames within a budget** (`Viewer::draw_within`). A frame makes what its budget allows, waiting for each piece and
   timing it, then draws.
   - A piece is a strip of a level-0 tile, as many rows as fit (4 to 256), or a coarser tile from its four children. A
@@ -59,16 +63,20 @@ the document, 23 operations and 20 sources a tile on average):
     last moved, then the level above it, which a zoom out wants next.
   - A tile not yet made is drawn from the nearest coarser level made, its pixels scaled up. Where none is made it is
     blank. A tile being made a strip at a time is started again if a change reaches it.
+  - A tile begun a strip at a time that a frame does not want (a pan has left it) gives its slot back; otherwise it
+    would hold it for good. A piece waits for a slot only if it needs a new one, and a slot both held and being made
+    in is counted once, so a view that fills the cache exactly is still finished.
 - **As many slots as the device binds.** `Viewer::slots_for` asks the device's largest storage binding and buffer,
   within a figure given, at most 4,096 slots (2 GiB). The device asks the adapter for its own limits on those two,
   where it used to take WebGPU's defaults.
 - **The passes are warmed when the viewer is made.** llvmpipe compiles a pipeline when it is first dispatched, which
   took 270 ms for the composite's and fell in the first frame.
 
-**Measured** on llvmpipe (Mesa 26.0.3 through Vulkan, on this machine's Ryzen 9 7950X under WSL2, 2026-12-15). Other
-work shared the machine, at a load average of 9 to 14 on its 32 threads. 256 slots, llvmpipe's binding.
+**Measured** on llvmpipe (Mesa 26.0.3 through Vulkan, on this machine's Ryzen 9 7950X under WSL2, 2026-12-15), 256
+slots, llvmpipe's binding, with other work on the machine.
 
-Where a tile's time goes now (`--tile-cost 48`; the document's tiles are mostly solid fills, so 91 chunks were sent):
+Where a tile's time goes now (`--tile-cost 48`, at 615f83c under a load of 9 to 14; the fixes since do not touch it;
+the document's tiles are mostly solid fills, so 91 chunks were sent):
 
 | A tile, ms | planning | recording and submitting | the device finishing | all |
 |---|---|---|---|---|
@@ -76,47 +84,53 @@ Where a tile's time goes now (`--tile-cost 48`; the document's tiles are mostly 
 | the same again, every chunk kept | 0.02 | 0.13 to 0.42 | 3.60 to 8.94 | 3.7 to 9.4 |
 | eight tiles a run | 0.00 | 0.17 to 0.27 | 3.56 to 5.27 | 3.7 to 5.5 |
 
-Frames that make every tile they reach (`Viewer::draw`), the raster 5 path, worst frame making tiles:
+Frames that make every tile they reach (`Viewer::draw`), the raster 5 path, worst frame making tiles, at this lane's
+head after the council's four fixes (load average 7):
 
 | Phase | Tiles made | Raster 5 | Now |
 |---|---|---|---|
-| cold | 48 | 1,282 ms | 368 ms |
-| pan at 100% | 66 | 163 ms | 32 ms |
-| zoom out | 2,062 | 14,325 ms | 2,838 ms |
-| zoom in | 960 | 14,820 ms | 2,770 ms |
+| cold | 48 | 1,282 ms | 194 ms |
+| pan at 100% | 66 | 163 ms | 27 ms |
+| zoom out | 2,062 | 14,325 ms | 2,592 ms |
+| zoom in | 960 | 14,820 ms | 2,128 ms |
 
-Frames within a budget (`frames --budget`): 16.7 ms, less the most drawing cost in the last eight frames, less 2 ms.
+Frames within a budget (`frames --budget`): 16.7 ms, less the most drawing cost in the last eight frames, less 2 ms. A
+blank tile is drawn as nothing, neither it nor a coarser one made yet.
 
-| Phase | Frames | Over 16.7 ms | p50 | p95 | Worst | Sharp | Longest wait for sharp | Tiles made |
-|---|---|---|---|---|---|---|---|---|
-| cold | 1 | 1 | 32.6 ms | | | 0 | | 1 |
-| pan at 100% | 120 | 1 | 12.1 ms | 15.1 ms | 18.4 ms | 86 | 369 ms | 165 |
-| zoom out | 35 | 2 | 13.4 ms | 15.7 ms | 17.2 ms | 0 | not sharp in the zoom | 77 |
-| pan zoomed out | 60 | 2 | 12.6 ms | 15.2 ms | 19.0 ms | 0 | not sharp in the pan | 86 |
-| the whole document until sharp | 510 | 3 | 13.5 ms | 15.5 ms | 17.4 ms | 1 | 6.9 s | 1,103 |
-| zoom in | 35 | 0 | 12.3 ms | 15.4 ms | 16.3 ms | 10 | 331 ms | 58 |
-| the last view until sharp | 2 | 0 | 14.0 ms | | | 1 | 27 ms | 3 |
+| Phase | Frames | Over 16.7 ms | p50 | p95 | Worst | Sharp | With blank tiles (most) | Longest wait for sharp | Tiles made |
+|---|---|---|---|---|---|---|---|---|---|
+| cold | 1 | 1 | 32.2 ms | | | 0 | 1 (47) | | 1 |
+| pan at 100% | 120 | 0 | 12.1 ms | 15.0 ms | 16.2 ms | 92 | 28 (53) | 304 ms | 179 |
+| zoom out | 35 | 0 | 13.8 ms | 15.1 ms | 16.0 ms | 0 | 35 (115) | not sharp in the zoom | 78 |
+| pan zoomed out | 60 | 0 | 14.3 ms | 15.3 ms | 15.8 ms | 0 | 60 (58) | not sharp in the pan | 142 |
+| the whole document until sharp | 334 | 1 | 14.2 ms | 15.2 ms | 16.9 ms | 1 | 333 (50) | 4.7 s | 1,029 |
+| zoom in | 35 | 0 | 14.1 ms | 15.1 ms | 15.5 ms | 12 | 0 (0) | 333 ms | 67 |
+| the last view until sharp | 1 | 0 | 14.6 ms | | | 1 | 0 (0) | 0 ms | 1 |
 
 - **A tile costs a quarter of raster 5's 22 ms** on llvmpipe eight a run, and a third to two thirds alone with its
-  chunks sent, nearly all of it on the device now. Recording and sending fell from about 12 ms to under 1.
-- **Within a budget**, 8 of 762 frames past the cold one were over 16.7 ms, the worst 19.0 ms. They overran by their
-  drawing: their work was at most 0.36 ms past its budget, and drawing a 1920 × 1080 frame takes 5 to 10 ms on the
-  processor, varying with the load.
-- **The pan at actual size** was sharp in 86 of 120 frames. It waited at most 369 ms for a sharp frame.
-- **The whole document** (level 2) was sharp 6.9 s after the zoom out ended, at about 2 tiles a frame. That is the
-  processor's pace. With a budget of 8 to 10 ms a frame left after drawing, llvmpipe composites one or two level-0
-  tiles.
+  chunks sent, nearly all of it on the device now. Recording and sending fell from about 12 ms to under 1. The
+  document is mostly fills, so what keeping costs on a painted document is not measured.
+- **Within a budget**, 1 of 586 frames past the cold one was over 16.7 ms, at 16.9 ms. Drawing a 1920 × 1080 frame on
+  the processor takes 5 to 10 ms and varies with the load; at 615f83c under a heavier load 8 of 762 passed.
+- **The pan at actual size** was sharp in 92 of 120 frames, waiting at most 304 ms; **the whole document** (level 2)
+  4.7 s after the zoom out, the processor's pace.
+- **Holes, not blur.** A frame not sharp draws blank tiles: up to 115 in the zoom out. A coarser tile stands in only
+  where one is made, which on this path is the zoom in. Card rocketfactory-47 is to keep an old tile until its
+  replacement is made and make a coarse copy in idle frames, before any host uses `draw_within`.
+- **No edit was measured.** `Viewer::invalidate` lets go of a changed region's tiles at every level, so an edited area
+  draws blank until it is made again.
 
-**Measured on the RTX 4070 Ti** (driver 610.88), through Vulkan and Direct3D 12, at 615f83c (before the rebase onto raster 5's
-scale bound, which changes no frame of the path), one run each; `docs/trials-results.md` has the tables.
+**Measured on the RTX 4070 Ti** (driver 610.88), through Vulkan and Direct3D 12, at 615f83c, before the council's four
+fixes, and not taken again since; one run each. `docs/trials-results.md` has the tables.
 - **Within a budget, no frame passed 16.7 ms**, of 253 on each backend; the worst was 15.1 ms (Vulkan) and 15.2 ms
-  (Direct3D 12). The pan at actual size was sharp in 119 of 120 frames, and the whole document was sharp 44 ms
-  (Vulkan) and 49 ms (Direct3D 12) into the pan after the zoom out.
+  (Direct3D 12), 1.5 ms to spare in one run. The pan at actual size was sharp in 119 of 120 frames. The longest run of
+  frames not sharp was 222 ms and 234 ms, through the end of the zoom out; 18 and 20 frames drew blank tiles, and no
+  frame drew a stand-in.
 - **A composited tile costs about 0.45 ms** through Vulkan and 0.30 ms through Direct3D 12, against raster 5's 43 and
-  25 ms on the same card. Frames that make every tile they reach, with raster 5's 256 slots, are 56 to 102 times
+  25 ms on the same card. Frames that make every tile they reach, with raster 5's 256 slots, are 55 to 102 times
   faster at their worst, and the whole path takes 1.1 s and 0.9 s against 109 s and 64 s.
-- **The card's binding gives 2,048 slots.** With them every level-0 tile is composited once, and zooming back in
-  makes none.
+- **With 2,048 slots**, the harness's 1 GiB cap (the card's own limit was not recorded), every level-0 tile is
+  composited once, and zooming back in makes none.
 
 ## Alternatives that lost
 

@@ -591,3 +591,44 @@ fn document(seed: u64) -> Stack {
     }
     stack
 }
+
+#[test]
+fn the_same_plan_run_again_with_more_chunks_than_are_kept_finds_some_sends_the_rest_and_comes_to_the_same_pixels() {
+    let gpu = gpu();
+    // 64 chunks of 32-pixel tiles kept, and 64 of masks. Two layers, one over 50 chunks and one over 20 inside it,
+    // painted (their tiles kept) or filled and masked (their masks kept). The first run sends all 70, the second
+    // finds 44 of the first layer's and 14 of the second's: the second layer's 14 found and 6 sent are 20 slots
+    // where 14 are free beside the first's 50, so it waits for the first to be submitted. Raster 6 at first counted
+    // only the 6 to send, and found no room for them.
+    let area = Rect::new(0, 0, 320, 160);
+    let inner = Rect::new(32, 0, 192, 128);
+    for masked in [false, true] {
+        let mut pass = block_on(CompositePass::keeping(gpu, 512 << 10)).expect("the pass");
+        let mut stack =
+            Stack::new(Format::F16, TileSize::new(32).expect("32"), rocketfactory_colour::WorkingSpace::LinearSrgb);
+        let mut state = 71u64;
+        let mut next = move || {
+            state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            (state >> 40) as f32 / (1u64 << 24) as f32
+        };
+        for (i, rect) in [area, inner].into_iter().enumerate() {
+            let id = stack.insert(i, "layer").expect("inserted");
+            if masked {
+                stack.fill_region(id, rect, Rgba { r: 0.2, g: 0.5, b: 0.9, a: 0.8 }).expect("filled");
+                stack.add_mask(id, MaskDepth::U8, true).expect("a mask");
+                let values: Vec<f32> = (0..rect.area()).map(|_| next()).collect();
+                stack.write_mask(id, rect, &values).expect("masked");
+            } else {
+                let pixels: Vec<Rgba> =
+                    (0..rect.area()).map(|_| Rgba { r: next(), g: next(), b: next(), a: next() }).collect();
+                stack.write(id, rect, &pixels).expect("painted");
+            }
+        }
+        for run in 0..3 {
+            let shown = block_on(pass.run(gpu, &plan_of(&stack, area))).expect("composited");
+            held_to_the_cpu(&stack, area, &shown);
+            let counts = pass.counts();
+            assert!(run == 0 || counts.found > 0, "masked {masked}, run {run}: {counts:?}");
+        }
+    }
+}

@@ -323,8 +323,9 @@ mod run {
         }
     }
 
-    /// A budgeted frame: its time, whether it was sharp, and the tiles it made.
-    type Budgeted = (f64, bool, usize);
+    /// A budgeted frame: its time, whether it was sharp, the tiles it made, and its tiles drawn blank and drawn from a
+    /// coarser level.
+    type Budgeted = (f64, bool, usize, usize, usize);
 
     /// The path with each frame drawn within a budget: 16.7 ms less the most drawing a frame has cost in the last
     /// eight (its time beside the work it did) and 2 ms. The whole document's view is drawn until it is sharp before the
@@ -381,8 +382,8 @@ mod run {
             );
             let made = stats.composited + stats.downsampled;
             match phases.last_mut() {
-                Some((p, frames)) if *p == phase => frames.push((ms, stats.sharp, made)),
-                _ => phases.push((phase, vec![(ms, stats.sharp, made)])),
+                Some((p, frames)) if *p == phase => frames.push((ms, stats.sharp, made, stats.blank, stats.stood_in)),
+                _ => phases.push((phase, vec![(ms, stats.sharp, made, stats.blank, stats.stood_in)])),
             }
             n += 1;
             if phase.starts_with("until sharp") && !stats.sharp {
@@ -407,9 +408,9 @@ mod run {
         );
         println!();
         println!(
-            "| phase | frames | over 16.7 ms | p50 | p95 | worst | sharp frames | longest wait for sharp | tiles made |"
+            "| phase | frames | over 16.7 ms | p50 | p95 | worst | sharp frames | frames with blank tiles (most) | frames with stand-ins | longest wait for sharp | tiles made |"
         );
-        println!("|---|---|---|---|---|---|---|---|---|");
+        println!("|---|---|---|---|---|---|---|---|---|---|---|");
         for (phase, frames) in &phases {
             let mut times: Vec<f64> = frames.iter().map(|f| f.0).collect();
             times.sort_by(f64::total_cmp);
@@ -432,14 +433,35 @@ mod run {
                 format!("{longest:.0} ms")
             };
             let made: usize = frames.iter().map(|f| f.2).sum();
+            let blank = frames.iter().filter(|f| f.3 > 0).count();
+            let most = frames.iter().map(|f| f.3).max().unwrap_or(0);
+            let stood = frames.iter().filter(|f| f.4 > 0).count();
             println!(
-                "| {phase} | {} | {over} | {:.1} ms | {:.1} ms | {:.1} ms | {sharp} | {tail} | {made} |",
+                "| {phase} | {} | {over} | {:.1} ms | {:.1} ms | {:.1} ms | {sharp} | {blank} ({most}) | {stood} | {tail} | {made} |",
                 frames.len(),
                 pick(0.5),
                 pick(0.95),
                 times[times.len() - 1],
             );
         }
+        // The longest unbroken run of frames not sharp over the whole path, phases joined.
+        let (mut longest, mut run, mut longest_frames) = (0.0f64, 0.0f64, 0);
+        let mut count = 0;
+        for f in phases.iter().flat_map(|(_, frames)| frames) {
+            if f.1 {
+                if run > longest {
+                    (longest, longest_frames) = (run, count);
+                }
+                (run, count) = (0.0, 0);
+            } else {
+                run += f.0;
+                count += 1;
+            }
+        }
+        println!();
+        println!(
+            "the longest unbroken run of frames not sharp, phases joined: {longest:.0} ms over {longest_frames} frames"
+        );
         println!();
         for (phase, frames) in phases.iter().filter(|(p, _)| p.starts_with("until sharp")) {
             let ms: f64 = frames.iter().map(|f| f.0).sum();
