@@ -105,7 +105,7 @@ has the `image-editor` and `video-editor` templates (4,124 lines, 2D canvas, pla
 **Crates** (layers gate, lower first): `rocketfactory-core` (rects, `RationalTime`, `ContentHash`, requests, the handle
 registry) → `colour` → `raster`, `vector`, `text`, `audio` → `paint`, `timeline` → `media`, `formats` → `gpu` (wgpu
 passes, one WGSL source for native and browser) → `wasm` (bindings, worker protocol), `host` (a native process over
-loopback) and `cli` (`rocketfactory render`, `rocketfactory export`, `rocketfactory handles`). Every op has a CPU path and a GPU path held to it
+its own pipes) and `cli` (`rocketfactory render`, `rocketfactory export`, `rocketfactory handles`). Every op has a CPU path and a GPU path held to it
 within a named tolerance, as Argo's oracle does, so every rung works, slower.
 
 **In moonglass, in a browser.** The engine runs as WASM in a dedicated worker with an `OffscreenCanvas`, so panels
@@ -117,7 +117,7 @@ cross in `SharedArrayBuffer`, which needs cross-origin isolation (COOP and COEP 
 
 **In the desktop window.** `moonglass-window` is a web view (WebView2, WebKitGTK, WKWebView), so the same WASM runs
 there first. Two more steps, each taken only when measured need says so:
-1. **A native host**, `rocketfactory host`, started beside the window and spoken to over loopback, for heavy work: system codec
+1. **A native host**, `rocketfactory-host`, started beside the window and spoken to over its own standard input and output (the owner's word, 2026-12-15), for heavy work: system codec
    decode and encode, 32-bit filters at full size, export. It sends preview-sized results.
 2. **A native viewport**: a wgpu surface in the window under a transparent web view. Fastest, and specific to each
    system. Needed where the web view lacks WebGPU: WebKitGTK may not have it **(uncertain)**; WebView2 has it.
@@ -225,7 +225,7 @@ Sizes are lines of Rust, against the Argo lines each ports. Time is not estimate
 | raster M1 | A tiled 16-bit layer stack with the 17 blend modes, groups, masks, and three adjustment layers (levels, curves, hue and saturation), GPU-composited, 60 fps pan and zoom at 8k×8k with 20 layers on WebGPU and native, the CPU oracle within F16 | ~5k of 17,119 | ~8k | ~13k |
 | paint M1 | A brush with pressure and tilt from `PointerEvent`, spacing, dynamics curves, flow, eraser, smudge; GPU dabs within one frame of input | ~2.5k of 3,208 | ~5k | ~7.5k |
 | selection M1 | A mask channel: marquee, lasso, wand, feather, grow, invert, transform | ~0.5k | ~3.5k | ~4k |
-| host M1 | The WASM worker, the surface adapter for moonglass, the native host over loopback | 0 | ~5k (2k of it TypeScript) | ~5k |
+| host M1 | The WASM worker, the surface adapter for moonglass, the native host over its own standard input and output | 0 | ~5k (2k of it TypeScript) | ~5k |
 | vector M1 | kurbo paths; strokes with joins, caps and dashes; booleans on 10k-segment paths; Argo's filler into tiles; SVG in and out | ~3k of 7,487 | ~9k | ~12k |
 | text M1 | Shaping, fallback, bidi, vertical, point and area text, features and variable axes, outlines to vector | ~6k of 9,258 | ~3k | ~9k |
 | formats M1 | PSD read with 16-bit layers into the stack, PSD write of pixel layers, PNG and TIFF; vector PDF write follows as M2 | ~3.5k of 3,803 (PSD) | ~4.5k | ~8k |

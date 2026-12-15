@@ -193,3 +193,29 @@ fn a_whole_numbered_parameter_takes_whole_numbers_and_each_parameter_is_given_on
     session.command("raster.document.open-test-image width=100 height=80 seed=3").expect("opened");
     assert_eq!(session.size(), (100, 80));
 }
+
+#[test]
+fn a_view_made_a_level_coarser_has_a_coarser_tile_under_every_one_of_its_own() {
+    // A view whose own tiles' row reaches one tile further than the same region does a level coarser: the coarser
+    // tiles were once found from that region, and its edge column was left with none, transparent for good.
+    let mut session = Session::new(16);
+    session.command("raster.document.open-test-image width=2048 height=2048 seed=4").expect("opened");
+    let view = View { x: 1023.0943, y: 530.1624, scale: 1.098_552_5, width: 896, height: 793 };
+    let mut rounds = 0;
+    while session.make(&view, 8).expect("made") > 0 {
+        rounds += 1;
+        assert!(rounds < 200, "not made within 200 rounds");
+    }
+    let mut frame = Vec::new();
+    let stats = session.frame(&view, &mut frame).expect("drawn");
+    assert!(stats.coarser >= 1 && stats.blank == 0, "{stats:?}");
+    // Every pixel of the view inside the picture is drawn: the test picture is opaque everywhere.
+    let (columns, rows) = (view.columns(), view.rows());
+    for (j, &row) in rows.iter().enumerate() {
+        for (i, &column) in columns.iter().enumerate() {
+            if (0..2048).contains(&row) && (0..2048).contains(&column) {
+                assert_ne!(frame[j * columns.len() + i], 0, "pixel ({i}, {j}) of the view is transparent");
+            }
+        }
+    }
+}

@@ -17,7 +17,8 @@ export const HANDLE_KEYS: Record<string, string> = {
   'raster.document.open-test-image': 'mod+alt+o',
   'raster.history.undo': 'mod+z',
   'raster.history.redo': 'mod+shift+z',
-  'raster.layer.add': 'mod+shift+n',
+  // Not Ctrl+Shift+N, which a browser keeps for its own new window.
+  'raster.layer.add': 'alt+shift+n',
 };
 
 /** Which menu each handle is in, by the first word after the engine's. */

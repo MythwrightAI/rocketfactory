@@ -10,7 +10,7 @@
 //!   level made, or left transparent; [`Session::make`] makes a few more of what a view wants, nearest its centre
 //!   first, so a host makes tiles between frames and draws whatever is made.
 //! - **Tiles are kept** up to a number of them, the least lately used let go first and the children of a tile made
-//!   from them before any (decision 0013). Where a change reaches, a kept tile is marked stale, not let go: it is
+//!   from them before any (decision 0014). Where a change reaches, a kept tile is marked stale, not let go: it is
 //!   drawn, standing in, until its replacement is made, so an edit never shows a hole.
 
 mod handles;
@@ -290,13 +290,11 @@ impl Session {
         let Some(document) = &self.document else { return Ok(0) };
         let stack = document.stack().clone();
         view.check()?;
-        let (view, _) = self.fitted(view, &stack);
-        let view = &view;
-        let keys = view.tiles();
+        let (keys, _) = self.fitted(view, &stack);
         let bounds = content(&stack);
         let started = self.tick;
         let mut made = 0;
-        for key in by_nearness(view, keys) {
+        for key in by_nearness(view, keys.first().map_or(0, |key| key.level), keys) {
             while made < most {
                 let Some(next) = self.next_piece(key, bounds) else { break };
                 self.make_one(&stack, next, started)?;
@@ -309,24 +307,30 @@ impl Session {
         Ok(made)
     }
 
-    /// `view`, or the same region at the first coarser level whose tiles fit what is kept at once, and how many
-    /// levels coarser it is. At the coarsest level a view of any size [`View::check`] passes holds a few tiles.
-    fn fitted(&self, view: &View, stack: &Stack) -> (View, u32) {
+    /// The tiles `view` is made from: its own, or those of the first coarser level that cover them all and fit what
+    /// is kept at once, and how many levels coarser they are. Each coarser tile is one of the view's own tiles' parents,
+    /// so none of the view's tiles is left without one to stand in for it. At the coarsest level a view of any size
+    /// [`View::check`] passes holds a few tiles.
+    fn fitted(&self, view: &View, stack: &Stack) -> (Vec<TileKey>, u32) {
         let bounds = content(stack);
-        let fits = |view: &View| {
-            let shown = view.tiles().iter().filter(|key| !key.rect().intersect(bounds).is_empty()).count() as u64;
-            View::held_at_once(shown, view.level()) <= self.most as u64
-        };
+        let own: Vec<TileKey> =
+            view.tiles().into_iter().filter(|key| !key.rect().intersect(bounds).is_empty()).collect();
+        let level = view.level();
         let mut coarser = 0;
-        let mut at = *view;
-        while !fits(&at) && at.level() < MOST_LEVEL {
+        loop {
+            let mut keys: Vec<TileKey> = own
+                .iter()
+                .map(|key| TileKey { level: level + coarser, x: key.x >> coarser, y: key.y >> coarser })
+                .collect();
+            keys.sort_unstable();
+            keys.dedup();
+            if View::held_at_once(keys.len() as u64, level + coarser) <= self.most as u64
+                || level + coarser >= MOST_LEVEL
+            {
+                return (keys, coarser);
+            }
             coarser += 1;
-            // The same region, its pixels each 2^coarser of the view's: the scale that puts it on the next level up.
-            let scale = (1u32 << (view.level() + coarser)) as f32;
-            let span = |pixels: u32| ((pixels as f32 * view.scale / scale).ceil() as u32).max(1);
-            at = View { x: view.x, y: view.y, scale, width: span(view.width), height: span(view.height) };
         }
-        (at, coarser)
     }
 
     /// The next tile toward `key` to make, depth first, or none once it is kept or has nothing in it.
@@ -343,9 +347,18 @@ impl Session {
         let made = match key.children() {
             None => composite_tile(stack, key)?,
             Some(children) => {
-                let made = children.map(|child| self.tiles.get(&child).map(|kept| Arc::clone(&kept.words)));
+                // A child outside what the stack holds is nothing, whatever an old tile of it still says: the rule
+                // `next_piece` makes by, so an erased edge never comes back in a coarser tile.
+                let bounds = content(stack);
+                let made = children.map(|child| {
+                    if child.rect().intersect(bounds).is_empty() {
+                        None
+                    } else {
+                        self.tiles.get(&child).map(|kept| Arc::clone(&kept.words))
+                    }
+                });
                 let tile = downsample([0, 1, 2, 3].map(|k| made[k].as_deref()));
-                // Children made into their parent go first (decision 0013).
+                // Children made into their parent go first (decision 0014).
                 for child in children {
                     if let Some(used) = self.used.get_mut(&child) {
                         *used = 0;
@@ -461,9 +474,9 @@ impl Session {
 /// What draws a tile of a frame: a kept tile's pixels and how many levels coarser it is than the view's, or nothing.
 type Drawn = Option<(Arc<Vec<u32>>, u32)>;
 
-/// `keys` ordered nearest the view's centre first.
-fn by_nearness(view: &View, mut keys: Vec<TileKey>) -> Vec<TileKey> {
-    let side = f64::from(VIEW_TILE) * f64::from(1u32 << view.level());
+/// `keys`, tiles of `level`, ordered nearest the view's centre first.
+fn by_nearness(view: &View, level: u32, mut keys: Vec<TileKey>) -> Vec<TileKey> {
+    let side = f64::from(VIEW_TILE) * f64::from(1u32 << level);
     let (cx, cy) = (
         f64::from(view.x) + f64::from(view.width) * f64::from(view.scale) / 2.0,
         f64::from(view.y) + f64::from(view.height) * f64::from(view.scale) / 2.0,

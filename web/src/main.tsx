@@ -12,7 +12,10 @@ import { measure } from './measure.ts';
 const query = new URLSearchParams(location.search);
 const root = document.getElementById('root')!;
 try {
-  const engine = await RfEngine.start(new URL('./worker.js', import.meta.url).href, new URL('./pkg/rocketfactory_wasm_bg.wasm', import.meta.url).href);
+  // `?faults` lets a check ask the worker for a fault; `?faults=load` starts it from a script that is not there.
+  const faults = query.get('faults');
+  const script = faults === 'load' ? './no-such-worker.js' : './worker.js';
+  const engine = await RfEngine.start(new URL(script, import.meta.url).href, new URL('./pkg/rocketfactory_wasm_bg.wasm', import.meta.url).href, 256, faults !== null);
   const handle = mountTemplate(editorTemplate(engine), root, { options: { title: 'rocketfactory', document: { name: 'test picture', width: 8192, height: 8192 } }, keep: false });
   (window as unknown as Record<string, unknown>).moonglassTemplate = handle;
   (window as unknown as Record<string, unknown>).moonglassDemo = { app: handle.app };
@@ -32,4 +35,5 @@ try {
   }
 } catch (error) {
   root.textContent = (error as Error).message;
+  root.dataset.failed = '';
 }

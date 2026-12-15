@@ -7,20 +7,22 @@ license.workspace = true
 publish.workspace = true
 
 # What the crate is, for ./check: `boundary`, `engine`, `parser` (needs fuzz targets and a kept corpus), `simd`
-# (the one crate allowed `unsafe`), `host` (the one crate allowed a socket), `wasm` or `cli`.
+# (the one crate allowed `unsafe`), `host` (a program its starter speaks to), `wasm` or `cli`.
 [package.metadata.rocketfactory]
 role = "wasm"
 
 # A module for the worker (cdylib), and a library (rlib). It has no tests of its own: what it answers is the raster
 # crate's session, whose tests hold it, and its exports are driven by `web/check.mjs` in a browser, outside ./check
-# until it has a browser (card rocketfactory-32). Built for WebAssembly it imports what wasm-bindgen's JavaScript gives
-# it, which the gate's runner does not, so its library has no WebAssembly test binary.
+# (whose browser step runs the GPU tests, not the page). Built for WebAssembly it imports what wasm-bindgen's
+# JavaScript gives it, which the gate's runner does not, so its library has no WebAssembly test binary.
 [lib]
 crate-type = ["cdylib", "rlib"]
 test = false
 doctest = false
 
-[dependencies]
+# Built for WebAssembly alone: on another target the crate is empty and brings nothing, so wasm-bindgen and what it
+# brings are built for wasm32 only, as docs/dependencies.md lists them. Its lints are clippy's on wasm32 (./check).
+[target.'cfg(target_arch = "wasm32")'.dependencies]
 rocketfactory-core = { workspace = true }
 rocketfactory-raster = { workspace = true }
 wasm-bindgen = { workspace = true }

@@ -1,13 +1,13 @@
 [package]
 name = "rocketfactory-host"
-description = "rocketfactory's native host (host M1): a document's session served to its starter alone, over a Unix socket only the person may open, every request carrying a secret made as it starts."
+description = "rocketfactory's native host (host M1): a document's session served to the process that started it, over the host's own standard input and output."
 edition.workspace = true
 version.workspace = true
 license.workspace = true
 publish.workspace = true
 
 # What the crate is, for ./check: `boundary`, `engine`, `parser` (needs fuzz targets and a kept corpus), `simd`
-# (the one crate allowed `unsafe`), `host` (the one crate allowed a socket), `wasm` or `cli`.
+# (the one crate allowed `unsafe`), `host` (a program its starter speaks to), `wasm` or `cli`.
 [package.metadata.rocketfactory]
 role = "host"
 

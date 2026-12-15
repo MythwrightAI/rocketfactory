@@ -1,21 +1,20 @@
 //! What the native host costs its starter (host M1): the 8k test picture opened, then raster 5's path of views at
-//! 1920 × 1080 asked for over the socket, each frame tiles made within a budget and the frame read back whole.
+//! 1920 × 1080 asked for over pipes, as its standard input and output are, each frame tiles made within a budget and
+//! the frame read back whole.
 //!
-//! `cargo run --release --offline --locked -p rocketfactory-host --example through` (Unix only)
+//! `cargo run --release --offline --locked -p rocketfactory-host --example through`
 
-#[cfg(unix)]
 fn main() {
-    use std::os::unix::net::UnixStream;
     use std::time::Instant;
 
-    use rocketfactory_host::{Client, Host, Request};
+    use rocketfactory_host::{Client, Request, serve};
 
-    let under = std::env::temp_dir();
-    let host = Host::start(&under).unwrap_or_else(|e| panic!("{e}"));
-    let (path, secret) = (host.path().to_owned(), host.secret().to_owned());
-    let serving = std::thread::spawn(move || host.serve());
-    let mut client = Client::new(UnixStream::connect(&path).expect("connected"), &secret);
-    let ask = |client: &mut Client<UnixStream>, request: Request| {
+    // The host's loop on a thread, over two pipes, as its program runs it over its standard input and output.
+    let (requests_in, requests_out) = std::io::pipe().expect("a pipe");
+    let (replies_in, replies_out) = std::io::pipe().expect("a pipe");
+    let serving = std::thread::spawn(move || serve(requests_in, replies_out));
+    let mut client = Client::new(replies_in, requests_out);
+    let ask = |client: &mut Client<std::io::PipeReader, std::io::PipeWriter>, request: Request| {
         client.ask(&request).expect("asked").unwrap_or_else(|e| panic!("{e}")).to_vec()
     };
     let started = Instant::now();
@@ -76,13 +75,7 @@ fn main() {
             times[times.len() - 1]
         );
     }
+    // Its input closed, the host ends.
     drop(client);
-    let mut stopper = Client::new(UnixStream::connect(&path).expect("connected"), &secret);
-    ask(&mut stopper, Request::Stop);
     serving.join().expect("the host's thread").expect("served");
-}
-
-#[cfg(not(unix))]
-fn main() {
-    eprintln!("The native host is Unix only for now.");
 }

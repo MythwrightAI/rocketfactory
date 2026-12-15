@@ -1,14 +1,15 @@
-//! What the host and its starter say to each other: each message a little-endian length of four bytes and then that
-//! many bytes. A request is the secret, a line break, and one of the [`Request`]s as a line; a reply is a status byte
-//! (0 done, 1 refused) and its payload: text, or for a frame its statistics as JSON, a line break, and its pixels.
+//! What the host and its starter say to each other over the host's standard input and output: each message a
+//! little-endian length of four bytes and then that many bytes. A request is one of the [`Request`]s as a line; a reply
+//! is a status byte (0 done, 1 refused) and its payload: text, or for a frame its statistics as JSON, a line break, and
+//! its pixels.
 
 use std::io::{self, Read, Write};
 
 /// The most bytes one message may hold: a frame of 8192 × 4096 pixels and a little more.
 pub const MOST_MESSAGE: usize = (1 << 27) + 4096;
 
-/// The most a request may hold, read before its secret is checked: a command is a line, so a few KiB is plenty, and
-/// a peer without the secret makes the host hold no more than this. [`MOST_MESSAGE`] is for replies.
+/// The most a request may hold: a command is a line, so a few KiB is plenty, and a request claiming more is refused
+/// before it is read, so a starter's fault never makes the host hold more. [`MOST_MESSAGE`] is for replies.
 pub const MOST_REQUEST: usize = 16 * 1024;
 
 /// What a starter asks.
@@ -151,18 +152,20 @@ pub fn receive_at_most(from: &mut impl Read, bytes: &mut Vec<u8>, most: usize) -
     Ok(true)
 }
 
-/// A starter's side: a connection, the secret it sends with every request, and a buffer for the replies.
+/// A starter's side: the host's output to read replies from, its input to write requests to, and a buffer for the
+/// replies.
 #[derive(Debug)]
-pub struct Client<S> {
-    stream: S,
-    secret: String,
+pub struct Client<R, W> {
+    replies: R,
+    requests: W,
     reply: Vec<u8>,
 }
 
-impl<S: Read + Write> Client<S> {
-    /// A client over `stream`, sending `secret` with every request.
-    pub fn new(stream: S, secret: &str) -> Self {
-        Self { stream, secret: secret.to_owned(), reply: Vec::new() }
+impl<R: Read, W: Write> Client<R, W> {
+    /// A client reading the host's replies from `replies` (its standard output) and writing requests to `requests`
+    /// (its standard input).
+    pub const fn new(replies: R, requests: W) -> Self {
+        Self { replies, requests, reply: Vec::new() }
     }
 
     /// Asks `request`: the payload, read into a buffer kept from one reply to the next, or the host's refusal as a
@@ -170,16 +173,21 @@ impl<S: Read + Write> Client<S> {
     ///
     /// # Errors
     ///
-    /// Where the connection fails; a refusal is `Ok(Err(sentence))`.
+    /// Where the pipe fails or the host has ended; a refusal is `Ok(Err(sentence))`.
     pub fn ask(&mut self, request: &Request) -> io::Result<Result<&[u8], String>> {
-        send(&mut self.stream, format!("{}\n{}", self.secret, request.line()).as_bytes())?;
-        if !receive_into(&mut self.stream, &mut self.reply)? {
-            return Err(io::Error::other("the host closed the connection"));
+        send(&mut self.requests, request.line().as_bytes())?;
+        if !receive_into(&mut self.replies, &mut self.reply)? {
+            return Err(io::Error::other("the host has ended"));
         }
         match self.reply.split_first() {
             Some((0, payload)) => Ok(Ok(payload)),
             Some((_, payload)) => Ok(Err(String::from_utf8_lossy(payload).into_owned())),
             None => Err(io::Error::other("the host's reply was empty")),
         }
+    }
+
+    /// The pipe requests are written to: closing it ends the host.
+    pub fn into_requests(self) -> W {
+        self.requests
     }
 }

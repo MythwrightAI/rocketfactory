@@ -1,4 +1,4 @@
-// What the page and the engine's worker say to each other (host M1, its draft decision): commands go in as data, each a
+// What the page and the engine's worker say to each other (host M1, decision next-a-session-served-by-a-worker-and-a-native-host): commands go in as data, each a
 // handle's id and its parameters, and frames come out as pixels. Plain objects, posted; a frame's pixels are handed
 // over (transferred), never copied twice.
 
@@ -43,14 +43,19 @@ export interface HandleInfo {
 }
 
 export type ToWorker =
-  | { kind: 'open'; wasm: string; kept: number }
+  /** `faults`: whether a check may ask for a fault (`fault`), to see what the page does with a worker that traps. */
+  | { kind: 'open'; wasm: string; kept: number; faults: boolean }
+  | { kind: 'fault'; at: 'command' | 'work' }
   | { kind: 'command'; id: number; line: string }
-  | { kind: 'view'; view: ViewAsk }
+  /** The view frames are to show; `null` once nothing shows them (the canvas closed): the worker stops. */
+  | { kind: 'view'; view: ViewAsk | null }
   | { kind: 'shown' };
 
 export type FromWorker =
   | { kind: 'ready'; handles: HandleInfo[]; state: SessionState }
   | { kind: 'failed'; why: string }
+  /** The engine trapped: it is gone, and every command after is refused. */
+  | { kind: 'dead'; why: string }
   | { kind: 'done'; id: number; ok: boolean; said: string; changed: [number, number, number, number] | null; state: SessionState; ms: number }
   /** What the engine refused of the view (a view past its limits), said once each time it changes. */
   | { kind: 'refused'; said: string }

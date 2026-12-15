@@ -1,7 +1,8 @@
-// The engine's worker (host M1, its draft decision): rocketfactory as WebAssembly, a document's session behind
+// The engine's worker (host M1, decision next-a-session-served-by-a-worker-and-a-native-host): rocketfactory as WebAssembly, a document's session behind
 // wasm-bindgen's exports, so the page never waits on it. It answers commands, makes tiles of the view it was last
 // given between frames (within a budget of time, nearest the view's middle first), and hands the page a frame whenever
 // the view changed or more of it was made, one frame at a time: the next waits until the page says it drew the last.
+// A trap in the engine, in a command or between frames, ends it: the page is told, and nothing more is asked of it.
 
 import init, { Engine, manifest } from '../dist/pkg/rocketfactory_wasm.js';
 import type { FromWorker, HandleInfo, SessionState, ToWorker, ViewAsk } from './protocol.ts';
@@ -75,10 +76,29 @@ function refuse(said: string): void {
   post({ kind: 'refused', said });
 }
 
+/** Whether a check may ask for a fault, and a fault asked for between frames. */
+let faults = false;
+let faultInWork = false;
+
+/** The engine trapped: it is let go, and the page told once. */
+function die(error: unknown): void {
+  if (!engine) return;
+  engine = null;
+  view = null;
+  post({ kind: 'dead', why: `The engine stopped: ${(error as Error)?.message ?? String(error)}. Reload the page to start it again; what was not saved is lost.` });
+}
+
 function schedule(): void {
   if (scheduled) return;
   scheduled = true;
-  setTimeout(work, 0);
+  setTimeout(() => {
+    try {
+      if (faultInWork) throw new Error('a fault asked for between frames');
+      work();
+    } catch (error) {
+      die(error);
+    }
+  }, 0);
 }
 
 self_.onmessage = async (event) => {
@@ -87,6 +107,7 @@ self_.onmessage = async (event) => {
     try {
       await init({ module_or_path: said.wasm });
       engine = new Engine(said.kept);
+      faults = said.faults;
       const handles = (JSON.parse(manifest()) as { handle: HandleInfo[] }).handle;
       post({ kind: 'ready', handles, state: stateOf() });
     } catch (error) {
@@ -95,7 +116,21 @@ self_.onmessage = async (event) => {
     return;
   }
   if (!engine) return;
-  if (said.kind === 'command') {
+  try {
+    heard(said);
+  } catch (error) {
+    die(error);
+  }
+};
+
+function heard(said: ToWorker): void {
+  if (!engine) return;
+  if (said.kind === 'fault') {
+    if (!faults) return;
+    if (said.at === 'command') throw new Error('a fault asked for in a command');
+    faultInWork = true;
+    schedule();
+  } else if (said.kind === 'command') {
     const at = performance.now();
     const reply = JSON.parse(engine.command(said.line)) as { ok: boolean; said: string; changed: [number, number, number, number] | null };
     post({ kind: 'done', id: said.id, ...reply, state: stateOf(), ms: performance.now() - at });
@@ -104,10 +139,16 @@ self_.onmessage = async (event) => {
   } else if (said.kind === 'view') {
     view = said.view;
     refusedLast = '';
+    if (!view) {
+      // Nothing shows frames now: none is owed, and none is waited for.
+      drawn = true;
+      owed = false;
+      return;
+    }
     owed = true;
     schedule();
   } else if (said.kind === 'shown') {
     drawn = true;
     if (owed) schedule();
   }
-};
+}

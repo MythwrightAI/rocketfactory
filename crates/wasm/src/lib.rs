@@ -1,7 +1,10 @@
-//! rocketfactory in a browser's worker (host M1, card rocketfactory-44, its draft decision): a document's session
+//! rocketfactory in a browser's worker (host M1, card rocketfactory-44, decision next-a-session-served-by-a-worker-and-a-native-host): a document's session
 //! ([`rocketfactory_raster::session`]) behind wasm-bindgen's exports. The worker (`web/worker.ts`) sends commands as
 //! data, each a handle's id and its parameters, asks for tiles to be made between frames, and takes frames of a view
 //! as pixels to hand to the page's surface. Nothing here reaches outside: no clock, no file, no network.
+//!
+//! Built for WebAssembly alone: on any other target the crate is empty.
+#![cfg(target_arch = "wasm32")]
 
 use rocketfactory_core::{HandleRegistry, Rect};
 use rocketfactory_raster::session::{FrameStats, Session, register};

@@ -250,14 +250,15 @@ turned on. This one is each version's own, as cargo builds it.
 | zerocopy | 0.8.66 | `cba8a86aee14fc8cc6c208af60854b3d4ab7185a9a369a12c648faa2716ff42a` | Linux, Windows, macOS | build script | `derive`, `simd`, `zerocopy-derive` |
 | zerocopy-derive | 0.8.66 | `f89bca3b96ceb3cfcb4572790402f977442270d252b9a8504ebc258760c55f94` | Linux, Windows, macOS | procedural macro | none |
 
-## wasm-bindgen used directly by rocketfactory-wasm (card rocketfactory-44): the owner's word asked
+## wasm-bindgen used directly by rocketfactory-wasm (card rocketfactory-44): the owner's go-ahead, 2026-12-15
 
-Host M1 (its draft decision) puts the engine in a browser's worker behind wasm-bindgen's exports. `rocketfactory-wasm`
+Host M1 (decision next-a-session-served-by-a-worker-and-a-native-host) puts the engine in a browser's worker behind wasm-bindgen's exports. `rocketfactory-wasm`
 names `wasm-bindgen` directly, declared once in the root `Cargo.toml` as `wasm-bindgen = { version = "0.2.130",
 default-features = false, features = ["std"] }`. That is the version and checksum admission 1 already holds through
 wgpu, so the lock gains no package, and the locks step passes. It is a new use of an admitted crate all the same:
-until now only wgpu's WebGPU backend used it. Decision 0004 leaves such a use to the owner, so their word is asked
-here and on card rocketfactory-44.
+until then only wgpu's WebGPU backend used it, and the browser tests since (decision 0018). Decision 0004 leaves such a use to the owner, whose word was asked here
+and on card rocketfactory-44. **The owner gave the go-ahead on 2026-12-15**, with their word on the native host (it
+speaks over its own standard input and output, on every system), as decision next-a-session-served-by-a-worker-and-a-native-host records.
 
 - **Why it is needed.** A function exported from WebAssembly needs `#[unsafe(no_mangle)]`, which the workspace
   forbids outside `rocketfactory-simd`. wasm-bindgen's macro writes it in its own expansion, so the crate that uses it

@@ -14,7 +14,7 @@ native rocketfactory-colour lib              42
 native rocketfactory-colour test:colour      37
 native rocketfactory-colour doc               0
 native rocketfactory-raster lib               0
-native rocketfactory-raster test:raster     104
+native rocketfactory-raster test:raster     105
 native rocketfactory-raster example:memory    0
 native rocketfactory-raster example:selection 0
 native rocketfactory-raster example:spill     0
@@ -38,7 +38,7 @@ native rocketfactory-gpu    test:shaders     25
 native rocketfactory-gpu    example:strokes   0
 native rocketfactory-gpu    example:feather   0
 native rocketfactory-gpu    doc               0
-native rocketfactory-host   test:host         5
+native rocketfactory-host   test:host         3
 native rocketfactory-host   example:through   0
 native rocketfactory-cli    lib               4
 native rocketfactory-cli    bin:rocketfactory 0
@@ -49,7 +49,7 @@ wasm   rocketfactory-core   test:time_map     8
 wasm   rocketfactory-colour lib              42
 wasm   rocketfactory-colour test:colour      37
 wasm   rocketfactory-raster lib               0
-wasm   rocketfactory-raster test:raster     100
+wasm   rocketfactory-raster test:raster     103
 wasm   rocketfactory-raster example:memory    0
 wasm   rocketfactory-raster example:selection 0
 wasm   rocketfactory-raster example:spill     0

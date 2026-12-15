@@ -37,6 +37,14 @@ export interface Shown {
 
 export const shownFrames: Shown[] = [];
 
+/** How many of the canvas's frames the GPU may have unfinished before no more are drawn: past it, each would only wait
+ *  behind the last, and a GPU that is behind would fall further behind with every frame asked of it. */
+const MOST_AHEAD = 2;
+
+/** What came of the animation frames the canvas was asked to draw in: drawn, or held because the GPU was behind. An
+ *  animation frame that was held is on time and shows nothing new, so the measure says both. */
+export const canvasFrames = { drawn: 0, held: 0 };
+
 export interface CanvasStatus {
   zoom: number;
   rung: string;
@@ -59,8 +67,9 @@ export function CanvasView({ app, engine }: { app: MoonGlass; engine: RfEngine }
     let device: Device | null = null;
     let texture: Texture | null = null;
     let empty: Texture | null = null;
-    let pending: Frame | null = null;
-    let shown: Frame | null = null;
+    /** A frame to put on the canvas, `again` where it was shown before (a device made again) and is not acknowledged. */
+    let pending: (Frame & { again?: boolean }) | null = null;
+    let shown: (Frame & { again?: boolean }) | null = null;
     let asked = '';
     let invalidate = () => {};
     const ground = (): [number, number, number] => {
@@ -93,6 +102,9 @@ export function CanvasView({ app, engine }: { app: MoonGlass; engine: RfEngine }
         build(made) {
           device = made;
           texture = null;
+          // A device made again (the last one lost) draws the last frame again at once, and asks for the view again.
+          if (shown && !pending) pending = { ...shown, again: true };
+          asked = '';
           empty = made.texture(new ImageData(1, 1));
           setStatus((now) => ({ ...now, rung: made.name }));
           return {
@@ -104,6 +116,12 @@ export function CanvasView({ app, engine }: { app: MoonGlass; engine: RfEngine }
                 asked = said;
                 engine.look(ask);
               }
+              // The GPU is behind: nothing is drawn now, and the view as it then stands is, once it has caught up.
+              if (made.inFlight() >= MOST_AHEAD) {
+                canvasFrames.held += 1;
+                requestAnimationFrame(() => invalidate());
+                return;
+              }
               if (pending) {
                 const image = new ImageData(pending.pixels, pending.view.width, pending.view.height);
                 if (texture && texture.width === image.width && texture.height === image.height) texture.update(image);
@@ -111,9 +129,10 @@ export function CanvasView({ app, engine }: { app: MoonGlass; engine: RfEngine }
                   texture?.dispose();
                   texture = made.texture(image);
                 }
-                shown = pending;
+                const again = pending.again;
+                shown = { ...pending, again: false };
                 pending = null;
-                engine.shown();
+                if (!again) engine.shown();
               }
               const g = ground();
               let uniforms = [2, 2, 1, 1, g[0], g[1], g[2], 1];
@@ -123,6 +142,8 @@ export function CanvasView({ app, engine }: { app: MoonGlass; engine: RfEngine }
                 uniforms = [(ask.x - f.x) / f.scale / fw, (ask.y - f.y) / f.scale / fh, (ask.scale * width) / f.scale / fw, (ask.scale * height) / f.scale / fh, g[0], g[1], g[2], 1];
               }
               made.pass(present, { into: 'screen', inputs: [shown && texture ? texture : empty!], uniforms, sampler: nearest(made) });
+              made.fence();
+              canvasFrames.drawn += 1;
             },
             dispose() {
               texture?.dispose();
@@ -146,8 +167,10 @@ export function CanvasView({ app, engine }: { app: MoonGlass; engine: RfEngine }
       return one;
     };
 
+    let cameAt = -1;
     const unframe = engine.onFrame((frame) => {
       pending = frame;
+      cameAt = performance.now();
       shownFrames.push({ at: performance.now(), sharp: frame.stats.sharp, coarser: frame.stats.coarser, blank: frame.stats.blank, stood_in: frame.stats.stood_in, made: frame.made, idle: frame.idle, makeMs: frame.makeMs, frameMs: frame.frameMs, scale: frame.view.scale });
       setStatus((now) => ({ ...now, sharp: frame.stats.sharp, kept: frame.stats.kept, coarser: frame.stats.coarser }));
       invalidate();
@@ -177,8 +200,20 @@ export function CanvasView({ app, engine }: { app: MoonGlass; engine: RfEngine }
       }
     });
     watch.observe(into);
-    (window as unknown as Record<string, unknown>).rocketfactoryView = { get: () => view, set: look, fit, device: () => device };
+    // Whether the last frame is of the view as it stands and of the document as the last command left it, and is sharp
+    // (or as sharp as what is kept allows): for a check, which must not take a frame of a moment ago for one of now.
+    const settled = () => {
+      const last = pending ?? shown;
+      if (!last || css.width <= 1 || cameAt <= engine.doneAt) return false;
+      const k = last.view.width / css.width;
+      const now = [view.x, view.y, 1 / (view.scale * k)];
+      const was = [last.view.x, last.view.y, last.view.scale];
+      return now.every((v, i) => Math.abs(v - was[i]!) < 1e-6 * Math.max(1, Math.abs(v))) && (last.stats.sharp || (last.stats.coarser > 0 && last.stats.blank === 0 && last.idle));
+    };
+    (window as unknown as Record<string, unknown>).rocketfactoryView = { get: () => view, set: look, fit, settled, device: () => device };
     return () => {
+      // Nothing shows frames now: the worker stops making them, and waits for none to be drawn.
+      engine.look(null);
       watch.disconnect();
       unnav();
       unhear();

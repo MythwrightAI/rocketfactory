@@ -30,11 +30,17 @@ export class RfEngine {
   private framed = new Set<(frame: Frame) => void>();
   /** What the engine last refused of the view, said on the canvas's foot; empty once a frame comes. */
   refused = '';
+  /** Why the engine is gone, once it is: every command after is refused with it. */
+  dead = '';
+  /** When the last command was answered: a frame that came before it may not show what it did. */
+  doneAt = 0;
 
-  /** Starts the worker at `script`, which loads the module at `wasm`; resolves once it is ready. */
-  static async start(script: string, wasm: string, kept = 256): Promise<RfEngine> {
+  /** Starts the worker at `script`, which loads the module at `wasm`; resolves once it is ready, and fails in a
+   *  sentence where the worker cannot start. `faults` lets a check ask the worker for a fault. */
+  static async start(script: string, wasm: string, kept = 256, faults = false): Promise<RfEngine> {
     const engine = new RfEngine(new Worker(script, { type: 'module' }));
     await new Promise<void>((ready, failed) => {
+      engine.worker.addEventListener('error', () => failed(new Error(`The engine could not start: its worker (${script}) did not load. Reload the page; if it goes on, the page was not built whole.`)), { once: true });
       engine.worker.addEventListener('message', function first(event: MessageEvent<FromWorker>) {
         if (event.data.kind === 'ready') {
           engine.handles = event.data.handles;
@@ -45,7 +51,7 @@ export class RfEngine {
           failed(new Error(event.data.why));
         }
       });
-      engine.send({ kind: 'open', wasm, kept });
+      engine.send({ kind: 'open', wasm, kept, faults });
     });
     return engine;
   }
@@ -55,6 +61,7 @@ export class RfEngine {
     worker.addEventListener('message', (event: MessageEvent<FromWorker>) => {
       const said = event.data;
       if (said.kind === 'done') {
+        this.doneAt = performance.now();
         this.state = said.state;
         this.waiting.get(said.id)?.({ ok: said.ok, said: said.said, changed: said.changed, ms: said.ms });
         this.waiting.delete(said.id);
@@ -66,16 +73,41 @@ export class RfEngine {
       } else if (said.kind === 'refused') {
         this.refused = said.said;
         for (const one of this.heard) one();
+      } else if (said.kind === 'dead') {
+        this.die(said.why);
       }
+    });
+    // A trap the worker's own catch does not reach (its script, a stray task) ends it too.
+    worker.addEventListener('error', (event) => {
+      event.preventDefault();
+      this.die(`The engine stopped: ${event.message || 'its worker failed'}. Reload the page to start it again; what was not saved is lost.`);
     });
   }
 
+  /** The engine is gone: every command waiting, and every one after, is refused with `why`, and it is said. */
+  private die(why: string): void {
+    if (this.dead) return;
+    this.dead = why;
+    this.refused = why;
+    for (const [, done] of this.waiting) done({ ok: false, said: why, changed: null, ms: 0 });
+    this.waiting.clear();
+    this.worker.terminate();
+    for (const one of this.heard) one();
+  }
+
+  /** Asks the worker for a fault, where it was started with `faults`: a check of what the page does then. */
+  fault(at: 'command' | 'work'): void {
+    this.send({ kind: 'fault', at });
+  }
+
   private send(message: ToWorker): void {
+    if (this.dead) return;
     this.worker.postMessage(message);
   }
 
   /** Runs a command: a handle's id and its parameters as `name=value` words. */
   command(line: string): Promise<Done> {
+    if (this.dead) return Promise.resolve({ ok: false, said: this.dead, changed: null, ms: 0 });
     const id = this.next++;
     return new Promise((done) => {
       this.waiting.set(id, done);
@@ -83,8 +115,8 @@ export class RfEngine {
     });
   }
 
-  /** The view the next frames are to show. */
-  look(view: ViewAsk): void {
+  /** The view the next frames are to show, or `null` once nothing shows them. */
+  look(view: ViewAsk | null): void {
     this.send({ kind: 'view', view });
   }
 

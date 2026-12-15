@@ -6,8 +6,8 @@ Linux 6.6 under WSL2, glibc 2.43, g++ 15.2) and on the Windows host it runs in. 
 
 ## Host M1: the 8k test picture in the browser's worker and through the native host (2026-12-15)
 
-Host M1's draft decision (card rocketfactory-44) runs a document's session in a browser's worker as WebAssembly,
-shown by moon glass's image-editor template, and behind a native host on a Unix socket. The figures are of the
+Decision next-a-session-served-by-a-worker-and-a-native-host (card rocketfactory-44) runs a document's session in a browser's worker as WebAssembly,
+shown by moon glass's image-editor template, and behind a native host over its own pipes. The figures are of the
 8192 × 8192 test picture on this machine, with other work on it.
 
 **The engine as WebAssembly, under node:** the picture opened in 2.5 s; a level-0 tile made in 1.5 ms; a
@@ -17,17 +17,36 @@ shown by moon glass's image-editor template, and behind a native host on a Unix 
 device. A frame's time is the gap between one animation frame and the next while the view moves each frame: a pan
 of 120 frames at 100%, a zoom out of 70 frames 6% each, and back in.
 
-| Rung | Opened | Pan at 100%, 120 animation frames: p95, worst; from the worker | Zoom out, 70: p95, worst; from the worker | Zoom in, 70: p95, worst; from the worker | Late (over 18.7 ms) |
-|---|---|---|---|---|---|
-| WebGPU (SwiftShader) | 2.4 s | 16.8, 16.8 ms; 120 | 16.7, 16.8 ms; 54 | 16.8, 16.8 ms; 43 | 0 of 260 |
-| WebGL2 (SwiftShader) | 2.4 s | 16.7, 16.8 ms; 120 | 16.7, 16.8 ms; 54 | 16.7, 16.8 ms; 45 | 0 of 260 |
-| Canvas 2D | 2.3 s | 16.7, 16.8 ms; 119 | 16.8, 16.8 ms; 56 | 16.7, 16.8 ms; 44 | 0 of 260 |
+| Rung | Opened | Whole and sharp after | Pan at 100%, 120 animation frames: p95, worst; from the worker | Zoom out, 70: p95, worst; from the worker | Zoom in, 70: p95, worst; from the worker | Late (over 18.7 ms) | Draws by the canvas |
+|---|---|---|---|---|---|---|---|
+| WebGPU (SwiftShader) | 2.4 s | 4.1 s | 16.7, 16.8 ms; 111 | 16.7, 16.8 ms; 53 | 16.7, 16.8 ms; 51 | 0 of 260 | 250 |
+| WebGL2 (SwiftShader) | 2.4 s | 5.0 s | 33.4, 50.0 ms; 118 | 16.8, 16.8 ms; 53 | 16.8, 16.8 ms; 48 | 15 of 260 | 261 |
+| Canvas 2D | 2.5 s | 4.3 s | 16.7, 16.8 ms; 118 | 16.7, 16.8 ms; 57 | 16.8, 16.8 ms; 50 | 0 of 260 | 261 |
 
 - **The figures are the page's cadence**: an animation frame each 16.7 ms, late if it comes more than 2 ms after.
-  The worker handed a fresh frame for each of the pan's (119 sharp) and for about two of every three of the zooms',
-  the present shader moving the last one meanwhile; the zooms were sharp as they ended. Before these fixes the
-  whole picture was sharp 3.7 to 4.4 s after it opened (a2502fa's run); the check now waits first for the opening
-  view to be drawn whole.
+  The canvas draws nothing in an animation frame while the GPU has two of its frames unfinished, and that frame is
+  still on time, so its draws are counted too (a pan's can be one over its frames). The worker handed a fresh
+  frame for nearly every one of the pan's and for about three of every four of the zooms', the present shader
+  moving the last one meanwhile.
+- **WebGPU fell behind until the canvas kept to the GPU's pace.** Without the limit 48 of the 260 frames were late;
+  with it, 2 in one run, none in the next (the table's) and 11 in a third, whose zoom in failed the check. A bare page with none of this code, one pass a
+  frame at the same size, took SwiftShader 8 to 9 ms a frame at the median, and 11 to 14 ms with the picture uploaded
+  each frame (18 to 21 ms at p95 in the slowest rounds). So most of a frame's 16.7 ms is the software GPU's own.
+- **On a software GPU, WebGPU and WebGL2 hold 60 frames a second only with their processors to themselves.** The
+  table's WebGL2 run is one that failed the check: 15 late in the pan, p95 33.4 ms; five more straight after passed. So the pan was timed frame by
+  frame, 36 times with nothing added, counting what other work took of the run's eight processors:
+  - with a tenth of a processor or less taken, 21 pans had no late frame at all;
+  - with 0.6 to 4.3 processors taken, 4 of 15 pans failed (20 to 55 late of 120), 3 had 1 to 5 late and 8 had none.
+  - WebGPU, timed over 60 pans and zooms: with a tenth or less taken, none of 17 failed, though 3 had 1 to 3 late;
+    with 0.6 or more, 7 of 11 failed; between, 2 of 32 did.
+- **The time goes to the same work running slower, in every process.** In a trace of WebGL2, from a clean pan to one 29 late, the
+  worker's frame went from 4.9 to 7.7 ms of processor time, the browser's compositing of the page from 5.1 to 8.1 ms at
+  the median and 6.9 to 22.5 at p95, and the upload and draw in the GPU process from 5.9 to 17.5 ms at p95. The
+  page's own script took 1 ms a frame at the median, and under 3 in the late ones.
+- **It is the software rung, not this drawing.** A page with none of this code, one upload and one triangle a frame,
+  failed 18 of 24 pans run in turn with the editor's, which failed 3. Two loops copying memory on the same processors
+  made all 6 of the editor's WebGL2 pans fail (7 to 101 late), and all 12 of WebGPU's pans and zooms; the 2D canvas passed beside two and failed beside four.
+  The first failure's own processors were not recorded, so that it had this cause is inferred.
 - **A page of 4200 × 2400** at a pixel ratio of 1 (WebGL2, `--size 4200x2400`): the opening Fit is 16 × 16 level-1
   tiles, more than are kept, and was drawn whole a level coarser, never refused; the check passes. Its animation
   frames took 83 ms at the median there: the software rung presents a canvas of about 9 million pixels, and the
@@ -35,9 +54,11 @@ of 120 frames at 100%, a zoom out of 70 frames 6% each, and back in.
 - A layer added and undone by its keys shows in Layers and History, and every handle is in the palette and the `?`
   sheet, on every rung.
 
-**The native host** over its socket (`cargo run --release -p rocketfactory-host --example through`), raster 5's path at
-1920 × 1080, tiles made for up to 8 ms and then the frame read back: the pan's frames 5.9 ms at the median and 7.9 ms
-at p95, the zooms' 6.4 to 6.5 ms and 10.4 to 12.1 ms.
+**The native host** (`cargo run --release -p rocketfactory-host --example through`), raster 5's path at 1920 × 1080,
+tiles made for up to 8 ms and then the frame read back, over pipes as its standard input and output are (the owner's
+word, 2026-12-15): the pan's frames 12.2 ms at the median and 15.0 ms at p95, the zooms' 12.1 to 12.7 ms and 14.8 to
+17.7 ms, at a load average of 10 to 15. Over the Unix socket it first had, the same path took 5.9 ms and 7.9 ms: an
+8 MB frame through a 64 KiB pipe takes longer.
 
 **On the RTX's machine**: still to run, in the host's own browser with `?measure`.
 
