@@ -36,8 +36,12 @@ pub enum StackError {
     },
     /// A tile size that is not a power of two from 32 to 1024.
     TileSize(u32),
-    /// The change would pass one of the stack's limits (layers, pixels in one change, tiles in one layer).
+    /// The change, read or composite would pass one of the stack's limits (layers, pixels in one change, tiles in
+    /// one layer, bytes in one buffer).
     PastLimit(Refusal),
+    /// A 16-bit integer stack keeps its file's own words in the file's encoding, which the stack cannot yet name, so
+    /// it is not composited (decision 0008).
+    EncodedWords,
 }
 
 impl fmt::Display for StackError {
@@ -65,7 +69,11 @@ impl fmt::Display for StackError {
             Self::TileSize(side) => {
                 write!(f, "A tile is a power of two from 32 to 1024 pixels a side, and {side} is not.")
             }
-            Self::PastLimit(refusal) => write!(f, "The change was not made: {}", limit_sentence(refusal)),
+            Self::PastLimit(refusal) => write!(f, "Refused before anything was allocated: {}", limit_sentence(refusal)),
+            Self::EncodedWords => f.write_str(
+                "A 16-bit integer stack keeps its file's words in the file's own encoding, which the stack cannot name \
+                 yet, so it is not composited: decode it into a 16-bit float stack to composite it.",
+            ),
         }
     }
 }

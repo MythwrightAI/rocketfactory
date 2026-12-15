@@ -68,24 +68,40 @@ impl Pixels {
         self.format.load(words)
     }
 
-    /// The pixels of `rect`, row by row, straight alpha.
-    #[must_use]
-    pub fn read(&self, rect: Rect) -> Vec<Rgba> {
+    /// The pixels of `rect`, row by row, straight alpha. Unchecked: the stack holds `rect` to its limits first
+    /// ([`Stack::read`](crate::Stack::read)).
+    pub(crate) fn read(&self, rect: Rect) -> Vec<Rgba> {
         let mut out = vec![self.format.load([0; 4]); usize::try_from(rect.area()).unwrap_or(usize::MAX)];
+        self.visit(rect, |i, words| out[i] = self.format.load(words));
+        out
+    }
+
+    /// Each stored pixel of `rect`, with its place in `rect` (row by row) and its words, a tile at a time; a pixel
+    /// where no tile is stored (four zero words) is passed over. Unchecked, as [`Pixels::read`] is.
+    pub(crate) fn visit(&self, rect: Rect, mut each: impl FnMut(usize, [u16; 4])) {
         if rect.is_empty() {
-            return out;
+            return;
         }
-        let width = rect.width() as usize;
+        let width = i64::from(rect.width());
         for ((ty, tx), tile) in self.tiles_in(rect) {
             let part = self.tile_rect(tx, ty).intersect(rect);
             for y in part.y0..part.y1 {
-                let row = (y - rect.y0) as usize * width;
+                let row = (i64::from(y) - i64::from(rect.y0)) * width;
                 for x in part.x0..part.x1 {
-                    out[row + (x - rect.x0) as usize] = self.format.load(tile.pixel(self.offset(tx, ty, x, y)));
+                    let i = row + i64::from(x) - i64::from(rect.x0);
+                    each(i as usize, tile.pixel(self.offset(tx, ty, x, y)));
                 }
             }
         }
-        out
+    }
+
+    /// How many tiles a change over `rect` may add: those it reaches that are not stored, none for one that writes
+    /// only zero words (a clear), which adds no tile.
+    pub(crate) fn new_tiles(&self, rect: Rect, clearing: bool) -> u64 {
+        if clearing || rect.is_empty() {
+            return 0;
+        }
+        self.tiles_reached(rect) - self.tiles_in(rect).count() as u64
     }
 
     /// How many tiles `rect` reaches, stored or not: what a write over it may copy.
@@ -130,7 +146,8 @@ impl Pixels {
                 let part = whole.intersect(rect);
                 let stored = map.remove(&(ty, tx));
                 let tile = match (same, stored) {
-                    (Some(words), _) if part == whole => Some(Tile::Solid(words)),
+                    // A tile cut where the canvas ends holds pixels no rect reaches, so it is never set whole.
+                    (Some(words), _) if part == whole && !cut(size, whole) => Some(Tile::Solid(words)),
                     (Some([0, 0, 0, 0]), None) => None,
                     (_, stored) => {
                         let mut tile = stored.unwrap_or(Tile::Solid([0; 4]));
@@ -176,6 +193,11 @@ fn tile_rect_of(size: TileSize, tx: i32, ty: i32) -> Rect {
     };
     let ((x0, x1), (y0, y1)) = (edge(tx), edge(ty));
     Rect::new(x0, y0, x1, y1)
+}
+
+/// Whether tile rect `whole` was cut where the canvas ends.
+fn cut(size: TileSize, whole: Rect) -> bool {
+    whole.width() != size.side() || whole.height() != size.side()
 }
 
 /// Pixel `(x, y)`'s place within tile `(tx, ty)`, row by row.

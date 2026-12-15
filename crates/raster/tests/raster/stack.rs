@@ -99,12 +99,12 @@ fn each_refusal_is_a_sentence_and_changes_nothing() {
         (
             // 101 × 100 pixels: past 10,000 in one change, refused before a tile is made.
             stack.fill_region(a, Rect::new(0, 0, 101, 100), rgba(1.0, 1.0, 1.0, 1.0)),
-            "The change was not made: it asks for 10100 pixels, and the stack allows at most 10000.",
+            "Refused before anything was allocated: it asks for 10100 pixels, and the stack allows at most 10000.",
         ),
         (
             // 160 × 60 pixels reach 5 × 2 tiles of 32: past 8 in one layer.
             stack.fill_region(a, Rect::new(0, 0, 160, 60), rgba(1.0, 1.0, 1.0, 1.0)),
-            "The change was not made: it asks for 10 tiles, and the stack allows at most 8.",
+            "Refused before anything was allocated: it asks for 10 tiles, and the stack allows at most 8.",
         ),
     ];
     for (result, sentence) in cases {
@@ -141,4 +141,42 @@ fn a_stack_is_a_plain_value_that_a_change_to_a_copy_never_reaches() {
     );
     fn shared<T: Send + Sync + Clone + PartialEq>() {}
     shared::<Stack>();
+}
+
+#[test]
+fn a_read_or_a_composite_past_the_limits_is_refused_before_it_allocates() {
+    use rocketfactory_raster::composite;
+    let limits = Limits { pixels: 1 << 20, decompressed_bytes: 1 << 22, tiles: 4, ..Limits::DEFAULT };
+    let mut stack = stack(Format::F16, 32).with_limits(limits);
+    let id = stack.insert(0, "layer").expect("inserted");
+    // Past the pixels in one change, and an extreme rect, refused, not a panic.
+    let wide = Rect::new(i32::MIN, i32::MIN, i32::MAX, i32::MAX);
+    for rect in [Rect::new(0, 0, 2048, 1024), wide] {
+        assert!(matches!(stack.read(id, rect), Err(StackError::PastLimit(Refusal::PastLimit { what: "pixels", .. }))));
+        assert!(matches!(
+            composite(&stack, rect),
+            Err(StackError::PastLimit(Refusal::PastLimit { what: "pixels", .. }))
+        ));
+    }
+    // Within the pixels but past the bytes: 2²⁰ pixels at 16 bytes is 16 MiB, past 4 MiB.
+    let big = Rect::new(0, 0, 1024, 1024);
+    assert_eq!(
+        composite(&stack, big).expect_err("past the bytes").to_string(),
+        "Refused before anything was allocated: it asks for 16777216 bytes of pixels, and the stack allows at most 4194304."
+    );
+    assert!(stack.read(id, big).is_err());
+    assert_eq!(composite(&stack, Rect::new(0, 0, 512, 512)).expect("within both").len(), 512 * 512);
+    // A layer at its limit of tiles may still be cleared, which only lets tiles go.
+    stack.fill_region(id, Rect::new(0, 0, 64, 64), rgba(1.0, 0.0, 0.0, 1.0)).expect("four tiles");
+    assert!(stack.fill_region(id, Rect::new(64, 0, 65, 1), rgba(1.0, 0.0, 0.0, 1.0)).is_err(), "a fifth");
+    stack.fill_region(id, Rect::new(0, 0, 10, 10), rgba(0.0, 1.0, 0.0, 1.0)).expect("within the stored four");
+    stack.clear_region(id, Rect::new(0, 0, 96, 96)).expect("cleared at the limit");
+    assert_eq!(stack.layer(id).expect("the layer").pixels().tile_count(), 0);
+    // A 16-bit integer stack keeps its file's encoded words, and is not composited.
+    let integer = super::stack(Format::U16, 32);
+    assert_eq!(
+        composite(&integer, Rect::new(0, 0, 1, 1)).expect_err("encoded").to_string(),
+        "A 16-bit integer stack keeps its file's words in the file's own encoding, which the stack cannot name yet, so \
+         it is not composited: decode it into a 16-bit float stack to composite it."
+    );
 }

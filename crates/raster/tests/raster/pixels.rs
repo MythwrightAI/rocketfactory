@@ -23,12 +23,12 @@ fn what_is_written_is_read_back_across_tile_edges_and_on_both_sides_of_the_origi
         // Columns -64..96 and rows -32..64 of 32-pixel tiles: 5 by 3.
         assert_eq!(layer.pixels().tile_count(), 15, "{}", format.name());
         assert_eq!(layer.pixels().bounds(), Rect::new(-64, -32, 96, 64));
-        let back = layer.pixels().read(rect);
+        let back = stack.read(id, rect).expect("read");
         for (given, kept) in pixels.iter().zip(&back) {
             assert_eq!(*kept, format.load(format.store(*given)), "each pixel is what its words store");
         }
         // Around it, nothing: read past the edges is transparent.
-        let around = layer.pixels().read(Rect::new(-100, -100, 200, 200));
+        let around = stack.read(id, Rect::new(-100, -100, 200, 200)).expect("read");
         let transparent = around.iter().filter(|p| p.a == 0.0).count() as u64;
         assert_eq!(transparent, 300 * 300 - rect.area());
         assert_eq!(layer.pixels().get(-45, -20), back[0]);
@@ -76,7 +76,32 @@ fn tiles_reach_the_edges_of_the_canvas_without_overflowing() {
     stack.write(id, corner, &[rgba(1.0, 1.0, 1.0, 1.0); 6]).expect("written at the corner");
     let pixels = stack.layer(id).expect("the layer").pixels();
     assert_eq!(pixels.get(i32::MAX - 1, i32::MIN + 1).a, 1.0);
-    assert_eq!(pixels.read(corner).len(), 6);
+    assert_eq!(stack.read(id, corner).expect("read").len(), 6);
     let bounds = pixels.bounds();
     assert!(bounds.x1 == i32::MAX && bounds.y0 == i32::MIN, "{bounds:?}");
+}
+
+#[test]
+fn a_fill_never_sets_whole_a_tile_cut_where_the_canvas_ends() {
+    // The last tile's column holds the pixel at i32::MAX, which no rect reaches: a fill covering the rest of the tile
+    // must not paint it.
+    let (mut stack, id) = one_layer(Format::F16, 32);
+    let edge = Rect::new(i32::MAX - 31, 0, i32::MAX, 32);
+    stack.fill_region(id, edge, rgba(1.0, 1.0, 1.0, 1.0)).expect("filled");
+    let pixels = stack.layer(id).expect("the layer").pixels();
+    assert_eq!(pixels.get(i32::MAX - 1, 5).a, 1.0);
+    assert_eq!(pixels.get(i32::MAX, 5).a, 0.0, "outside every rect, never written");
+    assert_eq!(pixels.solid_tile_count(), 0);
+}
+
+#[test]
+fn an_integer_layer_keeps_colour_under_no_alpha_and_lets_go_only_of_all_zero_tiles() {
+    let (mut stack, id) = one_layer(Format::U16, 32);
+    let colour = rgba(0.25, 0.5, 0.75, 0.0);
+    stack.fill_region(id, Rect::new(0, 0, 32, 32), colour).expect("filled");
+    let pixels = stack.layer(id).expect("the layer").pixels();
+    assert_eq!(pixels.tile_count(), 1, "colour under no alpha is kept, so the tile is");
+    assert_eq!(pixels.get(3, 3), Format::U16.load(Format::U16.store(colour)));
+    stack.clear_region(id, Rect::new(0, 0, 32, 32)).expect("cleared");
+    assert_eq!(stack.layer(id).expect("the layer").pixels().tile_count(), 0);
 }

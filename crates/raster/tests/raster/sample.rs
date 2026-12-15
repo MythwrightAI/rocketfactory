@@ -40,16 +40,19 @@ fn a_float_layer_keeps_colours_past_white_and_below_black_and_an_integer_layer_h
 }
 
 #[test]
-fn a_transparent_pixel_is_stored_as_zero_words_whatever_its_colour() {
+fn a_float_layers_transparent_pixel_is_zero_words_and_an_integer_layer_keeps_every_word() {
     for format in [Format::F16, Format::U16] {
-        assert_eq!(format.store(rgba(0.3, 0.6, 0.9, 0.0)), [0; 4], "{}", format.name());
-        assert_eq!(format.store(rgba(0.3, 0.6, 0.9, f32::NAN)), [0; 4]);
-        assert_eq!(format.store(rgba(0.3, 0.6, 0.9, -1.0)), [0; 4]);
-        // Too little coverage for the format to keep is transparent too.
-        assert_eq!(format.store(rgba(0.3, 0.6, 0.9, 1.0e-9)), [0; 4]);
         // Alpha is coverage, held to 1; a colour channel that is not a number is stored as 0.
         let held = format.load(format.store(rgba(f32::NAN, 0.5, 0.25, 7.0)));
         assert_eq!((held.r, held.a), (0.0, 1.0));
-        assert!((held.g - 0.5).abs() < 1.0e-4 && (held.b - 0.25).abs() < 1.0e-4);
+        assert!((held.g - 0.5).abs() < 1.0e-4 && (held.b - 0.25).abs() < 1.0e-4, "{}", format.name());
     }
+    // A float layer's transparency is one set of words, whatever the colour, and too little coverage to keep too.
+    for alpha in [0.0, f32::NAN, -1.0, 1.0e-9] {
+        assert_eq!(Format::F16.store(rgba(0.3, 0.6, 0.9, alpha)), [0; 4], "alpha {alpha}");
+    }
+    // An integer layer keeps a file's colour under no alpha, to the word.
+    let words = [12_345, 54_321, 7, 0];
+    assert_eq!(Format::U16.store(Format::U16.load(words)), words);
+    assert_eq!(Format::U16.store(rgba(0.3, 0.6, 0.9, 0.0))[..3], [19_661, 39_321, 58_982]);
 }

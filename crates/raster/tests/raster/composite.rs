@@ -47,10 +47,10 @@ fn four_layers(format: Format) -> (Stack, [LayerId; 4]) {
 
 #[test]
 fn the_composite_is_source_over_bottom_first_with_opacity_and_fill_and_skips_hidden_layers() {
-    for format in [Format::F16, Format::U16] {
+    for format in [Format::F16] {
         let (stack, _) = four_layers(format);
         let rect = Rect::new(-16, -16, 112, 112);
-        let out = composite(&stack, rect);
+        let out = composite(&stack, rect).expect("composited");
         assert_eq!(out.len(), 128 * 128);
         for (i, pixel) in out.iter().enumerate() {
             let (x, y) = (rect.x0 + (i % 128) as i32, rect.y0 + (i / 128) as i32);
@@ -67,23 +67,14 @@ fn the_composite_is_source_over_bottom_first_with_opacity_and_fill_and_skips_hid
 }
 
 #[test]
-fn a_float_layer_composites_colours_past_white_and_an_integer_layer_has_held_them() {
+fn a_float_layer_composites_colours_past_white_as_they_are() {
     let (float, _) = four_layers(Format::F16);
+    // The glaze's corner is blue 1.4, past white, composited as it is, never held.
+    let f = composite(&float, Rect::new(90, 90, 91, 91)).expect("composited")[0];
+    assert!((f.b - 1.4 * 0.5 * 0.75).abs() < 1.0e-3, "{f:?}");
+    // An integer stack keeps its file's encoded words, and is refused rather than blended as if they were linear.
     let (integer, _) = four_layers(Format::U16);
-    // The glaze's corner is blue 1.4, past white: kept by the float stack, held to 1 by the integer stack.
-    let at = Rect::new(90, 90, 91, 91);
-    let (f, i) = (composite(&float, at)[0], composite(&integer, at)[0]);
-    let a = 0.5 * 0.75;
-    assert!((f.b - 1.4 * a).abs() < 1.0e-3 && (i.b - a).abs() < 1.0e-4, "{f:?} {i:?}");
-    // Where every colour is within 0 to 1 the two agree to what their words keep: a half's step, near white 2⁻¹¹.
-    let rect = Rect::new(0, 0, 80, 80);
-    let (f, i) = (composite(&float, rect), composite(&integer, rect));
-    let worst = f
-        .iter()
-        .zip(&i)
-        .flat_map(|(f, i)| f.to_array().into_iter().zip(i.to_array()).map(|(a, b)| (a - b).abs()))
-        .fold(0.0f32, f32::max);
-    assert!(worst < 2.0e-3, "the formats differ by {worst}");
+    assert_eq!(composite(&integer, Rect::new(0, 0, 8, 8)), Err(rocketfactory_raster::StackError::EncodedWords));
 }
 
 #[test]
@@ -92,11 +83,21 @@ fn hiding_or_emptying_every_layer_leaves_transparency() {
     for id in ids {
         stack.set_visible(id, false).expect("hidden");
     }
-    assert!(composite(&stack, Rect::new(0, 0, 50, 50)).iter().all(|p| *p == Premultiplied::TRANSPARENT));
+    assert!(
+        composite(&stack, Rect::new(0, 0, 50, 50))
+            .expect("composited")
+            .iter()
+            .all(|p| *p == Premultiplied::TRANSPARENT)
+    );
     for id in ids {
         stack.set_visible(id, true).expect("shown");
         stack.set_opacity(id, 0.0).expect("set");
     }
-    assert!(composite(&stack, Rect::new(0, 0, 50, 50)).iter().all(|p| *p == Premultiplied::TRANSPARENT));
-    assert!(composite(&stack, Rect::EMPTY).is_empty());
+    assert!(
+        composite(&stack, Rect::new(0, 0, 50, 50))
+            .expect("composited")
+            .iter()
+            .all(|p| *p == Premultiplied::TRANSPARENT)
+    );
+    assert!(composite(&stack, Rect::EMPTY).expect("composited").is_empty());
 }

@@ -1,11 +1,12 @@
 //! The layer stack: pixel layers, bottom first, each with its opacity, fill, visibility and lock, as a plain value.
 
 use rocketfactory_colour::WorkingSpace;
-use rocketfactory_core::{Count, Limits, Rect, Rgba};
+use rocketfactory_core::{Count, Limits, Rect, Refusal, Rgba};
 
 use crate::{Format, Pixels, StackError, TileSize};
 
-/// A layer's name in its stack: given once, never reused by that stack, kept as the layer moves.
+/// A layer's name in its stack: given once, never reused by that stack value, kept as the layer moves. The next id is
+/// part of the stack, so undoing an insert takes its id back too, and the next insert may give it again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct LayerId(pub u64);
 
@@ -85,14 +86,14 @@ pub struct Stack {
 }
 
 impl Stack {
-    /// An empty stack, held to [`Limits::DEFAULT`]: at most 1,000 layers, 2²⁸ pixels (a 16k square) written in one
-    /// change, and 2²⁰ tiles in one layer.
+    /// An empty stack, held to [`Limits::DEFAULT`]: at most 1,000 layers, 2²⁸ pixels (a 16k square) in one change,
+    /// 2²⁰ tiles in one layer, and 1 GiB in one buffer read or composited (an 8192 square at 16 bytes a pixel).
     #[must_use]
     pub const fn new(format: Format, size: TileSize, space: WorkingSpace) -> Self {
         Self { format, size, space, limits: Limits::DEFAULT, layers: Vec::new(), next: 1 }
     }
 
-    /// The same, held to `limits` (their layers, pixels and tiles).
+    /// The same, held to `limits` (their layers, pixels, tiles and decompressed bytes).
     #[must_use]
     pub fn with_limits(self, limits: Limits) -> Self {
         Self { limits, ..self }
@@ -247,7 +248,7 @@ impl Stack {
         if pixels.len() as u64 != rect.area() {
             return Err(StackError::WrongLength { expected: rect.area(), given: pixels.len() });
         }
-        let place = self.within_limits(id, rect)?;
+        let place = self.within_limits(id, rect, false)?;
         self.layers[place].pixels.write(rect, pixels);
         Ok(rect)
     }
@@ -260,7 +261,8 @@ impl Stack {
     /// [`StackError::NoSuchLayer`], [`StackError::Locked`], and [`StackError::PastLimit`] past the stack's pixels in
     /// one change or tiles in one layer.
     pub fn fill_region(&mut self, id: LayerId, rect: Rect, pixel: Rgba) -> Result<Rect, StackError> {
-        let place = self.within_limits(id, rect)?;
+        let clearing = self.format.store(pixel) == [0; 4];
+        let place = self.within_limits(id, rect, clearing)?;
         self.layers[place].pixels.fill(rect, pixel);
         Ok(rect)
     }
@@ -284,14 +286,39 @@ impl Stack {
         if self.layers[place].locked { Err(StackError::Locked(id)) } else { Ok(place) }
     }
 
+    /// The pixels of `rect` of layer `id`, straight alpha, row by row; transparent where nothing is stored.
+    ///
+    /// # Errors
+    ///
+    /// [`StackError::NoSuchLayer`], and [`StackError::PastLimit`] where `rect` passes the stack's pixels in one change
+    /// or its bytes (16 a pixel) the stack's decompressed bytes, before anything is allocated. At the default 1 GiB,
+    /// an 8192 square is the most read at once; a larger document is read a region at a time.
+    pub fn read(&self, id: LayerId, rect: Rect) -> Result<Vec<Rgba>, StackError> {
+        let layer = self.layer(id).ok_or(StackError::NoSuchLayer(id))?;
+        self.region(rect, std::mem::size_of::<Rgba>() as u64)?;
+        Ok(layer.pixels.read(rect))
+    }
+
+    /// That a buffer of `rect`, `bytes` a pixel, stays within the limits: its pixels, and its bytes within the
+    /// decompressed bytes. Its pixels, which then fit a `usize` anywhere the crate is built.
+    pub(crate) fn region(&self, rect: Rect, bytes: u64) -> Result<usize, StackError> {
+        let pixels =
+            self.limits.pixels(u64::from(rect.width()), u64::from(rect.height())).map_err(StackError::PastLimit)?;
+        let limit = self.limits.decompressed_bytes;
+        match pixels.checked_mul(bytes) {
+            Some(asked) if asked <= limit => Ok(pixels as usize),
+            asked => Err(StackError::PastLimit(Refusal::PastLimit { what: "bytes of pixels", asked, limit })),
+        }
+    }
+
     /// The place of layer `id`, unlocked, where a change to `rect` stays within the limits: its pixels, and the
-    /// tiles the layer holds and `rect` reaches, counted together (at most what it would hold after). Checked before
-    /// anything is allocated.
-    fn within_limits(&self, id: LayerId, rect: Rect) -> Result<usize, StackError> {
+    /// tiles the layer holds with those the change may add (none for a clear, which only lets tiles go). Checked
+    /// before anything is allocated.
+    fn within_limits(&self, id: LayerId, rect: Rect, clearing: bool) -> Result<usize, StackError> {
         let place = self.unlocked(id)?;
         self.limits.pixels(u64::from(rect.width()), u64::from(rect.height())).map_err(StackError::PastLimit)?;
         let pixels = &self.layers[place].pixels;
-        let tiles = pixels.tile_count() as u64 + pixels.tiles_reached(rect);
+        let tiles = pixels.tile_count() as u64 + pixels.new_tiles(rect, clearing);
         self.limits.count(Count::Tiles, tiles).map_err(StackError::PastLimit)?;
         Ok(place)
     }

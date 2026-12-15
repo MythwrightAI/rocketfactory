@@ -38,7 +38,9 @@ is 8192 × 8192 in half floats with 20 layers:
 - nine layers filled with one colour over the whole canvas;
 - ten layers painted with noise over a 1024-pixel square each.
 
-Then 100 steps follow, each a square dab of noise on the photo at its own place. "Counted" is what the document
+Then 100 steps follow, each a square dab of noise on the photo at its own place. That a step is one square dab is
+an assumption: a brush stroke is many dabs in one step, and touches more tiles along its path, so the comparison
+between tile sizes may move for strokes. "Counted" is what the document
 counts (`Memory`); "resident" is the process's resident set, from `/proc/self/statm`.
 
 | Tile | Document: counted | resident | Dab | 100 steps: counted | resident | Mean step |
@@ -76,14 +78,22 @@ counts (`Memory`); "resident" is the process's resident set, from `/proc/self/st
   the same in either; only reading and writing a pixel differ.
   - **F16 is the default:** IEEE half floats in the stack's linear working space. A colour channel keeps values
     below 0 and above 1, up to ±65504.
-  - **U16 is for a 16-bit integer document's own words**, kept exactly. A colour channel is held to 0 to 1.
-  - **Both formats store values the same way.** Not a number is stored as 0, and so is a negative zero, so that
-    equal pixels have equal words. A pixel whose stored alpha is 0 is four zero words, whatever its colour.
+  - **U16 is for a 16-bit integer document's own words**, kept exactly, all four of every pixel, colour under no
+    alpha included. A colour channel is held to 0 to 1.
+  - **U16 words stay in the file's encoding.** A working space is linear light, and an encoding is applied once, at
+    a boundary (colour M1's first rule). So a U16 stack's words are not working values; they are decoded before
+    blending. The stack cannot yet name the file's encoding (a transfer function and primaries), so `composite`
+    refuses a U16 stack in a sentence until it can. A later slice gives the stack its encoding and decodes on read.
+  - **How values are stored.** In both formats not a number is stored as 0. In F16 a negative zero is stored as
+    zero, and a pixel whose stored alpha is 0 is four zero words whatever its colour, so equal pixels have equal
+    words. U16 keeps every word as given.
 - **Storage is sparse, and a uniform tile is one pixel.**
   - A tile never written is not stored, and reads as transparent.
   - A tile whose pixels are all the same words is kept as those words alone. A fill covering tiles whole sets them
     so without writing each pixel, and a write that makes a tile uniform folds it back.
-  - A tile left all transparent is let go.
+  - A tile is let go only when every word of it is zero.
+  - A fill never sets whole a tile cut where the canvas ends, since that tile holds a pixel (at `i32::MAX`) no rect
+    reaches.
   - The map of tiles is ordered by row, then column, as Argo's is.
 - **Writes copy only what they touch.** Tiles, and each layer's map of tiles, are shared (`Arc`) until written. A
   stack is a plain value: cloning it copies pointers. A write copies the map of the layer it writes once, and then
@@ -97,9 +107,18 @@ counts (`Memory`); "resident" is the process's resident set, from `/proc/self/st
   - At most 100 steps are kept (Argo's number; a document may ask for another), the oldest let go first.
 - **A locked layer refuses** changes to its pixels, its opacity and fill, and being removed. It may still be shown,
   hidden, renamed, moved and unlocked.
+- **Ids are per stack value.** The next id is part of the stack, so undoing an insert takes its id back, and the next
+  insert may give it again. Within one stack value no id is given twice.
+- **Limits bound every change, read and composite before anything is allocated.**
+  - A change is held to the pixels in one change (2²⁸ by default) and to the tiles in one layer (2²⁰). It counts the
+    tiles the layer holds and those the change may add, so a clear, which adds none, is never refused for tiles.
+  - A read (`Stack::read`) and a composite are held to the pixels in one change and, at 16 bytes a pixel, to the
+    decompressed bytes (1 GiB by default, an 8192 square). Past either they are refused in a sentence, and a larger
+    document is read or composited a region at a time. `Pixels` has no public read of its own.
 - **The composite's CPU oracle** blends the visible layers, bottom first, in f32 on the stored values: "source over",
-  with the pixel's alpha times the layer's opacity times its fill. It returns premultiplied values. The GPU
-  composite is to be held to it within F16's tolerance, as the gpu crate's shaders are held to theirs.
+  with the pixel's alpha times the layer's opacity times its fill. It blends each layer straight from its tiles, so
+  the result is the one buffer it allocates, and it returns premultiplied values. The GPU composite is to be held to
+  it within F16's tolerance, as the gpu crate's shaders are held to theirs.
 
 ## Alternatives that lost
 
@@ -125,8 +144,10 @@ counts (`Memory`); "resident" is the process's resident set, from `/proc/self/st
 - An 8k × 8k document whose 20 layers are all full is 10 GiB in memory, past the 4 GiB a wasm32 module can address.
   The spec's answer is tiles spilled to disk (OPFS in a browser), with the composite below the active layer cached.
   Neither is in raster 1: a document that size runs natively today and not in a browser.
-- The history is bounded by steps, not by bytes. 100 dabs of a 500-pixel brush hold 437 MiB at 256. A byte bound,
-  and spilling the oldest steps' tiles, come with the spilling above.
+- The history is bounded by steps, not by bytes, and the limits bound a change, not a document: 2²⁰ tiles a layer
+  is 512 GiB at 256. 100 dabs of a 500-pixel brush hold 437 MiB, and 100 whole-layer filters on an 8k layer about
+  50 GiB. A byte budget for a document and its history, and spilling the oldest steps' tiles, come with the spilling
+  above, as a card of their own.
 - The GPU composite card measures tile sizes on WebGPU and natively, against this entry's figures, and changes the
   default by a new entry if 128 (or another size) wins there.
 - Blend modes, groups, masks, adjustment layers and selections are later slices of raster M1. Each adds to the
