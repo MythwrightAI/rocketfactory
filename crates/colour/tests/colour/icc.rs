@@ -232,6 +232,127 @@ fn the_gamut_alarm_flags_exactly_the_patches_argo_flagged_and_paints_its_colour(
     assert!(PATCHES.iter().all(|patch| !unchecked.out_of_gamut(f32s(patch.working_rgb))));
 }
 
+/// Canvas colours a P3 display shows and linear sRGB holds only with a channel below 0 or above 1, as working
+/// values: a fixed spread across the canvas's encoded cube, those inside the working cube left out.
+fn p3_only() -> Vec<[f32; 3]> {
+    let back = Transform::new(&Profile::display_p3_canvas(), &Profile::working_linear_srgb(), Default::default())
+        .expect("canvas to working");
+    let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
+    let mut next = move || {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        (seed >> 40) as f32 / (1u64 << 24) as f32
+    };
+    (0..12_000)
+        .map(|_| run(&back, [next(), next(), next()]))
+        .filter(|c| c.iter().any(|x| !(0.0..=1.0).contains(x)))
+        .collect()
+}
+
+/// Beyond the working cube a colour is flagged by its nearest edge's flag or by its own check (rocketfactory-21).
+///
+/// Little CMS's check holds a colour to 0 to 1 first, so a colour only a P3 display shows was flagged as the less
+/// saturated edge of the cube is. Measured over this test's sample, 200,000 colours of the display-p3 canvas from
+/// one seed, 96,153 of them outside linear sRGB's cube: held to the cube, 5,365 were flagged; with their own check
+/// besides, 69,020 are. The 63,655 that changed were all left clear before; no flag was cleared, and inside the cube
+/// none changed.
+///
+/// What the flag is held to here is measured apart from the check: the colour printed (relative colorimetric,
+/// 8-bit ink) and its ink measured, in ΔE76 from the colour. The check's threshold is 5.5, on a round trip through
+/// 16-bit ink. Of the 96,153, each of the 49,440 that print more than 8 away is flagged, where 2,884 were: that zero
+/// left clear is this sample's, not a rule. Of the 6,662 that print within 3, 268 are flagged, each of them by Little
+/// CMS's flag of the nearest edge, which flags a little beyond the gamut's edge as it does inside the cube.
+///
+/// The known gap, pinned: two saturated oranges from another sample (rocketfactory-21's council), which print 10.2
+/// and 15.8 away and are left clear, because the own check keeps Little CMS's ratio of the first miss to the second
+/// (`Transform::out_of_gamut`). They are asserted clear as they are today; rocketfactory-38, which is to flag them,
+/// turns those assertions round.
+#[test]
+fn beyond_the_cube_a_colour_is_flagged_by_its_nearest_edge_or_its_own_check() {
+    let (working, canvas, press) =
+        (Profile::working_linear_srgb(), Profile::display_p3_canvas(), Profile::synthetic_press());
+    let options = TransformOptions::default();
+    let checked =
+        Transform::proofing(&working, &canvas, &press, options, Intent::AbsoluteColorimetric, Some(GAMUT_ALARM))
+            .expect("the gamut check builds");
+    let held = |colour: [f32; 3]| checked.out_of_gamut(colour.map(|c| c.clamp(0.0, 1.0)));
+    let to_press = Transform::new(&working, &press, TransformOptions::new(Intent::RelativeColorimetric, false))
+        .expect("working to press");
+    let (working_probe, press_probe) = (relative(&working), relative(&press));
+    let print_misses_by = |colour: [f32; 3]| {
+        let mut ink = [[0u8; 4]; 1];
+        to_press.apply_rgb_f32_to_cmyk8(&[colour], &mut ink).expect("the CMYK transform runs");
+        let (want, got) = (working_probe.rgb_f32(colour).expect("measure"), press_probe.cmyk8(ink[0]).expect("ink"));
+        ((want.l - got.l).powi(2) + (want.a - got.a).powi(2) + (want.b - got.b).powi(2)).sqrt()
+    };
+
+    let colours = p3_only();
+    let (mut near, mut far, mut far_flagged, mut far_flagged_held, mut changed) = (0, 0, 0, 0, 0);
+    for &colour in &colours {
+        let (flagged, miss) = (checked.out_of_gamut(colour), print_misses_by(colour));
+        changed += usize::from(flagged != held(colour));
+        assert!(flagged || !held(colour), "{colour:?}: Little CMS's flag of its nearest edge was cleared");
+        if miss < 3.0 {
+            assert!(!flagged || held(colour), "{colour:?} prints ΔE76 {miss} away and is flagged by its own check");
+            near += 1;
+        } else if miss > 8.0 {
+            far += 1;
+            far_flagged += usize::from(flagged);
+            far_flagged_held += usize::from(held(colour));
+        }
+    }
+    assert!(colours.len() > 5000 && near > 300 && far > 2500, "{} colours, {near} near, {far} far", colours.len());
+    // This sample's: here every colour printing more than 8 away is flagged, which does not hold everywhere (the
+    // oranges below).
+    assert_eq!(
+        far_flagged, far,
+        "in this sample, {far_flagged} of the {far} printing more than ΔE76 8 away are flagged"
+    );
+    assert!(far_flagged_held * 10 < far, "held to the cube, {far_flagged_held} of the {far} were flagged");
+    assert!(changed * 2 > colours.len(), "{changed} of {} flagged differently", colours.len());
+
+    // The known gap (rocketfactory-38): two oranges beyond the cube, display-p3 about (0.993, 0.478, 0.177) and
+    // (0.997, 0.478, 0.137), here as working values, that the press cannot print and the check leaves clear. Both
+    // print to the same corner of the press's gamut, whose second trip misses too, so the ratio clears the first.
+    for (orange, printed) in
+        [([1.162_896_6, 0.160_590_34, -0.005_562_562_5], 10.0), ([1.172_485_7, 0.161_076_56, -0.016_351_84], 15.0)]
+    {
+        let miss = print_misses_by(orange);
+        assert!(miss > printed, "{orange:?} prints ΔE76 {miss} away");
+        assert!(
+            !checked.out_of_gamut(orange) && !held(orange),
+            "{orange:?} is flagged now: if rocketfactory-38 has flagged it, turn these assertions round"
+        );
+    }
+    // P3's green: the press cannot print it, though it prints sRGB's green, the cube's nearest edge to it.
+    let green = run(&Transform::new(&canvas, &working, options).expect("canvas to working"), [0.0, 1.0, 0.0]);
+    assert!(green[0] < -0.2 && green[2] < 0.0, "P3's green in linear sRGB: {green:?}");
+    assert!(checked.out_of_gamut(green) && !held(green) && !checked.out_of_gamut([0.0, 1.0, 0.0]));
+    let alarm = GAMUT_ALARM.map(|w| f32::from(w) / 65535.0);
+    assert_eq!(run(&checked, green), alarm, "a colour the press cannot print is painted the alarm beyond the cube too");
+    // Brighter than paper: far above white is out of gamut, however far, where the cube's white corner is not.
+    assert!(checked.out_of_gamut([2.0; 3]) && checked.out_of_gamut([f32::INFINITY, 0.5, 0.5]) && !held([2.0; 3]));
+    // A channel that is not a number is held to 0, inside the cube and beyond it.
+    assert_eq!(checked.out_of_gamut([f32::NAN, 0.5, 0.5]), checked.out_of_gamut([0.0, 0.5, 0.5]));
+    assert_eq!(checked.out_of_gamut([f32::NAN, 1.5, 0.5]), checked.out_of_gamut([0.0, 1.5, 0.5]));
+    // No flag ends at the cube's faces: a colour just inside that is flagged is flagged just outside. (Over 200,000
+    // points of the faces, 297 begin a flag just outside, where the colour's own check misses and the table's did
+    // not reach; none ends one.)
+    for colour in &colours {
+        let axis = (0..3).find(|k| !(0.0..=1.0).contains(&colour[*k])).expect("beyond the cube");
+        let face = colour.map(|c| c.clamp(0.0, 1.0));
+        let outward = if colour[axis] < 0.0 { -1e-4 } else { 1e-4 };
+        let (mut inside, mut outside) = (face, face);
+        inside[axis] -= outward;
+        outside[axis] += outward;
+        assert!(!checked.out_of_gamut(inside) || checked.out_of_gamut(outside), "a flag ends at the face by {face:?}");
+    }
+    // Inside the cube and on its faces the check is Little CMS's table, which the patches hold to Argo's flags; and
+    // without an alarm nothing is flagged, beyond the cube either.
+    let unchecked = Transform::proofing(&working, &canvas, &press, options, Intent::AbsoluteColorimetric, None)
+        .expect("the proof builds");
+    assert!(colours.iter().all(|colour| !unchecked.out_of_gamut(*colour)));
+}
+
 #[test]
 fn cmyk_float_coverage_is_zero_to_one_across_the_crate() {
     // Argo's guard against reading coverage as percent ink, which fails silently: every pixel near paper white.

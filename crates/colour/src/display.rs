@@ -24,8 +24,12 @@
 //! A soft proof is the same table made from a proofing transform: its colours are the print as the display shows it,
 //! and its fourth channel says where the print cannot reach (1 outside the proof's gamut, 0 inside), so the shader
 //! can paint the alarm as it likes, an overlay or a stripe, rather than having one colour baked in. The flag is
-//! [`Transform::out_of_gamut`]'s, which holds a colour to 0 to 1 first, as Little CMS's gamut check does: outside
-//! the working cube it is the flag of the cube's nearest edge, not of the colour the table shows beside it.
+//! [`Transform::out_of_gamut`]'s at each node: inside the working cube Little CMS's, read from its table of the
+//! gamut check, and beyond the cube, where that table ends, Little CMS's flag of the cube's nearest edge or the check
+//! of the node's own colour, so a colour the print cannot reach may be flagged though the print reaches that edge.
+//! Not every such colour is: the check weighs its first miss against a second, and clears a large one where the print
+//! misses on its second trip too (a small region of saturated oranges on the synthetic press, at
+//! [`Transform::out_of_gamut`]; rocketfactory-38).
 //!
 //! The layout is a 3D texture's: red along x (fastest), then green along y, then blue along z, four channels a
 //! texel, as `rgba16float` (filterable in every WebGPU implementation) or `rgba32float`. [`DisplayLut::sample`] is
@@ -166,10 +170,14 @@ fn rocketfactory_display_lut(
     /// press shown absolute colorimetric (paper white as paper), and the gamut flag in the fourth channel. It covers
     /// the box [`DisplayLut::display_p3`] covers with `print`.
     ///
-    /// The colours are the proof's across the whole box, but the flag is not: [`Transform::out_of_gamut`] holds a
-    /// colour to 0 to 1 before it checks it, so beyond the working cube each node is flagged as the cube's nearest
-    /// edge is. A colour only the P3 canvas can show may be shown as the print makes it and yet be left unflagged
-    /// where the press cannot print it.
+    /// The colours and the flags are the proof's across the whole box: each node is flagged by
+    /// [`Transform::out_of_gamut`] at its own colour. Inside the cube the flag is Little CMS's, whose table flags a
+    /// little beyond the gamut's edge; beyond it, Little CMS's flag of the nearest edge or the colour's own check, so
+    /// no flag ends at the cube's faces, and a colour only the P3 canvas can show may be flagged though the press
+    /// prints the working cube's nearest edge to it. It is not always flagged where the press cannot print it: the
+    /// own check is Little CMS's rule, which clears a large first miss where the print misses on its second trip too,
+    /// and a small region of saturated oranges the press cannot print is left clear (at
+    /// [`Transform::out_of_gamut`]; rocketfactory-38).
     ///
     /// # Errors
     ///
