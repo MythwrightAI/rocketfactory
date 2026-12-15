@@ -264,11 +264,12 @@ many are held so, and names the ones the decisions refuse whatever the word. Whe
 becomes an admission (a numbered heading, the owner's words and date, and a decision for what 0004 refuses), or the
 rows go, with the locks that need them.
 
-The trials' six locks hold 111 outside packages between them, all from crates.io, each with a checksum:
+The trials' seven locks hold 111 outside packages between them, all from crates.io, each with a checksum:
 `trials/gpu-rust` and `trials/display-gpu` 98 (the same 98: wgpu 30.0.0 with Vulkan alone, pollster and bytemuck),
 `trials/rust` 18 (rayon and wasm-bindgen 0.2.126), `trials/cpp/join/desktop` 3 (cc and the two crates it uses),
-`trials/display-range` and `trials/mojo/join/desktop` none. 77 of the 111 are packages admitted with wgpu 31.0.1 (1,
-above) at the same version and checksum. The 34 below are covered by no admission.
+`trials/codec-helper` 1 (`libc`, which the GPU trials' locks hold too), `trials/display-range` and
+`trials/mojo/join/desktop` none. 77 of the 111 are packages admitted with wgpu 31.0.1 (1, above) at the same version
+and checksum. The 34 below are covered by no admission.
 
 **What the owner is asked**, since three of the 34 are refused by decision 0004 whatever the word, unless a decision
 admits them:

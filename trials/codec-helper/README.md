@@ -67,4 +67,4 @@ null-path test on the low word alone (`results/mutation.txt`).
 It is a trial, outside the workspace's members, its lock held by the gate's locks step as every lock is. Its lock holds
 one outside crate, `libc` 0.2.191, admitted for the workspace (`docs/dependencies.md`, through wgpu); the owner gave
 the word to commit it with the trial (2026-12-15, card rocketfactory-6). Its `unsafe`, each block with a `SAFETY`
-comment, is what decision next-a-sandboxed-codec-helper-on-linux-one-crate-allowed-unsafe is about.
+comment, is what decision 0017 is about.
