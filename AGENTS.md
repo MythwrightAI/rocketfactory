@@ -163,7 +163,7 @@ layer, and holds nothing: no credential, no session, no key, and no rule of its 
     an entry may be superseded by a draft there. Landing runs
     `tools/number-decisions`, which gives each draft the next free number and rewrites its every name. Main holds no
     draft and names none in text or in a link (a binary file, which may hold one by chance, is spared), and the
-    ledger's canaries hold all of this (decision next-a-lanes-decision-is-a-draft-numbered-as-it-lands).
+    ledger's canaries hold all of this (decision 0016).
   The dependency checks look at every target and every kind of edge, so a dependency built only for WebAssembly or one
   system is seen, and so is a dev-dependency (decision 0004); and they fail when `cargo tree` itself fails. The
   formats and sockets steps each keep a canary for it: a dev-dependency named `mime`, and one named `mio`, planted in

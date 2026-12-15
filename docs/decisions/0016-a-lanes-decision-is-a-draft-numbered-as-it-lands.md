@@ -1,4 +1,4 @@
-# next: A lane's new decision is a draft with no number, checked whole by the ledger, and numbered as it lands
+# 0016: A lane's new decision is a draft with no number, checked whole by the ledger, and numbered as it lands
 
 ## Status
 
@@ -102,8 +102,8 @@ status and date. The question is only when an entry gets its number.
 
 - A lane's `./check` passes whole with its drafts, so a reviewer sees its own failures, not the queue's.
 - Landing is: rebase onto main, `tools/number-decisions`, `./check`, commit, merge.
-- Lanes now open with numbered entries above main's (selection's 0013 and 0015, formats' 0014) are turned into drafts
-  by hand once, and from then on numbered by the tool.
+- Lanes still open with numbered entries when this one landed (the device feather's 0016 and formats' 0014 among
+  them, numbers main now holds) are turned into drafts by hand once, and from then on numbered by the tool.
 - Any word shaped like a draft's token in the repository's text is read as one: in a lane it must be a draft there,
   and on main it is refused. Main holds none today. Text writes around such a word, as the convention's own
   placeholder `next-<words>` does.
