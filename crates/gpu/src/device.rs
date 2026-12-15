@@ -233,6 +233,10 @@ impl Gpu {
 
     /// What `read` makes of the first `bytes` of `buffer` (made `MAP_READ`), read where the buffer is mapped, once
     /// the work submitted before has finished: no copy is made but what `read` makes.
+    ///
+    /// However this ends, `buffer` is left unmapped, and may be written and read again at once: where it is read, where
+    /// it cannot be, and where the caller drops it part way, as an editor does that no longer wants the answer. A
+    /// buffer mapped, or waiting to be, is refused by the next submission that uses it.
     pub(crate) async fn read_with<T>(
         &self,
         buffer: &wgpu::Buffer,
@@ -241,6 +245,8 @@ impl Gpu {
     ) -> Result<T, GpuError> {
         let mapped = Mapped::default();
         let state = Arc::clone(&mapped.0);
+        // Made before the map is asked for, so dropped after everything below, a view of the bytes among it.
+        let _unmapped = Unmapped(buffer);
         buffer.map_async(wgpu::MapMode::Read, ..bytes, move |result| {
             let mut state = state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             state.0 = Some(result.map_err(|e| e.to_string()));
@@ -262,10 +268,17 @@ impl Gpu {
             .slice(..bytes)
             .get_mapped_range()
             .map_err(|e| GpuError::new("readback_failed", format!("the readback did not map: {e}")))?;
-        let made = read(&bytes);
-        drop(bytes);
-        buffer.unmap();
-        Ok(made)
+        Ok(read(&bytes))
+    }
+}
+
+/// Unmaps its buffer as it is dropped. A map still waited for is called off, and one not there is nothing to undo
+/// (WebGPU's `unmap` raises no error).
+struct Unmapped<'a>(&'a wgpu::Buffer);
+
+impl Drop for Unmapped<'_> {
+    fn drop(&mut self) {
+        self.0.unmap();
     }
 }
 

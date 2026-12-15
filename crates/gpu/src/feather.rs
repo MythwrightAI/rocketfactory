@@ -234,6 +234,9 @@ impl FeatherPass {
     /// made tile reads, refused before anything is created; `pass_refused` when the device refuses the work,
     /// `out_of_memory` when it runs out, and `readback_failed` when a result cannot be read. After any of the last
     /// three, nothing is kept.
+    ///
+    /// Dropped before it ends, as where a radius is dragged on and the answer is no longer wanted, it leaves the pass
+    /// as ready as it was: the tiles it sent are kept, and the next call reads back through the same buffer.
     pub async fn run(&mut self, gpu: &Gpu, feather: &Feather) -> Result<Vec<Vec<u16>>, GpuError> {
         self.made(gpu, feather, None).await
     }

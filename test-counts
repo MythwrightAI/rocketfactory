@@ -29,7 +29,7 @@ native rocketfactory-formats doc              0
 native rocketfactory-gpu    test:list         3
 native rocketfactory-gpu    test:viewer      22
 native rocketfactory-gpu    example:frames    0
-native rocketfactory-gpu    test:shaders     22
+native rocketfactory-gpu    test:shaders     25
 native rocketfactory-gpu    example:strokes   0
 native rocketfactory-gpu    example:feather   0
 native rocketfactory-gpu    doc               0
@@ -60,7 +60,7 @@ wasm   rocketfactory-gpu    example:feather   0
 # links wgpu's WebGPU backend, which imports from the browser. The browser step runs each test in headless Chromium's
 # software WebGPU and counts the tests it ran.
 browser rocketfactory-gpu   test:list         3
-browser rocketfactory-gpu   test:shaders     22
+browser rocketfactory-gpu   test:shaders     25
 browser rocketfactory-gpu   test:viewer       7
 # The viewer's tests that draw within a budget run natively alone: a budget needs a clock and a wait on the device,
 # and here a browser's WebAssembly has no clock and its WebGPU cannot be waited on.
