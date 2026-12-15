@@ -2,8 +2,8 @@
 //! each is to be held to.
 //!
 //! Formats M1's first part (docs/spec.md, Pieces and sizes; card rocketfactory-45), and decision 0020 on its shape.
-//! Writers only: reading a file is a parser's, and no parser is let in until the gate fuzzes it (AGENTS.md, Security).
-//! What a reader will be held to is here already, as plain values ([`limits`]).
+//! Writers only: reading a file is a parser's, and the readers are `rocketfactory-readers`, fuzzed by the gate's own
+//! fuzzer (AGENTS.md, Security). What a reader is held to is here, as plain values ([`limits`]).
 //!
 //! - **Checksums and deflate of its own** ([`Crc32`], [`Adler32`], [`Deflater`], [`Zlib`]): no outside crate.
 //! - **PNG** ([`png`]): sRGB, 8 or 16 bits, with or without alpha, each row filtered the way that sums smallest.
@@ -28,7 +28,7 @@ mod tiff;
 
 pub use crc::{Adler32, Crc32};
 pub use deflate::{Deflater, Level, Zlib, zlib};
-pub use encode::{Depth, Encoding};
+pub use encode::{Depth, Encoding, embedded_profile};
 pub use error::WriteError;
 pub use png::{PngOptions, png};
 pub use psd::{PsdOptions, psd};

@@ -7,8 +7,8 @@ the workspace and its gate stand, and the first engine, `rocketfactory-colour`, 
 M1 has begun with `rocketfactory-gpu`, on wgpu, the workspace's first outside dependency (`docs/dependencies.md`),
 and `rocketfactory-raster`, its tiles, layer stack and undo (decision 0006). Paint M1 has begun with
 `rocketfactory-paint`, a brush engine writing its dabs into raster's layers (decision 0011). Formats M1's writers are
-in `rocketfactory-formats`, which reads no file; its readers come next, with the gate's own fuzzer (decision
-0020).
+in `rocketfactory-formats` (decision 0020), and its readers in `rocketfactory-readers`, the first parser, let in by
+the gate's own fuzzer (decision next-the-gates-own-fuzzer-lets-the-readers-in).
 
 ## The workspace and its gate
 
@@ -95,20 +95,31 @@ layer, and holds nothing: no credential, no session, no key, and no rule of its 
   library, a command line, WebAssembly in a browser's worker and, later, a native host over loopback.
 - **Every file is hostile.** A parser is where an attack lands, so every read is bounded by what remains, and each
   format declares its limits of memory, depth and time. A file past a limit is refused in a sentence, never half read.
-- **Isolation, for good.** A codec written in C, or reached through a foreign interface, is isolated permanently, not
-  only until it is fuzzed. It is compiled to WebAssembly and run under wasmtime, capped by default in memory, fuel
-  and time.
+- **C and foreign codecs: isolated, for good.** A codec written in C, or reached through a foreign interface, can be
+  made to run what a file says, so it is isolated permanently, not only until it is fuzzed. Portable C is compiled to
+  WebAssembly and run under wasmtime, capped by default in memory, fuel and time; the system's own codecs run in the
+  helper below.
+- **Safe Rust parsers: no wasmtime.** A parser of ours with no `unsafe` and no foreign interface can be made to take
+  memory or time, not to run a file's code (decision next-the-gates-own-fuzzer-lets-the-readers-in).
+  - Inside, it is held by limits checked before anything is allocated, by work bounded by the file's own size, and by
+    the gate's fuzzer, natively and in WebAssembly. It has no clock: `Limits::cpu` is the host's to hold.
+  - A browser's worker, or a command that runs once, is boundary enough: each can be ended and loses nothing else.
+  - In the long-lived native host, a file from outside is read in a process of its own, its memory and time capped,
+    which can be ended without the host. Until that process exists, the host opens none.
 - **The system's codecs in a sandboxed helper.** The system's own media codecs and hardware decoding cannot become
   WebAssembly. They run only in a separate helper process the system sandboxes: seccomp and rlimits on Linux, a Job
   Object or AppContainer on Windows, Seatbelt on macOS. Input is handed to it as file descriptors.
 - **Limits before allocation.** What a file decodes to is limited before anything is allocated: pixel count, layers,
-  frames, tiles, decompressed bytes, the complexity of a colour profile, and time on the processor.
+  frames, tiles, decompressed bytes and the complexity of a colour profile. Time on the processor is declared beside
+  them, for the host that runs the read to hold.
 - **An allowlist of formats.** Only formats on an explicit allowlist are read, each known by its magic bytes, never
   by its extension or media type, and none is guessed at by probing. SVG and metadata are stripped of anything
   active before they go further: scripts, external entities and addresses.
-- **Fuzzing from the start.** Each parser of our own gets a fuzz target and a kept corpus with its first commit, and
-  every crash found becomes a test. A parser not yet fuzzed never reads a file from outside. The fuzzing tool is
-  fetched only with the owner's word.
+- **Fuzzing from the start.** Each parser of our own gets the gate's fuzzer and a kept corpus with its first commit,
+  and every crash found becomes a test. A parser not yet fuzzed never reads a file from outside. The gate's fuzzer is
+  written in the repository, seeded and structure-aware, and runs a fixed budget a format natively and in WebAssembly
+  (decision next-the-gates-own-fuzzer-lets-the-readers-in). A fuzzing tool from outside (cargo-fuzz, overnight) is
+  fetched only with the owner's word, and the gate never depends on it.
 - **The cost, measured.** What WebAssembly costs in speed is measured for each codec and written beside it. It is
   weighed, never a reason to run a codec unwalled.
 - **The graphics driver, in the process.** The GPU rung runs the system's graphics driver inside the engine's
@@ -129,13 +140,16 @@ layer, and holds nothing: no credential, no session, no key, and no rule of its 
     source, everywhere but the explicit-vector crate `rocketfactory-simd` (none yet), whose every unsafe block must
     carry a `SAFETY` comment (clippy's `undocumented_unsafe_blocks`, denied). No lint is silenced in source: any
     `#[allow]` or `#[expect]` fails.
-  - Any crate whose role is `parser`. No fuzz run is wired into the gate yet (the fuzzing tool waits for the owner's
-    word), so no parser can be shown fuzzed, and none is let in: a parser not yet fuzzed never reads a file from
-    outside by construction. Its fuzz targets in `fuzz/fuzz_targets/` and a kept corpus for each in
-    `fuzz/corpus/<target>/` are checked too, ready for when the run comes.
+  - A crate whose role is `parser` that the gate's fuzzer does not run (decision
+    next-the-gates-own-fuzzer-lets-the-readers-in, which superseded the rule that let none in). It names the formats it
+    reads (`[package.metadata.rocketfactory] reads`), keeps a seed of each in `fuzz/corpus/<format>/` and every crash
+    found in `fuzz/crashes/<format>/`, and has a `fuzz` test binary with a fixed budget of at least 1,000 inputs a
+    format (`const BUDGET: usize`) that names every kept file. The test and wasm-test steps run it. Eight canaries,
+    each a parser crate with one thing missing, must each be kept out.
   - The allowlist is `rocketfactory-core`'s `format` module, where `identify` is given a file's first bytes and
     nothing else; its tests hold that every format has a signature and that no two signatures overlap. A format there
-    is only recognised, never read: nothing yet joins a format to a parser, and no parser is let in. The gate refuses
+    is only recognised there; `rocketfactory-readers` joins each to its reader (`read`), told by `identify` alone. The
+    gate refuses
     a format told by its extension or media type anywhere, a table of signatures outside that module, and a
     dependency on a crate that guesses formats.
   - A socket outside `rocketfactory-host` (none yet), in source or through a networking crate among the dependencies.

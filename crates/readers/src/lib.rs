@@ -1,0 +1,94 @@
+//! Readers: a PNG, a TIFF or a layered document from outside, made a raster stack (card rocketfactory-45).
+//!
+//! Formats M1's second part, under decision next-the-gates-own-fuzzer-lets-the-readers-in. Every file is hostile
+//! (AGENTS.md, Security), so each reader:
+//!
+//! - **is told its format by core's allowlist alone** ([`rocketfactory_core::identify`], on the file's first bytes);
+//! - **reads only what remains**: every length a file declares is held to the bytes after it before anything is taken,
+//!   and a file that ends early is refused, never read past;
+//! - **counts before it allocates**: each number that decides a size (sides, depths, counts, lengths, what a stream
+//!   inflates to) goes through the format's limits ([`rocketfactory_formats::limits`]) first, and the tiles a picture
+//!   will take go through the stack's ([`ReadOptions::stack_bytes`]);
+//! - **works no more than its file's size asks**: what is read again and again is counted as often, and held to the
+//!   file's size. No reader has a clock: [`Limits::cpu`] is for the host that calls one to hold, where it can end it;
+//! - **refuses in a sentence** ([`ReadError`]): a value its format does not allow, one it allows that nothing here reads
+//!   yet, a limit passed, a checksum that does not match, a stream that is not whole. What would change the picture and is
+//!   not read is refused, never passed over;
+//! - **is fuzzed in the gate**: `tests/fuzz` runs every kept seed and crash, and a fixed budget of mutations made with
+//!   each format's structure in mind, natively and in WebAssembly, and a crash found is kept as a test.
+//!
+//! What is read:
+//!
+//! - **PNG** ([`png`]): grey, grey and alpha, RGB and RGBA, 8 or 16 bits, not interlaced, in sRGB (no `iCCP`, and a
+//!   `gAMA` only of sRGB's 1/2.2, no `tRNS`, and a `cICP` only of sRGB).
+//! - **TIFF** ([`tiff`]): one image, grey or RGB with or without alpha, 8 or 16 bits, either byte order, chunky, in
+//!   strips, raw or deflated, with or without horizontal differencing; sRGB, or a profile this crate's writers embed.
+//! - **The layered format** ([`psd`]): RGB of 8 or 16 bits, pixel layers with their blend modes, opacity, fill,
+//!   visibility, clipping, names and masks, raw or PackBits-coded; a document of no layers is read as its composite,
+//!   opaque. A layer's block by a key not known to change nothing is refused by its name.
+//!
+//! The deflate streams are inflated here ([`inflate`]), held to the bytes their headers say they hold.
+
+mod bytes;
+mod decode;
+mod error;
+pub mod inflate;
+mod place;
+pub mod png;
+pub mod psd;
+pub mod tiff;
+
+pub use error::ReadError;
+
+use rocketfactory_colour::WorkingSpace;
+use rocketfactory_core::{Format, Limits, identify};
+use rocketfactory_formats::limits::{PngLimits, PsdLimits, TiffLimits};
+use rocketfactory_raster::{Stack, TileSize};
+
+/// What a read makes and what it is held to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ReadOptions {
+    /// The stack's working space, which the file's colours are brought into.
+    pub space: WorkingSpace,
+    /// The stack's tiles.
+    pub tile: TileSize,
+    /// The stack's own limits, which every change made while reading is held to.
+    pub limits: Limits,
+    /// The most bytes of tiles the stack made may come to, every tile a layer or a mask reaches counted whole. A picture
+    /// a pixel wide takes a whole tile for every tile's height of it, hundreds of times its samples, so the samples'
+    /// own limits do not bound this. A browser's host, with 4 GiB to address in all, sets its own.
+    pub stack_bytes: u64,
+    /// What a PNG is held to.
+    pub png: PngLimits,
+    /// What a TIFF is held to.
+    pub tiff: TiffLimits,
+    /// What a layered document is held to.
+    pub psd: PsdLimits,
+}
+
+impl Default for ReadOptions {
+    fn default() -> Self {
+        Self {
+            space: WorkingSpace::LinearSrgb,
+            tile: TileSize::DEFAULT,
+            limits: Limits::DEFAULT,
+            stack_bytes: if cfg!(target_pointer_width = "32") { 1 << 30 } else { 4 << 30 },
+            png: PngLimits::DEFAULT,
+            tiff: TiffLimits::DEFAULT,
+            psd: PsdLimits::DEFAULT,
+        }
+    }
+}
+
+/// The file `bytes` as a stack, its format told by its first bytes.
+///
+/// # Errors
+///
+/// [`ReadError::NotAllowed`] for a file on no signature of the allowlist, and whatever its reader refuses.
+pub fn read(bytes: &[u8], options: &ReadOptions) -> Result<Stack, ReadError> {
+    match identify(bytes).map_err(ReadError::NotAllowed)? {
+        Format::Png => png::read(bytes, options),
+        Format::Tiff => tiff::read(bytes, options),
+        Format::Psd => psd::read(bytes, options),
+    }
+}

@@ -26,6 +26,10 @@ native rocketfactory-formats lib              0
 native rocketfactory-formats test:formats    30
 native rocketfactory-formats example:write    0
 native rocketfactory-formats doc              0
+native rocketfactory-readers lib              0
+native rocketfactory-readers test:fuzz        5
+native rocketfactory-readers test:readers    26
+native rocketfactory-readers doc              0
 native rocketfactory-gpu    test:list         3
 native rocketfactory-gpu    test:viewer      22
 native rocketfactory-gpu    example:frames    0
@@ -51,6 +55,9 @@ wasm   rocketfactory-paint  test:paint       36
 wasm   rocketfactory-formats lib              0
 wasm   rocketfactory-formats test:formats    30
 wasm   rocketfactory-formats example:write    0
+wasm   rocketfactory-readers lib              0
+wasm   rocketfactory-readers test:fuzz        5
+wasm   rocketfactory-readers test:readers    26
 # The gpu crate's examples hold no test, link nothing of the browser's, and run under node.
 wasm   rocketfactory-gpu    example:frames    0
 wasm   rocketfactory-gpu    example:strokes   0

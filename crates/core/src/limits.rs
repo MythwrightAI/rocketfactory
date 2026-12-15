@@ -20,7 +20,9 @@ pub struct Limits {
     pub depth: u64,
     /// Elements of one colour profile: tags, curve points and table entries, counted together.
     pub profile_elements: u64,
-    /// Time on the processor for one read.
+    /// Time on the processor for one read. **No reader checks it**: a reader holds its work to its file's size and to
+    /// the limits above, and has no clock. The host that calls one must hold it to this, where it can end a read (a
+    /// browser's worker, a process of its own), as AGENTS.md says.
     pub cpu: Duration,
 }
 

@@ -1,8 +1,8 @@
 //! What a reader of each format is to be held to, as plain values, before it allocates anything.
 //!
-//! No reader is here: reading a file is a parser's, which is let in once the gate fuzzes it (AGENTS.md, Security).
-//! These are the checks its first steps will make on the numbers a file declares (sizes, depths, counts, lengths), as
-//! pure functions with their tables of cases, so the parser's review can hold each limit to its use. Each starts from the
+//! No reader is here: reading a file is a parser's (`rocketfactory-readers`, fuzzed by the gate). These are
+//! the checks its first steps make on the numbers a file declares (sizes, depths, counts, lengths), as pure
+//! functions with their tables of cases, so the parser's review can hold each limit to its use. Each starts from the
 //! format's [`Limits`] on core's allowlist ([`Format::limits`]) and adds what that format needs. Where a value is one
 //! the format allows but no reader reads yet, it is refused as such, and the sentence says so.
 
