@@ -32,13 +32,43 @@ with `--tsv`.
 - **The frames that make tiles** are the cost to bring down. The decision names the next steps: tiles made off the
   frame, more slots, and prefetching along a pan.
 
-**Still to run, with the same harness:**
-- **The RTX 4070 Ti, the target (60 frames a second).** On the Windows host, from a checkout of the lane, run each
-  of these:
-  - `set WGPU_BACKEND=dx12`, then `cargo run --release --offline --locked -p rocketfactory-gpu --example frames --
-    --adapter fastest --tsv frames-dx12.tsv`;
-  - the same with `WGPU_BACKEND=vulkan`.
-- **SwiftShader in the browser step, the floor.** This comes with card rocketfactory-32.
+**On the RTX 4070 Ti** (driver 610.88), the target of 60 frames a second, through Vulkan and through Direct3D 12.
+The harness at f762f61 was cross-built in WSL for `x86_64-pc-windows-gnu` with cargo-zigbuild, offline and locked.
+It was started on the Windows host from WSL, headless, with `--adapter fastest`, once with `WGPU_BACKEND=vulkan` and
+once with `dx12`. The scratch folder was removed afterwards.
+
+Frames making no tile (llvmpipe's from the table above):
+
+| Phase | Frames | p50: llvmpipe / Vulkan / D3D12 | p95 | worst |
+|---|---|---|---|---|
+| pan at 100% | 109 | 4.6 / 1.7 / 1.2 ms | 9.0 / 6.6 / 2.4 ms | 12.3 / 7.6 / 3.2 ms |
+| zoom out | 22 | 4.8 / 4.4 / 2.8 ms | 8.1 / 9.0 / 6.5 ms | 8.8 / 9.3 / 7.7 ms |
+| pan zoomed out | 60 | 6.3 / 3.6 / 3.1 ms | 10.9 / 9.0 / 5.8 ms | 13.1 / 10.5 / 6.2 ms |
+| zoom in | 33 | 5.7 / 3.7 / 1.9 ms | 9.2 / 8.7 / 3.2 ms | 11.0 / 9.8 / 4.4 ms |
+
+Frames making tiles:
+
+| Phase | Frames | Tiles made | Their worst: llvmpipe / Vulkan / D3D12 |
+|---|---|---|---|
+| cold | 1 | 48 | 1,037 / 2,282 / 1,383 ms |
+| pan at 100% | 11 | 66 | 133 / 292 / 218 ms |
+| zoom out | 13 | 2,202 | 17,560 / 35,743 / 20,657 ms |
+| pan zoomed out | 0 | 0 | |
+| zoom in | 2 | 960 | 14,617 / 30,598 / 16,547 ms |
+
+- **Cached frames.** On the RTX they are within 10.5 ms through Vulkan and 7.7 ms through Direct3D 12, under the
+  16.7 ms of 60 frames a second. Their medians are 1.2 to 3.1 ms through Direct3D 12, against 4.6 to 6.3 on llvmpipe.
+- **Frames making tiles are slower on the RTX than on llvmpipe.** Both backends made the same tiles in every frame,
+  and the same totals as llvmpipe in every phase. Fitted over those frames, a composited tile costs about 48 ms
+  through Vulkan and 25 ms through Direct3D 12; llvmpipe takes about 22 ms. The whole path took 128 s through
+  Vulkan and 70 s through Direct3D 12, nearly all of it in frames that made tiles.
+- **Where a tile's time goes was not measured here.** Each tile's sources, masks and steps are made as new buffers on
+  the device, which on a discrete card crosses the bus. The trials' composite of a whole 8192 document took 9.8 ms
+  on this card (rocketfactory-22, below), about 0.01 ms a tile. So most of a tile's cost is likely overhead around
+  the dispatch, which is still to be found.
+
+**Still to run, with the same harness:** SwiftShader in the browser step, the floor. This comes with card
+rocketfactory-32.
 
 ## On the RTX, 2026-12-14
 
