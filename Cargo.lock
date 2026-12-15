@@ -611,8 +611,18 @@ version = "0.1.0"
 dependencies = [
  "rocketfactory-colour",
  "rocketfactory-core",
+ "rocketfactory-paint",
  "rocketfactory-raster",
  "wgpu",
+]
+
+[[package]]
+name = "rocketfactory-paint"
+version = "0.1.0"
+dependencies = [
+ "rocketfactory-colour",
+ "rocketfactory-core",
+ "rocketfactory-raster",
 ]
 
 [[package]]

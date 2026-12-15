@@ -21,6 +21,7 @@ test = false
 rocketfactory-core = { workspace = true }
 rocketfactory-colour = { workspace = true }
 rocketfactory-raster = { workspace = true }
+rocketfactory-paint = { workspace = true }
 wgpu = { workspace = true }
 
 # One backend for each platform, and only there (card rocketfactory-31): Vulkan on Linux and Windows, Direct3D 12 on
@@ -44,4 +45,11 @@ workspace = true
 # cargo test builds it with libtest and runs it as a binary of no tests, natively and in WebAssembly.
 [[example]]
 name = "frames"
+test = true
+
+# How many dabs a frame the device lays at 4k, and a stroke's latency (card rocketfactory-43), run with `cargo run
+# --release --example strokes`. Built as a test as well, so that cargo test builds it with libtest and runs it as a
+# binary of no tests, natively and in WebAssembly.
+[[example]]
+name = "strokes"
 test = true

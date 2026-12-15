@@ -46,6 +46,10 @@ and hue and saturation) as entries in the tree, masked and clipped like any laye
 Raster 5 draws the stack for a view on the GPU from a cache of composited tiles at mip levels, invalidated by what
 changed, only the tiles in view made and drawn; its frame times are in [the trials' results](docs/trials-results.md)
 (decision 0010).
+`rocketfactory-paint` holds paint M1: a brush fed by pointer samples (pressure, tilt and time), its dabs spaced along
+the stroke and shaped by dynamics curves, hardness, opacity and flow; paint, erase and smudge written into a layer as
+one undo step, a mask honoured; a CPU oracle for each pixel's arithmetic, and the gpu crate laying a frame's dabs on
+the device within a frame of input (decision 0016).
 Ideas are taken from the owner's earlier project Argo (read only, as contracts, without its history).
 
 ## Building and checking

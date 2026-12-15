@@ -45,6 +45,12 @@ impl Stack {
         Self { limits, ..self }
     }
 
+    /// The limits it is held to, for what works on it (a brush stroke's own buffers) to be held to them too.
+    #[must_use]
+    pub const fn limits(&self) -> Limits {
+        self.limits
+    }
+
     /// What its words mean.
     #[must_use]
     pub const fn format(&self) -> Format {

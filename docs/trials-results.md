@@ -4,6 +4,60 @@ What the trials in [trials](trials.md) measured, on this machine (AMD Ryzen 9 79
 Linux 6.6 under WSL2, glibc 2.43, g++ 15.2) and on the Windows host it runs in. The kernels' exact definitions are in
 [the brief](../trials/BRIEF.md).
 
+## Paint M1: dabs a frame and a stroke's latency (2026-12-15)
+
+Decision 0016 (card rocketfactory-43) lays a stroke's dabs on the device, a frame at a time: paint and
+erase binned into one dispatch, a smudge's small dabs in runs of one workgroup and its large ones two dispatches each.
+`rocketfactory-gpu`'s `strokes` example measures it on a 3840 × 2160 canvas holding one layer of opaque noise, the brush
+half hard, at the paint crate's spacing (an eighth of the diameter), with pressure on:
+`cargo run --release --offline --locked -p rocketfactory-gpu --example strokes`.
+
+**On llvmpipe** (Mesa 26.0.3, LLVM 21, through Vulkan, on this machine under WSL2), with other work on the machine
+at a load average of 5 to 7. A canvas took 260 to 370 ms to make (the layer's 66 MB sent, the pipelines warmed).
+
+Dabs a frame: `N` consecutive dabs of one stroke in one apply, timed from handing them over to the device having done
+them, the median of three. The table gives the most within 16.7 ms, and the CPU oracle for paint beside it:
+
+| Radius | Paint | Its time | The CPU oracle, 1,024 dabs | Smudge | Its time |
+|---|---|---|---|---|---|
+| 4 | 32,768 | 13.4 ms | 0.5 ms | 2,048 | 9.9 ms |
+| 16 | 8,192 | 15.6 ms | 3.5 ms | 512 | 7.2 ms |
+| 64 | 1,024 | 12.4 ms | 60.1 ms | 32 | 9.5 ms |
+| 256 | 128 | 15.7 ms | | 16 | 15.9 ms |
+
+Latency: a pen sampled at 240 Hz drawing a circle at 2,000 pixels a second for 3 s, in real time, with a frame every
+16.7 ms. A frame lays the dabs of the samples that have come and waits for the device. A sample's latency runs from
+when it came to the device having done its frame:
+
+| Tool | Radius | Dabs a frame: median, most | Frame's work: p50 | p95 | worst | Latency: p50 | p95 | worst | Written back |
+|---|---|---|---|---|---|---|---|---|---|
+| Paint | 16 | 11, 21 | 0.45 ms | 0.56 ms | 0.63 ms | 8.7 ms | 13.1 ms | 17.2 ms | 56 ms |
+| Paint | 64 | 3, 6 | 0.52 ms | 0.62 ms | 0.77 ms | 8.8 ms | 13.2 ms | 17.3 ms | 60 ms |
+| Smudge | 16 | 11, 21 | 0.68 ms | 0.93 ms | 1.95 ms | 8.9 ms | 13.4 ms | 17.3 ms | 54 ms |
+| Smudge | 64 | 3, 6 | 1.23 ms | 1.63 ms | 2.05 ms | 9.3 ms | 14.0 ms | 17.9 ms | 59 ms |
+
+- **Within a frame of input.** Every sample's dabs were done on the device by the end of the frame after it came. The
+  worst latency is the wait for that frame, up to 16.7 ms, and its work, at most 2.05 ms.
+- **Written back** is the stroke read back from the device and written into the document as one undo step.
+- **Before the pipelines were warmed** as a canvas is made, a stroke's first frame took 13.5 ms (llvmpipe readies a
+  pipeline at its first dispatch). Before a smudge's small dabs ran in one workgroup, two dispatches each, a smudge
+  did 64 dabs a frame at radii 4 and 16.
+
+**On the RTX 4070 Ti**: still to run. Build the example for Windows in WSL from the lane, inside the memory cap, with
+cargo-zigbuild on `PATH` or its folder in `RF_ZIGBUILD`:
+
+```sh
+[ -n "${RF_ZIGBUILD:-}" ] && PATH=$RF_ZIGBUILD:$PATH
+"$RF_CAPPED" cargo zigbuild --release --offline --locked --target x86_64-pc-windows-gnu -p rocketfactory-gpu --example strokes
+mkdir -p "$RF_WINDOWS_SCRATCH/rf-strokes"
+cp target/x86_64-pc-windows-gnu/release/examples/strokes.exe "$RF_WINDOWS_SCRATCH/rf-strokes/"
+cd "$RF_WINDOWS_SCRATCH/rf-strokes"
+WGPU_BACKEND=vulkan WSLENV=WGPU_BACKEND ./strokes.exe --adapter fastest > vulkan.md 2>&1
+WGPU_BACKEND=dx12 WSLENV=WGPU_BACKEND ./strokes.exe --adapter fastest > dx12.md 2>&1
+```
+
+Each file's first line names the adapter, which should be the RTX 4070 Ti and the backend asked for. A run takes
+about two minutes and needs under 1 GB of video memory. Afterwards `rm -r "$RF_WINDOWS_SCRATCH/rf-strokes"` takes it away.
 ## Raster 5: pan and zoom frame times (2026-12-15)
 
 The viewer of decision 0010 (card rocketfactory-37) draws a stack for a view through a cache of composited tiles at
