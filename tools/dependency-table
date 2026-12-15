@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
 # The table of outside packages in docs/dependencies.md, written from cargo's own output and nothing else (decision
 # 0004: the lists are taken from cargo, never from memory or by hand): every package of the lock that is not one of the
-# workspace's own crates, its version, the platforms that build it, how it runs, and the features it is built with
-# there. It reads, and changes nothing; nothing is fetched (every cargo run is --offline --locked).
+# workspace's own crates, its version, its checksum in the lock, the platforms that build it, how it runs, and the
+# features it is built with there. It reads, and changes nothing; nothing is fetched (every cargo run is --offline
+# --locked). ./check's locks step holds every Cargo.lock to the first three columns of the rows the ledger keeps.
 #
-#   tools/dependency-table            the table, as markdown, on stdout
-#   tools/dependency-table --counts   the counts the prose of docs/dependencies.md gives
+#   tools/dependency-table                     the workspace's table, as markdown, on stdout
+#   tools/dependency-table --counts            the counts the prose of docs/dependencies.md gives
+#   tools/dependency-table [--counts] <folder> the same for another Cargo project of the repository (a tool's, a
+#                                              trial's), where cargo can describe its lock: its crates in the cargo
+#                                              cache, and no other workspace's Cargo.toml in a folder above it
 #
 # The platforms are cargo's resolution for Linux (x86_64-unknown-linux-gnu), WebAssembly (wasm32-unknown-unknown),
 # Windows (x86_64-pc-windows-msvc) and macOS (aarch64-apple-darwin), from `cargo tree --target`: what each would
@@ -19,10 +23,24 @@ for tool in cargo jq; do
 done
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
-OFFLINE=(--offline --locked)
+MODE=table
+PROJECT=.
+for arg in "$@"; do
+  case $arg in
+    --counts) MODE=--counts ;;
+    -*) printf '%s: no such option: %s\n' "$0" "$arg" >&2; exit 2 ;;
+    *) PROJECT=${arg%/} ;;
+  esac
+done
+[[ -f "$PROJECT/Cargo.toml" && -f "$PROJECT/Cargo.lock" ]] ||
+  { printf '%s: %s holds no Cargo.toml with its Cargo.lock\n' "$0" "$PROJECT" >&2; exit 2; }
+OFFLINE=(--offline --locked --manifest-path "$PROJECT/Cargo.toml")
 PLATFORMS=(x86_64-unknown-linux-gnu:Linux wasm32-unknown-unknown:wasm32 x86_64-pc-windows-msvc:Windows aarch64-apple-darwin:macOS)
 
 cargo metadata "${OFFLINE[@]}" --format-version 1 > "$TMP/meta.json"
+# Each package's checksum, `name@version<TAB>checksum`, from the lock itself: cargo metadata does not give it.
+awk '/^\[\[package\]\]/ { name = version = "" } /^name = "/ { split($0, q, "\""); name = q[2] } /^version = "/ { split($0, q, "\""); version = q[2] }
+  /^checksum = "/ { split($0, q, "\""); print name "@" version "\t" q[2] }' "$PROJECT/Cargo.lock" > "$TMP/sums.tsv"
 # Each platform's packages, `platform<TAB>name@version<TAB>features`, one a line: every node of every member's tree on
 # every kind of edge, with the features cargo turns on for that version there (`{f}`; cargo marks a node it has shown
 # before with `(*)`, taken off). No package here has two sets of features on one platform.
@@ -31,8 +49,9 @@ for platform in "${PLATFORMS[@]}"; do
     awk -F'|' -v label="${platform#*:}" 'NF == 2 { split($1, p, " "); sub(/ \(\*\)$/, "", $2); print label "\t" p[1] "@" substr(p[2], 2) "\t" $2 }'
 done | sort -u > "$TMP/built.tsv"
 
-jq -r --rawfile built "$TMP/built.tsv" --arg mode "${1:-table}" --argjson order '["Linux","wasm32","Windows","macOS"]' '
+jq -r --rawfile built "$TMP/built.tsv" --rawfile sums "$TMP/sums.tsv" --arg mode "$MODE" --argjson order '["Linux","wasm32","Windows","macOS"]' '
   ($built | split("\n") | map(select(length > 0) | split("\t") | {platform: .[0], key: .[1], features: (.[2] | split(",") | map(select(length > 0)) | sort)})) as $rows
+  | ($sums | split("\n") | map(select(length > 0) | split("\t") | {key: .[0], value: .[1]}) | from_entries) as $sum
   | [.packages[] | select(.source != null) | {
       key: "\(.name)@\(.version)", name, version, links,
       build: ([.targets[].kind[]] | index("custom-build") != null),
@@ -67,8 +86,8 @@ jq -r --rawfile built "$TMP/built.tsv" --arg mode "${1:-table}" --argjson order 
       "links keys: \([$table[] | select(.p.links) | "\(.p.name) \(.p.version) (\(.p.links))"] | join(", "))",
       "sources other than crates.io: \([$sources[] | select(. != "registry+https://github.com/rust-lang/crates.io-index")] | length)"
     else
-      "| package | version | built for | how it runs | features |",
-      "|---|---|---|---|---|",
-      ($table[] | "| \(.p.name) | \(.p.version) | \(if .where == [] then "no target built with these features" else (.where | join(", ")) end) | \(.how) | \(.features) |")
+      "| package | version | checksum | built for | how it runs | features |",
+      "|---|---|---|---|---|---|",
+      ($table[] | "| \(.p.name) | \(.p.version) | \($sum[.p.key] | if . then "`\(.)`" else "none" end) | \(if .where == [] then "no target built with these features" else (.where | join(", ")) end) | \(.how) | \(.features) |")
     end
 ' "$TMP/meta.json"

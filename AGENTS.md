@@ -15,9 +15,10 @@ M1 has begun with `rocketfactory-gpu`, on wgpu, the workspace's first outside de
 - `./check` is the gate: run it before handing work back. `./check --fast` runs the source gates alone. Every cargo
   run is `--offline --locked`: nothing is downloaded.
 - What it needs installed: the Rust toolchain `rust-toolchain.toml` names (with its `wasm32-unknown-unknown` target),
-  `jq`, and Node.js 22 or later (checked with 24.15.0). Node 22 is the oldest line still maintained, and the gate
-  refuses an older one or none. Node only runs the WebAssembly test binaries: nothing is fetched for it (no npm, no
-  package, no `node_modules`), and each binary is given an empty import object, so it reaches nothing.
+  `jq`, Python 3.11 or later (for its standard `tomllib` alone, which reads every `Cargo.toml` as TOML; nothing is
+  installed for it), and Node.js 22 or later (checked with 24.15.0). Node 22 is the oldest line still maintained, and
+  the gate refuses an older one or none. Node only runs the WebAssembly test binaries: nothing is fetched for it (no
+  npm, no package, no `node_modules`), and each binary is given an empty import object, so it reaches nothing.
 - And a software GPU adapter, which the GPU tests run every shader on: on Linux, Mesa's llvmpipe through Vulkan
   (lavapipe, in Debian's, Ubuntu's and Fedora's `mesa-vulkan-drivers`); on Windows, WARP, through Direct3D 12, which
   comes with the system. A machine with none fails those tests, each saying so and what to install; none is skipped.
@@ -97,6 +98,27 @@ layer, and holds nothing: no credential, no session, no key, and no rule of its 
   - A socket outside `rocketfactory-host` (none yet), in source or through a networking crate among the dependencies.
     tokio counts as one when its `net` feature is on anywhere in the tree, or when cargo cannot say: its sockets are
     all behind `net` (with mio and socket2, refused by name). wgpu brings it without, for one target nothing builds.
+  - A `Cargo.lock` that holds what the owner has not admitted (decision 0004). Every lock in the repository is held to
+    `docs/dependencies.md`, the workspace's, a tool's own project's and the trials' (a folder named `target`, and
+    `.git/` and `.lanes/`, aside): each outside package must be a row of an admission there, at its name, version and
+    checksum, and a lock that has any other fails with the row to write. Its source must be crates.io with a checksum:
+    a git source, another registry, a path out of the repository, a `[patch]` and a `[replace]` are refused, in the
+    lock and in every `Cargo.toml`. A `Cargo.toml` is read as TOML (Python's `tomllib`), not by patterns, so a key is
+    seen as cargo sees it, bare, quoted, dotted or escaped, and a file that is not TOML is refused. Every `path` in
+    it, every workspace member, `package.workspace` and `package.build` must stay inside the repository (and out of
+    `target`, `.git/` and `.lanes/`). Where cargo is asked, every package with no source must be built from a manifest
+    inside the repository, and the lock's project must be its own workspace, whatever brought them in. A crate that
+    builds native code (`cc`, `cmake`, `pkg-config`, `bindgen` and the like) is refused, admitted or not, and a
+    `links` key unless decision 0005 admits the package by name in that file (asked of cargo for the workspace's lock
+    and any other outside `trials/`). A Cargo project outside the workspace with no lock is refused, and so is a lock
+    in a form the gate does not know line by line. A source replacement is not seen here: it lives in cargo's
+    configuration, which the `.cargo` refusal holds inside the repository.
+    **The trials' locks are held, not admitted.** They came in before decision 0004, and the owner's word on them is
+    awaited: 34 of their packages are covered by no admission, `cc` and two `links` keys among them. Until the word
+    comes, those are rows of a section of their own in `docs/dependencies.md`, a lock under `trials/` may have exactly
+    those, and every run says so in a `note`. That note is the gap, not a pass. A trial's lock is held by what the
+    lock shows; cargo is not asked about it, since it cannot describe a trial from every machine or from a lane.
+    Its canaries, each a small tree with one thing wrong, must each be refused.
   - A shader left off `rocketfactory-gpu`'s list. Every shader the crates ship is WGSL whose first line names it,
     `// rocketfactory shader: <crate>.<shader>`, and is on `SHADERS` in `crates/gpu/src/shaders.rs`, which that
     crate's tests load on the software device (`create_shader_module`) and run against its CPU oracle, within a named
@@ -134,7 +156,10 @@ layer, and holds nothing: no credential, no session, no key, and no rule of its 
   - Also: rustfmt, clippy with `-D warnings`, the tests, 1,000 lines a file and 25,000 a crate, the layers, and the
     decisions ledger (entries numbered with no gap, each with its sections, and its status and date as the index has
     them).
-  The dependency checks look at every target and every kind of edge, so a dependency built only for WebAssembly or
-  one system is seen, and so is a dev-dependency (decision 0004); and they fail when `cargo tree` itself fails. The
-  source gates match patterns, not meaning: they catch the plain forms and are no proof. Each limit a format declares
-  (`Limits`) is checked by its parser, which the review of each parser holds.
+  The dependency checks look at every target and every kind of edge, so a dependency built only for WebAssembly or one
+  system is seen, and so is a dev-dependency (decision 0004); and they fail when `cargo tree` itself fails. The
+  formats and sockets steps each keep a canary for it: a dev-dependency named `mime`, and one named `mio`, planted in
+  a scratch workspace, which the step's own check must refuse. The source gates match patterns, not meaning: they
+  catch the plain forms and are no proof. The locks step is the exception for what it reads: a lock in the one form
+  cargo writes, line by line, and a manifest as TOML. Each limit a format declares (`Limits`) is checked by its
+  parser, which the review of each parser holds.
