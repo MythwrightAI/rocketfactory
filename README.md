@@ -41,7 +41,8 @@ composite (decision 0006 gives its shape and what it was measured to cost). Rast
 sixteen and add, in the linear working space on premultiplied values, each a CPU oracle and a WGSL function that the
 gpu crate's tests hold to it on the software device (decision 0007). Raster 3 adds groups, pass-through and isolated,
 nested; 8- and 16-bit masks on layers and groups; and clipping to the layer below, the composite a plan of operations
-the CPU and the GPU both run (decision 0008).
+the CPU and the GPU both run (decision 0008). Raster 4 adds adjustment layers (levels, curves as monotone splines,
+and hue and saturation) as entries in the tree, masked and clipped like any layer (decision 0009).
 Ideas are taken from the owner's earlier project Argo (read only, as contracts, without its history).
 
 ## Building and checking

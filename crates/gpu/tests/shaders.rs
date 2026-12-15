@@ -17,7 +17,10 @@ use rocketfactory_gpu::{
     Adapter, BlendCase, BlendPass, CompositePass, DisplayLutPass, Gpu, MOST_BYTES, SHADERS, Texels, block_on,
     bytes_held,
 };
-use rocketfactory_raster::{BlendMode, F16_TOLERANCE, Format, LayerId, MaskDepth, Stack, TileSize, composite, plan};
+use rocketfactory_raster::{
+    Adjustment, BlendMode, Curves, F16_TOLERANCE, Format, HueSaturation, LayerId, Levels, LevelsChannel, MaskDepth,
+    Stack, TileSize, composite, plan,
+};
 
 /// The trial's tolerance between a table on the GPU and its oracle, in the canvas's encoding.
 const TOLERANCE: f32 = 1e-5;
@@ -58,7 +61,7 @@ fn run_for(name: &str) -> Option<(&'static str, Run)> {
         // The table's lookup is a function; the sample pass is the entry point that runs it over a list of colours.
         "colour.display-lut" | "gpu.display-lut-sample" => Some(("the display table", display_tables)),
         "raster.blend" | "gpu.blend-sample" => Some(("the blend modes", blend_modes)),
-        "gpu.composite" => Some(("the composite", composites)),
+        "raster.adjust" | "gpu.composite" => Some(("the composite", composites)),
         _ => None,
     }
 }
@@ -319,9 +322,10 @@ fn blend_modes(gpu: &Gpu) -> Result<String, String> {
     ))
 }
 
-/// How far the composite on the software device may be from the CPU: llvmpipe computes in IEEE single precision as
-/// the CPU does, and came within 0 of it.
-const SOFTWARE_TOLERANCE: f32 = 1e-6;
+/// How far the composite on the software device may be from the CPU. llvmpipe computes in IEEE single precision as
+/// the CPU does, and came within 0 of it for blending alone; levels' `exp2` and `log2` are its own, and came within
+/// 5e-7 (raster 4). Set at eight times that, and still far below F16, so a fault of a part in a thousand is seen.
+const SOFTWARE_TOLERANCE: f32 = 4e-6;
 
 #[test]
 fn a_composite_past_its_bytes_is_refused_before_anything_is_created() {
@@ -384,7 +388,7 @@ fn composites(gpu: &Gpu) -> Result<String, String> {
     if gpu.software() && worst > SOFTWARE_TOLERANCE {
         return Err(format!("the software device is {worst:e} from the CPU, beyond {SOFTWARE_TOLERANCE:e}"));
     }
-    let every = ["Atop", "Clear", "Copy", "Mix", "Over", "OverBuffer"];
+    let every = ["Adjust", "Atop", "Clear", "Copy", "Mix", "Over", "OverBuffer"];
     if !every.iter().all(|kind| kinds.contains(*kind)) {
         return Err(format!("the documents ran only {kinds:?} of the operations {every:?}"));
     }
@@ -438,6 +442,45 @@ fn document(seed: u64) -> Stack {
                 let values: Vec<f32> = (0..40 * 40).map(|_| next()).collect();
                 stack.write_mask(id, Rect::at((0, 0), 40, 40), &values).expect("masked");
             }
+        }
+    }
+    // An adjustment layer of each kind: levels in the inner group, curves clipped to the outer group's last layer,
+    // hue and saturation over everything; some masked.
+    let levels = Adjustment::Levels(Levels {
+        master: LevelsChannel {
+            input_black: 0.1,
+            input_white: 0.9,
+            gamma: 0.7 + next(),
+            output_black: 0.05,
+            output_white: 0.95,
+        },
+        green: LevelsChannel { gamma: 1.6, ..LevelsChannel::IDENTITY },
+        ..Levels::IDENTITY
+    });
+    let curve: Vec<(f32, f32)> = (0..=(4 + seed as usize)).map(|i| (i as f32 / (4 + seed) as f32, next())).collect();
+    let curves = Adjustment::Curves(Curves {
+        master: vec![(0.0, 0.1), (0.4, 0.6), (1.0, 0.9)],
+        red: curve,
+        ..Curves::identity()
+    });
+    let hue = Adjustment::HueSaturation(HueSaturation {
+        hue: 90.0 - 60.0 * next(),
+        saturation: next() - 0.5,
+        lightness: 0.4 * next() - 0.2,
+    });
+    let places = [
+        (Some(inner), stack.group(inner).expect("a group").children().len(), levels, false),
+        (Some(outer), stack.group(outer).expect("a group").children().len(), curves, true),
+        (None, stack.entries().len(), hue, false),
+    ];
+    for (parent, place, adjustment, clipped) in places {
+        let id = stack.insert_adjustment(parent, place, "adjust", adjustment).expect("inserted");
+        stack.set_clipped(id, clipped).expect("set");
+        stack.set_opacity(id, 0.5 + 0.5 * next()).expect("set");
+        stack.set_blend(id, modes.next().expect("cycles")).expect("set");
+        if next() < 0.5 {
+            stack.add_mask(id, MaskDepth::U16, true).expect("a mask");
+            stack.fill_mask(id, Rect::new(-4, -4, 30, 50), next()).expect("masked");
         }
     }
     for group in [inner, outer] {

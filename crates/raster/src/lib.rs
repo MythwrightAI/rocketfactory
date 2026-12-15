@@ -1,7 +1,7 @@
-//! Raster: an image as tiles, a stack of layers and groups, and undo.
+//! Raster: an image as tiles, a stack of layers, groups and adjustment layers, and undo.
 //!
-//! Raster 1 to 3, the first slices of raster M1 (docs/spec.md, Pieces and sizes; cards rocketfactory-33, 34 and 35),
-//! and what their decisions 0006, 0007 and 0008 say of their shape:
+//! Raster 1 to 4, the first slices of raster M1 (docs/spec.md, Pieces and sizes; cards rocketfactory-33 to 36), and
+//! what their decisions 0006 to 0009 say of their shape:
 //!
 //! - **Tiles of 16-bit words.** A layer's [`Pixels`] are square tiles over an unbounded canvas, 256 pixels a side
 //!   unless the stack asks for another [`TileSize`], each pixel four 16-bit words, straight alpha. What the words mean
@@ -20,6 +20,9 @@
 //! - **Blend modes.** A layer mixes with what is below it in one of 17 [`BlendMode`]s, W3C's sixteen and add, each a
 //!   CPU oracle and a WGSL function ([`BlendMode::WGSL`]) that `rocketfactory-gpu` holds to it within
 //!   [`F16_TOLERANCE`] (raster 2, decision 0007).
+//! - **Adjustment layers.** An [`AdjustmentLayer`] applies an [`Adjustment`] (levels, curves, hue and saturation) to
+//!   what is below it, masked and clipped as a layer is; its parameters are plain values, checked when given, and
+//!   [`Adjustment::WGSL`] is the same arithmetic for the GPU (raster 4, decision 0009).
 //! - **A CPU oracle.** [`composite`] runs the stack's [`Plan`] ([`plan`]): groups, masks, clipping and every mode as
 //!   a few operations on buffers, which `rocketfactory-gpu` runs too and holds to this within [`F16_TOLERANCE`].
 //! - **Bounded before allocating.** Every change, read ([`Stack::read`], [`Stack::read_mask`]) and composite is held
@@ -28,6 +31,7 @@
 //! Pure Rust, no `unsafe`, and the same numbers natively and in WebAssembly: ./check builds and runs the tests for
 //! both. Ideas are taken from Argo's `argo-raster` and its editor's history as contracts, each module saying which.
 
+mod adjust;
 mod blend;
 mod composite;
 mod error;
@@ -39,11 +43,12 @@ mod sample;
 mod stack;
 mod tile;
 
+pub use adjust::{Adjustment, AdjustmentError, Curves, HueSaturation, Levels, LevelsChannel, Prepared, Spline};
 pub use blend::{BlendMode, F16_TOLERANCE};
 pub use composite::{Op, Plan, composite, plan};
 pub use error::StackError;
 pub use history::{Document, Memory, Undone};
-pub use layer::{Entry, Group, Layer, LayerId};
+pub use layer::{AdjustmentLayer, Entry, Group, Layer, LayerId};
 pub use mask::{Mask, MaskDepth};
 pub use pixels::Pixels;
 pub use sample::Format;

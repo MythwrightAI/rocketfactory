@@ -204,6 +204,7 @@ impl Counting {
                 group.children().iter().for_each(|child| self.entry(child));
                 group.mask()
             }
+            Entry::Adjustment(adjustment) => adjustment.mask(),
         };
         if let Some(mask) = mask {
             let map = mask.map();

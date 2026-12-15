@@ -5,7 +5,10 @@ use rocketfactory_core::{Count, Limits, Rect, Refusal, Rgba};
 
 use crate::layer::runs;
 use crate::pixels::Change;
-use crate::{BlendMode, Entry, Format, Group, Layer, LayerId, Mask, MaskDepth, Pixels, StackError, TileSize};
+use crate::{
+    Adjustment, AdjustmentLayer, BlendMode, Entry, Format, Group, Layer, LayerId, Mask, MaskDepth, Pixels, StackError,
+    TileSize,
+};
 
 /// A stack of entries, pixel layers and groups of them, bottom first, over an unbounded canvas, as a plain value:
 /// cloning it is cheap (each layer's pixels and each mask are one shared pointer), two stacks compare by what they
@@ -90,6 +93,12 @@ impl Stack {
     #[must_use]
     pub fn group(&self, id: LayerId) -> Option<&Group> {
         self.entry(id).and_then(Entry::as_group)
+    }
+
+    /// The adjustment layer `id`, if it is here and one.
+    #[must_use]
+    pub fn adjustment(&self, id: LayerId) -> Option<&AdjustmentLayer> {
+        self.entry(id).and_then(Entry::as_adjustment)
     }
 
     /// The place of entry `id` among its parent's entries, 0 the bottom.
@@ -241,6 +250,7 @@ impl Stack {
         match self.at_mut(&path) {
             Entry::Layer(layer) => layer.name = name.to_owned(),
             Entry::Group(group) => group.name = name.to_owned(),
+            Entry::Adjustment(adjustment) => adjustment.name = name.to_owned(),
         }
         Ok(Rect::EMPTY)
     }
@@ -255,6 +265,7 @@ impl Stack {
         match self.at_mut(&path) {
             Entry::Layer(layer) => layer.visible = visible,
             Entry::Group(group) => group.visible = visible,
+            Entry::Adjustment(adjustment) => adjustment.visible = visible,
         }
         Ok(self.dirty(&path))
     }
@@ -269,6 +280,7 @@ impl Stack {
         match self.at_mut(&path) {
             Entry::Layer(layer) => layer.locked = locked,
             Entry::Group(group) => group.locked = locked,
+            Entry::Adjustment(adjustment) => adjustment.locked = locked,
         }
         Ok(Rect::EMPTY)
     }
@@ -284,6 +296,7 @@ impl Stack {
         match self.at_mut(&path) {
             Entry::Layer(layer) => layer.opacity = value,
             Entry::Group(group) => group.opacity = value,
+            Entry::Adjustment(adjustment) => adjustment.opacity = value,
         }
         Ok(self.dirty(&path))
     }
@@ -311,6 +324,7 @@ impl Stack {
         match self.at_mut(&path) {
             Entry::Layer(layer) => layer.blend = mode,
             Entry::Group(group) => group.blend = mode,
+            Entry::Adjustment(adjustment) => adjustment.blend = mode,
         }
         Ok(self.dirty(&path))
     }
@@ -327,15 +341,64 @@ impl Stack {
         Ok(self.dirty(&path))
     }
 
-    /// Clips layer `id` to the layer below it, or no longer.
+    /// Clips layer or adjustment layer `id` to the layer below it, or no longer.
     ///
     /// # Errors
     ///
-    /// [`StackError::NoSuchLayer`], [`StackError::NotALayer`] and [`StackError::Locked`].
+    /// [`StackError::NoSuchLayer`], [`StackError::NotALayer`] for a group, and [`StackError::Locked`].
     pub fn set_clipped(&mut self, id: LayerId, clipped: bool) -> Result<Rect, StackError> {
-        let before = self.affected(id);
-        self.unheld_layer(id)?.clipped = clipped;
-        Ok(before.union(self.affected(id)))
+        let path = self.unheld(id)?;
+        let before = self.dirty(&path);
+        match self.at_mut(&path) {
+            Entry::Layer(layer) => layer.clipped = clipped,
+            Entry::Adjustment(adjustment) => adjustment.clipped = clipped,
+            Entry::Group(_) => return Err(StackError::NotALayer(id)),
+        }
+        Ok(before.union(self.dirty(&path)))
+    }
+
+    /// A new adjustment layer in `parent` at `place`, doing `adjustment`: visible, unlocked, unclipped, with no
+    /// mask, opacity 1, blended normally.
+    ///
+    /// # Errors
+    ///
+    /// [`StackError::Adjustment`] for parameters out of their ranges, and as [`Stack::insert_layer`].
+    pub fn insert_adjustment(
+        &mut self,
+        parent: Option<LayerId>,
+        place: usize,
+        name: &str,
+        adjustment: Adjustment,
+    ) -> Result<LayerId, StackError> {
+        adjustment.check().map_err(StackError::Adjustment)?;
+        let id = LayerId(self.next);
+        let layer = AdjustmentLayer {
+            id,
+            name: name.to_owned(),
+            opacity: 1.0,
+            blend: BlendMode::Normal,
+            visible: true,
+            locked: false,
+            clipped: false,
+            mask: None,
+            adjustment,
+        };
+        self.put(parent, place, Entry::Adjustment(layer))?;
+        Ok(id)
+    }
+
+    /// Gives adjustment layer `id` new parameters, or a new kind of adjustment.
+    ///
+    /// # Errors
+    ///
+    /// [`StackError::Adjustment`], [`StackError::NoSuchLayer`], [`StackError::NotAnAdjustment`] and
+    /// [`StackError::Locked`].
+    pub fn set_adjustment(&mut self, id: LayerId, adjustment: Adjustment) -> Result<Rect, StackError> {
+        adjustment.check().map_err(StackError::Adjustment)?;
+        let path = self.unheld(id)?;
+        let Entry::Adjustment(layer) = self.at_mut(&path) else { return Err(StackError::NotAnAdjustment(id)) };
+        layer.adjustment = adjustment;
+        Ok(self.dirty(&path))
     }
 
     /// Gives entry `id` a new mask of `depth` that shows everything (`reveal`) or nothing, in place of any it had.
@@ -445,11 +508,7 @@ impl Stack {
     /// 4 bytes a pixel.
     pub fn read_mask(&self, id: LayerId, rect: Rect) -> Result<Vec<f32>, StackError> {
         let entry = self.entry(id).ok_or(StackError::NoSuchLayer(id))?;
-        let mask = match entry {
-            Entry::Layer(layer) => layer.mask(),
-            Entry::Group(group) => group.mask(),
-        };
-        let mask = mask.ok_or(StackError::NoMask(id))?;
+        let mask = entry.mask().ok_or(StackError::NoMask(id))?;
         self.region(rect, 4)?;
         Ok(mask.read(rect))
     }
@@ -479,6 +538,7 @@ impl Stack {
     /// ([`runs`]: its base and every entry clipped to it) and of the run just below its place, whose set it may join,
     /// leave or end; and those of the clipped entries directly above it, which draw unclipped above a group. A
     /// structural change takes this before and after it.
+    /// Where any of those is or holds an adjustment layer, which changes whatever is below it, every entry's.
     fn dirty(&self, path: &[usize]) -> Rect {
         let (place, parent) = path.split_last().expect("a path has a place");
         let siblings = if parent.is_empty() {
@@ -493,11 +553,15 @@ impl Stack {
         let holding = |i: usize| runs.iter().find(|run| run.contains(&i)).cloned().unwrap_or(0..0);
         let below = place.checked_sub(1).map_or(0..0, holding);
         let above = siblings[place + 1..].iter().take_while(|entry| entry.clipped());
-        holding(*place)
-            .chain(below)
-            .map(|i| &siblings[i])
+        let reached: Vec<&Entry> = std::iter::once(&siblings[*place])
+            .chain(holding(*place).chain(below).map(|i| &siblings[i]))
             .chain(above)
-            .fold(siblings[*place].bounds(), |region, entry| region.union(entry.bounds()))
+            .collect();
+        // An adjustment layer changes whatever is below it, and, once its base goes, may reach past any base.
+        if reached.iter().any(|entry| entry.adjusts()) {
+            return self.entries.iter().fold(Rect::EMPTY, |bounds, entry| bounds.union(entry.bounds()));
+        }
+        reached.into_iter().fold(Rect::EMPTY, |region, entry| region.union(entry.bounds()))
     }
 
     /// The places leading to entry `id`, from the stack's own entries down.
@@ -527,7 +591,7 @@ impl Stack {
         for i in above {
             entries = match &entries[*i] {
                 Entry::Group(group) => &group.children,
-                Entry::Layer(_) => unreachable!("a path goes through groups"),
+                _ => unreachable!("a path goes through groups"),
             };
         }
         &entries[*last]
@@ -544,7 +608,7 @@ impl Stack {
         for i in path {
             entries = match &mut entries[*i] {
                 Entry::Group(group) => &mut group.children,
-                Entry::Layer(_) => unreachable!("a path goes through groups"),
+                _ => unreachable!("a path goes through groups"),
             };
         }
         entries
@@ -557,7 +621,7 @@ impl Stack {
             Some(id) => match self.entry(id) {
                 None => Err(StackError::NoSuchLayer(id)),
                 Some(Entry::Group(group)) => Ok(&group.children),
-                Some(Entry::Layer(_)) => Err(StackError::NotAGroup(id)),
+                Some(_) => Err(StackError::NotAGroup(id)),
             },
         }
     }
@@ -617,7 +681,7 @@ impl Stack {
         self.held(&path)?;
         match self.at_mut(&path) {
             Entry::Layer(layer) => Ok(layer),
-            Entry::Group(_) => unreachable!("checked above"),
+            _ => unreachable!("checked above"),
         }
     }
 

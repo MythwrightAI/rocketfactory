@@ -6,7 +6,7 @@ use rocketfactory_colour::Premultiplied;
 use rocketfactory_core::{Rect, Rgba};
 
 use crate::layer::runs;
-use crate::{BlendMode, Entry, Format, Group, Layer, Mask, Stack, StackError};
+use crate::{Adjustment, AdjustmentLayer, BlendMode, Entry, Format, Group, Layer, Mask, Stack, StackError};
 
 /// One operation of a [`Plan`], on its buffers (premultiplied pixels of the plan's rect, buffer 0 the result) from
 /// its sources (layers, read straight from their tiles) and its masks.
@@ -65,6 +65,21 @@ pub enum Op {
         /// The group's or the base layer's opacity.
         strength: f32,
     },
+    /// Adjustment `adjustment` applied to buffer `dst`: each pixel's colour, unpremultiplied, adjusted
+    /// ([`Prepared::apply`](crate::Prepared::apply)) and blended back onto it in `mode` by [`BlendMode::atop`], its
+    /// alpha mask `mask`'s value (1 with none), at `strength`. The alpha stays the buffer's.
+    Adjust {
+        /// The buffer adjusted.
+        dst: usize,
+        /// The adjustment.
+        adjustment: usize,
+        /// The mask read, if any.
+        mask: Option<usize>,
+        /// The mode.
+        mode: BlendMode,
+        /// The adjustment layer's opacity.
+        strength: f32,
+    },
     /// Buffer `dst` moved toward buffer `src` by `amount` times mask `mask`'s value: `dst + (src − dst) × t`, every
     /// channel. A pass-through group's opacity and mask.
     Mix {
@@ -88,6 +103,7 @@ pub struct Plan<'a> {
     buffers: usize,
     sources: Vec<&'a Layer>,
     masks: Vec<&'a Mask>,
+    adjustments: Vec<&'a Adjustment>,
     ops: Vec<Op>,
 }
 
@@ -122,6 +138,7 @@ pub fn plan(stack: &Stack, rect: Rect) -> Result<Plan<'_>, StackError> {
             buffers: 1,
             sources: Vec::new(),
             masks: Vec::new(),
+            adjustments: Vec::new(),
             ops: Vec::new(),
         },
         free: Vec::new(),
@@ -167,14 +184,18 @@ impl<'a> Planning<'a> {
         self.plan.masks.len() - 1
     }
 
-    /// `entries` composited onto buffer `dst`, bottom first, run by run ([`runs`]): each group, and each layer with
-    /// the layers clipped to it. A base with clipped layers composites through its set's buffer whether or not any
+    /// `entries` composited onto buffer `dst`, bottom first, run by run ([`runs`]): each group, each adjustment layer
+    /// not clipped to a layer, and each layer with the layers and adjustment layers clipped to it. A base with clipped layers composites through its set's buffer whether or not any
     /// of them shows, so that showing, hiding or painting one changes nothing but its own pixels.
     fn entries(&mut self, entries: &'a [Entry], dst: usize) {
         for run in runs(entries) {
             let base = match &entries[run.start] {
                 Entry::Group(group) => {
                     self.group(group, dst);
+                    continue;
+                }
+                Entry::Adjustment(adjustment) => {
+                    self.adjust(adjustment, dst);
                     continue;
                 }
                 Entry::Layer(layer) => layer,
@@ -187,16 +208,32 @@ impl<'a> Planning<'a> {
             } else if base.opacity() > 0.0 {
                 let set = self.buffer(None);
                 self.layer(base, set, BlendMode::Normal, base.fill());
-                for layer in entries[run.start + 1..run.end].iter().filter_map(Entry::as_layer).filter(|l| shows(l)) {
-                    let (source, mask) = self.source(layer);
-                    let strength = layer.opacity() * layer.fill();
-                    self.plan.ops.push(Op::Atop { dst: set, source, mask, mode: layer.blend(), strength });
+                for entry in entries[run.start + 1..run.end].iter().filter(|entry| shows(entry)) {
+                    match entry {
+                        Entry::Layer(layer) => {
+                            let (source, mask) = self.source(layer);
+                            let strength = layer.opacity() * layer.fill();
+                            self.plan.ops.push(Op::Atop { dst: set, source, mask, mode: layer.blend(), strength });
+                        }
+                        Entry::Adjustment(adjustment) => self.adjust(adjustment, set),
+                        Entry::Group(_) => {}
+                    }
                 }
                 let strength = base.opacity();
                 self.plan.ops.push(Op::OverBuffer { dst, src: set, mask: None, mode: base.blend(), strength });
                 self.free.push(set);
             }
         }
+    }
+
+    fn adjust(&mut self, layer: &'a AdjustmentLayer, dst: usize) {
+        if !layer.visible() || layer.opacity() == 0.0 {
+            return;
+        }
+        self.plan.adjustments.push(layer.adjustment());
+        let adjustment = self.plan.adjustments.len() - 1;
+        let mask = layer.mask().map(|mask| self.mask(mask));
+        self.plan.ops.push(Op::Adjust { dst, adjustment, mask, mode: layer.blend(), strength: layer.opacity() });
     }
 
     fn layer(&mut self, layer: &'a Layer, dst: usize, mode: BlendMode, strength: f32) {
@@ -227,9 +264,15 @@ impl<'a> Planning<'a> {
     }
 }
 
-/// Whether a clipped layer adds anything: shown, with some strength, with pixels.
-fn shows(layer: &Layer) -> bool {
-    layer.visible() && layer.opacity() * layer.fill() > 0.0 && layer.pixels().tile_count() > 0
+/// Whether a clipped entry adds anything: shown, with some strength, and for a layer with pixels.
+fn shows(entry: &Entry) -> bool {
+    match entry {
+        Entry::Layer(layer) => {
+            layer.visible() && layer.opacity() * layer.fill() > 0.0 && layer.pixels().tile_count() > 0
+        }
+        Entry::Adjustment(adjustment) => adjustment.visible() && adjustment.opacity() > 0.0,
+        Entry::Group(_) => false,
+    }
 }
 
 impl Plan<'_> {
@@ -276,6 +319,12 @@ impl Plan<'_> {
         self.sources[source].pixels().read(self.rect)
     }
 
+    /// Adjustment `adjustment`'s parameters: for a device to be given.
+    #[must_use]
+    pub fn adjustment(&self, adjustment: usize) -> &Adjustment {
+        self.adjustments[adjustment]
+    }
+
     /// Mask `mask`'s values in the rect, row by row: for a device to be given.
     #[must_use]
     pub fn mask_values(&self, mask: usize) -> Vec<f32> {
@@ -307,6 +356,18 @@ impl Plan<'_> {
                         out[i] =
                             if atop { mode.atop(out[i], pixel, strength) } else { mode.over(out[i], pixel, strength) };
                     });
+                }
+                Op::Adjust { dst, adjustment, mask, mode, strength } => {
+                    let prepared = self.adjustments[adjustment].prepared();
+                    let values = masked(mask);
+                    for (i, below) in buffers[dst].iter_mut().enumerate() {
+                        if below.a <= 0.0 {
+                            continue;
+                        }
+                        let [r, g, b] = prepared.apply([below.r / below.a, below.g / below.a, below.b / below.a]);
+                        let a = values.as_ref().map_or(1.0, |v| v[i]);
+                        *below = mode.atop(*below, Rgba { r, g, b, a }, strength);
+                    }
                 }
                 Op::OverBuffer { dst, src, mask, mode, strength } => {
                     let values = masked(mask);
