@@ -39,9 +39,58 @@ are three runs under the machine's load.
 - **Sharp**: the pan at actual size in 86 of 120 frames, waiting at most 369 ms; the whole document 6.9 s after the
   zoom out, at the processor's two tiles a frame.
 
-**On the RTX 4070 Ti**: still to run, with this lane's raster 5 rerun. The harness is cross-built for
-`x86_64-pc-windows-gnu` as raster 5's was, and run with `--adapter fastest --budget`, once with `WGPU_BACKEND=vulkan`
-and once with `dx12`, then without `--budget` and with `--tile-cost 48`.
+**On the RTX 4070 Ti** (driver 610.88), through Vulkan and through Direct3D 12. The harness at 615f83c was
+cross-built in WSL for `x86_64-pc-windows-gnu` with cargo-zigbuild, offline and locked. It was started on the Windows
+host from WSL, headless, with `--adapter fastest` in every run, once with `WGPU_BACKEND=vulkan` and once with `dx12`.
+The scratch folder was removed afterwards. Unless `--slots` is given, the card's largest storage binding gives 2,048
+slots; llvmpipe's gives 256.
+
+Frames within a budget (`--budget`), Vulkan / Direct3D 12:
+
+| Phase | Frames | Over 16.7 ms | p50 | p95 | Worst | Sharp | Longest wait for sharp | Tiles made |
+|---|---|---|---|---|---|---|---|---|
+| cold | 1 | 0 / 0 | 10.1 / 10.5 ms | | | 0 / 0 | not sharp in the frame | 10 / 6 |
+| pan at 100% | 120 | 0 / 0 | 0.2 / 0.3 ms | 4.6 / 6.7 ms | 15.0 / 14.8 ms | 119 / 119 | 15 / 15 ms | 190 / 194 |
+| zoom out | 35 | 0 / 0 | 14.8 / 14.5 ms | 15.0 / 15.2 ms | 15.1 / 15.2 ms | 21 / 20 | not sharp at its end | 1,006 / 995 |
+| pan zoomed out | 60 | 0 / 0 | 0.3 / 0.3 ms | 0.5 / 4.6 ms | 14.7 / 15.0 ms | 58 / 57 | 29 / 44 ms | 154 / 165 |
+| the whole document until sharp | 1 | 0 / 0 | 0.3 / 0.3 ms | | | 1 / 1 | 0 ms | 0 / 0 |
+| zoom in | 35 | 0 / 0 | 0.3 / 0.4 ms | 0.3 / 0.5 ms | 0.4 / 0.6 ms | 35 / 35 | 0 ms | 0 / 0 |
+| the last view until sharp | 1 | 0 / 0 | 0.3 / 0.3 ms | | | 1 / 1 | 0 ms | 0 / 0 |
+
+- **No frame passed 16.7 ms** on either backend, of 253 each; the worst was 15.1 ms (Vulkan) and 15.2 ms (Direct3D
+  12). The zoom out's frames, each making tiles, took about 15 ms, their budget; the medians of the pans
+  and the zoom in are 0.2 to 0.4 ms.
+- **Sharp after the zoom out.** The zoom's last 13 frames, 193 ms (Vulkan) and 190 ms (Direct3D 12), were not yet
+  sharp. The view was sharp 3 frames and 44 ms into the pan that follows (Vulkan), and 4 frames and 49 ms (Direct3D
+  12). So the whole document needed no more frames by the time it was asked for, where llvmpipe took 6.9 s.
+
+Frames that make every tile they reach (without `--budget`), the worst frame making tiles, Vulkan / Direct3D 12:
+
+| Phase | Raster 5 (e670566), 256 slots | Raster 6, 256 slots | Raster 6, 2,048 slots |
+|---|---|---|---|
+| cold | 2,210 / 1,268 ms | 34.5 / 16.4 ms | 36.0 / 16.2 ms |
+| pan at 100% | 287 / 189 ms | 3.5 / 3.4 ms | 3.7 / 3.3 ms |
+| zoom out | 32,968 / 18,940 ms | 323 / 253 ms | 97.8 / 72.5 ms |
+| zoom in | 27,677 / 15,941 ms | 293 / 212 ms | no tile made |
+
+- **Like for like, with 256 slots**, both made the same tiles: 48, 66, 2,062 and 960. Raster 6's worst frames are 56
+  to 102 times faster than raster 5's, and its whole path took 1.1 s (Vulkan) and 0.9 s (Direct3D 12), against raster
+  5's 109 s and 64 s. With 2,048 slots it composites each of the 1,024 level-0 tiles once, makes no tile on the way
+  back in, and takes 0.5 s and 0.4 s.
+- **Cached frames**, those making no tile: 0.2 to 0.4 ms at the median, 0.3 to 0.7 ms at p95 and at most 0.9 ms, on
+  both backends and both slot counts.
+
+A level-0 tile (`--tile-cost 48`: 48 tiles, 23 operations and 20 sources each on average), in ms, Vulkan / Direct3D 12:
+
+| A tile | Planning | Recording and submitting | The device finishing | All |
+|---|---|---|---|---|
+| one a run, its chunks sent | 0.00 / 0.00 | 0.48 / 0.27 | 0.39 / 0.39 | 0.87 / 0.67 |
+| the same again, its chunks kept | 0.00 / 0.00 | 0.06 / 0.12 | 0.10 / 0.09 | 0.17 / 0.22 |
+| eight a run | 0.00 / 0.00 | 0.34 / 0.10 | 0.03 / 0.26 | 0.37 / 0.37 |
+
+Fitted over the frames that made tiles, a composited tile costs about 0.45 ms through Vulkan and 0.30 ms through
+Direct3D 12. Raster 5 at e670566 is about 43 ms and 25 ms on the same card, so that is about 95 and 80 times less.
+Each is one run on a quiet card; they are not repeated.
 
 ## Raster 5: pan and zoom frame times (2026-12-15)
 

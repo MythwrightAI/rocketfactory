@@ -98,8 +98,7 @@ Frames within a budget (`frames --budget`): 16.7 ms, less the most drawing cost 
 | the last view until sharp | 2 | 0 | 14.0 ms | | | 1 | 27 ms | 3 |
 
 - **A tile costs a quarter of raster 5's 22 ms** on llvmpipe eight a run, and a third to two thirds alone with its
-  chunks sent, nearly all of it on the device now. Recording and sending fell from about 12 ms to under 1. That overhead is what the RTX's 25 to 48 ms was, so the RTX should gain
-  far more. Its figures are still to be measured.
+  chunks sent, nearly all of it on the device now. Recording and sending fell from about 12 ms to under 1.
 - **Within a budget**, 8 of 762 frames past the cold one were over 16.7 ms, the worst 19.0 ms. They overran by their
   drawing: their work was at most 0.36 ms past its budget, and drawing a 1920 × 1080 frame takes 5 to 10 ms on the
   processor, varying with the load.
@@ -107,6 +106,17 @@ Frames within a budget (`frames --budget`): 16.7 ms, less the most drawing cost 
 - **The whole document** (level 2) was sharp 6.9 s after the zoom out ended, at about 2 tiles a frame. That is the
   processor's pace. With a budget of 8 to 10 ms a frame left after drawing, llvmpipe composites one or two level-0
   tiles.
+
+**Measured on the RTX 4070 Ti** (driver 610.88), through Vulkan and Direct3D 12, at 615f83c (before the rebase onto raster 5's
+scale bound, which changes no frame of the path), one run each; `docs/trials-results.md` has the tables.
+- **Within a budget, no frame passed 16.7 ms**, of 253 on each backend; the worst was 15.1 ms (Vulkan) and 15.2 ms
+  (Direct3D 12). The pan at actual size was sharp in 119 of 120 frames, and the whole document was sharp 44 ms
+  (Vulkan) and 49 ms (Direct3D 12) into the pan after the zoom out.
+- **A composited tile costs about 0.45 ms** through Vulkan and 0.30 ms through Direct3D 12, against raster 5's 43 and
+  25 ms on the same card. Frames that make every tile they reach, with raster 5's 256 slots, are 56 to 102 times
+  faster at their worst, and the whole path takes 1.1 s and 0.9 s against 109 s and 64 s.
+- **The card's binding gives 2,048 slots.** With them every level-0 tile is composited once, and zooming back in
+  makes none.
 
 ## Alternatives that lost
 
@@ -133,8 +143,11 @@ Frames within a budget (`frames --budget`): 16.7 ms, less the most drawing cost 
   buffer `run_on_device` returns is the pass's own, good until its next run.
 - The raster crate gains `Pixels::stored`, `Mask::stored`, `Plan::source`, `Plan::mask` and `Plan::tile_size`, and
   `Held`, the place a kept tile is found again by.
-- The RTX figures for this lane and raster 5's rerun are the coordinator's to take, with the harness's `--budget`.
-  The target is checked on the hardware the card names.
+- The hold is decision 0010's: a frame holds the cached tiles of the view's own level, and those below them only
+  once reached. A fuller hold, which 0010 gives this card, is not in this lane. The council simulated one on the
+  `frames` path with 256 slots (bookkeeping only, no device): marking what a frame will read as lately used, and
+  letting a made tile's children go first, made 1,230 tiles zooming out and 493 zooming in, where this makes 2,062
+  and 960, pinning no more. It is to be measured against those figures.
 - Panning on llvmpipe is within 16.7 ms but for frames whose drawing alone ran long. A frame drawn in a smaller
   region, or presented without the copy of a whole frame, is the host's to measure.
 - The browser floor, SwiftShader in the browser step, still waits for card rocketfactory-32.
