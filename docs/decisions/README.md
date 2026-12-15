@@ -10,3 +10,4 @@ longer holds is superseded by a later entry, never rewritten or deleted.
 | [0003](0003-rust-with-explicit-vectors.md) | rocketfactory is written in Rust, with explicit vectors for its hot loops (supersedes 0002) | accepted | 2026-12-13 |
 | [0004](0004-outside-crates-by-the-owners-word.md) | An outside crate comes in only by the owner's word, dev-only and build-time included | accepted | 2026-12-14 |
 | [0005](0005-a-links-key-that-links-nothing.md) | A `links` key whose build script links nothing may come in by the owner's word | accepted | 2026-12-14 |
+| [0008](0008-tiles-of-16-bit-words-and-undo-by-shared-snapshots.md) | Raster tiles are 256-pixel squares of 16-bit words, and undo keeps the stack before each step, sharing what it did not change | proposed | 2026-12-15 |

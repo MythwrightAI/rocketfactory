@@ -28,6 +28,7 @@
 
 mod alpha;
 mod display;
+pub mod half;
 mod icc;
 mod lab;
 mod matrix;

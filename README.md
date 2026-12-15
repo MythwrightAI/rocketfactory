@@ -34,6 +34,10 @@ manifest has none.
 Raster M1 has begun: `rocketfactory-gpu` acquires a wgpu device (wgpu 31, the first outside dependency, by the owner's
 word: [docs/dependencies.md](docs/dependencies.md)), lists every shader the crates ship, and runs each on a software
 device against its CPU oracle; the first is the display table, within 1e-5 of `DisplayLut::sample`.
+`rocketfactory-raster` holds raster 1: a layer's pixels as copy-on-write tiles of 16-bit words over an unbounded
+canvas (half floats in the working space, or a 16-bit document's own integers), a stack of pixel layers with opacity,
+fill, visibility and lock as a plain value, undo that keeps only what each step changed, and a CPU oracle of the
+composite (decision 0008 gives its shape and what it was measured to cost).
 Ideas are taken from the owner's earlier project Argo (read only, as contracts, without its history).
 
 ## Building and checking
