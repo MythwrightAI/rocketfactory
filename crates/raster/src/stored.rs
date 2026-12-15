@@ -181,3 +181,19 @@ impl Held {
         }
     }
 }
+
+/// Two promises are equal when they are of one place, which each keeps from being given to other pixels: so they are
+/// of the same pixels, and one found again in a table is still them.
+impl PartialEq for Held {
+    fn eq(&self, other: &Self) -> bool {
+        self.place() == other.place()
+    }
+}
+
+impl Eq for Held {}
+
+impl std::hash::Hash for Held {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.place().hash(state);
+    }
+}

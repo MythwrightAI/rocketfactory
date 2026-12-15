@@ -1,5 +1,5 @@
-//! What reaches each pixel from its neighbours: feather, a Gaussian blur of the selection, and grow and shrink, the
-//! most and the least selected within a disc.
+//! What reaches each pixel from its neighbours: grow and shrink, the most and the least selected within a disc, and
+//! the visiting of tiles they and feather (`feather.rs`) share.
 //!
 //! Argo's feather (two box passes a side, a triangle) and its expand (a square window) are the contract for what they
 //! are for; here feather is the Gaussian the card asks for, and grow and shrink reach as far in every direction, a
@@ -14,36 +14,10 @@ use rocketfactory_core::{Rect, parallel};
 use super::{Selection, SelectionError};
 use crate::Mask;
 
-/// The largest feather radius, in pixels.
-pub const MOST_FEATHER: f32 = 250.0;
-
 /// The largest radius selections grow or shrink by, in pixels.
 pub const MOST_GROW: f32 = 500.0;
 
 impl Selection {
-    /// Softens the selection's edges: each pixel becomes the mean of its neighbours weighted by a Gaussian of
-    /// standard deviation `radius / 3`, reaching `radius` pixels (rounded up) each way, its weights summing to 1. A
-    /// hard edge then rises from unselected to selected over about `radius` pixels each side of it. A radius below
-    /// half a pixel changes nothing. Returns the region that changed.
-    ///
-    /// # Errors
-    ///
-    /// [`SelectionError::OutOfRange`] for a radius outside 0 to [`MOST_FEATHER`], and [`SelectionError::PastLimit`]
-    /// where the tiles it remakes, or the window it reads for one, pass the tiles or bytes.
-    pub fn feather(&mut self, radius: f32) -> Result<Rect, SelectionError> {
-        let reach = checked("the feather's radius", radius, MOST_FEATHER)?.ceil() as i32;
-        if radius < 0.5 {
-            return Ok(Rect::EMPTY);
-        }
-        let weights = gaussian(f64::from(radius) / 3.0, reach);
-        let side = self.tile_size().side() as usize;
-        let span = side + 2 * reach as usize;
-        // The window's words and their values; the blur across; the blur down and the tile's words.
-        let window = (span * span) as u64 * 6 + (span * side) as u64 * 4 + (side * side) as u64 * 6;
-        let mask = around(self, reach, window, |words| blurred(words, span, side, &weights))?;
-        Ok(self.put(mask))
-    }
-
     /// Selects every pixel as much as the most selected pixel within `radius` of it (its centre within `radius` of
     /// theirs), so a selection's edge moves out by `radius`, rounded down. Exact on the words. Returns the region that
     /// changed.
@@ -88,7 +62,7 @@ impl Selection {
 }
 
 /// `value`, which must be finite and from 0 to `most`.
-fn checked(what: &'static str, value: f32, most: f32) -> Result<f32, SelectionError> {
+pub(super) fn checked(what: &'static str, value: f32, most: f32) -> Result<f32, SelectionError> {
     if !value.is_finite() {
         return Err(SelectionError::NotFinite { what });
     }
@@ -108,6 +82,34 @@ fn around(
     window: u64,
     each: impl Fn(&[u16]) -> Vec<u16> + Sync,
 ) -> Result<Mask, SelectionError> {
+    let (mask, size) = (&selection.mask, selection.tile_size());
+    let remade = remade(selection, reach)?;
+    // Each thread reads one window at a time; the tiles made are held until all are, then put in place.
+    // Threads that would pass the bytes are fewer, down to one, so threads never refuse what one thread would do.
+    let made = (remade.len() as u64).checked_mul(selection.tile_bytes());
+    let held = |workers: usize| made?.checked_add(window.checked_mul(workers as u64)?);
+    let workers = selection.fitting(selection.workers.min(remade.len()), held)?;
+
+    let tiles = parallel::map(&remade, workers, |&(ty, tx)| {
+        let tile = size.rect(tx, ty);
+        let grown = Rect::new(tile.x0 - reach, tile.y0 - reach, tile.x1 + reach, tile.y1 + reach);
+        let words = mask.read_words(grown);
+        // A tile whose neighbours are kept pixel by pixel may still read one word within its reach.
+        if words.iter().all(|w| *w == words[0]) { Remade::Solid(words[0]) } else { Remade::Words(each(&words)) }
+    });
+    let mut out = mask.clone();
+    for (key, tile) in remade.into_iter().zip(tiles) {
+        match tile {
+            Remade::Solid(word) => out.set_solid(key, word),
+            Remade::Words(words) => out.set_tile(key, words),
+        }
+    }
+    Ok(out)
+}
+
+/// The tiles whose neighbourhood `reach` pixels round is not one word throughout, by their tiles: those a change of
+/// that reach makes again, the rest staying as they are. Gathered within the tiles, their windows within the canvas.
+pub(super) fn remade(selection: &Selection, reach: i32) -> Result<Vec<(i32, i32)>, SelectionError> {
     let mask = &selection.mask;
     let size = selection.tile_size();
     let near = (reach + size.side() as i32 - 1) / size.side() as i32;
@@ -144,65 +146,13 @@ fn around(
         });
     }
     selection.tiles(mask.tile_count() as u64 + remade.len() as u64)?;
-    // Each thread reads one window at a time; the tiles made are held until all are, then put in place.
-    // Threads that would pass the bytes are fewer, down to one, so threads never refuse what one thread would do.
-    let made = (remade.len() as u64).checked_mul(selection.tile_bytes());
-    let held = |workers: usize| made?.checked_add(window.checked_mul(workers as u64)?);
-    let workers = selection.fitting(selection.workers.min(remade.len()), held)?;
-
-    let tiles = parallel::map(&remade, workers, |&(ty, tx)| {
-        let tile = size.rect(tx, ty);
-        let grown = Rect::new(tile.x0 - reach, tile.y0 - reach, tile.x1 + reach, tile.y1 + reach);
-        let words = mask.read_words(grown);
-        // A tile whose neighbours are kept pixel by pixel may still read one word within its reach.
-        if words.iter().all(|w| *w == words[0]) { Remade::Solid(words[0]) } else { Remade::Words(each(&words)) }
-    });
-    let mut out = mask.clone();
-    for (key, tile) in remade.into_iter().zip(tiles) {
-        match tile {
-            Remade::Solid(word) => out.set_solid(key, word),
-            Remade::Words(words) => out.set_tile(key, words),
-        }
-    }
-    Ok(out)
+    Ok(remade)
 }
 
 /// A tile made again: one word throughout, or its words.
 enum Remade {
     Solid(u16),
     Words(Vec<u16>),
-}
-
-/// A Gaussian's weights of standard deviation `sigma` from `−reach` to `reach`, summing to 1.
-fn gaussian(sigma: f64, reach: i32) -> Vec<f32> {
-    let raw: Vec<f64> = (-reach..=reach).map(|k| (-f64::from(k * k) / (2.0 * sigma * sigma)).exp()).collect();
-    let sum: f64 = raw.iter().sum();
-    raw.iter().map(|w| (w / sum) as f32).collect()
-}
-
-/// The middle `side` square of a `span`-square window of words, blurred by `weights` across and then down, each
-/// result rounded to the nearest word.
-fn blurred(words: &[u16], span: usize, side: usize, weights: &[f32]) -> Vec<u16> {
-    let values: Vec<f32> = words.iter().map(|w| f32::from(*w)).collect();
-    // Across: every row of the window, the middle `side` columns.
-    let mut across = vec![0.0f32; span * side];
-    for (row, out) in values.chunks_exact(span).zip(across.chunks_exact_mut(side)) {
-        for (k, weight) in weights.iter().enumerate() {
-            for (o, v) in out.iter_mut().zip(&row[k..k + side]) {
-                *o += weight * v;
-            }
-        }
-    }
-    // Down: the middle `side` rows.
-    let mut down = vec![0.0f32; side * side];
-    for (y, out) in down.chunks_exact_mut(side).enumerate() {
-        for (k, weight) in weights.iter().enumerate() {
-            for (o, v) in out.iter_mut().zip(&across[(y + k) * side..(y + k + 1) * side]) {
-                *o += weight * v;
-            }
-        }
-    }
-    down.into_iter().map(|v| (v + 0.5).clamp(0.0, f32::from(u16::MAX)) as u16).collect()
 }
 
 /// For each row `dy` of a disc of `radius` (from `−reach` to `reach`), how far it reaches across: the most `w` with

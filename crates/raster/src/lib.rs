@@ -71,8 +71,8 @@ pub use mask::{Mask, MaskDepth};
 pub use pixels::Pixels;
 pub use sample::Format;
 pub use selection::{
-    Affine, Combine, EVERYWHERE, MOST_COORDINATE, MOST_FEATHER, MOST_GROW, MOST_POINTS, MOST_SHRINK, Sample, Selection,
-    SelectionError, Shape, Wand,
+    Affine, Combine, EVERYWHERE, Feather, MOST_COORDINATE, MOST_FEATHER, MOST_GROW, MOST_POINTS, MOST_SHRINK, Sample,
+    Selection, SelectionError, Shape, Source, Wand,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use spill::FileDisk;

@@ -14,6 +14,9 @@
 //! - [`CompositePass`]: a stack's composite, the raster crate's `Plan` (groups, masks, clipping and every mode) run
 //!   on the device (card rocketfactory-35): since raster 6, every operation in one dispatch, the stack's tiles kept on
 //!   the device and sent only when changed (card rocketfactory-40).
+//! - [`FeatherPass`]: a selection's feather, the raster crate's laid-out `Feather`, made on the device a batch of tiles
+//!   at a time from the selection's tiles kept there between calls, and held to its CPU oracle within a word (card
+//!   rocketfactory-42).
 //! - [`Viewer`]: the stack drawn for a view through a cache of composited tiles at mip levels, invalidated by what
 //!   changed, only the tiles in view made and drawn (card rocketfactory-37).
 //! - [`DabPass`] and [`PaintCanvas`]: a stroke's dabs, the paint crate's arithmetic, on a canvas kept on the device,
@@ -32,6 +35,7 @@ mod blend;
 mod composite;
 mod device;
 mod display;
+mod feather;
 mod paint;
 mod shaders;
 mod viewer;
@@ -42,6 +46,7 @@ pub use composite::{COMPOSITE_WGSL, CompositePass, Counts, KEPT_BYTES, MOST_BYTE
 pub use device::block_on;
 pub use device::{Adapter, Gpu, GpuError};
 pub use display::{DisplayLutPass, MOST_COLOURS, SAMPLE_WGSL, Texels};
+pub use feather::{FEATHER_WGSL, FeatherPass, FeatherTimes, feather_bytes_a_tile};
 pub use paint::{DabPass, MOST_DABS, PAINT_WGSL, PaintCanvas};
 pub use shaders::{SHADERS, Shader, marker, shader};
 pub use viewer::{FrameStats, MOST_SLOTS, SLOT_BYTES, VIEW_WGSL, Viewer};
