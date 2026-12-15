@@ -10,8 +10,10 @@
 //!   `dst[i][3].to_bits() == src[i][3].to_bits()` for every pixel, NaN payloads and all;
 //! - a buffer of the wrong shape or length is refused with a stable code, never half converted.
 //!
-//! One change from Argo: the gamut alarm's colour belongs to the proofing transform that paints it, not to the
-//! process (Little CMS keeps one alarm for everything, which is why Argo's was global).
+//! Two changes from Argo. The gamut alarm's colour belongs to the proofing transform that paints it, not to the
+//! process (Little CMS keeps one alarm for everything, which is why Argo's was global). And a colour outside the
+//! input's cube 0 to 1, where Little CMS's table of the check ends, is checked against the proof's gamut itself as
+//! well as as the cube's nearest edge ([`Transform::out_of_gamut`]); inside the cube the flags are Little CMS's.
 
 use std::sync::{Arc, OnceLock};
 
@@ -48,11 +50,13 @@ impl Default for TransformOptions {
     }
 }
 
-/// The gamut check of a proofing transform: a table over the input of how far each colour misses the proof's
-/// gamut, and the colour that paints those that do.
+/// The gamut check of a proofing transform: a table over the input's cube of how far each colour misses the proof's
+/// gamut, the check the table's nodes are made with, for a colour outside the cube, and the colour that paints those
+/// that miss.
 #[derive(Clone, Debug)]
 struct Gamut {
     table: Clut16,
+    check: RoundTrip,
     alarm: [u16; 3],
 }
 
@@ -149,7 +153,10 @@ impl Transform {
             Link { model: proof.model(), intent: Intent::RelativeColorimetric, bpc: false },
             Link { model: display.model(), intent: proof_intent, bpc: false },
         ]);
-        let gamut = gamut_alarm.map(|alarm| Gamut { table: gamut_table(input.model(), proof.model(), print), alarm });
+        let gamut = gamut_alarm.map(|alarm| {
+            let check = RoundTrip::new(input.model(), proof.model(), print);
+            Gamut { table: check.table(), check, alarm }
+        });
         Ok(Self {
             input: ColourSpace::Rgb,
             output: ColourSpace::Rgb,
@@ -175,15 +182,30 @@ impl Transform {
     /// Whether a proofing transform with a gamut alarm finds `rgb` outside the proof's gamut. Always `false` for a
     /// transform without one.
     ///
-    /// The check is a table built over the input's 0 to 1 and read through 16-bit words, as Little CMS's is: each
-    /// channel is held to 0 to 1 first. A colour outside that cube (in linear sRGB, one only a wider display shows)
-    /// is checked as the cube's nearest edge, which is less saturated, and may be found printable when it is not.
+    /// The check takes the colour's Lab to the proof's device and back, and flags a colour that comes back more
+    /// than Little CMS's threshold away (ΔE76 5, and half a unit more by its rounding; where the proof's own tables
+    /// do not bring the print back to itself either, the first miss is weighed against the second, as Little CMS
+    /// weighs it). Inside the input's cube, 0 to 1 a channel, it is read from a table of that check at 23 nodes
+    /// along each channel, through 16-bit words, exactly as Little CMS reads its own: its flags are Little CMS's,
+    /// the table's interpolation included, which flags most of a cell around each node that misses (of 103,847
+    /// canvas colours inside linear sRGB's cube, 3,052 on the synthetic press, where the check itself flags 137).
+    ///
+    /// Little CMS holds a colour outside the cube to it first, so a colour only a wider display shows (in linear
+    /// sRGB, a channel below 0 or above 1) is checked as the cube's nearest edge, which is less saturated and which
+    /// the press may print. Here such a colour is flagged where Little CMS flags it, and also where its own check
+    /// misses, as a node of the table placed at it would: a colour only a P3 display shows is flagged where the
+    /// press cannot print it, and no flag Little CMS raises is cleared, so none ends at the cube's faces. Over
+    /// 96,153 such colours of the display-p3 canvas, 5,365 were flagged held to the cube and 69,020 are; each of the
+    /// 49,440 that print more than ΔE76 8 away is flagged. A channel that is not a number is held to 0, and a colour
+    /// too far to have a Lab (an infinite one) is out of gamut.
     #[must_use]
     pub fn out_of_gamut(&self, rgb: [f32; 3]) -> bool {
         self.gamut.as_ref().is_some_and(|gamut| {
+            let rgb = rgb.map(|c| if c.is_nan() { 0.0 } else { c });
+            // Little CMS's flag, of the colour held to the cube (the table's reader holds it), on both sides.
             let mut miss = [0.0f32];
             gamut.table.eval_float(Interpolation::Tetrahedral, &[rgb[0], rgb[1], rgb[2], 0.0], &mut miss);
-            miss[0] > 0.0
+            miss[0] > 0.0 || (rgb.iter().any(|c| *c < 0.0 || *c > 1.0) && gamut.check.miss(rgb) > 0)
         })
     }
 
@@ -434,49 +456,69 @@ impl Pipeline {
     }
 }
 
-/// The gamut table of a soft proof (Little CMS's `_cmsCreateGamutCheckPipeline`): at each node over the input, the
-/// colour in Lab is taken to the proof's device and back twice, and the table holds how far past the threshold the
-/// first trip misses (or, where both miss, the ratio of the misses). Little CMS sizes the table by the proof's four
-/// channels and reads only the input's three, so the fourth input is ignored.
-fn gamut_table(input: &Model, proof: &Model, print: TransformOptions) -> Clut16 {
-    let relative = Intent::RelativeColorimetric;
-    let to_lab = link(&[chain_link(input, print), Link { model: &Model::Lab, intent: relative, bpc: false }]);
-    let forward = link(&[
-        Link { model: &Model::Lab, intent: relative, bpc: false },
-        Link { model: proof, intent: relative, bpc: false },
-    ]);
-    let reverse = link(&[
-        Link { model: proof, intent: relative, bpc: false },
-        Link { model: &Model::Lab, intent: relative, bpc: false },
-    ]);
-    let trip = |lab: Lab| {
-        let ink = forward.eval(&encode_lab(lab)).map(|v| f32::from(word(f64::from(v))) / 65535.0);
-        decode_lab(&reverse.eval(&ink))
-    };
-    let n = GAMUT_GRID;
-    let node = |i: usize| f32::from(word(i as f64 / (n - 1) as f64)) / 65535.0;
-    let mut nodes = Vec::with_capacity(n.pow(4));
-    for r in 0..n {
-        for g in 0..n {
-            for b in 0..n {
-                let lab_in = decode_lab(&to_lab.eval(&[node(r), node(g), node(b)]));
-                let lab_out = trip(lab_in);
-                let first = delta_e_76(lab_in, lab_out);
-                let second = delta_e_76(lab_out, trip(lab_out));
-                let miss = if first < GAMUT_THRESHOLD {
-                    0.0
-                } else if second < GAMUT_THRESHOLD {
-                    first - GAMUT_THRESHOLD
-                } else {
-                    let ratio = if second == 0.0 { first } else { first / second };
-                    if ratio > GAMUT_THRESHOLD { ratio - GAMUT_THRESHOLD } else { 0.0 }
-                };
-                let value = (miss + 0.5).floor().clamp(0.0, 65535.0) as u16;
-                nodes.extend(std::iter::repeat_n(value, n));
-            }
+/// The gamut check of a soft proof at one colour (the sampler of Little CMS's `_cmsCreateGamutCheckPipeline`): the
+/// colour in Lab is taken to the proof's device and back twice, and the miss is how far past the threshold the first
+/// trip lands (or, where both miss, the ratio of the misses).
+#[derive(Clone, Debug)]
+struct RoundTrip {
+    to_lab: Pipeline,
+    forward: Pipeline,
+    reverse: Pipeline,
+}
+
+impl RoundTrip {
+    fn new(input: &Model, proof: &Model, print: TransformOptions) -> Self {
+        let relative = Intent::RelativeColorimetric;
+        let lab = Link { model: &Model::Lab, intent: relative, bpc: false };
+        let press = Link { model: proof, intent: relative, bpc: false };
+        Self {
+            to_lab: link(&[chain_link(input, print), lab]),
+            forward: link(&[lab, press]),
+            reverse: link(&[press, lab]),
         }
     }
-    Clut16::new(4, 1, n, nodes)
+
+    fn trip(&self, lab: Lab) -> Lab {
+        let ink = self.forward.eval(&encode_lab(lab)).map(|v| f32::from(word(f64::from(v))) / 65535.0);
+        decode_lab(&self.reverse.eval(&ink))
+    }
+
+    /// The miss at `rgb`, as a node of the gamut table holds it: a whole number, 0 inside the gamut. A colour too
+    /// far from any gamut to have a Lab (an infinite one) misses by the most a node holds.
+    fn miss(&self, rgb: [f32; 3]) -> u16 {
+        let lab_in = decode_lab(&self.to_lab.eval(&rgb));
+        let lab_out = self.trip(lab_in);
+        let first = delta_e_76(lab_in, lab_out);
+        if !first.is_finite() {
+            return u16::MAX;
+        }
+        let second = delta_e_76(lab_out, self.trip(lab_out));
+        let miss = if first < GAMUT_THRESHOLD {
+            0.0
+        } else if second < GAMUT_THRESHOLD {
+            first - GAMUT_THRESHOLD
+        } else {
+            let ratio = if second == 0.0 { first } else { first / second };
+            if ratio > GAMUT_THRESHOLD { ratio - GAMUT_THRESHOLD } else { 0.0 }
+        };
+        (miss + 0.5).floor().clamp(0.0, 65535.0) as u16
+    }
+
+    /// The gamut table over the input's 0 to 1 (`_cmsCreateGamutCheckPipeline`). Little CMS sizes the table by the
+    /// proof's four channels and reads only the input's three, so the fourth input is ignored.
+    fn table(&self) -> Clut16 {
+        let n = GAMUT_GRID;
+        let node = |i: usize| f32::from(word(i as f64 / (n - 1) as f64)) / 65535.0;
+        let mut nodes = Vec::with_capacity(n.pow(4));
+        for r in 0..n {
+            for g in 0..n {
+                for b in 0..n {
+                    nodes.extend(std::iter::repeat_n(self.miss([node(r), node(g), node(b)]), n));
+                }
+            }
+        }
+        Clut16::new(4, 1, n, nodes)
+    }
 }
 
 fn delta_e_76(a: Lab, b: Lab) -> f64 {

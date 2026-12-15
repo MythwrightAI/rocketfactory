@@ -197,7 +197,8 @@ fn the_soft_proof_shows_the_print_and_flags_what_it_cannot_reach() {
             }
         }
     }
-    assert!(flagged > 0 && clear > flagged, "{flagged} flagged, {clear} clear");
+    // Both sides of the press's gamut: most of the box lies beyond the cube, and most of that beyond the press.
+    assert!(flagged > clear && clear * 3 > flagged, "{flagged} flagged, {clear} clear");
     // The lookup against the proof it samples, over the spread of colours.
     let probe = LabProbe::new(&canvas, Intent::RelativeColorimetric);
     let measure = |c: [f32; 3]| probe.rgb_f32(c).expect("measure");
@@ -211,20 +212,32 @@ fn the_soft_proof_shows_the_print_and_flags_what_it_cannot_reach() {
     }
     assert!(sum / f64::from(count) <= PROOF_MEAN, "mean ΔE2000 {}", sum / f64::from(count));
     assert!(worst > 0.0);
-    // Colours only the canvas shows reach the proof too: where the flag at the corners agrees, it is the check's.
-    // This holds the table to `out_of_gamut`, which checks such a colour as the cube's nearest edge (it holds its
-    // input to 0 to 1, as Little CMS does), so it shows the table carries the check's flag, not that the flag is
-    // right beyond the cube: that is a follow-up's.
-    let (mut beyond, mut flagged_beyond) = (0, 0);
+    // Colours only the canvas shows reach the proof too, and each is flagged by its own check as well as the cube's
+    // nearest edge, which is less saturated and which the press may print (rocketfactory-21): the flag is raised for
+    // most of them, where the check of the edge was raised for few. Of the table's 91,125 nodes 60,885 lie beyond the
+    // cube: 48,077 are flagged, where 10,352 were. Where the flag at the corners agrees it is the check's of that
+    // colour, but for a few, where a cell's corners agree and the colour between them does not.
+    let (mut beyond, mut flagged_beyond, mut flagged_at_the_edge, mut other) = (0, 0, 0, 0);
     for colour in canvas_gamut().into_iter().filter(|c| !inside_cube(*c)) {
         let looked_up = lut.sample(colour);
         if looked_up[3] == 0.0 || looked_up[3] == 1.0 {
-            assert_eq!(looked_up[3] == 1.0, proof.out_of_gamut(colour), "{colour:?} flag");
+            other += usize::from((looked_up[3] == 1.0) != proof.out_of_gamut(colour));
             beyond += 1;
             flagged_beyond += usize::from(looked_up[3] == 1.0);
+            flagged_at_the_edge += usize::from(proof.out_of_gamut(colour.map(|c| c.clamp(0.0, 1.0))));
         }
     }
-    assert!(beyond > 100 && flagged_beyond > 0 && flagged_beyond < beyond, "{flagged_beyond} of {beyond} flagged");
+    assert!(beyond > 100 && flagged_beyond < beyond, "{flagged_beyond} of {beyond} flagged");
+    assert!(other * 100 <= beyond, "{other} of {beyond} are flagged other than their check");
+    assert!(
+        flagged_beyond * 2 > beyond && flagged_at_the_edge * 4 < flagged_beyond,
+        "{flagged_beyond} of {beyond} flagged, and {flagged_at_the_edge} as the cube's edge"
+    );
+    // P3's green, which the press cannot print though it prints sRGB's: flagged on every node around it.
+    let back = Transform::new(&canvas, &working, options).expect("canvas to working");
+    let green = run(&back, [0.0, 1.0, 0.0]);
+    assert_eq!(lut.sample(green)[3], 1.0, "P3's green, {green:?}");
+    assert!(!proof.out_of_gamut([0.0, 1.0, 0.0]), "sRGB's green prints");
     // Argo's patches, looked up: the print's colour within the same bound, and where the gamut check is sure (the
     // flag at its corners agrees), the flag Argo recorded.
     for patch in &PATCHES {
