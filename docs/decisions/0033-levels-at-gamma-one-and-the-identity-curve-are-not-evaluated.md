@@ -1,4 +1,4 @@
-# next: Levels at a gamma of 1 and the identity curve are not evaluated, so an identity channel gives its input back to the bit
+# 0033: Levels at a gamma of 1 and the identity curve are not evaluated, so an identity channel gives its input back to the bit
 
 ## Status
 
