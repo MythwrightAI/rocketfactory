@@ -9,6 +9,9 @@
 //!   is, at any rate, is worked out in integers with nothing rounded on the way ([`Clip::place`]).
 //! - [`Timeline::shown`] is the one answer to what frame of what source is on screen, through nested sequences too,
 //!   and [`Timeline::heard`] the same for sound.
+//! - For sound, which is read between samples, [`Clip::reach`] is the place exactly, a whole sample and the fraction
+//!   past it, and [`Clip::motion`] how fast it moves at a tick. [`Timeline::heard_until`] says what is heard and the
+//!   first later sample at which that may change, through every nested sequence ([`Until`]).
 //! - An [`Edit`] is a plain value, and [`Timeline::edited`] gives the timeline a list of them makes, or refuses the
 //!   whole list in a sentence. A [`History`] undoes it by keeping the timeline as it was, which shares what no edit
 //!   touched.
@@ -39,6 +42,7 @@ mod keys;
 pub mod limits;
 mod marker;
 mod media;
+mod reach;
 mod reclock;
 mod shown;
 mod speed;
@@ -46,6 +50,7 @@ mod timecode;
 mod timeline;
 mod track;
 mod transition;
+mod until;
 mod written;
 
 pub use clip::{Clip, Source};
@@ -59,6 +64,7 @@ pub use items::{BLOCK, Item, Items};
 pub use keys::{Key, Keys, Leaves, Setting};
 pub use marker::Marker;
 pub use media::{Media, Pictures, Sound};
+pub use reach::{Motion, Reach};
 pub use reclock::{Moved, Reclocked};
 pub use shown::{Layer, Set, Shows};
 pub use speed::{Ramp, Speed, SpeedKey};
@@ -66,4 +72,5 @@ pub use timecode::{Timecode, TimecodeError};
 pub use timeline::Timeline;
 pub use track::{Kind, Sequence, Track};
 pub use transition::{Transition, Within};
+pub use until::Until;
 pub use written::Parts;

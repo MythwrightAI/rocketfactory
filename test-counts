@@ -29,8 +29,8 @@ native rocketfactory-raster doc               0
 native rocketfactory-paint  lib               0
 native rocketfactory-paint  test:paint       36
 native rocketfactory-paint  doc               0
-native rocketfactory-timeline lib             3
-native rocketfactory-timeline test:timeline  128
+native rocketfactory-timeline lib             5
+native rocketfactory-timeline test:timeline  137
 native rocketfactory-timeline example:long    0
 native rocketfactory-timeline doc             0
 native rocketfactory-vector lib              27
@@ -43,7 +43,7 @@ native rocketfactory-formats lib              1
 native rocketfactory-formats test:formats    49
 native rocketfactory-formats example:write    0
 native rocketfactory-formats doc              0
-native rocketfactory-readers lib              10
+native rocketfactory-readers lib              11
 native rocketfactory-readers test:fuzz        6
 native rocketfactory-readers test:readers    48
 native rocketfactory-readers doc              0
@@ -79,8 +79,8 @@ wasm   rocketfactory-raster example:spill     0
 wasm   rocketfactory-raster example:history   0
 wasm   rocketfactory-paint  lib               0
 wasm   rocketfactory-paint  test:paint       36
-wasm   rocketfactory-timeline lib             3
-wasm   rocketfactory-timeline test:timeline  128
+wasm   rocketfactory-timeline lib             5
+wasm   rocketfactory-timeline test:timeline  137
 wasm   rocketfactory-timeline example:long    0
 wasm   rocketfactory-vector lib              27
 wasm   rocketfactory-vector test:vector     146
@@ -90,7 +90,7 @@ wasm   rocketfactory-vector example:stroke    0
 wasm   rocketfactory-formats lib              1
 wasm   rocketfactory-formats test:formats    49
 wasm   rocketfactory-formats example:write    0
-wasm   rocketfactory-readers lib              10
+wasm   rocketfactory-readers lib              11
 wasm   rocketfactory-readers test:fuzz        6
 wasm   rocketfactory-readers test:readers    48
 wasm   rocketfactory-session lib              0

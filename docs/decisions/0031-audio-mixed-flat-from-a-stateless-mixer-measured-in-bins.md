@@ -152,7 +152,9 @@ balance, and the fold to mono. The desk's ramp runs `⌊rate/100⌋` samples, it
 - commit 6: the scale figures counting 64 units a position, and the tap sum in the cost table.
 
 **Built so far**: the `rocketfactory-audio` crate's blocks, `math`, loudness and meters (commit 1); its sources, the
-resampler, the gain and pan laws and the desk's ramp (commit 2).
+resampler, the gain and pan laws and the desk's ramp (commit 2); and in `rocketfactory-timeline`, a clip's exact
+place for sound, its motion at a tick, what is heard until when through every nested sequence, and the freeze side
+worked out once (commit 3).
 
 **Tested** natively and in WebAssembly, every signal made by the tests:
 - the arithmetic against the standard library, exact at whole and half arguments, and one hash on both targets;
@@ -174,7 +176,11 @@ resampler, the gain and pan laws and the desk's ramp (commit 2).
 - each phase's taps summing to one within their count times 2⁻²⁴, and a constant level passed unchanged at every
   ratio;
 - the steep line at 17 named ratios and through a ramp of ratios;
-- the laws at their values and edges, and the ramp's first and last sample.
+- the laws at their values and edges, and the ramp's first and last sample;
+- a clip's exact place held to a walk from its start, a tick at a time by its motion, and to `place` at every tick;
+- what is heard held the same at every sample `heard_until` says nothing changes over, on random sequences of every
+  kind of speed, with transitions and nesting three deep; and each cut and transition's edge given exactly;
+- a freeze of 998 speeds read in one visit, entered forwards and backwards (council condition).
 
 ## Alternatives that lost
 

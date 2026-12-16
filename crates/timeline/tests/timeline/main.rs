@@ -6,12 +6,14 @@
 //! `refusing` each refusal to its sentence; `reclocking` a sequence given another rate to what it showed before;
 //! `laws` every edit to an oracle of rows of frames, on random lists of them, and undo to what was; `editing` linked
 //! clips, cuts at rates that do not divide, and what a refusal offers; `turning` transitions, markers and speeds;
-//! `keying` keys and what is between them, and effects.
+//! `keying` keys and what is between them, and effects; `reaching` where a clip stands in its source for sound, exactly,
+//! and what is heard until when, through nesting.
 
 mod clock;
 mod editing;
 mod keying;
 mod laws;
+mod reaching;
 mod reclocking;
 mod refusing;
 mod rows;

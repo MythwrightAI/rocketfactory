@@ -40,9 +40,9 @@ pub(crate) fn compare(a: i128, b: i128, c: i128, d: i128) -> Ordering {
 /// A fraction with a positive denominator, as its whole part and its rest.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Split {
-    whole: i128,
-    rest: i128,
-    of: i128,
+    pub(crate) whole: i128,
+    pub(crate) rest: i128,
+    pub(crate) of: i128,
 }
 
 impl Split {

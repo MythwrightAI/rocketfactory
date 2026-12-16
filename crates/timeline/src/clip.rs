@@ -106,13 +106,7 @@ impl Clip {
     /// [`TimelineError::Rate`] for an `asked` past [`limits::ASKED`], [`TimelineError::Length`] for a moment or a
     /// head past [`limits::TICKS`], and what is wrong with the clip's start or speed where it is past its limits.
     pub fn place(&self, clock: Clock, into: i64, asked: FrameRate) -> Result<i64, TimelineError> {
-        if asked.num() > limits::ASKED || asked.den() > limits::RATE_DENOMINATOR {
-            return Err(TimelineError::Rate);
-        }
-        if self.head.saturating_abs() > limits::TICKS || into.saturating_abs() > limits::TICKS {
-            return Err(TimelineError::Length);
-        }
-        self.speed.check(self.start)?;
+        self.check_place(into, asked)?;
         Ok(self.speed.place(self.start.reduced(), clock.hz(), self.head + into, asked))
     }
 
