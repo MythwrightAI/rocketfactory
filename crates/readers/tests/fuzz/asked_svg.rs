@@ -6,7 +6,7 @@ use rocketfactory_colour::WorkingSpace;
 use rocketfactory_core::{Limits, Rect};
 use rocketfactory_raster::{Format, Stack, TileSize};
 use rocketfactory_readers::svg::{Svg, SvgLimits, read as read_drawing};
-use rocketfactory_vector::{Affine, DEFAULT_TOLERANCE, Drawing, Item, Shape};
+use rocketfactory_vector::{Affine, DEFAULT_TOLERANCE, Drawing, Item, MOST_DEPTH, Shape};
 
 /// What is wrong with what `svg` answers, if anything is; under `limits`, which it was read under.
 pub(crate) fn asked(svg: &Svg, limits: &SvgLimits) -> Option<String> {
@@ -14,6 +14,11 @@ pub(crate) fn asked(svg: &Svg, limits: &SvgLimits) -> Option<String> {
     open(&svg.drawing.items, &mut shapes);
     if shapes.len() as u64 > limits.elements {
         return Some(format!("{} shapes, past the {} allowed", shapes.len(), limits.elements));
+    }
+    // Every group is one a renderer and a writer take.
+    let deep = depth(&svg.drawing.items);
+    if deep > MOST_DEPTH {
+        return Some(format!("groups {deep} deep, past the {MOST_DEPTH} a renderer takes"));
     }
     let (width, height) = svg.drawing.size;
     if !(width.is_finite() && height.is_finite() && width > 0.0 && height > 0.0) {
@@ -61,6 +66,12 @@ pub(crate) fn asked(svg: &Svg, limits: &SvgLimits) -> Option<String> {
     drawn(&svg.drawing).or_else(|| again(svg, limits))
 }
 
+/// How deep groups are nested in `items`.
+fn depth(items: &[Item]) -> u64 {
+    let inner = |item: &Item| if let Item::Group(group) = item { 1 + depth(&group.items) } else { 0 };
+    items.iter().map(inner).max().unwrap_or(0)
+}
+
 /// Shapes of `items`, groups opened.
 fn open<'a>(items: &'a [Item], out: &mut Vec<&'a Shape>) {
     for item in items {
@@ -95,9 +106,9 @@ fn drawn(drawing: &Drawing) -> Option<String> {
 /// The drawing written and read back: the same drawing, nothing left out, nothing active in it.
 fn again(svg: &Svg, limits: &SvgLimits) -> Option<String> {
     let mut written = Vec::new();
+    // A group too deep for a writer is one the reader made, and anything else is a number that is none.
     if let Err(error) = rocketfactory_formats::svg(&svg.drawing, WorkingSpace::LinearSrgb, &mut written) {
-        // A group too deep for a writer is the file's; anything else is a number that is none, which is the reader's.
-        return (!error.to_string().contains("levels of groups")).then(|| format!("not written: {error}"));
+        return Some(format!("not written: {error}"));
     }
     // The one address a file written holds is that of SVG's names, once, in its first element; anything else is carried.
     let names = &b" xmlns=\"http://www.w3.org/2000/svg\""[..];

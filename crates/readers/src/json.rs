@@ -7,10 +7,8 @@
 
 use std::collections::BTreeSet;
 
-use rocketfactory_timeline::BLOCK;
-
 use crate::ReadError;
-use crate::error::within;
+use crate::kept::Kept;
 
 /// What a node of a sorted map holds beside its entries: twelve edges, its parent, its counts, and some to spare.
 const NODE: usize = 16 * size_of::<usize>() + 64;
@@ -31,15 +29,15 @@ pub(crate) struct Json<'a> {
     at: usize,
     format: &'static str,
     most: Most,
-    /// Bytes of what was kept until here.
-    kept: u64,
+    /// What was kept until here.
+    kept: Kept,
 }
 
 impl<'a> Json<'a> {
     pub(crate) fn new(bytes: &'a [u8], format: &'static str, most: Most) -> Result<Self, ReadError> {
         let text = std::str::from_utf8(bytes)
             .map_err(|_| ReadError::Corrupt { format, what: "there are bytes that are no UTF-8" })?;
-        Ok(Self { text, at: 0, format, most, kept: 0 })
+        Ok(Self { text, at: 0, format, kept: Kept::new(most.kept, "bytes of what it says"), most })
     }
 
     /// Charges a block about to be kept, of a thing and `more` bytes beside it, with its rounding ([`Json::block`]).
@@ -50,19 +48,17 @@ impl<'a> Json<'a> {
     /// Charges a block of `bytes` about to be kept, and what the allocator may round it up to: every block kept is
     /// charged through this, so none is charged without it.
     pub(crate) fn block(&mut self, bytes: usize) -> Result<(), ReadError> {
-        self.charge(bytes.saturating_add(BLOCK))
+        self.kept.block(bytes)
     }
 
     /// The bytes charged so far.
     pub(crate) const fn kept(&self) -> u64 {
-        self.kept
+        self.kept.kept()
     }
 
     /// Charges `bytes` about to be kept.
     pub(crate) fn charge(&mut self, bytes: usize) -> Result<(), ReadError> {
-        let bytes = u64::try_from(bytes).unwrap_or(u64::MAX);
-        self.kept = within("bytes of what it says", self.kept.checked_add(bytes), self.most.kept)?;
-        Ok(())
+        self.kept.charge(bytes)
     }
 
     /// Charges what a sorted map of `K` to `V` holding `len` entries needs before one more is put in it: a node of its
@@ -75,7 +71,7 @@ impl<'a> Json<'a> {
 
     /// Charges a name of `len` bytes, kept behind a shared pointer: a block of its counts beside its bytes.
     pub(crate) fn name(&mut self, len: usize) -> Result<(), ReadError> {
-        self.block(2 * size_of::<usize>() + len)
+        self.kept.name(len)
     }
 
     /// The refusal of what is here, as the end of a sentence.
@@ -308,6 +304,7 @@ fn is_whole(word: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rocketfactory_timeline::BLOCK;
 
     fn json(text: &str) -> Json<'_> {
         Json::new(text.as_bytes(), "a test", Most { text: 99, names: 99, kept: 1 << 20 }).expect("JSON")

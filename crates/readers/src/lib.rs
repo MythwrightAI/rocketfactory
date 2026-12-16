@@ -39,6 +39,7 @@ mod decode;
 mod error;
 pub mod inflate;
 mod json;
+mod kept;
 mod place;
 pub mod png;
 pub mod psd;

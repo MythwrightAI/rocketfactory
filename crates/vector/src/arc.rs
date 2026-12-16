@@ -10,6 +10,23 @@ const QUARTER_STRAYS: f64 = 2.73e-4;
 /// How many times an arc is halved at most: a quarter cut so is 256 arcs.
 const DEEPEST: u32 = 8;
 
+/// How many cubics a quarter of a circle of `radius` is drawn in, as many as keep to [`DEFAULT_TOLERANCE`]: the most any
+/// arc of a quarter of it or less is, for whoever charges what a path keeps before it is made. A radius that is no
+/// number is drawn in the most.
+#[must_use]
+pub fn quarter_cubics(radius: f64) -> usize {
+    let mut strays = radius * QUARTER_STRAYS;
+    let mut cubics = 1;
+    for _ in 0..DEEPEST {
+        if strays <= DEFAULT_TOLERANCE {
+            break;
+        }
+        strays /= 64.0;
+        cubics *= 2;
+    }
+    cubics
+}
+
 /// The step of length 1 to the right of `way`, on a screen: turned from x toward y by a quarter.
 pub(crate) const fn right(way: Point) -> Point {
     Point::new(-way.y, way.x)

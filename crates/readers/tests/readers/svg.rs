@@ -206,8 +206,11 @@ fn colours_are_read_in_every_way_css_writes_them() {
     }
     let half = filled("<rect width='1' height='1' fill='#fff8' fill-opacity='50%'/>");
     assert!((half.a - 4.0 / 15.0).abs() < 1e-6, "the two are multiplied");
-    // One that is none is as if it were not said: black.
-    assert_eq!(filled("<rect width='1' height='1' fill='#ggg'/>"), Rgba::BLACK);
+    // One that is none is as if it were not said, black, and named, since it cannot be told from one not read.
+    let ggg = svg("<rect width='1' height='1' fill='#ggg'/>");
+    assert_eq!(ggg.left_out[0].what, "a value of fill that cannot be read");
+    let Item::Shape(shape) = &ggg.drawing.items[0] else { panic!("a shape") };
+    assert_eq!(shape.fill.expect("a fill").colour, Rgba::BLACK);
     assert_eq!(filled("<g color='lime'><rect width='1' height='1' fill='currentColor'/></g>").g, 1.0);
 }
 
@@ -349,7 +352,7 @@ fn nothing_active_reaches_the_drawing_and_what_is_left_out_is_named() {
 #[test]
 fn another_programs_notes_are_passed_over() {
     let body = "<e:view xmlns:e='https://example.invalid/editor' e:zoom='2'><rect width='1' height='1'/></e:view>\
-                <metadata><rect width='1' height='1'/></metadata><rect width='1' height='1' e='1'/>";
+                <metadata><rect width='1' height='1'/></metadata><rect width='1' height='1' data-e='1'/>";
     assert_eq!(shapes(body).len(), 1);
     // SVG's own names under a prefix are SVG's, and a plain name under another's is not.
     let prefixed = "<s:svg xmlns:s='http://www.w3.org/2000/svg'><s:rect width='1' height='1'/>\
@@ -422,7 +425,7 @@ fn every_limit_is_held_before_what_it_bounds_is_made() {
     assert!(refused(&deep, all).contains("levels of elements"));
     assert!(refused(&format!("<metadata>{deep}</metadata>"), all).contains("levels"), "passed over or not");
     assert!(refused("<g/><g/><g/>", SvgLimits { elements: 3, ..all }).contains("elements"));
-    assert!(refused("<path d='M0 0h1h1h1h1h1h1h1h1'/>", SvgLimits { segments: 8, ..all }).contains("segments"));
+    assert!(refused("<path d='M0 0h1h1h1h1h1h1h1h1h1'/>", SvgLimits { segments: 8, ..all }).contains("segments"));
     assert!(refused("<style>a{}b{}c{}</style>", SvgLimits { rules: 2, ..all }).contains("style rules"));
     let many: String = (0..200).map(|i| format!(" a{i}='1'")).collect();
     assert!(refused(&format!("<g{many}/>"), all).contains("attributes"));
@@ -539,6 +542,7 @@ const PLACES: &[&str] = &[
     "<svg xmlns='http://www.w3.org/2000/svg'><path d='M0 0h50v9' stroke='red' stroke-width='#' stroke-miterlimit='#'/></svg>",
     "<svg xmlns='http://www.w3.org/2000/svg'><path d='M0 0h50v9' stroke='red' stroke-dasharray='# 1 #' stroke-dashoffset='#'/></svg>",
     "<svg xmlns='http://www.w3.org/2000/svg'><g opacity='#'><rect width='9' height='9' fill-opacity='#' fill='rgb(# 0 0 / #)'/></g></svg>",
+    "<svg xmlns='http://www.w3.org/2000/svg'><rect width='9' height='9' fill='hsl(# #% 50% / #)' stroke='hsl(#turn 50 #)'/></svg>",
     "<svg xmlns='http://www.w3.org/2000/svg'><defs><rect id='r' width='9' height='9'/></defs><use href='#r' x='#' y='#'/></svg>",
     "<svg xmlns='http://www.w3.org/2000/svg'><symbol id='s' viewBox='0 0 # #'><rect width='9' height='9'/></symbol><use href='#s' width='#' height='#'/></svg>",
     "<svg xmlns='http://www.w3.org/2000/svg'><symbol id='s' viewBox='# # 9 9'><rect width='9' height='9'/></symbol><use href='#s' width='20' height='30'/></svg>",
@@ -568,4 +572,23 @@ fn every_number_at_its_extremes_is_read_and_drawn_or_refused_in_a_sentence() {
         }
     }
     assert!(read > PLACES.len() * EXTREMES.len() / 2, "{read} read");
+}
+
+/// An SVG opened as a picture has its canvas, as every reader's has: its drawing's size, each side rounded up, which it
+/// is drawn on unscaled, and the stack `read` gives is that picture's.
+#[test]
+fn an_svg_opened_has_its_drawings_size_rounded_up_as_its_canvas() {
+    for (attributes, canvas) in [
+        ("width='24.2' height='10.5'", (25, 11)),
+        ("viewBox='0 0 30 20'", (30, 20)),
+        ("width='3' height='2' viewBox='0 0 300 200'", (3, 2)),
+    ] {
+        let file = format!("<svg xmlns='http://www.w3.org/2000/svg' {attributes}><rect width='1' height='1'/></svg>");
+        let opened = rocketfactory_readers::read_sized(file.as_bytes(), &ReadOptions::default()).expect("opened");
+        assert_eq!((opened.width, opened.height), canvas, "{attributes}");
+        let alone = read(file.as_bytes(), &ReadOptions::default()).expect("read");
+        let rect = Rect::new(0, 0, canvas.0 as i32, canvas.1 as i32);
+        let pixels = |stack: &Stack| rocketfactory_raster::composite(stack, rect).expect("composited");
+        assert_eq!(pixels(&opened.stack), pixels(&alone), "{attributes}: read gives the same picture");
+    }
 }

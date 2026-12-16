@@ -9,7 +9,9 @@
 //! not timed. `timeline` holds a timeline's document to its bytes, its lines and the timeline's own checks. `held`
 //! holds what a read keeps: the canvas it gives, its buffers reserved once and within what the file can fill, and
 //! streams one after another inflated into one buffer, each checked from its own start. `again` holds whether a file
-//! about to be written will be read here, asked of the readers' own limits, to what reading it once written says.
+//! about to be written will be read here, asked of the readers' own limits, to what reading it once written says. `svg`
+//! holds SVG read to the drawing the writer wrote, `omitted`, `sheets` and `spaces` to what the file said, and
+//! `svg_work` its work to what is charged for it and its groups to what a renderer takes.
 
 mod again;
 /// What a drawing read is asked, as the fuzzer asks it.
@@ -18,9 +20,13 @@ mod asked;
 mod built;
 mod held;
 mod loss;
+mod omitted;
 mod refused;
 mod round;
+mod sheets;
+mod spaces;
 mod svg;
+mod svg_work;
 mod timeline;
 mod work;
 

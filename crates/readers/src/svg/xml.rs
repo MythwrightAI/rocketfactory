@@ -3,10 +3,15 @@
 //!
 //! What makes XML dangerous to read is not read at all. A document type is passed over, and one that declares anything
 //! (entities among it, its own or another file's) is refused. Only the five entities XML itself names and characters by
-//! number are known. Instructions and comments are passed over, unread. Nothing is ever fetched.
+//! number are known. Instructions and comments are passed over, unread, but that one asking for a style sheet is told.
+//! Nothing is ever fetched.
+//!
+//! What it makes is charged before it is made ([`Kept`]): each text and each attribute's value read, and the room of its
+//! lists of the elements open and of an element's attributes as they grow.
 
 use crate::ReadError;
 use crate::error::corrupt;
+use crate::kept::Kept;
 
 /// One thing read.
 #[derive(Debug, PartialEq)]
@@ -47,12 +52,14 @@ pub(super) struct Reader<'a> {
     depth: u64,
     /// Whether the outermost element was met.
     begun: bool,
+    /// Whether an instruction asked for a style sheet in another file, which is never fetched.
+    pub(super) sheets_elsewhere: bool,
 }
 
 impl<'a> Reader<'a> {
     /// A reader of `text`, its elements nested at most `depth` deep.
     pub(super) const fn new(text: &'a str, depth: u64) -> Self {
-        Self { rest: text, open: Vec::new(), attributes: Vec::new(), depth, begun: false }
+        Self { rest: text, open: Vec::new(), attributes: Vec::new(), depth, begun: false, sheets_elsewhere: false }
     }
 
     /// How many elements are open.
@@ -61,7 +68,7 @@ impl<'a> Reader<'a> {
     }
 
     /// What comes next.
-    pub(super) fn next(&mut self) -> Result<Event<'a>, ReadError> {
+    pub(super) fn next(&mut self, kept: &mut Kept) -> Result<Event<'a>, ReadError> {
         loop {
             if self.open.is_empty() {
                 self.rest = self.rest.trim_start_matches(SPACE);
@@ -76,7 +83,7 @@ impl<'a> Reader<'a> {
                     Some(end) => self.take(end),
                     None => return truncated("elements"),
                 };
-                return Ok(Event::Text(read(text, false)?));
+                return Ok(Event::Text(read(text, false, kept)?));
             };
             if let Some(rest) = markup.strip_prefix("!--") {
                 self.rest = past(rest, "-->", "a comment")?.1;
@@ -86,9 +93,13 @@ impl<'a> Reader<'a> {
                     return corrupt(SVG, "there is text outside its outermost element");
                 }
                 self.rest = rest;
+                kept.block(text.len())?;
                 return Ok(Event::Text(text.to_owned()));
             } else if let Some(rest) = markup.strip_prefix('?') {
-                self.rest = past(rest, "?>", "an instruction")?.1;
+                let (instruction, rest) = past(rest, "?>", "an instruction")?;
+                let target = instruction.split(SPACE).next().unwrap_or("");
+                self.sheets_elsewhere |= target == "xml-stylesheet";
+                self.rest = rest;
             } else if markup.starts_with('!') {
                 self.rest = doctype(markup, self.begun)?;
             } else if let Some(rest) = markup.strip_prefix('/') {
@@ -100,13 +111,13 @@ impl<'a> Reader<'a> {
                 return Ok(Event::End);
             } else {
                 self.rest = markup;
-                return self.start();
+                return self.start(kept);
             }
         }
     }
 
     /// An element's start, after its `<`.
-    fn start(&mut self) -> Result<Event<'a>, ReadError> {
+    fn start(&mut self, kept: &mut Kept) -> Result<Event<'a>, ReadError> {
         if self.open.is_empty() && self.begun {
             return corrupt(SVG, "there is a second outermost element");
         }
@@ -126,6 +137,7 @@ impl<'a> Reader<'a> {
                 if self.open.len() as u64 >= self.depth {
                     return Err(ReadError::past("levels of elements", self.depth));
                 }
+                kept.room(&mut self.open, 1)?;
                 self.open.push(name);
                 return Ok(Event::Start { name, empty: false });
             }
@@ -154,7 +166,9 @@ impl<'a> Reader<'a> {
             if self.attributes.iter().any(|other| other.name == name) {
                 return corrupt(SVG, "an element has an attribute twice");
             }
-            self.attributes.push(Attribute { name, value: read(value, true)? });
+            let value = read(value, true, kept)?;
+            kept.room(&mut self.attributes, 1)?;
+            self.attributes.push(Attribute { name, value });
             self.rest = rest;
         }
     }
@@ -212,8 +226,10 @@ fn doctype(markup: &str, begun: bool) -> Result<&str, ReadError> {
     truncated("document type")
 }
 
-/// `text` with its entities read; in an attribute (`one_line`), each break and tab is a space.
-fn read(text: &str, one_line: bool) -> Result<String, ReadError> {
+/// `text` with its entities read; in an attribute (`one_line`), each break and tab is a space. It is no longer than
+/// `text`, so its block is charged at that.
+fn read(text: &str, one_line: bool, kept: &mut Kept) -> Result<String, ReadError> {
+    kept.block(text.len())?;
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(at) = rest.find(['&', '\t', '\r', '\n']) {

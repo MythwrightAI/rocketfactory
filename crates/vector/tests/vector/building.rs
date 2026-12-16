@@ -1,7 +1,7 @@
 //! A path is what it was drawn with, and nothing a path may not hold gets into one.
 
 use rocketfactory_core::HashContent;
-use rocketfactory_vector::{Affine, Contour, Curve, MOST_COORDINATE, Path, PathError, Point, Segment};
+use rocketfactory_vector::{Affine, Contour, Curve, MOST_COORDINATE, Path, PathError, Point, Segment, quarter_cubics};
 
 #[test]
 fn a_path_holds_what_was_drawn() {
@@ -119,4 +119,17 @@ fn a_paths_content_hash_is_what_it_draws() {
     assert_ne!(a.content_hash(), b.content_hash());
     let open = Path::build().move_to(0.0, 0.0).line_to(1.0, 1.0).line_to(2.0, 0.0).finish().expect("a path");
     assert_ne!(a.content_hash(), open.content_hash(), "closed or not is part of it");
+}
+
+#[test]
+fn a_quarter_of_a_circle_is_as_many_cubics_as_said_and_an_arc_no_more() {
+    for radius in [0.01, 1.0, 57.0, 58.0, 3_600.0, 3_700.0, 1e5, 1e7, 1e9, 1e12, 1e15, 1e300] {
+        let quarters = quarter_cubics(radius);
+        let Ok(ellipse) = Path::ellipse(Point::new(0.0, 0.0), radius, radius / 3.0) else { continue };
+        assert_eq!(ellipse.contours()[0].segments().len(), 4 * quarters, "{radius}");
+        // An arc of path data is five quarters or fewer of the same circle, or of one grown to reach its end.
+        let arc = Path::build().move_to(0.0, 0.0).arc_to((radius, radius), 0.0, true, true, (radius, radius)).finish();
+        assert!(arc.expect("an arc").contours()[0].segments().len() <= 5 * quarters, "{radius}");
+    }
+    assert_eq!((quarter_cubics(1.0), quarter_cubics(f64::NAN), quarter_cubics(f64::INFINITY)), (1, 256, 256));
 }

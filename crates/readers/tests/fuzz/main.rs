@@ -77,16 +77,22 @@ fn readers(bytes: &[u8]) -> Verdict {
 }
 
 /// Where an accepted picture's canvas is not what its header says, why. A PNG's is in its first chunk, at bytes 16 to
-/// 24, and a layered document's at 14 to 22, height first, so each is read here apart from the reader. A TIFF's is in
-/// a directory anywhere in the file, so it is held to what any canvas must be: a pixel at least, within the limit.
+/// 24, and a layered document's at 14 to 22, height first, so each is read here apart from the reader. An SVG's is its
+/// drawing's size, each side rounded up, read here as a drawing apart from the picture. A TIFF's is in a directory
+/// anywhere in the file, so it is held to what any canvas must be: a pixel at least, within the limit. Every canvas is
+/// a pixel at least.
 fn canvas(bytes: &[u8], width: u32, height: u32) -> Option<String> {
     let at = |i: usize| u32::from_be_bytes([bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]]);
     let header = match identify(bytes) {
         Ok(Format::Png) => Some((at(16), at(20))),
         Ok(Format::Psd) => Some((at(18), at(14))),
+        Ok(Format::Svg) => read_drawing(bytes, tight().space, &tight().svg)
+            .ok()
+            .map(|svg| (svg.drawing.size.0.ceil() as u32, svg.drawing.size.1.ceil() as u32)),
         _ => None,
     };
     match header {
+        _ if width == 0 || height == 0 => Some(format!("a canvas of {width} × {height}")),
         Some(said) if said != (width, height) => Some(format!("a canvas of {width} × {height}, its header {said:?}")),
         None if width == 0 || height == 0 || u64::from(width) * u64::from(height) > tight().tiff.pixels => {
             Some(format!("a canvas of {width} × {height}"))

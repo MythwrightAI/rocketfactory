@@ -1,12 +1,12 @@
 //! How a shape is painted: what its attributes, the file's style rules and its own style say, each property an allowed
 //! one, and what it has from the elements it is in.
 
-use std::collections::HashMap;
-use std::rc::Rc;
-
 use rocketfactory_vector::{Cap, FillRule, Join, Stroke};
 
-use super::values::{Text, colour, fraction, length, number, numbers};
+use super::values::{Text, colour, few, fraction, length, number};
+use super::{Said, css};
+use crate::ReadError;
+use crate::kept::Kept;
 
 /// What a shape is painted with.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -34,6 +34,8 @@ pub(super) struct Style {
     pub(super) dash_offset: f64,
     pub(super) current: [f32; 4],
     pub(super) visible: bool,
+    /// Whether the width, the dashes and the dash offset were each a percentage, of the viewport they were said in.
+    pub(super) relative: [bool; 3],
 }
 
 impl Style {
@@ -52,6 +54,7 @@ impl Style {
         dash_offset: 0.0,
         current: [0.0, 0.0, 0.0, 1.0],
         visible: true,
+        relative: [false; 3],
     };
 }
 
@@ -60,6 +63,12 @@ impl Style {
 pub(super) struct Own {
     pub(super) opacity: f32,
     pub(super) shown: bool,
+    /// Whether what it draws is cut to its viewport, where it has one: a symbol's is, unless `overflow` lets it out.
+    pub(super) cut: bool,
+}
+
+impl Own {
+    pub(super) const INITIAL: Self = Self { opacity: 1.0, shown: true, cut: true };
 }
 
 /// The properties read, as attributes and in styles.
@@ -70,6 +79,7 @@ pub(super) const PROPERTIES: &[&str] = &[
     "fill-opacity",
     "fill-rule",
     "opacity",
+    "overflow",
     "stroke",
     "stroke-dasharray",
     "stroke-dashoffset",
@@ -95,126 +105,329 @@ pub(super) const UNREAD: &[(&str, &str)] = &[
     ("vector-effect", "none"),
 ];
 
-/// Sets property `name` to `value` where the value is one it may have; one that is not is as if it were not there, as CSS
-/// has it. `across` is what a percentage is of. Returns what was not read and changes the picture, if anything.
-pub(super) fn set(
-    style: &mut Style,
-    own: &mut Own,
+/// Properties that draw nothing on what is read here, whatever their value: those of text, which is never read; those
+/// of elements never read (stops, filters, clipping paths); and hints to a renderer that leave the shapes as they are.
+const SAY_NOTHING: &[&str] = &[
+    "alignment-baseline",
+    "baseline-shift",
+    "clip-rule",
+    "color-interpolation",
+    "color-interpolation-filters",
+    "color-profile",
+    "color-rendering",
+    "cursor",
+    "direction",
+    "dominant-baseline",
+    "enable-background",
+    "flood-color",
+    "flood-opacity",
+    "font",
+    "font-family",
+    "font-feature-settings",
+    "font-kerning",
+    "font-size",
+    "font-size-adjust",
+    "font-stretch",
+    "font-style",
+    "font-variant",
+    "font-variation-settings",
+    "font-weight",
+    "glyph-orientation-horizontal",
+    "glyph-orientation-vertical",
+    "image-rendering",
+    "inline-size",
+    "kerning",
+    "letter-spacing",
+    "lighting-color",
+    "line-height",
+    "mask-type",
+    "pointer-events",
+    "shape-rendering",
+    "solid-color",
+    "solid-opacity",
+    "stop-color",
+    "stop-opacity",
+    "text-anchor",
+    "text-decoration",
+    "text-rendering",
+    "unicode-bidi",
+    "user-select",
+    "white-space",
+    "word-spacing",
+    "writing-mode",
+];
+
+/// Whether property `name` (in small letters) draws nothing here, whatever it is set to: one of [`SAY_NOTHING`], or a
+/// custom property, which says something only through `var()`, a value never read.
+pub(super) fn says_nothing(name: &str) -> bool {
+    SAY_NOTHING.iter().any(|nothing| nothing.eq_ignore_ascii_case(name)) || name.starts_with("--")
+}
+
+/// Whether `name` is a property this reader looks at: one it reads, or one it names where it says something.
+pub(super) fn is_property(name: &str) -> bool {
+    PROPERTIES.contains(&name) || UNREAD.iter().any(|(unread, _)| *unread == name)
+}
+
+/// A word in small letters, in a buffer of its own so nothing is made for it: CSS's keywords and the names of its
+/// properties are short, and a longer word, or one not in ASCII, is none of them and comes to `""`.
+struct Small([u8; 32], usize);
+
+impl Small {
+    fn of(text: &str) -> Self {
+        let mut small = Self([0; 32], 0);
+        if text.len() <= small.0.len() && text.is_ascii() {
+            small.0[..text.len()].copy_from_slice(text.as_bytes());
+            small.0[..text.len()].make_ascii_lowercase();
+            small.1 = text.len();
+        }
+        small
+    }
+
+    fn as_str(&self) -> &str {
+        std::str::from_utf8(&self.0[..self.1]).unwrap_or("")
+    }
+}
+
+/// Sets property `name` to `value`. `across` is what a percentage is of. Says what was not read and may change the
+/// picture, if anything: a property not read that may draw, and a value that cannot be read. A value CSS does not allow
+/// is as if it were not there, as CSS has it, but it is named all the same, since this reader cannot tell it from one
+/// CSS allows that it does not read. A list of dashes it keeps is charged before it is.
+pub(super) fn set<'n>(
+    (style, own): (&mut Style, &mut Own),
     parent: &Style,
-    (name, value): (&str, &str),
+    (name, value): (&'n str, &str),
     across: f64,
-) -> Option<String> {
-    let value = value.trim();
-    let inherits = value == "inherit";
+    kept: &mut Kept,
+) -> Result<Option<Said<'n>>, ReadError> {
+    let value = css::trim(value);
+    // CSS's keywords and names are the same in capitals.
+    let (lower, keyword) = (Small::of(name), Small::of(value));
+    let (lower, keyword) = (lower.as_str(), keyword.as_str());
+    // The words CSS has for another's value: the parent's, or what holds where nothing is said. Each property here but
+    // the element's own (opacity, display, overflow) is handed down, so `unset` is `inherit` for it.
+    let from = match keyword {
+        "inherit" | "unset" => Some(parent),
+        "initial" => Some(&Style::INITIAL),
+        _ => None,
+    };
+    let own_from = match keyword {
+        "initial" | "unset" => Some(Own::INITIAL),
+        _ => None,
+    };
     let mut left_out = None;
-    match name {
+    let read = match lower {
         "fill" | "stroke" => {
-            let (was, from) =
-                if name == "fill" { (&mut style.fill, parent.fill) } else { (&mut style.stroke, parent.stroke) };
-            if inherits {
-                *was = from;
-            } else if let Some((paint, whole)) = paint(value) {
-                *was = paint;
-                if !whole {
-                    left_out = Some(format!("a {name} that is no plain colour"));
+            let (was, from, plain) = if lower == "fill" {
+                (&mut style.fill, from.map(|from| from.fill), "a fill that is no plain colour")
+            } else {
+                (&mut style.stroke, from.map(|from| from.stroke), "a stroke that is no plain colour")
+            };
+            match from.map(|from| (from, true)).or_else(|| paint(value)) {
+                Some((paint, whole)) => {
+                    *was = paint;
+                    if !whole {
+                        left_out = Some(Said::plain(plain));
+                    }
+                    true
                 }
+                None => false,
             }
         }
-        "fill-opacity" => {
-            put(&mut style.fill_opacity, inherits.then_some(parent.fill_opacity).or_else(|| fraction(value)))
-        }
+        "fill-opacity" => put(&mut style.fill_opacity, from.map(|from| from.fill_opacity).or_else(|| fraction(value))),
         "stroke-opacity" => {
-            put(&mut style.stroke_opacity, inherits.then_some(parent.stroke_opacity).or_else(|| fraction(value)));
+            put(&mut style.stroke_opacity, from.map(|from| from.stroke_opacity).or_else(|| fraction(value)))
         }
         "fill-rule" => put(
             &mut style.rule,
-            match value {
+            match keyword {
                 "nonzero" => Some(FillRule::NonZero),
                 "evenodd" => Some(FillRule::EvenOdd),
-                _ => inherits.then_some(parent.rule),
+                _ => from.map(|from| from.rule),
             },
         ),
         "stroke-width" => {
-            let width = length(value, across).filter(|w| *w >= 0.0);
-            put(&mut style.width, inherits.then_some(parent.width).or(width));
+            let width = from
+                .map(|from| (from.width, from.relative[0]))
+                .or_else(|| Some((length(value, across).filter(|w| *w >= 0.0)?, value.contains('%'))));
+            width.map(|width| (style.width, style.relative[0]) = width).is_some()
         }
         "stroke-linejoin" => put(
             &mut style.join,
-            match value {
+            match keyword {
                 "miter" => Some(Join::Miter { limit: 4.0 }),
                 "round" => Some(Join::Round),
                 "bevel" => Some(Join::Bevel),
-                _ => inherits.then_some(parent.join),
+                _ => from.map(|from| from.join),
             },
         ),
         "stroke-miterlimit" => {
-            put(&mut style.miter, inherits.then_some(parent.miter).or_else(|| number(value).filter(|v| *v >= 1.0)));
+            put(&mut style.miter, from.map(|from| from.miter).or_else(|| number(value).filter(|v| *v >= 1.0)))
         }
         "stroke-linecap" => put(
             &mut style.cap,
-            match value {
+            match keyword {
                 "butt" => Some(Cap::Butt),
                 "round" => Some(Cap::Round),
                 "square" => Some(Cap::Square),
-                _ => inherits.then_some(parent.cap),
+                _ => from.map(|from| from.cap),
             },
         ),
         "stroke-dasharray" => {
-            let dashes = if value == "none" {
-                Some(Vec::new())
-            } else if inherits {
-                Some(parent.dashes.clone())
-            } else {
-                dashes(value, across)
-            };
-            // Lengths that add up to more than a number holds are no pattern a pen can follow: as if not there, and named.
-            let dashes = match dashes {
-                Some(lengths) if (Stroke { dashes: lengths.clone(), ..Stroke::new(1.0) }).check().is_err() => {
-                    left_out = Some("a stroke-dasharray whose lengths add up to more than a number holds".to_owned());
-                    None
+            let dashes = match from {
+                Some(from) => {
+                    kept.blocks::<f64>(from.dashes.len())?;
+                    Some((from.dashes.clone(), from.relative[1]))
                 }
-                dashes => dashes,
+                None if keyword == "none" => Some((Vec::new(), false)),
+                // More than a stroke may have is not cut short, which would be another pattern: as if not there, and named.
+                None if parts(value).nth(MOST_DASHES).is_some() => {
+                    return Ok(Some(Said::plain("a stroke-dasharray of more than 1024 lengths")));
+                }
+                None => dashes(value, across, kept)?.map(|dashes| (dashes, value.contains('%'))),
             };
-            put(&mut style.dashes, dashes);
-        }
-        "stroke-dashoffset" => {
-            put(&mut style.dash_offset, inherits.then_some(parent.dash_offset).or_else(|| length(value, across)));
-        }
-        "color" => put(&mut style.current, inherits.then_some(parent.current).or_else(|| colour(value))),
-        "visibility" => put(
-            &mut style.visible,
-            match value {
-                "visible" => Some(true),
-                "hidden" | "collapse" => Some(false),
-                _ => inherits.then_some(parent.visible),
-            },
-        ),
-        "opacity" => put(&mut own.opacity, fraction(value)),
-        "display" => own.shown = value != "none",
-        _ => {
-            if UNREAD.iter().any(|&(unread, says_nothing)| unread == name && says_nothing != value) {
-                left_out = Some(format!("the property {name}"));
+            match dashes {
+                Some((lengths, relative)) => {
+                    // Lengths that add up to more than a number holds are no pattern a pen can follow: as if not there,
+                    // and named.
+                    let pen = Stroke { dashes: lengths, ..Stroke::new(1.0) };
+                    if pen.check().is_err() {
+                        left_out =
+                            Some(Said::plain("a stroke-dasharray whose lengths add up to more than a number holds"));
+                    } else {
+                        (style.dashes, style.relative[1]) = (pen.dashes, relative);
+                    }
+                    true
+                }
+                None => false,
             }
         }
+        "stroke-dashoffset" => match from.map(|from| (from.dash_offset, from.relative[2])) {
+            Some(offset) => {
+                (style.dash_offset, style.relative[2]) = offset;
+                true
+            }
+            None => length(value, across).is_some_and(|offset| {
+                (style.dash_offset, style.relative[2]) = (offset, value.contains('%'));
+                true
+            }),
+        },
+        "color" => put(
+            &mut style.current,
+            from.or((keyword == "currentcolor").then_some(parent)).map(|from| from.current).or_else(|| colour(value)),
+        ),
+        "visibility" => put(
+            &mut style.visible,
+            match keyword {
+                "visible" => Some(true),
+                "hidden" | "collapse" => Some(false),
+                _ => from.map(|from| from.visible),
+            },
+        ),
+        // Not handed down: the parent's is not known here, so `inherit` is not read.
+        "opacity" => put(&mut own.opacity, own_from.map(|from| from.opacity).or_else(|| fraction(value))),
+        // Every value CSS has but `none` shows an element, and one shown is within one shown, so `inherit` shows it too. A
+        // value not known is as if not there, as CSS has it, and named.
+        "display" => put(
+            &mut own.shown,
+            match keyword {
+                "none" => Some(false),
+                "inherit" | "initial" | "unset" => Some(true),
+                _ => shows(keyword).then_some(true),
+            },
+        ),
+        "overflow" => put(
+            &mut own.cut,
+            match keyword {
+                "visible" | "auto" | "initial" | "unset" => Some(false),
+                "hidden" | "scroll" | "clip" => Some(true),
+                _ => None,
+            },
+        ),
+        _ => {
+            if let Some(&(unread, nothing)) = UNREAD.iter().find(|(unread, _)| *unread == lower) {
+                if keyword != nothing && own_from.is_none() {
+                    left_out = Some(Said::of("the property ", unread, ""));
+                }
+            } else if !says_nothing(name) {
+                left_out = Some(Said::of("the property ", name, ""));
+            }
+            true
+        }
+    };
+    if !read && let Some(known) = PROPERTIES.iter().find(|known| **known == lower) {
+        left_out = Some(Said::of("a value of ", known, " that cannot be read"));
     }
-    left_out
+    Ok(left_out)
 }
 
-fn put<T>(to: &mut T, value: Option<T>) {
-    if let Some(value) = value {
-        *to = value;
+/// The words of CSS's `display` that show an element, alone or two together. `contents` is not among them: what it does
+/// to an element of SVG is not one thing.
+const DISPLAYS: &[&str] = &[
+    "block",
+    "flex",
+    "flow",
+    "flow-root",
+    "grid",
+    "inline",
+    "inline-block",
+    "inline-flex",
+    "inline-grid",
+    "inline-table",
+    "list-item",
+    "math",
+    "ruby",
+    "ruby-base",
+    "ruby-base-container",
+    "ruby-text",
+    "ruby-text-container",
+    "run-in",
+    "table",
+    "table-caption",
+    "table-cell",
+    "table-column",
+    "table-column-group",
+    "table-footer-group",
+    "table-header-group",
+    "table-row",
+    "table-row-group",
+];
+
+/// Whether `display` (in small letters) is a value CSS allows that shows an element: one of [`DISPLAYS`] alone, or two or
+/// three words each of its own kind and none twice: how it sits among others (`block`, `inline`, `run-in`), how it lays out
+/// what is in it (`flow`, `flow-root`, `table`, `flex`, `grid`, `ruby`, `math`), and `list-item`, with `flow` or
+/// `flow-root` alone.
+fn shows(value: &str) -> bool {
+    let mut count = 0;
+    let (mut outside, mut inside, mut item) = (false, None, false);
+    for word in value.split_ascii_whitespace() {
+        count += 1;
+        let taken = match word {
+            "block" | "inline" | "run-in" => std::mem::replace(&mut outside, true),
+            "flow" | "flow-root" | "table" | "flex" | "grid" | "ruby" | "math" => inside.replace(word).is_some(),
+            "list-item" => std::mem::replace(&mut item, true),
+            _ => return count == 1 && DISPLAYS.contains(&word) && value.split_ascii_whitespace().nth(1).is_none(),
+        };
+        if taken {
+            return false;
+        }
     }
+    count > 0 && !(item && inside.is_some_and(|inside| !inside.starts_with("flow")))
+}
+
+/// Puts `value` where it goes, if there is one; and says whether there was.
+fn put<T>(to: &mut T, value: Option<T>) -> bool {
+    value.map(|value| *to = value).is_some()
 }
 
 /// What a fill or a stroke is, and whether that is all it says: a gradient or a pattern is not read, and is the colour
 /// given for where it cannot be, or nothing.
 fn paint(value: &str) -> Option<(Colour, bool)> {
-    if let Some(rest) = value.strip_prefix("url(") {
-        let instead = rest.split_once(')').map_or("", |(_, instead)| instead.trim());
+    if value.get(..4).is_some_and(|url| url.eq_ignore_ascii_case("url(")) {
+        let instead = value[4..].split_once(')').map_or("", |(_, instead)| css::trim(instead));
         return Some((paint(instead).map_or(Colour::None, |(paint, _)| paint), false));
     }
     match value {
-        "none" => Some((Colour::None, true)),
+        _ if value.eq_ignore_ascii_case("none") => Some((Colour::None, true)),
         _ if value.eq_ignore_ascii_case("currentcolor") => Some((Colour::Current, true)),
         _ => colour(value).map(|colour| (Colour::Is(colour), true)),
     }
@@ -222,218 +435,75 @@ fn paint(value: &str) -> Option<(Colour, bool)> {
 
 /// The most lengths of dashes one stroke may have.
 const MOST_DASHES: usize = 1024;
+const _: () = assert!(MOST_DASHES == 1024, "the words for a list past the most say 1024");
 
-fn dashes(value: &str, across: f64) -> Option<Vec<f64>> {
-    if let Some(dashes) = numbers(value, MOST_DASHES) {
-        return dashes.iter().all(|d| *d >= 0.0).then_some(dashes);
-    }
-    let parts = value.split([',', ' ', '\t', '\n']).filter(|part| !part.is_empty());
-    parts.take(MOST_DASHES + 1).map(|part| length(part, across).filter(|d| *d >= 0.0)).collect::<Option<Vec<_>>>()
+/// The parts of a list of lengths, between its commas and spaces.
+fn parts(value: &str) -> impl Iterator<Item = &str> {
+    value.split([',', ' ', '\t', '\n', '\r', '\u{c}']).filter(|part| !part.is_empty())
 }
 
-/// Each `name: value` of a block of declarations whose name means something here, and whether it was said to be
-/// `!important`.
-pub(super) fn declarations(block: &str) -> impl Iterator<Item = (&'static str, &str, bool)> {
-    block.split(';').filter_map(|one| {
-        let (name, value) = one.split_once(':')?;
-        let name = name.trim();
-        let mut known = PROPERTIES.iter().chain(UNREAD.iter().map(|(name, _)| name));
-        let name = known.find(|known| known.eq_ignore_ascii_case(name))?;
-        let value = value.trim();
-        let (value, important) = match value.strip_suffix("important").map(str::trim_end) {
-            Some(rest) if rest.ends_with('!') => (rest[..rest.len() - 1].trim_end(), true),
-            _ => (value, false),
+/// The lengths of a dash pattern of at most [`MOST_DASHES`] parts, `None` where one is no length or is below 0; the
+/// room of its list charged as it grows.
+fn dashes(value: &str, across: f64, kept: &mut Kept) -> Result<Option<Vec<f64>>, ReadError> {
+    let mut dashes = Vec::new();
+    // Numbers as SVG lists them, parted by spaces, commas or their own signs and points; else lengths with their units.
+    let mut text = Text(value);
+    text.skip_spaces();
+    let mut plain = true;
+    while !text.0.is_empty() {
+        let Some(number) = text.number().filter(|_| dashes.len() < MOST_DASHES) else {
+            plain = false;
+            break;
         };
-        Some((*name, value, important))
-    })
-}
-
-/// A rule of a style sheet: which elements it is for, how closely it says so, and what it sets.
-#[derive(Debug)]
-pub(super) struct Rule {
-    selector: Selector,
-    closeness: (u8, u8, u8),
-    /// Its block, which as many rules share as it has selectors.
-    pub(super) block: Rc<str>,
-}
-
-/// The rules of a file, found by what they ask for.
-#[derive(Debug, Default)]
-pub(super) struct Rules {
-    /// In the order they hold, the last over the first.
-    all: Vec<Rule>,
-    /// Those that ask for an id, those for a class and no id, and those for a name alone, by the first such; and the rest.
-    by_id: HashMap<String, Vec<u32>>,
-    by_class: HashMap<String, Vec<u32>>,
-    by_name: HashMap<String, Vec<u32>>,
-    rest: Vec<u32>,
-}
-
-impl Rules {
-    fn new(mut all: Vec<Rule>) -> Self {
-        all.sort_by_key(|rule| rule.closeness);
-        let mut rules = Self::default();
-        for (at, Rule { selector: Selector { name, id, classes }, .. }) in (0u32..).zip(&all) {
-            let list = match (id, classes.first(), name) {
-                (Some(id), ..) => rules.by_id.entry(id.clone()).or_default(),
-                (None, Some(class), _) => rules.by_class.entry(class.clone()).or_default(),
-                (None, None, Some(name)) => rules.by_name.entry(name.clone()).or_default(),
-                (None, None, None) => &mut rules.rest,
-            };
-            list.push(at);
-        }
-        Self { all, ..rules }
+        kept.room(&mut dashes, 1)?;
+        dashes.push(number);
+        text.skip_comma();
     }
-
-    /// The rules that may be for an element of this name, id and class, in the order they hold, each once. Those that are
-    /// for it are among them; what it costs to tell is the caller's to count, by how many there are.
-    pub(super) fn near(&self, name: &str, id: Option<&str>, class: Option<&str>) -> Vec<&Rule> {
-        let of = |by: &HashMap<String, Vec<u32>>, key: &str| by.get(key).cloned().unwrap_or_default();
-        let mut near = self.rest.clone();
-        near.extend(of(&self.by_name, name));
-        near.extend(id.into_iter().flat_map(|id| of(&self.by_id, id)));
-        // A class said twice is asked once: no more classes than rules are ever looked up.
-        let mut classes: Vec<&str> = class.unwrap_or("").split_ascii_whitespace().collect();
-        classes.sort_unstable();
-        classes.dedup();
-        near.extend(classes.into_iter().flat_map(|class| of(&self.by_class, class)));
-        near.sort_unstable();
-        near.into_iter().map(|at| &self.all[at as usize]).collect()
-    }
-}
-
-/// An element's name, its id and its class, those that a rule asks for.
-#[derive(Debug, Default)]
-struct Selector {
-    name: Option<String>,
-    id: Option<String>,
-    classes: Vec<String>,
-}
-
-impl Rule {
-    pub(super) fn is_for(&self, name: &str, id: Option<&str>, class: Option<&str>) -> bool {
-        let Selector { name: named, id: with, classes } = &self.selector;
-        let has = |asked: &String| class.is_some_and(|class| class.split_ascii_whitespace().any(|one| one == asked));
-        named.as_deref().is_none_or(|asked| asked == name)
-            && with.as_deref().is_none_or(|asked| Some(asked) == id)
-            && classes.iter().all(has)
-    }
-}
-
-/// The rules of a style sheet, in the order they hold, the last over the first; and whether any was passed over: one for
-/// elements by where they are, one for some screens alone, one in another file.
-pub(super) fn sheet(text: &str, most: usize) -> Option<(Rules, bool)> {
-    let mut rules = Vec::new();
-    let mut whole = true;
-    let mut rest = text;
-    let mut plain = String::new();
-    // Comments go first: one may stand anywhere.
-    while let Some((before, after)) = rest.split_once("/*") {
-        plain += before;
-        rest = after.split_once("*/").map_or("", |(_, after)| after);
-    }
-    plain += rest;
-    let mut rest = plain.trim_start();
-    while !rest.is_empty() {
-        if rest.starts_with('@') {
-            whole &= rest.starts_with("@charset") || rest.starts_with("@font-face");
-            rest = past_at_rule(rest).trim_start();
-            continue;
-        }
-        let Some((selectors, after)) = rest.split_once('{') else { break };
-        let (block, after) = after.split_once('}').unwrap_or((after, ""));
-        rest = after.trim_start();
-        let block: Rc<str> = block.into();
-        for one in selectors.split(',') {
-            let Some((selector, closeness)) = selector(one.trim()) else {
-                // A selector of a kind not read changes the picture only where its block says something; one that is
-                // no selector at all (a stray `;` before it) is dropped by every reader of CSS, as here.
-                whole &= one.contains(';') || declarations(&block).next().is_none();
-                continue;
-            };
-            if rules.len() == most {
-                return None;
-            }
-            rules.push(Rule { selector, closeness, block: Rc::clone(&block) });
+    if !plain {
+        dashes.clear();
+        for part in parts(value) {
+            let Some(length) = length(part, across) else { return Ok(None) };
+            kept.room(&mut dashes, 1)?;
+            dashes.push(length);
         }
     }
-    Some((Rules::new(rules), whole))
-}
-
-/// What follows a rule that begins with `@`: its block, with the blocks in it, or its semicolon.
-fn past_at_rule(text: &str) -> &str {
-    let mut deep = 0u32;
-    for (at, c) in text.char_indices() {
-        match c {
-            ';' if deep == 0 => return &text[at + 1..],
-            '{' => deep += 1,
-            '}' if deep <= 1 => return &text[at + 1..],
-            '}' => deep -= 1,
-            _ => {}
-        }
-    }
-    ""
-}
-
-/// `name`, `.class`, `#id`, `*` or these run together.
-fn selector(text: &str) -> Option<(Selector, (u8, u8, u8))> {
-    let plain = |word: &str| !word.is_empty() && word.chars().all(|c| c.is_alphanumeric() || "-_".contains(c));
-    let mut selector = Selector::default();
-    let mut close = (0u8, 0u8, 0u8);
-    let first = text.find(['.', '#']).unwrap_or(text.len());
-    let (name, mut rest) = text.split_at(first);
-    match name {
-        "" if rest.is_empty() => return None,
-        "" | "*" => {}
-        name if plain(name) => {
-            selector.name = Some(name.to_owned());
-            close.2 = 1;
-        }
-        _ => return None,
-    }
-    while let Some(kind) = rest.chars().next() {
-        let end = rest[1..].find(['.', '#']).map_or(rest.len(), |at| at + 1);
-        let word = &rest[1..end];
-        if !plain(word) {
-            return None;
-        }
-        if kind == '#' {
-            if selector.id.replace(word.to_owned()).is_some() {
-                return None;
-            }
-            close.0 = 1;
-        } else {
-            selector.classes.push(word.to_owned());
-            close.1 = close.1.saturating_add(1);
-        }
-        rest = &rest[end..];
-    }
-    Some((selector, close))
+    Ok(dashes.iter().all(|d| *d >= 0.0).then_some(dashes))
 }
 
 /// The box `viewBox` gives: where it starts and its size, above 0.
 pub(super) fn view_box(text: &str) -> Option<[f64; 4]> {
-    match numbers(text, 4)?.as_slice() {
-        &[x, y, w, h] if w > 0.0 && h > 0.0 => Some([x, y, w, h]),
+    match few::<4>(text)? {
+        ([x, y, w, h], 4) if w > 0.0 && h > 0.0 => Some([x, y, w, h]),
         _ => None,
     }
 }
 
 /// How `preserveAspectRatio` fits a box into another: how much of what is over is put before it, across and down; and
-/// whether it fills the other or stays within it. `None` stretches it.
-pub(super) fn fit(text: &str) -> Option<(f64, f64, bool)> {
-    let mut text = Text(text);
-    text.skip_spaces();
-    let word = text.word();
-    text.skip_spaces();
-    let part = |word: &str| match word {
-        "Min" => 0.0,
-        "Max" => 1.0,
-        _ => 0.5,
-    };
-    match word {
-        "none" => None,
-        word if word.len() == 8 => Some((part(&word[1..4]), part(&word[5..8]), text.word() == "slice")),
-        _ => Some((0.5, 0.5, false)),
+/// whether it fills the other or stays within it. `Some(None)` stretches it, and `None` is a value that cannot be read.
+pub(super) fn fit(text: &str) -> Option<Option<(f64, f64, bool)>> {
+    let mut words = text.split([' ', '\t', '\r', '\n', '\u{c}']).filter(|word| !word.is_empty());
+    let mut word = words.next();
+    if word == Some("defer") {
+        word = words.next();
     }
+    let part = |word: &str| match word {
+        "Min" => Some(0.0),
+        "Mid" => Some(0.5),
+        "Max" => Some(1.0),
+        _ => None,
+    };
+    let align = match word {
+        None => Some((0.5, 0.5)),
+        Some("none") => None,
+        Some(word) => {
+            let (across, down) = word.strip_prefix('x')?.split_at_checked(3)?;
+            Some((part(across)?, part(down.strip_prefix('Y')?)?))
+        }
+    };
+    let slice = match words.next() {
+        None | Some("meet") => false,
+        Some("slice") => true,
+        Some(_) => return None,
+    };
+    words.next().is_none().then_some(align.map(|(across, down)| (across, down, slice)))
 }

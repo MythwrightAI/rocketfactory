@@ -3,32 +3,48 @@
 //! **An allowlist, and nothing else.** What is read is groups, paths, SVG's basic shapes, `defs`, `symbol` and `use` of
 //! what is in the same file, `style` rules by name, class and id, and the attributes and properties listed here.
 //! Everything else never reaches the drawing, which has nowhere to put it: a script, a handler, a link, an address, a
-//! picture, text, a foreign element. What is left out is named ([`Svg::left_out`]), told apart by whether the picture is
-//! other for it. Nothing is fetched, whatever the file names.
+//! picture, text, a foreign element, a style sheet in another file or where none is read. Attributes, properties and values are held so too: one not read is named unless it
+//! is known to draw nothing (a font's, a renderer's hint), and so is a value that cannot be read, which this reader cannot
+//! tell from one CSS allows and it does not read. What is left out is named ([`Svg::left_out`]), told apart by whether the
+//! picture is other for it. Nothing is fetched, whatever the file names.
 //!
 //! **Bounded.** A file is held to [`SvgLimits`]: its bytes, its nesting, its elements, its style rules and the segments
 //! of its paths. A `use` of a `use` of a `use` doubles with each, so what is counted is the elements drawn, each time
-//! they are drawn, and a `use` within itself comes to the limit of nesting.
+//! they are drawn, and a `use` within itself comes to the limit of nesting. Every group the drawing has is counted where
+//! it is made, a use's, a symbol's opacity and the outermost box's among them, so a drawing read is one a renderer and a
+//! writer take. What telling a rule is for an element compares is charged as read (its selector and the element's
+//! classes), and each item looked at to tell whether a symbol stays in its box is counted.
+//!
+//! **Kept, and charged first.** Every block the reader makes from the file is charged before it is made, through the
+//! readers' one helper ([`Kept`]), with what the allocator may round it up to, and an empty one too: each text and value
+//! read, each element and its lists, each id, the style sheets' text, rules and index, each name of what is left out,
+//! and the drawing: its items, each copy of a list of dashes, and each path's lists as its builder grows them, an arc
+//! counted at the most it may be drawn in. A list's room is charged as it grows, the whole of each new room, so what is
+//! let go of on the way is counted too. All of it is held to [`SvgLimits::kept`].
 //!
 //! **Strict.** A file is UTF-8 and whole XML, or it is refused (`xml` says what of XML is never read). A value SVG does
 //! not allow is as if it were not there where SVG says so, and path data is drawn as far as it can be read, and named.
 
+mod css;
+mod draw;
+mod sheet;
 mod style;
+#[cfg(test)]
+mod tests;
 mod values;
 mod xml;
 
-use std::collections::HashMap;
-
-use rocketfactory_colour::{Conversion, TransferFunction, WorkingSpace};
-use rocketfactory_core::{Rect, Rgba};
+use rocketfactory_colour::WorkingSpace;
+use rocketfactory_core::Rect;
 use rocketfactory_raster::{Format, Stack};
-use rocketfactory_vector::{
-    Affine, Drawing, FillError, Group, Item, Join, MOST_DEPTH, Paint, Path, Point, Shape, Stroke,
-};
+use rocketfactory_vector::{Affine, Drawing, FillError, Group, Item, MOST_DEPTH};
 
 use crate::error::corrupt;
+use crate::kept::Kept;
 use crate::{Opened, ReadError, ReadOptions};
-use style::{Colour, Own, PROPERTIES, Rules, Style, UNREAD};
+use draw::{Draw, Work};
+use sheet::Rules;
+use style::Style;
 use xml::{Event, Reader};
 
 const SVG: &str = "SVG";
@@ -41,7 +57,8 @@ const LINK_NAMES: &str = "http://www.w3.org/1999/xlink";
 pub struct SvgLimits {
     /// Bytes of the file.
     pub bytes: u64,
-    /// Elements within elements, those a `use` brings counted where it brings them.
+    /// Elements within elements in the file; and groups within groups in the drawing, those a `use`, a symbol's opacity
+    /// and the outermost box make counted where they make them, never more than a renderer takes ([`MOST_DEPTH`]).
     pub depth: u64,
     /// Elements kept, and elements drawn, each time they are.
     pub elements: u64,
@@ -49,12 +66,18 @@ pub struct SvgLimits {
     pub segments: u64,
     /// Style rules, each for one selector.
     pub rules: u64,
-    /// Bytes of attributes and style rules read while drawing, each time they are: a `use` reads again all that it draws.
+    /// Bytes of attributes and style rules read while drawing, each time they are, and of the style blocks looked through
+    /// while reading: a `use` reads again all that it draws.
     pub text: u64,
+    /// Bytes of all the reader keeps as it reads and draws, each block charged before it is made, with its rounding.
+    pub kept: u64,
+    /// Items looked at to tell whether what symbols draw is within their boxes: each item once for each symbol it is in.
+    pub looked: u64,
 }
 
 impl SvgLimits {
-    /// 64 MiB of file, 64 deep, 262,144 elements, 4 million segments, 4,096 rules and 256 MiB of text read again.
+    /// 64 MiB of file, 64 deep, 262,144 elements, 4 million segments, 4,096 rules, 256 MiB of text read again, 1 GiB
+    /// kept and 16 million items looked at.
     pub const DEFAULT: Self = Self {
         bytes: 64 << 20,
         depth: MOST_DEPTH,
@@ -62,6 +85,8 @@ impl SvgLimits {
         segments: 1 << 22,
         rules: 1 << 12,
         text: 256 << 20,
+        kept: 1 << 30,
+        looked: 1 << 24,
     };
 }
 
@@ -92,6 +117,11 @@ pub struct Svg {
 /// [`ReadError::Truncated`] and [`ReadError::Corrupt`] where it is not UTF-8, not whole XML or not an SVG, and
 /// [`ReadError::Refused`] past one of `limits`.
 pub fn read(bytes: &[u8], space: WorkingSpace, limits: &SvgLimits) -> Result<Svg, ReadError> {
+    read_kept(bytes, space, limits).map(|(svg, ..)| svg)
+}
+
+/// The same, with the bytes charged as kept and the work counted.
+fn read_kept(bytes: &[u8], space: WorkingSpace, limits: &SvgLimits) -> Result<(Svg, u64, Work), ReadError> {
     if bytes.len() as u64 > limits.bytes {
         return Err(ReadError::past("bytes of file", limits.bytes));
     }
@@ -99,8 +129,9 @@ pub fn read(bytes: &[u8], space: WorkingSpace, limits: &SvgLimits) -> Result<Svg
         return corrupt(SVG, "its text is not UTF-8, the one way of writing it read here");
     };
     let mut file = File::parse(text.strip_prefix('\u{feff}').unwrap_or(text), limits)?;
-    let drawing = file.drawing(space, limits)?;
-    Ok(Svg { drawing, left_out: file.left_out })
+    let (drawing, work) = file.drawing(space, limits)?;
+    let kept = file.book.kept.kept();
+    Ok((Svg { drawing, left_out: file.book.left_out }, kept, work))
 }
 
 /// The picture `bytes` makes at its own size, as a stack of one layer. The stack of [`picture_sized`].
@@ -193,6 +224,8 @@ const ATTRIBUTES: &[&str] = &[
     "height",
     "href",
     "id",
+    "media",
+    "pathLength",
     "points",
     "preserveAspectRatio",
     "r",
@@ -200,6 +233,7 @@ const ATTRIBUTES: &[&str] = &[
     "ry",
     "style",
     "transform",
+    "type",
     "viewBox",
     "width",
     "x",
@@ -208,6 +242,29 @@ const ATTRIBUTES: &[&str] = &[
     "y",
     "y1",
     "y2",
+];
+
+/// Attributes that are no property and draw nothing: what a file says of itself, of its names and of links, and what a
+/// person or a program that reads aloud is told. Any other an element read here has, and this reader does not, is named.
+const SAY_NOTHING: &[&str] = &[
+    "baseProfile",
+    "contentScriptType",
+    "contentStyleType",
+    "download",
+    "externalResourcesRequired",
+    "focusable",
+    "hreflang",
+    "lang",
+    "ping",
+    "referrerpolicy",
+    "rel",
+    "role",
+    "tabindex",
+    "target",
+    "title",
+    "version",
+    "xmlns",
+    "zoomAndPan",
 ];
 
 /// Elements that say something to a person and draw nothing.
@@ -220,6 +277,8 @@ struct Element {
     kind: Kind,
     name: &'static str,
     attributes: Vec<(&'static str, String)>,
+    /// The names of attributes it has that are not read and may draw, as they may be shown.
+    unread: Vec<String>,
     children: Vec<u32>,
 }
 
@@ -229,14 +288,96 @@ impl Element {
     }
 }
 
-/// A file read: its elements, the outermost first, and its rules.
+/// What is left out, as a person reads it: the reader's own words about a name from the file, which is shown by its plain
+/// characters, 40 of them at most. Nothing is made of it until it is kept, the first time it is said.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Said<'a> {
+    before: &'static str,
+    name: &'a str,
+    after: &'static str,
+}
+
+impl<'a> Said<'a> {
+    pub(super) const fn plain(words: &'static str) -> Self {
+        Self { before: words, name: "", after: "" }
+    }
+
+    pub(super) const fn of(before: &'static str, name: &'a str, after: &'static str) -> Self {
+        Self { before, name, after }
+    }
+
+    fn chars(self) -> impl Iterator<Item = char> + 'a {
+        self.before.chars().chain(shown(self.name)).chain(self.after.chars())
+    }
+}
+
+/// A name from the file as it may be shown to a person: its plain characters, a few of them, each a byte.
+fn shown(name: &str) -> impl Iterator<Item = char> + '_ {
+    name.chars().filter(|c| c.is_ascii_alphanumeric() || "-_.".contains(*c)).take(40)
+}
+
+/// A name from the file as it is kept, charged first.
+fn shown_kept(name: &str, kept: &mut Kept) -> Result<String, ReadError> {
+    let len = shown(name).count();
+    kept.block(len)?;
+    let mut text = String::with_capacity(len);
+    text.extend(shown(name));
+    Ok(text)
+}
+
+/// What a read has left out, each kind once, and what it keeps, charged.
+struct Book {
+    left_out: Vec<LeftOut>,
+    /// The places in `left_out` in the order of what each says, to find one again by it.
+    order: Vec<u16>,
+    kept: Kept,
+}
+
+impl Book {
+    /// Names what is left out, or counts it again where it was named; past so many kinds no list says more, and what
+    /// it draws has to be told all the same.
+    fn leave_out(&mut self, said: Said<'_>, drawn: bool) -> Result<(), ReadError> {
+        // The words, put together once on the stack, so that finding them again compares bytes.
+        let mut words = [0u8; 256];
+        let mut len = 0;
+        for c in said.chars() {
+            if len + c.len_utf8() > words.len() {
+                break;
+            }
+            len += c.encode_utf8(&mut words[len..]).len();
+        }
+        let said = std::str::from_utf8(&words[..len]).unwrap_or("");
+        let at = self.order.partition_point(|&at| self.left_out[at as usize].what.as_str() < said);
+        if let Some(&known) = self.order.get(at)
+            && self.left_out[known as usize].what == said
+        {
+            self.left_out[known as usize].count += 1;
+            return Ok(());
+        }
+        if self.left_out.len() == MOST_KINDS {
+            self.left_out[MOST_KINDS - 1].drawn |= drawn;
+            return Ok(());
+        }
+        self.kept.block(len)?;
+        let mut what = String::with_capacity(len);
+        what.push_str(said);
+        self.kept.room(&mut self.left_out, 1)?;
+        self.kept.room(&mut self.order, 1)?;
+        self.order.insert(at, self.left_out.len() as u16);
+        self.left_out.push(LeftOut { what, drawn, count: 1 });
+        Ok(())
+    }
+}
+
+/// A file read: its elements, the outermost first, their ids, its rules, and what is left out and kept.
 struct File {
     elements: Vec<Element>,
-    ids: HashMap<String, u32>,
+    /// Each id and the element of it, in the order of the ids and then of the elements.
+    ids: Vec<(String, u32)>,
     rules: Rules,
-    left_out: Vec<LeftOut>,
-    /// Where in that each is, by what it is.
-    named: HashMap<String, usize>,
+    book: Book,
+    /// How many bytes of text may still be read, of [`SvgLimits::text`].
+    text: u64,
 }
 
 /// The most kinds of things left out that are named one by one.
@@ -245,35 +386,27 @@ const MOST_KINDS: usize = 256;
 const MOST_PREFIXES: usize = 64;
 
 impl File {
-    fn leave_out(&mut self, what: String, drawn: bool) {
-        match self.named.get(&what) {
-            Some(&at) => self.left_out[at].count += 1,
-            // Past so many kinds no list says more, and what it draws has to be told all the same.
-            None if self.left_out.len() == MOST_KINDS => self.left_out[MOST_KINDS - 1].drawn |= drawn,
-            None => {
-                self.named.insert(what.clone(), self.left_out.len());
-                self.left_out.push(LeftOut { what, drawn, count: 1 });
-            }
-        }
-    }
-
     fn parse(text: &str, limits: &SvgLimits) -> Result<Self, ReadError> {
-        let mut file = Self {
-            elements: Vec::new(),
-            ids: HashMap::new(),
-            rules: Rules::default(),
-            left_out: Vec::new(),
-            named: HashMap::new(),
-        };
+        let book =
+            Book { left_out: Vec::new(), order: Vec::new(), kept: Kept::new(limits.kept, "bytes of what is kept") };
+        let mut file = Self { elements: Vec::new(), ids: Vec::new(), rules: Rules::default(), book, text: limits.text };
         let mut reader = Reader::new(text, limits.depth);
         // What each prefix stands for, with how deep it was said; and the elements open, those passed over not among them.
         let mut names: Vec<(usize, &str, String)> = Vec::new();
         let mut open: Vec<u32> = Vec::new();
-        let mut sheets = String::new();
+        // The text of the style sheet open, read by itself as it ends, so that nothing left open in it runs on.
+        let mut sheet = String::new();
+        let (mut whole, mut closed) = (true, true);
         loop {
-            match reader.next()? {
+            match reader.next(&mut file.book.kept)? {
                 Event::Done => break,
                 Event::End => {
+                    if open.last().is_some_and(|&at| file.elements[at as usize].kind == Kind::Style) {
+                        let (read, ended) = file.rules.add(&sheet, limits, &mut file.text, &mut file.book.kept)?;
+                        whole &= read;
+                        closed &= ended;
+                        sheet.clear();
+                    }
                     names.retain(|(level, ..)| *level <= reader.level());
                     open.truncate(reader.level());
                 }
@@ -281,18 +414,21 @@ impl File {
                     if let Some(&at) = open.last()
                         && file.elements[at as usize].kind == Kind::Style
                     {
-                        sheets += &text;
-                        sheets.push('\n');
+                        file.book.kept.text_room(&mut sheet, text.len())?;
+                        sheet += &text;
                     }
                 }
                 Event::Start { name, empty } => {
                     let level = reader.level() + usize::from(empty);
                     for attribute in &reader.attributes {
-                        match attribute.name.split_once(':') {
-                            Some(("xmlns", prefix)) => names.push((level, prefix, attribute.value.clone())),
-                            None if attribute.name == "xmlns" => names.push((level, "", attribute.value.clone())),
-                            _ => {}
-                        }
+                        let prefix = match attribute.name.split_once(':') {
+                            Some(("xmlns", prefix)) => prefix,
+                            None if attribute.name == "xmlns" => "",
+                            _ => continue,
+                        };
+                        file.book.kept.room(&mut names, 1)?;
+                        file.book.kept.block(attribute.value.len())?;
+                        names.push((level, prefix, attribute.value.clone()));
                     }
                     // Each name is looked for among them, so they are few.
                     if names.len() > MOST_PREFIXES {
@@ -305,17 +441,25 @@ impl File {
                     match kept {
                         Some(at) => {
                             if let Some(&parent) = open.last() {
-                                file.elements[parent as usize].children.push(at);
+                                let children = &mut file.elements[parent as usize].children;
+                                file.book.kept.room(children, 1)?;
+                                children.push(at);
                             }
                             if empty {
                                 names.retain(|(level, ..)| *level <= reader.level());
                             } else {
+                                file.book.kept.room(&mut open, 1)?;
                                 open.push(at);
                             }
                         }
                         None => {
-                            if !empty {
-                                pass_over(&mut reader)?;
+                            let (style, link) =
+                                if empty { (false, false) } else { pass_over(&mut reader, &mut file.book.kept)? };
+                            if style {
+                                file.book.leave_out(Said::plain(STYLE_NOT_READ), true)?;
+                            }
+                            if link {
+                                file.book.leave_out(Said::plain(LINK_NOT_READ), true)?;
                             }
                             names.retain(|(level, ..)| *level <= reader.level());
                         }
@@ -323,14 +467,26 @@ impl File {
                 }
             }
         }
-        let Some((rules, whole)) = style::sheet(&sheets, limits.rules as usize) else {
-            return Err(ReadError::past("style rules", limits.rules));
-        };
-        file.rules = rules;
+        file.rules.finish(&mut file.book.kept)?;
         if !whole {
-            file.leave_out("a style rule of a kind not read here".to_owned(), true);
+            file.book.leave_out(Said::plain("a style rule of a kind not read here"), true)?;
         }
+        if !closed {
+            file.book.leave_out(Said::plain(SHEET_LEFT_OPEN), true)?;
+        }
+        // A style sheet another file holds is never fetched.
+        if reader.sheets_elsewhere {
+            file.book.leave_out(Said::plain("a style sheet in another file"), true)?;
+        }
+        // The first element of an id is the one meant.
+        file.ids.sort_unstable();
         Ok(file)
+    }
+
+    /// The element of id `id`, the first of several.
+    fn id(&self, id: &str) -> Option<u32> {
+        let at = self.ids.partition_point(|(known, _)| known.as_str() < id);
+        self.ids.get(at).filter(|(known, _)| known == id).map(|&(_, element)| element)
     }
 
     /// Keeps the element just started, or names it as left out; `None` where it and all in it are passed over.
@@ -344,20 +500,26 @@ impl File {
         let of = |prefix: &str| names.iter().rev().find(|(_, p, _)| *p == prefix).map(|(.., of)| of.as_str());
         let (prefix, local) = name.split_once(':').unwrap_or(("", name));
         if of(prefix) != Some(SVG_NAMES) {
-            // Another program's own notes: they draw nothing.
+            // Another program's own notes: they draw nothing, but for a style sheet, which a reader of the file may read.
+            if local == "style" {
+                self.book.leave_out(Said::plain(STYLE_NOT_READ), true)?;
+            }
+            if local == "link" {
+                self.book.leave_out(Said::plain(LINK_NOT_READ), true)?;
+            }
             return Ok(None);
         }
         let Some(&(known, kind)) = KINDS.iter().find(|(known, _)| *known == local) else {
             if ACTIVE.contains(&local) {
-                self.leave_out(format!("a {local} element"), false);
+                self.book.leave_out(Said::of("a ", local, " element"), false)?;
             } else if !SAID.contains(&local) {
-                self.leave_out(format!("a {} element", shown(local)), true);
+                self.book.leave_out(Said::of("a ", local, " element"), true)?;
             }
             return Ok(None);
         };
         if self.elements.is_empty() != (kind == Kind::Svg) {
             if kind == Kind::Svg {
-                self.leave_out("an svg element within another".to_owned(), true);
+                self.book.leave_out(Said::plain("an svg element within another"), true)?;
             }
             return Ok(None);
         }
@@ -365,48 +527,75 @@ impl File {
             return Err(ReadError::past("elements", limits.elements));
         }
         let at = self.elements.len() as u32;
-        let mut attributes = Vec::new();
+        let (mut attributes, mut unread) = (Vec::new(), Vec::new());
         for attribute in &reader.attributes {
+            // SVG's own attributes are in no names, so one with a prefix is another's, but for the older link.
             let local = match attribute.name.split_once(':') {
                 None => attribute.name,
                 Some((prefix, "href")) if of(prefix) == Some(LINK_NAMES) => "href",
                 Some(_) => continue,
             };
-            if let Some(known) = ATTRIBUTES.iter().chain(PROPERTIES).find(|known| **known == local) {
+            let property = style::PROPERTIES.iter().chain(style::UNREAD.iter().map(|(name, _)| name));
+            if let Some(known) = ATTRIBUTES.iter().chain(property).find(|known| **known == local) {
                 // The newer link is the one meant where a file has both.
                 let older = attribute.name != local;
                 if older && reader.attributes.iter().any(|other| other.name == "href") {
                     continue;
                 }
+                self.book.kept.room(&mut attributes, 1)?;
+                self.book.kept.block(attribute.value.len())?;
                 attributes.push((*known, attribute.value.clone()));
-            } else if let Some(&(unread, says_nothing)) = UNREAD.iter().find(|(unread, _)| *unread == local) {
-                if attribute.value.trim() != says_nothing {
-                    self.leave_out(format!("the property {unread}"), true);
-                }
             } else if local.len() > 2 && local.get(..2).is_some_and(|on| on.eq_ignore_ascii_case("on")) {
-                self.leave_out("a handler of events".to_owned(), false);
+                self.book.leave_out(Said::plain("a handler of events"), false)?;
+            } else if !(SAY_NOTHING.contains(&local)
+                || style::says_nothing(local)
+                || local.starts_with("data-")
+                || local.starts_with("aria-"))
+            {
+                let kept = &mut self.book.kept;
+                kept.room(&mut unread, 1)?;
+                unread.push(shown_kept(local, kept)?);
             }
         }
-        let element = Element { kind, name: known, attributes, children: Vec::new() };
+        let element = Element { kind, name: known, attributes, unread, children: Vec::new() };
+        // A sheet for some screens or media alone, or in a language other than CSS, is not read: as if not there, and named.
+        if kind == Kind::Style
+            && !(element.get("media").is_none_or(every_screen) && element.get("type").is_none_or(css))
+        {
+            self.book.leave_out(Said::plain("a style sheet for some screens alone, or not in CSS"), true)?;
+            return Ok(None);
+        }
         if let Some(id) = element.get("id") {
-            // The first of several is the one meant.
-            self.ids.entry(id.to_owned()).or_insert(at);
+            self.book.kept.room(&mut self.ids, 1)?;
+            self.book.kept.block(id.len())?;
+            self.ids.push((id.to_owned(), at));
         }
         if local == "a" && element.get("href").is_some() {
-            self.leave_out("the address of a link".to_owned(), false);
+            self.book.leave_out(Said::plain("the address of a link"), false)?;
         }
+        self.book.kept.room(&mut self.elements, 1)?;
         self.elements.push(element);
         Ok(Some(at))
     }
 
-    fn drawing(&mut self, space: WorkingSpace, limits: &SvgLimits) -> Result<Drawing, ReadError> {
+    fn drawing(&mut self, space: WorkingSpace, limits: &SvgLimits) -> Result<(Drawing, Work), ReadError> {
         let root = &self.elements[0];
-        let view = root.get("viewBox").and_then(style::view_box);
-        let side = |name: &str, of: Option<f64>| {
-            let given = root.get(name).and_then(|text| values::length(text, of.unwrap_or(100.0)));
-            given.filter(|size| *size > 0.0)
-        };
-        let (width, height) = (side("width", view.map(|v| v[2])), side("height", view.map(|v| v[3])));
+        // A value that cannot be read is as if not there, as SVG has it, and named.
+        let view = root.get("viewBox").map(style::view_box);
+        let fit = style::fit(root.get("preserveAspectRatio").unwrap_or(""));
+        let (width, height) = (
+            sized(root.get("width"), view.flatten().map(|v| v[2])),
+            sized(root.get("height"), view.flatten().map(|v| v[3])),
+        );
+        let moved = root.get("transform").is_some();
+        if [view == Some(None), fit.is_none(), width.is_none(), height.is_none()].contains(&true) {
+            self.book.leave_out(Said::plain("a size, box or fit of the svg element that cannot be read"), true)?;
+        }
+        if moved {
+            self.book.leave_out(Said::plain("a transform of the outermost svg element"), true)?;
+        }
+        let (view, fit, width, height) =
+            (view.flatten(), fit.unwrap_or(Some((0.5, 0.5, false))), width.flatten(), height.flatten());
         // Of one side alone the other follows by the box's shape; of none the box is the size.
         let size = match (width, height, view) {
             (Some(w), Some(h), _) => (w, h),
@@ -419,47 +608,72 @@ impl File {
         if !(size.0.is_finite() && size.1.is_finite()) {
             return corrupt(SVG, "its width or height is not finite");
         }
-        let place = view.map_or(Affine::IDENTITY, |view| {
-            into_box(view, (0.0, 0.0), size, self.elements[0].get("preserveAspectRatio").unwrap_or(""))
-        });
+        let place = view.map_or(Affine::IDENTITY, |view| into_box(view, (0.0, 0.0), size, fit));
         let viewport = view.map_or(size, |v| (v[2], v[3]));
-        let mut draw = Draw {
-            colours: WorkingSpace::LinearSrgb.conversion_to(space),
-            viewport,
-            elements: limits.elements,
-            segments: limits.segments,
-            text: limits.text,
-            limits,
-        };
+        let mut draw = Draw::new(space, viewport, self.text, limits);
         let (style, own) = draw.styled(self, 0, &Style::INITIAL)?;
-        let items = if own.shown { draw.children(self, 0, &style, 1)? } else { Vec::new() };
-        // The box's own transform and opacity are a group's, where they say anything.
+        // The box's own transform and opacity are a group's, where they say anything, and what it holds is a level down.
+        let grouped = place != Affine::IDENTITY || own.opacity < 1.0;
+        let depth = if grouped { draw.deeper(0)? } else { 0 };
+        let items = if own.shown { draw.children(self, 0, &style, depth)? } else { Vec::new() };
         if !finite(&place) {
             return corrupt(SVG, "its view box brought to its size comes to more than a number holds");
         }
-        let items = if place == Affine::IDENTITY && own.opacity >= 1.0 {
-            items
-        } else {
+        let items = if grouped {
+            self.book.kept.blocks::<Item>(1)?;
             vec![Item::Group(Group { transform: place, opacity: own.opacity, items })]
+        } else {
+            items
         };
-        Ok(Drawing { size, items })
+        Ok((Drawing { size, items }, draw.work))
     }
 }
 
-/// A name from the file as it may be shown to a person: its plain characters, a few of them.
-fn shown(name: &str) -> String {
-    name.chars().filter(|c| c.is_ascii_alphanumeric() || "-_.".contains(*c)).take(40).collect()
+/// Whether a sheet's `media` holds for every screen: one of its queries is all media or all screens.
+fn every_screen(media: &str) -> bool {
+    css::trim(media).is_empty()
+        || media.split(',').any(|query| {
+            let query = css::trim(query);
+            let only = query.get(..5).filter(|only| only.eq_ignore_ascii_case("only "));
+            let query = only.map_or(query, |only| css::trim(&query[only.len()..]));
+            query.eq_ignore_ascii_case("all") || query.eq_ignore_ascii_case("screen")
+        })
 }
 
-/// Passes over all in the element just started, to its end.
-fn pass_over(reader: &mut Reader<'_>) -> Result<(), ReadError> {
+/// Whether a sheet's `type` is CSS, the one language of style read: said so, its parameters aside, or not said. It tells
+/// the language of a part of the file, never what the file is.
+fn css(kind: &str) -> bool {
+    let kind = css::trim(kind.split(';').next().unwrap_or(""));
+    kind.is_empty()
+        || kind
+            .split_once('/')
+            .is_some_and(|(of, is)| of.eq_ignore_ascii_case("text") && is.eq_ignore_ascii_case("css"))
+}
+
+/// Said of a style element of other names, or within an element passed over: a reader of the whole file may read it.
+const STYLE_NOT_READ: &str = "a style element of other names, or within an element not read";
+
+/// Said of a link of other names than SVG's (XHTML's), or within an element passed over: it may load a style sheet.
+const LINK_NOT_READ: &str = "a link of other names, or within an element not read, which may load a style sheet";
+/// Said of a style sheet or a `style` attribute that ends with something left open, or with text that makes no rule.
+pub(super) const SHEET_LEFT_OPEN: &str = "a style sheet or style left open, or with text that makes no rule";
+
+/// Passes over all in the element just started, to its end; and says whether a style element, and a link, were among it.
+fn pass_over(reader: &mut Reader<'_>, kept: &mut Kept) -> Result<(bool, bool), ReadError> {
     let until = reader.level() - 1;
+    let (mut style, mut link) = (false, false);
     while reader.level() > until {
-        if reader.next()? == Event::Done {
-            break;
+        match reader.next(kept)? {
+            Event::Done => break,
+            Event::Start { name, .. } => {
+                let local = name.split_once(':').map_or(name, |(_, local)| local);
+                style |= local == "style";
+                link |= local == "link";
+            }
+            _ => {}
         }
     }
-    Ok(())
+    Ok((style, link))
 }
 
 /// Whether every number of `transform` is a number: what an item's own transform has to be, to be drawn or written.
@@ -468,344 +682,23 @@ fn finite(transform: &Affine) -> bool {
     [xx, xy, yx, yy, x0, y0].iter().all(|v| v.is_finite())
 }
 
-/// What brings the box `view` into the box of `size` at `at`, as `preserveAspectRatio` says.
-fn into_box([x, y, w, h]: [f64; 4], at: (f64, f64), size: (f64, f64), ratio: &str) -> Affine {
+/// A width or height of a viewport, of a length or a percentage of `of` (100 where there is no box): `Some(None)` where it
+/// is not said, or is `auto`, and `None` where it cannot be read or is no size above 0, which draws nothing.
+fn sized(text: Option<&str>, of: Option<f64>) -> Option<Option<f64>> {
+    match text.map(css::trim) {
+        None | Some("auto") => Some(None),
+        Some(text) => values::length(text, of.unwrap_or(100.0)).filter(|size| *size > 0.0).map(Some),
+    }
+}
+
+/// What brings the box `view` into the box of `size` at `at`, as `preserveAspectRatio` says (`fit`, from [`style::fit`]).
+fn into_box([x, y, w, h]: [f64; 4], at: (f64, f64), size: (f64, f64), fit: Option<(f64, f64, bool)>) -> Affine {
     let (mut sx, mut sy) = (size.0 / w, size.1 / h);
     let (mut dx, mut dy) = (0.0, 0.0);
-    if let Some((across, down, slice)) = style::fit(ratio) {
+    if let Some((across, down, slice)) = fit {
         let by = if slice { sx.max(sy) } else { sx.min(sy) };
         (sx, sy) = (by, by);
         (dx, dy) = ((size.0 - w * by) * across, (size.1 - h * by) * down);
     }
     Affine { xx: sx, yy: sy, x0: at.0 + dx - x * sx, y0: at.1 + dy - y * sy, ..Affine::IDENTITY }
-}
-
-/// Draws elements as items, counting what it draws.
-struct Draw<'a> {
-    colours: Conversion,
-    /// What a percentage is of.
-    viewport: (f64, f64),
-    /// How many elements and segments may still be drawn.
-    elements: u64,
-    segments: u64,
-    /// How many bytes of text may still be read.
-    text: u64,
-    limits: &'a SvgLimits,
-}
-
-impl Draw<'_> {
-    /// How element `at` is painted, within one painted as `parent`: its attributes, under the file's rules, under its
-    /// own style.
-    fn styled(&mut self, file: &mut File, at: u32, parent: &Style) -> Result<(Style, Own), ReadError> {
-        let mut style = parent.clone();
-        let mut own = Own { opacity: 1.0, shown: true };
-        let mut left_out = Vec::new();
-        let element = &file.elements[at as usize];
-        // All its attributes are read for it, here or after; and each rule near it, at the cost of its text and its class's.
-        let (id, class) = (element.get("id"), element.get("class"));
-        self.read(element.attributes.iter().map(|(_, value)| value.len() as u64 + 16).sum())?;
-        let near = file.rules.near(element.name, id, class);
-        let each = class.map_or(0, str::len) as u64 + 16;
-        self.read(near.iter().map(|rule| rule.block.len() as u64 + each).fold(0, u64::saturating_add))?;
-        let across = ((self.viewport.0 * self.viewport.0 + self.viewport.1 * self.viewport.1) / 2.0).sqrt();
-        let mut set = |name: &str, value: &str| {
-            left_out.extend(style::set(&mut style, &mut own, parent, (name, value), across));
-        };
-        for (name, value) in element.attributes.iter().filter(|(name, _)| PROPERTIES.contains(name)) {
-            set(name, value);
-        }
-        let rules = near.into_iter().filter(|rule| rule.is_for(element.name, id, class)).map(|rule| &*rule.block);
-        let blocks: Vec<&str> = rules.chain(element.get("style")).collect();
-        // What is said to be important holds over what is not, wherever each is said.
-        for important in [false, true] {
-            let said = blocks.iter().flat_map(|block| style::declarations(block)).filter(|(.., i)| *i == important);
-            said.for_each(|(name, value, _)| set(name, value));
-        }
-        left_out.into_iter().for_each(|what| file.leave_out(what, true));
-        Ok((style, own))
-    }
-
-    /// Counts `bytes` of text about to be read.
-    fn read(&mut self, bytes: u64) -> Result<(), ReadError> {
-        self.text = self.text.checked_sub(bytes).ok_or(ReadError::past("bytes of text read", self.limits.text))?;
-        Ok(())
-    }
-
-    fn children(&mut self, file: &mut File, at: u32, style: &Style, depth: u64) -> Result<Vec<Item>, ReadError> {
-        let mut items = Vec::new();
-        for i in 0..file.elements[at as usize].children.len() {
-            let child = file.elements[at as usize].children[i];
-            items.extend(self.element(file, child, style, depth)?);
-        }
-        Ok(items)
-    }
-
-    /// What element `at` draws, `depth` elements down, if anything.
-    fn element(&mut self, file: &mut File, at: u32, parent: &Style, depth: u64) -> Result<Option<Item>, ReadError> {
-        if depth > self.limits.depth {
-            return Err(ReadError::past("levels of elements", self.limits.depth));
-        }
-        self.elements = match self.elements.checked_sub(1) {
-            Some(left) => left,
-            None => return Err(ReadError::past("elements drawn", self.limits.elements)),
-        };
-        let kind = file.elements[at as usize].kind;
-        if matches!(kind, Kind::Svg | Kind::Defs | Kind::Symbol | Kind::Style) {
-            return Ok(None);
-        }
-        let (style, own) = self.styled(file, at, parent)?;
-        if !own.shown {
-            return Ok(None);
-        }
-        let transform = match file.elements[at as usize].get("transform").map(values::transform) {
-            None => Affine::IDENTITY,
-            Some(Some(transform)) => transform,
-            Some(None) => {
-                file.leave_out("a transform that cannot be read, and what it is of".to_owned(), true);
-                return Ok(None);
-            }
-        };
-        let opacity = own.opacity;
-        match kind {
-            Kind::Group => {
-                let items = self.children(file, at, &style, depth + 1)?;
-                Ok(Some(Item::Group(Group { transform, opacity, items })))
-            }
-            Kind::Use => {
-                let Some((moved, items)) = self.used(file, at, &style, depth)? else { return Ok(None) };
-                // A box brought to its place may come to more than a number holds, as a transform may.
-                let transform = moved.then(transform);
-                if !finite(&transform) {
-                    file.leave_out("a transform that cannot be read, and what it is of".to_owned(), true);
-                    return Ok(None);
-                }
-                Ok(Some(Item::Group(Group { transform, opacity, items })))
-            }
-            _ => {
-                // Its dashes are its own copy, so they count as segments do.
-                self.segments = self
-                    .segments
-                    .checked_sub(style.dashes.len() as u64)
-                    .ok_or(ReadError::past("segments", self.limits.segments))?;
-                Ok(self.shape(file, at)?.map(|path| {
-                    let fill = self.colour(style.fill, style.fill_opacity, &style);
-                    let stroke = self.colour(style.stroke, style.stroke_opacity, &style).filter(|_| style.width > 0.0);
-                    let join = if let Join::Miter { .. } = style.join {
-                        Join::Miter { limit: style.miter }
-                    } else {
-                        style.join
-                    };
-                    let pen = || Stroke {
-                        width: style.width,
-                        join,
-                        cap: style.cap,
-                        dashes: style.dashes.clone(),
-                        dash_offset: style.dash_offset,
-                    };
-                    Item::Shape(Shape {
-                        path,
-                        transform,
-                        opacity,
-                        fill: fill.filter(|_| style.visible).map(|colour| Paint { rule: style.rule, colour }),
-                        stroke: stroke.filter(|_| style.visible).map(|colour| (pen(), colour)),
-                    })
-                }))
-            }
-        }
-    }
-
-    /// What a `use` draws, and where it puts it.
-    fn used(
-        &mut self,
-        file: &mut File,
-        at: u32,
-        style: &Style,
-        depth: u64,
-    ) -> Result<Option<(Affine, Vec<Item>)>, ReadError> {
-        let element = &file.elements[at as usize];
-        let Some(href) = element.get("href") else { return Ok(None) };
-        let Some(id) = href.trim().strip_prefix('#') else {
-            file.leave_out("a use of something in another file".to_owned(), true);
-            return Ok(None);
-        };
-        let Some(&target) = file.ids.get(id) else {
-            file.leave_out("a use of something that is not in the file".to_owned(), true);
-            return Ok(None);
-        };
-        let (x, y) = (self.number(element, "x", true), self.number(element, "y", false));
-        let place = Affine::translate(x.unwrap_or(0.0), y.unwrap_or(0.0));
-        let symbol = &file.elements[target as usize];
-        if symbol.kind != Kind::Symbol {
-            return Ok(Some((place, self.element(file, target, style, depth + 1)?.into_iter().collect())));
-        }
-        let size = |name: &str, across: bool| self.number(element, name, across).filter(|v| *v >= 0.0);
-        let view = symbol.get("viewBox").and_then(style::view_box);
-        let fitted = view.map_or(place, |view| {
-            let size =
-                (size("width", true).unwrap_or(self.viewport.0), size("height", false).unwrap_or(self.viewport.1));
-            into_box(view, (x.unwrap_or(0.0), y.unwrap_or(0.0)), size, symbol.get("preserveAspectRatio").unwrap_or(""))
-        });
-        let (style, own) = self.styled(file, target, style)?;
-        if !own.shown {
-            return Ok(None);
-        }
-        let items = self.children(file, target, &style, depth + 1)?;
-        // A symbol is cut to its box, which is not done here: what stays within it is the same either way.
-        if view.is_some_and(|[x, y, w, h]| {
-            let (least, most) = (Point::new(x, y), Point::new(x + w, y + h));
-            !within(&items, &Affine::IDENTITY, least, most)
-        }) {
-            file.leave_out("the cutting of a symbol to its box".to_owned(), true);
-        }
-        Ok(Some((fitted, items)))
-    }
-
-    /// Attribute `name` as a length, a percentage of the viewport across or down.
-    fn number(&self, element: &Element, name: &str, across: bool) -> Option<f64> {
-        values::length(element.get(name)?, if across { self.viewport.0 } else { self.viewport.1 })
-    }
-
-    /// The colour a paint comes to, if any.
-    fn colour(&self, paint: Colour, opacity: f32, style: &Style) -> Option<Rgba> {
-        let [r, g, b, a] = match paint {
-            Colour::None => return None,
-            Colour::Current => style.current,
-            Colour::Is(colour) => colour,
-        };
-        let [r, g, b] = [r, g, b].map(|v| TransferFunction::Srgb.to_linear(v));
-        Some(self.colours.apply(Rgba { r, g, b, a: a * opacity }))
-    }
-
-    /// The path of a shape's element, if it draws one.
-    fn shape(&mut self, file: &mut File, at: u32) -> Result<Option<Path>, ReadError> {
-        let element = &file.elements[at as usize];
-        let get = |name: &str, across: bool| match element.get(name) {
-            None => Some(0.0),
-            Some(_) => self.number(element, name, across),
-        };
-        let diagonal = ((self.viewport.0 * self.viewport.0 + self.viewport.1 * self.viewport.1) / 2.0).sqrt();
-        let mut whole = true;
-        let mut spare = self.segments;
-        // A shape is at most nine segments.
-        let mut made = 9;
-        let path = match element.kind {
-            Kind::Path | Kind::Polyline | Kind::Polygon => {
-                let text = element.get(if element.kind == Kind::Path { "d" } else { "points" }).unwrap_or("");
-                let read = if element.kind == Kind::Path {
-                    values::data(text, &mut spare)
-                } else {
-                    values::points(text, element.kind == Kind::Polygon, &mut spare)
-                };
-                let Some((path, all)) = read else { return Err(ReadError::past("segments", self.limits.segments)) };
-                whole = all;
-                made = 0;
-                Some(path)
-            }
-            Kind::Line => {
-                let ends = (get("x1", true), get("y1", false), get("x2", true), get("y2", false));
-                let line = if let (Some(x1), Some(y1), Some(x2), Some(y2)) = ends {
-                    Path::build().move_to(x1, y1).line_to(x2, y2).finish().ok()
-                } else {
-                    None
-                };
-                whole = line.is_some();
-                line
-            }
-            Kind::Circle | Kind::Ellipse => {
-                let radius = |name: &str, across: f64| element.get(name).map(|text| values::length(text, across));
-                let (rx, ry) = if element.kind == Kind::Circle {
-                    let r = radius("r", diagonal).unwrap_or(Some(0.0));
-                    (r, r)
-                } else {
-                    // A radius left unsaid is the other.
-                    let (rx, ry) = (radius("rx", self.viewport.0), radius("ry", self.viewport.1));
-                    (rx.or(ry).unwrap_or(Some(0.0)), ry.or(rx).unwrap_or(Some(0.0)))
-                };
-                match (get("cx", true), get("cy", false), rx, ry) {
-                    (Some(x), Some(y), Some(rx), Some(ry)) if rx > 0.0 && ry > 0.0 => {
-                        let path = Path::ellipse(Point::new(x, y), rx, ry).ok();
-                        whole = path.is_some();
-                        path
-                    }
-                    (Some(_), Some(_), Some(rx), Some(ry)) if rx >= 0.0 && ry >= 0.0 => None,
-                    _ => {
-                        whole = false;
-                        None
-                    }
-                }
-            }
-            _ => {
-                let corner = |name: &str, across: f64| element.get(name).and_then(|text| values::length(text, across));
-                let (rx, ry) = (corner("rx", self.viewport.0), corner("ry", self.viewport.1));
-                let sides = (get("x", true), get("y", false), get("width", true), get("height", false));
-                match sides {
-                    (Some(x), Some(y), Some(w), Some(h)) if w > 0.0 && h > 0.0 => {
-                        let path = rectangle((x, y), (w, h), rx.or(ry).unwrap_or(0.0), ry.or(rx).unwrap_or(0.0));
-                        whole = path.is_some();
-                        path
-                    }
-                    (Some(_), Some(_), Some(w), Some(h)) if w >= 0.0 && h >= 0.0 => None,
-                    _ => {
-                        whole = false;
-                        None
-                    }
-                }
-            }
-        };
-        let name = element.name;
-        match spare.checked_sub(if path.is_some() { made } else { 0 }) {
-            Some(left) => self.segments = left,
-            None => return Err(ReadError::past("segments", self.limits.segments)),
-        }
-        if !whole {
-            file.leave_out(format!("part of a {name} whose numbers cannot be read"), true);
-        }
-        Ok(path.filter(|path| !path.contours().is_empty()))
-    }
-}
-
-/// A rectangle, its corners rounded by quarters of an ellipse where both radii are above 0.
-fn rectangle((x, y): (f64, f64), (w, h): (f64, f64), rx: f64, ry: f64) -> Option<Path> {
-    let (rx, ry) = (rx.min(w / 2.0), ry.min(h / 2.0));
-    if rx <= 0.0 || ry <= 0.0 {
-        return Path::rectangle(x, y, w, h).ok();
-    }
-    let (right, bottom) = (x + w, y + h);
-    let corner = |path: rocketfactory_vector::PathBuilder, to| path.arc_to((rx, ry), 0.0, false, true, to);
-    let mut path = Path::build().move_to(x + rx, y);
-    // Where a radius is half the side there is no straight part between two corners.
-    if rx < w / 2.0 {
-        path = path.line_to(right - rx, y);
-    }
-    path = corner(path, (right, y + ry));
-    if ry < h / 2.0 {
-        path = path.line_to(right, bottom - ry);
-    }
-    path = corner(path, (right - rx, bottom));
-    if rx < w / 2.0 {
-        path = path.line_to(x + rx, bottom);
-    }
-    path = corner(path, (x, bottom - ry));
-    if ry < h / 2.0 {
-        path = path.line_to(x, y + ry);
-    }
-    corner(path, (x + rx, y)).close().finish().ok()
-}
-
-/// Whether everything `items` draw is within a box, as far as the boxes of their paths and strokes say.
-fn within(items: &[Item], to: &Affine, least: Point, most: Point) -> bool {
-    items.iter().all(|item| match item {
-        Item::Group(group) => within(&group.items, &group.transform.then(*to), least, most),
-        Item::Shape(shape) => {
-            let to = shape.transform.then(*to);
-            let Some(bounds) = shape.path.bounds() else { return true };
-            let half = shape.stroke.as_ref().map_or(0.0, |(stroke, _)| stroke.width / 2.0);
-            let (a, b) = (bounds.least - Point::new(half, half), bounds.most + Point::new(half, half));
-            // A millionth of the box is rounding.
-            let spare = (most - least) * 1e-6;
-            [(a.x, a.y), (b.x, a.y), (b.x, b.y), (a.x, b.y)].map(|corner| to.apply(corner)).iter().all(|&(x, y)| {
-                x >= least.x - spare.x && x <= most.x + spare.x && y >= least.y - spare.y && y <= most.y + spare.y
-            })
-        }
-    })
 }
