@@ -132,3 +132,29 @@ fn what_is_grown_is_what_the_rule_fills_open_or_closed_and_parts_meet() {
     assert_eq!(offset(&pair, 2.4, ROUND).contours().len(), 2);
     assert_eq!(offset(&pair, 2.6, ROUND).contours().len(), 1, "they meet");
 }
+
+#[test]
+fn a_miter_is_only_where_the_offset_moves_to() {
+    let drawn = |points: &[(f64, f64)]| {
+        let to = points[1..].iter().map(|&(x, y)| Segment::Line(Point::new(x, y))).collect();
+        Path::new(vec![rocketfactory_vector::Contour::new(Point::new(points[0].0, points[0].1), to, true).expect("p")])
+    };
+    // A bar 60 by 8 with a notch 6 deep in its top, grown by 5: nothing of it can be lower than 8 + 5, whatever the join.
+    let bar = drawn(&[(0.0, 0.0), (28.3, 0.0), (30.0, 6.0), (31.7, 0.0), (60.0, 0.0), (60.0, 8.0), (0.0, 8.0)]);
+    for join in [MITER, Join::Bevel, ROUND] {
+        near(
+            offset(&bar, 5.0, join).bounds().expect("bounds").most.y,
+            13.0,
+            1e-9,
+            &format!("the bar's lowest, {join:?}"),
+        );
+    }
+    // A block, and a point of 30 degrees 2 from its side: shrunk, each is what it is alone.
+    let block = drawn(&[(0.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)]);
+    let tip = drawn(&[(-2.0, 50.0), (-102.0, 76.8), (-102.0, 23.2)]);
+    let both: Path = block.contours().iter().chain(tip.contours()).cloned().collect();
+    for join in [MITER, Join::Bevel, ROUND] {
+        let alone = offset(&block, -5.0, join).area() + offset(&tip, -5.0, join).area();
+        near(offset(&both, -5.0, join).area(), alone, 1e-6, &format!("each alone, {join:?}"));
+    }
+}

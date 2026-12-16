@@ -5,8 +5,10 @@ use crate::arc::{arc, right};
 use crate::roots::crossings;
 use crate::{Curve, Point};
 
-/// How many times a stretch of a moved curve is halved at most.
-const DEEPEST: u32 = 12;
+/// How many times a stretch of a moved curve, or of the centres, is halved at most: far enough for a curve that turns
+/// about within a millionth of a millionth of its length. What is made is counted as it is made, so the depth bounds no
+/// work; the count does.
+const DEEPEST: u32 = 40;
 
 /// Cuts `curve` where it stands still, into pieces that each have a direction everywhere between their ends: none for a
 /// curve that is one point. A cubic stands still at a cusp, and a curve folded onto a line where it turns back.
@@ -56,10 +58,24 @@ pub(super) struct Sides {
     tolerance: f64,
     /// Where each side has come to: the left, the right.
     at: [Point; 2],
+    /// How many more segments may be made, on either side and in the folds.
+    pub(super) left: usize,
+    /// Which sides are joined as asked at the corners they are outside of: the left, the right. The other is beveled.
+    joined: [bool; 2],
+}
+
+/// The segments a run may still make ran out.
+#[derive(Debug)]
+pub(super) struct Full;
+
+/// Takes one from `left`, or says that none was left.
+fn take(left: &mut usize) -> Result<(), Full> {
+    *left = left.checked_sub(1).ok_or(Full)?;
+    Ok(())
 }
 
 impl Sides {
-    pub(super) fn new(start: Point, way: Point, half: f64, tolerance: f64) -> Self {
+    pub(super) fn new(start: Point, way: Point, half: f64, tolerance: f64, left: usize, joined: [bool; 2]) -> Self {
         let out = right(way) * half;
         Self {
             forward: Vec::new(),
@@ -68,6 +84,8 @@ impl Sides {
             half,
             tolerance,
             at: [start - out, start + out],
+            left,
+            joined,
         }
     }
 
@@ -75,13 +93,13 @@ impl Sides {
         self.forward.len() + self.back.len() + self.folds.iter().map(Vec::len).sum::<usize>()
     }
 
-    /// Runs both sides along `piece`.
-    pub(super) fn along(&mut self, piece: &Curve) {
+    /// Runs both sides along `piece`, or stops where more would be made than are left.
+    pub(super) fn along(&mut self, piece: &Curve) -> Result<(), Full> {
         for side in 0..2 {
             let moved = Moved { curve: piece, by: if side == 0 { -self.half } else { self.half } };
             let to = if side == 0 { &mut self.forward } else { &mut self.back };
             let mut fold: Option<Fold> = None;
-            for (t0, t1, stretch) in moved.stretches(self.tolerance) {
+            for (t0, t1, stretch) in moved.stretches(self.tolerance, &mut self.left)? {
                 // Each starts where the one before it ended, to the bit.
                 let stretch = stretch.with_ends(self.at[side], stretch.end());
                 self.at[side] = stretch.end();
@@ -93,13 +111,15 @@ impl Sides {
                         t1,
                         stretch,
                         self.tolerance,
-                    );
+                        &mut self.left,
+                    )?;
                 } else if let Some(fold) = fold.take() {
                     self.folds.push(fold.close(moved.by));
                 }
             }
             self.folds.extend(fold.map(|fold| fold.close(moved.by)));
         }
+        Ok(())
     }
 
     /// Joins the sides round the corner `at`, which the run comes to going `from` and leaves going `to`.
@@ -118,6 +138,7 @@ impl Sides {
                 curves.extend([Curve::Line([start, at]), Curve::Line([at, end])]);
             } else {
                 let (u, v) = (right(from) * sign, right(to) * sign);
+                let join = if self.joined[side] { join } else { Join::Bevel };
                 match join {
                     Join::Round if on < 0.0 => {
                         // More than a quarter turn goes by way of its middle, which for half a turn is straight on.
@@ -188,9 +209,9 @@ impl Moved<'_> {
     /// The moved curve as cubics within the tolerance, each with the stretch it stands for, and each running one way
     /// throughout: where the curve begins or ends to turn tighter than it is moved, the moved curve stands still and
     /// turns back, and is cut.
-    fn stretches(&self, tolerance: f64) -> Vec<(f64, f64, Curve)> {
+    fn stretches(&self, tolerance: f64, left: &mut usize) -> Result<Vec<(f64, f64, Curve)>, Full> {
         let mut first = Vec::new();
-        self.follow(0.0, 1.0, tolerance, 0, &mut first);
+        self.follow(0.0, 1.0, tolerance, 0, &mut first, left)?;
         // The stretches are the shorter the tighter the curve turns, so they say where to look.
         let mut cuts = vec![0.0];
         for &(t0, t1, _) in &first {
@@ -208,22 +229,34 @@ impl Moved<'_> {
             }
         }
         if cuts.len() == 1 {
-            return first;
+            return Ok(first);
         }
+        // They are made again, cut, and let go of.
+        *left += first.len();
+        drop(first);
         cuts.push(1.0);
         let mut stretches = Vec::new();
         for pair in cuts.windows(2).filter(|pair| pair[0] < pair[1]) {
-            self.follow(pair[0], pair[1], tolerance, 0, &mut stretches);
+            self.follow(pair[0], pair[1], tolerance, 0, &mut stretches, left)?;
         }
-        stretches
+        Ok(stretches)
     }
 
     /// The moved curve from `t0` to `t1`, as cubics within the tolerance, each with the stretch it stands for.
-    fn follow(&self, t0: f64, t1: f64, tolerance: f64, deep: u32, out: &mut Vec<(f64, f64, Curve)>) {
+    fn follow(
+        &self,
+        t0: f64,
+        t1: f64,
+        tolerance: f64,
+        deep: u32,
+        out: &mut Vec<(f64, f64, Curve)>,
+        left: &mut usize,
+    ) -> Result<(), Full> {
         let ((a, u, _), (b, v, _)) = (self.at(t0), self.at(t1));
         if let Curve::Line(_) = self.curve {
+            take(left)?;
             out.push((t0, t1, Curve::Line([a, b])));
-            return;
+            return Ok(());
         }
         let third = (t1 - t0) / 3.0;
         let cubic = Curve::Cubic([a, a + u * third, b - v * third, b]);
@@ -232,12 +265,13 @@ impl Moved<'_> {
             cubic.at(s).distance(at) <= tolerance / 2.0
         });
         if near || deep == DEEPEST {
+            take(left)?;
             out.push((t0, t1, cubic));
-            return;
+            return Ok(());
         }
         let middle = 0.5 * (t0 + t1);
-        self.follow(t0, middle, tolerance, deep + 1, out);
-        self.follow(middle, t1, tolerance, deep + 1, out);
+        self.follow(t0, middle, tolerance, deep + 1, out, left)?;
+        self.follow(middle, t1, tolerance, deep + 1, out, left)
     }
 }
 
@@ -263,15 +297,33 @@ impl Fold {
     /// outer side. It is followed by points on it with lines between them, which are on its inner side or on it: what is
     /// put back is all of that and less than the tolerance more. Lines that touched it would leave a hair of it out, and
     /// that would be a hole.
-    fn go_on(&mut self, moved: &Moved<'_>, t0: f64, t1: f64, stretch: Curve, tolerance: f64) {
+    fn go_on(
+        &mut self,
+        moved: &Moved<'_>,
+        t0: f64,
+        t1: f64,
+        stretch: Curve,
+        tolerance: f64,
+        left: &mut usize,
+    ) -> Result<(), Full> {
+        take(left)?;
         self.side.push(stretch);
         let to = moved.centre(t1);
-        self.follow(moved, (t0, self.end), (t1, to), tolerance, 0);
+        self.follow(moved, (t0, self.end), (t1, to), tolerance, 0, left)?;
         self.end = to;
+        Ok(())
     }
 
     /// The centres from one to another, as points whose lines stray from them by less than the tolerance.
-    fn follow(&mut self, moved: &Moved<'_>, from: (f64, Point), to: (f64, Point), tolerance: f64, deep: u32) {
+    fn follow(
+        &mut self,
+        moved: &Moved<'_>,
+        from: (f64, Point),
+        to: (f64, Point),
+        tolerance: f64,
+        deep: u32,
+        left: &mut usize,
+    ) -> Result<(), Full> {
         let t = 0.5 * (from.0 + to.0);
         let middle = moved.centre(t);
         let along = to.1 - from.1;
@@ -279,10 +331,12 @@ impl Fold {
         // Where they turn back on themselves, at the path's tightest, the middle is past an end and near the line.
         let between = (middle - from.1).dot(along) >= 0.0 && (middle - to.1).dot(along) <= 0.0;
         if deep < 2 || (deep < DEEPEST && !(off <= tolerance / 2.0 && between)) {
-            self.follow(moved, from, (t, middle), tolerance, deep + 1);
-            self.follow(moved, (t, middle), to, tolerance, deep + 1);
+            self.follow(moved, from, (t, middle), tolerance, deep + 1, left)?;
+            self.follow(moved, (t, middle), to, tolerance, deep + 1, left)
         } else {
+            take(left)?;
             self.centres.push(to.1);
+            Ok(())
         }
     }
 

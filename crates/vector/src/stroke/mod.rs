@@ -63,7 +63,7 @@ pub struct Stroke {
     /// How ends are capped.
     pub cap: Cap,
     /// The lengths of the dashes and the gaps between them in turn, along each contour from its start; an odd number are
-    /// taken twice over. None, or all 0, is a stroke without dashes.
+    /// taken twice over. None, or all 0, is a stroke without dashes. Their sum is a finite number.
     pub dashes: Vec<f64>,
     /// How far into the dashes a contour starts.
     pub dash_offset: f64,
@@ -91,6 +91,9 @@ impl Stroke {
         }
         if self.dashes.iter().any(|&d| d < 0.0) {
             return Err(PathError::Shape { why: "a dash or a gap is never shorter than 0" });
+        }
+        if !self.dashes.iter().sum::<f64>().is_finite() {
+            return Err(PathError::Shape { why: "the dashes and gaps add up to more than a number holds" });
         }
         Ok(())
     }
@@ -122,18 +125,7 @@ impl Path {
     /// [`PathError::OutOfRange`] where the outline would leave the plane, and [`PathError::TooManyLines`] where it would
     /// take too many segments or dashes.
     pub fn stroked(&self, stroke: &Stroke, tolerance: f64) -> Result<Self, PathError> {
-        checked(tolerance)?;
-        stroke.check()?;
-        let mut outline = Outline { stroke, half: stroke.width / 2.0, tolerance, contours: Vec::new(), segments: 0 };
-        for contour in self.contours() {
-            if stroke.dashes.iter().sum::<f64>() > 0.0 {
-                dash::dashed(contour, stroke, tolerance, |run| outline.run(run))?;
-            } else {
-                let pieces = contour.curves().flat_map(side::smooth).collect();
-                outline.run(&Run { pieces, at: contour.start(), direction: None, closed: contour.closed() })?;
-            }
-        }
-        Ok(Self::new(outline.contours))
+        self.stroked_joined(stroke, tolerance, [true, true])
     }
 }
 
@@ -144,6 +136,8 @@ struct Outline<'a> {
     tolerance: f64,
     contours: Vec<Contour>,
     segments: usize,
+    /// Which sides are joined as the stroke says: the left, the right. A stroke's both; an offset's the side it grows to.
+    joined: [bool; 2],
 }
 
 impl Outline<'_> {
@@ -154,9 +148,11 @@ impl Outline<'_> {
         // Every piece has a direction everywhere: `smooth` leaves none that is a point.
         let way = |curve: &Curve, t: f64| curve.direction(t).unwrap_or(Point::new(1.0, 0.0));
         let (out, home) = (way(first, 0.0), way(last, 1.0));
-        let mut sides = Sides::new(first.start(), out, self.half, self.tolerance);
+        let left = MOST - self.segments;
+        let mut sides = Sides::new(first.start(), out, self.half, self.tolerance, left, self.joined);
         for (i, piece) in run.pieces.iter().enumerate() {
-            sides.along(piece);
+            // Each side is counted as it is made, the folds too, and the joins once a piece is whole.
+            sides.along(piece).map_err(|_| PathError::TooManyLines { asked: MOST as u64 + 1, most: MOST as u64 })?;
             self.room_for(sides.segments())?;
             let next = match run.pieces.get(i + 1) {
                 Some(next) => way(next, 0.0),
@@ -253,9 +249,27 @@ fn reversed(curves: &[Curve]) -> Vec<Curve> {
 }
 
 impl Path {
+    /// The same, with `join` at the corners of the side `joined` says, the left or the right, and the other beveled.
+    pub(crate) fn stroked_joined(&self, stroke: &Stroke, tolerance: f64, joined: [bool; 2]) -> Result<Self, PathError> {
+        checked(tolerance)?;
+        stroke.check()?;
+        let half = stroke.width / 2.0;
+        let mut outline = Outline { stroke, half, tolerance, contours: Vec::new(), segments: 0, joined };
+        for contour in self.contours() {
+            if stroke.dashes.iter().sum::<f64>() > 0.0 {
+                dash::dashed(contour, stroke, tolerance, |run| outline.run(run))?;
+            } else {
+                let pieces = contour.curves().flat_map(side::smooth).collect();
+                outline.run(&Run { pieces, at: contour.start(), direction: None, closed: contour.closed() })?;
+            }
+        }
+        Ok(Self::new(outline.contours))
+    }
+
     /// What the path fills by `rule`, grown by `distance` on every side, or shrunk by as much where it is below 0: every
-    /// point nearer the outline than that is put on, or taken off. Corners the outline turns out of are joined by
-    /// `join`, as a stroke's are. A part thinner than twice the distance is gone when shrunk, and a neck parts it; parts
+    /// point nearer the outline than that is put on, or taken off. Corners are joined by `join`, as a stroke's
+    /// are, where they point the way it is moved: its convex corners when grown, and the reflex ones when shrunk. The others
+    /// are beveled, which there is exact: what a bevel leaves out is already filled, or already empty. A part thinner than twice the distance is gone when shrunk, and a neck parts it; parts
     /// nearer each other than that meet when grown, and a narrow hole closes.
     ///
     /// It is the path and a stroke of twice the distance, united or the one taken from the other, so it is right where
@@ -280,7 +294,9 @@ impl Path {
             return Ok(outline);
         }
         let pen = Stroke { join, ..Stroke::new(2.0 * distance.abs()) };
-        let edge = outline.path.stroked(&pen, precision.tolerance).map_err(BooleanError::Path)?;
+        // What is filled is on the right of the resolved outline, so it grows to the left of it.
+        let joined = [distance > 0.0, distance < 0.0];
+        let edge = outline.path.stroked_joined(&pen, precision.tolerance, joined).map_err(BooleanError::Path)?;
         let operation = if distance > 0.0 { Operation::Union } else { Operation::Subtract };
         let answer = combine(&outline.path, &edge, FillRule::NonZero, operation, precision)?;
         Ok(Combined { flattened: outline.flattened + answer.flattened, ..answer })

@@ -169,8 +169,12 @@ where a thick pen folds over a tight bend. There the side within the bend runs b
 on, so what lies between it and the centres the path turns about is put back (Levien and Uguray 2024), bounded by the
 very curves that took it off. The centres are followed by chords, which err by covering up to the tolerance more:
 lines that touch them would leave a hair of what the pen passes over bare. A moved curve is followed by cubics with its ends and its velocities, halved until they
-are within the tolerance. An offset is the resolved path and a stroke of twice the distance, united or the one taken
-from the other, so a shape shrunk past itself parts or vanishes and never turns inside out.
+are within the tolerance: down to a millionth of a millionth of a curve, where one that turns about in a hair needs it.
+What that makes is counted as it is made, the centres too, so a fine tolerance is refused in a sentence before it is held.
+An offset is the resolved path and a stroke of twice the distance, united or the one taken from the other, so a shape
+shrunk past itself parts or vanishes and never turns inside out. The join asked for is made only on the side the offset
+moves to; the other side is beveled, which is exact there, since what a bevel leaves out is filled already or empty.
+Dashes that add up to more than a number holds are refused, and where a contour starts in them is found exactly.
 
 **Round is round to the tolerance.** A circle is as many cubics as keep to the tolerance: four up to a radius of 57 at the
 default, 16 at 10,000. The same holds for rounded corners, round joins and caps. Four at any size, as editors often have

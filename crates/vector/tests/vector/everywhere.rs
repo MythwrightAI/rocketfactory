@@ -94,5 +94,5 @@ fn a_stroke_and_an_offset_are_the_same_numbers() {
         }
     }
     all.value(&Path::ellipse(Point::new(1.0, 2.0), 9_000.0, 5_000.0).expect("an ellipse"));
-    assert_eq!(all.finish().to_string(), "sha256:bffc49ca89fec4cbcbfabd39119035a489fbc9f920726bc624662e097bd4bf70");
+    assert_eq!(all.finish().to_string(), "sha256:1a072405286655a8fce61fd90033193029a26dad92b344b84bd7de7b27b0959a");
 }

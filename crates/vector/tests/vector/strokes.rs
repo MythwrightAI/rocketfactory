@@ -500,3 +500,108 @@ fn a_stroke_made_one_shape_has_no_specks() {
     }
     assert!(holes > 20, "{holes}: the strokes had holes of their own to tell apart");
 }
+
+/// How far past its edge the outline of `curve` covers, and how far within it it is bare, against the lines between 8,000
+/// places on the curve worked out here, which are far nearer it than the tolerance: at points spread over it and as far
+/// again around.
+fn against_the_curve(curve: Curve, stroke: &Stroke, seed: u64) -> (f64, f64) {
+    let points = curve.points();
+    let at = |t: f64| {
+        let s = 1.0 - t;
+        let weights = match points.len() {
+            2 => vec![s, t],
+            3 => vec![s * s, 2.0 * s * t, t * t],
+            _ => vec![s * s * s, 3.0 * s * s * t, 3.0 * s * t * t, t * t * t],
+        };
+        points.iter().zip(weights).fold(Point::default(), |sum, (p, w)| sum + *p * w)
+    };
+    let places: Vec<Point> = (0..=8_000).map(|i| at(f64::from(i) / 8_000.0)).collect();
+    let to_line = |a: Point, b: Point, p: Point| {
+        let along = b - a;
+        let whole = along.dot(along);
+        if whole == 0.0 { a.distance(p) } else { a.lerp(b, (along.dot(p - a) / whole).clamp(0.0, 1.0)).distance(p) }
+    };
+    let path = alone(curve);
+    let outline = path.stroked(stroke, TOLERANCE).expect("a stroke");
+    let (half, bounds) = (stroke.width / 2.0, path.bounds().expect("bounds"));
+    let mut next = noise(seed);
+    let (mut past, mut bare) = (0.0f64, 0.0f64);
+    for _ in 0..400 {
+        let spread = |least: f64, most: f64, s: f64| least - stroke.width + (most - least + 2.0 * stroke.width) * s;
+        let p =
+            Point::new(spread(bounds.least.x, bounds.most.x, next()), spread(bounds.least.y, bounds.most.y, next()));
+        let off = places.windows(2).map(|w| to_line(w[0], w[1], p)).fold(f64::INFINITY, f64::min) - half;
+        if inside(&outline, p) { past = past.max(off) } else { bare = bare.max(-off) }
+    }
+    (past, bare)
+}
+
+#[test]
+fn a_curve_that_turns_about_in_a_hair_is_stroked_within_the_tolerance() {
+    // Handles from a hundred thousandth to one long, and cusps missed by as little, as files written to a few decimals
+    // have them: each turns about within a stretch far shorter than its length.
+    let p = Point::new;
+    let mut curves = Vec::new();
+    for handle in [1e-5, 1e-4, 1e-3, 0.01, 0.03, 0.1, 1.0] {
+        curves.push(Curve::Cubic([p(0.0, 0.0), p(-handle, 0.0), p(80.0, 10.0), p(100.0, 70.0)]));
+        curves.push(Curve::Cubic([p(0.0, 0.0), p(0.0, handle), p(80.0, 0.0), p(100.0, 70.0)]));
+        curves.push(Curve::Quadratic([p(0.0, 0.0), p(handle, -handle), p(100.0, 70.0)]));
+    }
+    for miss in [1e-4, 0.01, 0.3] {
+        // Its cusp, were the middle points as they are rounded from, is at t = 0.37 or so; and one by a turn of the first.
+        curves.push(Curve::Cubic([p(0.0, 0.0), p(100.0, 100.0), p(-37.58 + miss, -26.67), p(60.0, 20.0)]));
+        curves.push(Curve::Cubic([p(0.0, 0.0), p(100.0, 100.0 + miss), p(0.0, 100.0), p(100.0, 0.0)]));
+    }
+    for (i, curve) in curves.into_iter().enumerate() {
+        // A round pen: what it covers is all within half its width, and nothing more. (With butt ends a point within that
+        // of an end may be bare as it should; those are held by what the pen's line sweeps, above.)
+        for width in [10.0, 40.0] {
+            let (past, bare) = against_the_curve(curve, &round(width), i as u64);
+            assert!(past <= 2.0 * TOLERANCE, "{curve:?} by {width}: covered {past} past its edge");
+            assert!(bare <= 2.0 * TOLERANCE, "{curve:?} by {width}: bare {bare} within its edge");
+        }
+    }
+}
+
+#[test]
+fn what_one_curve_makes_is_counted_as_it_is_made() {
+    // A hairpin far tighter than the pen, to a tolerance f64 hardly tells: the sides and folds of that one piece would be
+    // millions of segments, and are refused as they pass the limit, in a sentence.
+    let bend = alone(Curve::Cubic([
+        Point::new(0.0, 0.0),
+        Point::new(60.0, 2.0),
+        Point::new(60.0, 8.0),
+        Point::new(0.0, 10.0),
+    ]));
+    let refused = bend.stroked(&Stroke::new(50.0), 1e-13).expect_err("a refusal");
+    // Refused at the one past the limit, as it was made: not once a piece of millions was whole.
+    assert_eq!(refused, PathError::TooManyLines { asked: 4_194_305, most: 4_194_304 });
+    assert!(refused.to_string().ends_with('.'));
+    assert!(bend.stroked(&Stroke::new(50.0), 1e-6).is_ok());
+    // And a wave of curves no pen this thin folds over: the sides alone are refused as they pass it.
+    let mut wave = Path::build().move_to(0.0, 0.0);
+    for i in 0..4_000 {
+        let x = f64::from(i) * 10.0;
+        wave = wave.cubic_to((x + 3.0, 6.0), (x + 7.0, -6.0), (x + 10.0, 0.0));
+    }
+    let refused = wave.finish().expect("a wave").stroked(&Stroke::new(0.5), 1e-15).expect_err("a refusal");
+    assert_eq!(refused, PathError::TooManyLines { asked: 4_194_305, most: 4_194_304 });
+}
+
+#[test]
+fn dashes_whatever_their_size_start_where_the_offset_says() {
+    let line = Path::build().move_to(0.0, 0.0).line_to(10.0, 0.0).finish().expect("a line");
+    let dashed =
+        |dashes: Vec<f64>, dash_offset| line.stroked(&Stroke { dashes, dash_offset, ..Stroke::new(2.0) }, 1e-3);
+    // A gap of 2^60 that ends one unit in: the dash after it begins there, and nothing before it is drawn.
+    let huge = 2f64.powi(60);
+    let late = dashed(vec![huge, huge], -1.0).expect("a stroke");
+    assert_eq!(late.bounds().map(|b| b.least.x), Some(1.0));
+    let early = dashed(vec![huge, huge], 1.0).expect("a stroke");
+    assert_eq!(early.bounds().map(|b| (b.least.x, b.most.x)), Some((0.0, 10.0)));
+    // Lengths that add up to more than a number holds are refused, and nothing is left waiting on them.
+    for dashes in [vec![1e308, 1e308], vec![f64::MAX, 1.0, f64::MAX]] {
+        let refused = dashed(dashes, -1.0).expect_err("a refusal");
+        assert!(refused.to_string().contains("add up to more than a number holds"), "{refused}");
+    }
+}

@@ -36,17 +36,17 @@ pub(super) fn dashed(
         Run { pieces, at: places[0].0.point, direction: places[0].0.direction, closed }
     };
 
-    // Where the first round began: at the contour's start or before it.
-    let mut from = -(stroke.dash_offset % round);
-    if from > 0.0 {
-        from -= round;
-    }
+    // Which length the contour starts in, and how much of it is left there. Each is found by the remainder of a whole
+    // number of rounds, which is exact, and then by whole lengths: a remainder added back to a sum would be rounded.
+    let all: Vec<f64> = lengths().collect();
+    let (mut i, left) = start(&all, stroke.dash_offset % round);
     // The dash a closed contour starts in, kept until it is known whether it ends in one.
     let mut first = None;
-    for (i, dash) in lengths().cycle().enumerate() {
-        let to = from + dash;
-        if i % 2 == 0 && to >= 0.0 && from < length && (to > 0.0 || dash == 0.0) {
-            let here = (from.max(0.0), to.min(length));
+    let (mut from, mut to) = (0.0, left);
+    // Each round passes at least the round's length, but for rounding; the lengths it may take are counted above.
+    for _ in 0..=2 * MOST {
+        if i % 2 == 0 && from < length && (to > from || all[i] == 0.0) {
+            let here = (from, to.min(length));
             let last = contour.closed() && here.1 == length;
             match first {
                 // One dash is all of it, and has no ends.
@@ -56,10 +56,14 @@ pub(super) fn dashed(
                 _ => each(&run(&[here], false))?,
             }
         }
-        from = to;
-        if from >= length {
+        if to >= length {
             break;
         }
+        i = (i + 1) % all.len();
+        (from, to) = (to, to + all[i]);
+    }
+    if to < length {
+        return Err(PathError::TooManyLines { asked: 2 * MOST + 1, most: MOST });
     }
     first.map_or(Ok(()), |start| each(&run(&[start], false)))
 }
@@ -78,4 +82,26 @@ fn between(curves: &[Curve], from: &Place, to: &Place) -> Vec<Curve> {
             }
         })
         .collect()
+}
+
+/// Which of `all` a contour `into` them starts in, and how much of it is left there: `into` is less than their sum, and
+/// below 0 is before the start of the first.
+fn start(all: &[f64], into: f64) -> (usize, f64) {
+    if into >= 0.0 {
+        let (mut i, mut into) = (0, into);
+        // At the very end of a length the next begins, so a dash of none there is still a dot at the start.
+        while into > all[i] && i + 1 < all.len() {
+            into -= all[i];
+            i += 1;
+        }
+        (i, all[i] - into)
+    } else {
+        // Before the start by `-into`: the lengths are walked back from the end of a round.
+        let (mut i, mut before) = (all.len() - 1, -into);
+        while before > all[i] && i > 0 {
+            before -= all[i];
+            i -= 1;
+        }
+        (i, before)
+    }
 }
