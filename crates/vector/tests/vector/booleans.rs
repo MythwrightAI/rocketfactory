@@ -155,7 +155,7 @@ fn an_answer_is_made_of_the_paths_own_curves() {
     let cut = both(&circle, &bar, Operation::Subtract);
     assert_eq!(cut.contours().len(), 2, "two caps");
     let segments: usize = cut.contours().iter().map(|c| c.curves().count()).sum();
-    assert!(segments <= 4 + 2 + 4, "{segments} segments: a curve is cut, not made many");
+    assert!(segments <= 8 + 2 + 4, "{segments} segments: a curve is cut, not made many");
     for curve in cut.contours().iter().flat_map(|c| c.curves().collect::<Vec<_>>()) {
         for i in 0..=10 {
             let at = curve.at(f64::from(i) / 10.0);

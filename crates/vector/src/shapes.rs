@@ -1,11 +1,9 @@
 //! The shapes a drawing starts from. Each runs clockwise on a screen, so its area is positive.
 
+use crate::arc::arc;
+use crate::flatten::checked;
 use crate::trig::sin_cos;
-use crate::{Contour, Path, PathError, Point, Segment};
-
-/// How far along its tangent each control point of a cubic stands, for a quarter of a circle of radius 1: 4/3 (√2 - 1),
-/// which puts the middle of the curve on the circle, and the rest no further out than 1/3,600 of the radius.
-const QUARTER: f64 = 0.552_284_749_830_793_4;
+use crate::{Contour, DEFAULT_TOLERANCE, Path, PathError, Point, Segment};
 
 impl Path {
     /// The rectangle `width` by `height` with its top left at `(x, y)`.
@@ -32,48 +30,61 @@ impl Path {
         sized(&[width, height, radius])?;
         let r = radius.min(width / 2.0).min(height / 2.0);
         let (left, top, right, bottom) = (x, y, x + width, y + height);
-        // Each corner, and the steps of length 1 into it and out of it.
-        let corners = [
-            (Point::new(right, top), Point::new(1.0, 0.0), Point::new(0.0, 1.0)),
-            (Point::new(right, bottom), Point::new(0.0, 1.0), Point::new(-1.0, 0.0)),
-            (Point::new(left, bottom), Point::new(-1.0, 0.0), Point::new(0.0, -1.0)),
-            (Point::new(left, top), Point::new(0.0, -1.0), Point::new(1.0, 0.0)),
-        ];
         let start = Point::new(left + r, top);
-        let mut segments = Vec::with_capacity(8);
-        let mut at = start;
-        for (corner, into, out) in corners {
-            let (from, to) = (corner - into * r, corner + out * r);
-            // Where the radius is half the side there is no straight part between two corners.
-            if at.distance(from) > r * 1e-12 {
-                segments.push(Segment::Line(from));
+        let mut segments = vec![Segment::Line(Point::new(right - r, top))];
+        // Each corner's circle, from the first way out of its centre to the next, and the side that follows it.
+        for (i, (centre, end)) in [
+            (Point::new(right - r, top + r), Point::new(right, bottom - r)),
+            (Point::new(right - r, bottom - r), Point::new(left + r, bottom)),
+            (Point::new(left + r, bottom - r), Point::new(left, top + r)),
+            (Point::new(left + r, top + r), start),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let (from, to) = (WAYS[(i + 3) % 4], WAYS[i]);
+            for [_, c, d, to] in arc(from, to, r, DEFAULT_TOLERANCE) {
+                segments.push(Segment::Cubic(centre + c * r, centre + d * r, centre + to * r));
             }
-            let held = r * (1.0 - QUARTER);
-            segments.push(Segment::Cubic(corner - into * held, corner + out * held, to));
-            at = to;
+            segments.push(Segment::Line(end));
         }
+        // Where the radius is half the side there is no straight part between two corners.
+        let mut at = start;
+        segments.retain(|segment| {
+            let from = std::mem::replace(&mut at, segment.end());
+            !matches!(segment, Segment::Line(to) if from.distance(*to) <= r * 1e-12)
+        });
         if let Some(Segment::Cubic(.., end)) = segments.last_mut() {
             *end = start;
         }
         Ok(Self::new(vec![Contour::new(start, segments, true)?]))
     }
 
-    /// The ellipse about `centre` reaching `rx` across and `ry` down, as four cubics.
+    /// The ellipse about `centre` reaching `rx` across and `ry` down, as cubics no further from it than
+    /// [`DEFAULT_TOLERANCE`]: four where neither radius passes 57, and twice as many each time one passes another 64 times
+    /// that.
     ///
     /// # Errors
     ///
     /// As for [`Path::rectangle`].
     pub fn ellipse(centre: Point, rx: f64, ry: f64) -> Result<Self, PathError> {
+        Self::ellipse_within(centre, rx, ry, DEFAULT_TOLERANCE)
+    }
+
+    /// The same, as cubics no further from it than `tolerance`: for one to be drawn much larger than it is measured.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Path::rectangle`], and [`PathError::Tolerance`].
+    pub fn ellipse_within(centre: Point, rx: f64, ry: f64, tolerance: f64) -> Result<Self, PathError> {
         sized(&[rx, ry])?;
-        let at = |x: f64, y: f64| Point::new(centre.x + x * rx, centre.y + y * ry);
-        let k = QUARTER;
-        let segments = vec![
-            Segment::Cubic(at(1.0, k), at(k, 1.0), at(0.0, 1.0)),
-            Segment::Cubic(at(-k, 1.0), at(-1.0, k), at(-1.0, 0.0)),
-            Segment::Cubic(at(-1.0, -k), at(-k, -1.0), at(0.0, -1.0)),
-            Segment::Cubic(at(k, -1.0), at(1.0, -k), at(1.0, 0.0)),
-        ];
-        Ok(Self::new(vec![Contour::new(at(1.0, 0.0), segments, true)?]))
+        checked(tolerance)?;
+        let at = |way: Point| Point::new(centre.x + way.x * rx, centre.y + way.y * ry);
+        let segments = (0..4)
+            .flat_map(|i| arc(WAYS[i], WAYS[(i + 1) % 4], rx.max(ry), tolerance))
+            .map(|[_, c, d, to]| Segment::Cubic(at(c), at(d), at(to)))
+            .collect();
+        Ok(Self::new(vec![Contour::new(at(WAYS[0]), segments, true)?]))
     }
 
     /// A polygon of `sides` equal sides, its corners `radius` from `centre`, the first straight up and the whole then
@@ -102,6 +113,9 @@ impl Path {
         around(centre, &[outer, inner], points, degrees)
     }
 }
+
+/// The four quarters of a turn, clockwise on a screen from x.
+const WAYS: [Point; 4] = [Point::new(1.0, 0.0), Point::new(0.0, 1.0), Point::new(-1.0, 0.0), Point::new(0.0, -1.0)];
 
 /// The most corners a shape here is made with.
 const MOST_CORNERS: u32 = 1 << 16;

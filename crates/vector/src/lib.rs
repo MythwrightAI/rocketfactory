@@ -15,12 +15,16 @@
 //! - **Booleans.** [`combine`] unites two paths, intersects them, takes one from the other or keeps what only one
 //!   fills, and [`Path::resolved`] makes one path contours that cross nowhere: solved exactly on a grid of whole numbers,
 //!   and answered in the paths' own curves (vector 3, card rocketfactory-64).
+//! - **Strokes and offsets.** [`Path::stroked`] is the outline a pen covers, with its joins, caps and dashes, right where
+//!   a thick pen folds over a tight bend; [`Path::offset`] grows or shrinks what a path fills (vector 4 and 5, cards
+//!   rocketfactory-65 and 66).
 //! - **Length.** [`Contour::measure`] gives a contour's length and the place at any distance along it.
 //!
 //! Pure Rust, no `unsafe`, and the same numbers on every machine, natively and in WebAssembly: only what IEEE 754
 //! fixes to the bit is used (the four operations, square root, comparing and rounding), never the system's sine or cube
 //! root. A tool that turns a path takes its [`Affine`] from [`turn`], which keeps to that too.
 
+mod arc;
 mod boolean;
 mod bounds;
 mod contour;
@@ -35,6 +39,7 @@ mod path;
 mod point;
 mod roots;
 mod shapes;
+mod stroke;
 mod trig;
 mod winding;
 
@@ -49,6 +54,7 @@ pub use measure::{Measured, Place};
 pub use nearest::Nearest;
 pub use path::{Path, PathBuilder};
 pub use point::{MOST_COORDINATE, Point};
+pub use stroke::{Cap, Join, Stroke};
 pub use trig::turn;
 pub use winding::FillRule;
 

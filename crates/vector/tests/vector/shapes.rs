@@ -2,7 +2,7 @@
 
 use std::f64::consts::PI;
 
-use rocketfactory_vector::{Path, PathError, Point, turn};
+use rocketfactory_vector::{DEFAULT_TOLERANCE, Path, PathError, Point, turn};
 
 use super::near;
 
@@ -29,13 +29,22 @@ fn each_has_its_area_and_runs_clockwise() {
 
 #[test]
 fn a_circle_is_round() {
-    let circle = Path::ellipse(ORIGIN, 1_000.0, 1_000.0).expect("a circle");
-    for curve in circle.contours()[0].curves() {
-        for i in 0..=100 {
-            let out = curve.at(f64::from(i) / 100.0).length() - 1_000.0;
-            assert!((-1e-9..=1_000.0 / 3_600.0).contains(&out), "{out} out");
+    // As round as the tolerance whatever its size, by as many arcs as that takes and no more.
+    let round = |circle: Path, radius: f64, tolerance: f64, arcs: usize| {
+        assert_eq!(circle.contours()[0].segments().len(), arcs, "of radius {radius}");
+        for curve in circle.contours()[0].curves() {
+            for i in 0..=100 {
+                let out = curve.at(f64::from(i) / 100.0).length() - radius;
+                assert!((-radius * 1e-12..=tolerance).contains(&out), "{out} out of {radius}");
+            }
         }
+    };
+    for (radius, arcs) in [(1.0, 4), (57.0, 4), (58.0, 8), (3_600.0, 8), (3_700.0, 16), (10_000.0, 16), (1e6, 32)] {
+        round(Path::ellipse(ORIGIN, radius, radius).expect("a circle"), radius, DEFAULT_TOLERANCE, arcs);
     }
+    round(Path::ellipse_within(ORIGIN, 1.0, 1.0, 1e-9).expect("a circle"), 1.0, 1e-9, 64);
+    assert!(matches!(Path::ellipse_within(ORIGIN, 1.0, 1.0, 0.0), Err(PathError::Tolerance { .. })));
+    let circle = Path::ellipse(ORIGIN, 1_000.0, 1_000.0).expect("a circle");
     let bounds = circle.bounds().expect("bounds");
     assert_eq!((bounds.least, bounds.most), (Point::new(-1_000.0, -1_000.0), Point::new(1_000.0, 1_000.0)));
 }

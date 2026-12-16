@@ -5,7 +5,7 @@ use rocketfactory_colour::WorkingSpace;
 use rocketfactory_core::ContentHasher;
 use rocketfactory_core::{Rect, Rgba};
 use rocketfactory_raster::{Format, Stack, TileSize};
-use rocketfactory_vector::{Fill, FillRule, Operation, Path, Point, Precision, combine, fill, turn};
+use rocketfactory_vector::{Cap, Fill, FillRule, Join, Operation, Path, Point, Precision, Stroke, combine, fill, turn};
 
 use super::{noise, somewhere, tangles};
 
@@ -79,4 +79,20 @@ fn a_boolean_is_the_same_curves() {
         }
     }
     assert_eq!(all.finish().to_string(), "sha256:98a0f2ee9bd9899c57f410f16bf5cbc6b7d12121b659444bbe02cd59a869844a");
+}
+
+#[test]
+fn a_stroke_and_an_offset_are_the_same_numbers() {
+    let mut all = ContentHasher::new();
+    let stroke = Stroke { join: Join::Round, cap: Cap::Round, dashes: vec![31.0, 9.0], ..Stroke::new(12.0) };
+    for seed in 0..6 {
+        let path = tangles(seed, 1, 5);
+        all.value(&path.stroked(&stroke, 0.01).expect("a stroke"));
+        for distance in [4.0, -4.0] {
+            let moved = path.offset(distance, Join::Miter { limit: 4.0 }, FillRule::NonZero, &Precision::default());
+            all.value(&moved.expect("an answer").path);
+        }
+    }
+    all.value(&Path::ellipse(Point::new(1.0, 2.0), 9_000.0, 5_000.0).expect("an ellipse"));
+    assert_eq!(all.finish().to_string(), "sha256:bffc49ca89fec4cbcbfabd39119035a489fbc9f920726bc624662e097bd4bf70");
 }

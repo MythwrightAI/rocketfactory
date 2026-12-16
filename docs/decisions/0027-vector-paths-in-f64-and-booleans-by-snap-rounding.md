@@ -163,6 +163,20 @@ tenth on the windings, an eighth on going back to the curves, and a sixth on the
 keep as lines in the cut and the exclusion alone, 6 and 12 of 15,000 and 30,000: pairs whose curves cross once more than
 their lines do, within the tolerance of a sharp corner.
 
+**Strokes and offsets.** A stroke is a path to fill by the nonzero rule: the path moved half the width to each side, its
+corners joined, its ends capped, whole or in dashes. Every point within half the width of the path is covered, also
+where a thick pen folds over a tight bend. There the side within the bend runs backward and takes off what the rest put
+on, so what lies between it and the centres the path turns about is put back (Levien and Uguray 2024), bounded by the
+very curves that took it off. The centres are followed by chords, which err by covering up to the tolerance more:
+lines that touch them would leave a hair of what the pen passes over bare. A moved curve is followed by cubics with its ends and its velocities, halved until they
+are within the tolerance. An offset is the resolved path and a stroke of twice the distance, united or the one taken
+from the other, so a shape shrunk past itself parts or vanishes and never turns inside out.
+
+**Round is round to the tolerance.** A circle is as many cubics as keep to the tolerance: four up to a radius of 57 at the
+default, 16 at 10,000. The same holds for rounded corners, round joins and caps. Four at any size, as editors often have
+it, would be 2.7 units out at 10,000, and an offset or a boolean would carry that on. `ellipse_within` takes a tolerance
+for a shape that is drawn much larger than it is measured.
+
 **Kurbo, or our own.** Our own, for now. The case is below, since the spec said otherwise; admitting it later stays
 the owner's word (decision 0004), and the path type does not stand in its way.
 

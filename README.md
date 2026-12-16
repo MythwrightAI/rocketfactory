@@ -91,7 +91,7 @@ undo keeps the timeline as it was (decision 0026).
 their bounds, area, windings, nearest point, length and lines within a tolerance, the same numbers on every machine;
 shapes filled into a layer's tiles or a mask, each pixel by the exact area covered, crossings and shared edges too; and
 booleans of two paths (union, intersect, subtract, exclude) solved exactly on a grid and answered in the paths' own
-curves ([its decision](docs/decisions/0027-vector-paths-in-f64-and-booleans-by-snap-rounding.md)).
+curves; strokes as outlines (joins, caps, dashes) and paths grown or shrunk by a distance ([its decision](docs/decisions/0027-vector-paths-in-f64-and-booleans-by-snap-rounding.md)).
 
 Ideas are taken from the owner's earlier project Argo (read only, as contracts, without its history).
 

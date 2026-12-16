@@ -1,6 +1,6 @@
 [package]
 name = "rocketfactory-vector"
-description = "Vector 1 and 2: paths of lines, quadratics and cubics in f64, checked as they are built; their bounds, area, inside, flattening within a tolerance, arc length, nearest point and transforms; filled anti-aliased into raster's layers and masks, each pixel by the exact area covered; the same numbers natively and in WebAssembly."
+description = "Vector M1 so far: paths of lines, quadratics and cubics in f64, checked as they are built; their bounds, area, inside, flattening, arc length and nearest point; filled anti-aliased into raster's layers and masks; booleans by snap rounding, answered in the paths' own curves; strokes as outlines, with joins, caps and dashes; offsets; the same numbers natively and in WebAssembly."
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -29,4 +29,10 @@ test = true
 # `page` is.
 [[example]]
 name = "boolean"
+test = true
+
+# What a stroke and an offset cost (cards rocketfactory-65 and 66), run with `cargo run --release --example stroke`; built
+# as a test as `page` is.
+[[example]]
+name = "stroke"
 test = true
