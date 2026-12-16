@@ -203,3 +203,31 @@ fn a_pixel_on_a_curve_is_as_near_as_said_to_what_the_curve_itself_covers() {
     assert!(worst <= std::f32::consts::SQRT_2 / 64.0, "{worst} out");
     assert!(worst > 1.0 / 640.0, "{worst}: nothing was put to the proof");
 }
+
+#[test]
+fn a_row_crowded_with_ends_is_read_as_the_lines_are() {
+    // Bars that begin along a row and run past it, ending at heights in no order, under lines crossing it on a slant: the
+    // pixels the slants pass have steps beside them at heights of their own.
+    let mut next = noise(12);
+    let mut contours: Vec<Contour> = (0..300)
+        .flat_map(|_| {
+            let (x, y) = (60.0 * next(), 0.9 * next());
+            Path::rectangle(x, y, 100.0, 0.02 + 0.05 * next()).expect("a bar").contours().to_vec()
+        })
+        .collect();
+    for i in 0..12 {
+        let x = 5.0 * f64::from(i);
+        let slant = [(x, -1.0), (x + 4.0, 2.0), (x + 4.5, 2.0), (x + 0.5, -1.0)];
+        let drawn = slant[1..].iter().map(|&(x, y)| Segment::Line(Point::new(x, y))).collect();
+        contours.push(Contour::new(Point::new(slant[0].0, slant[0].1), drawn, true).expect("a slant"));
+    }
+    let path: Path = contours.into_iter().collect();
+    let rect = Rect::new(0, 0, 64, 1);
+    for rule in RULES {
+        let filled = coverage(&path, rule, rect).expect("a cover");
+        for (i, (&cover, oracle)) in filled.iter().zip(read(&path, rule, rect, 4_096)).enumerate() {
+            // The reading is out by up to half a level for each end and each crossing in the pixel, some twenty here.
+            assert!((f64::from(cover) - oracle).abs() < 5e-3, "{rule:?}, pixel {i}: {cover} against {oracle}");
+        }
+    }
+}

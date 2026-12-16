@@ -308,7 +308,7 @@ impl Outline {
                     }
                     x = column + 1;
                 }
-                here.iter().for_each(|cell| left.pass(cell));
+                left.pass(here);
             }
             let cover = left.cover(rule);
             if x < window.x1 && cover > 0.0 {
@@ -368,11 +368,12 @@ pub(crate) struct Room {
     pixel: Pixel,
 }
 
-/// How many things each of a room's four lists has room for.
+/// How many things each of a room's five lists has room for.
 #[derive(Clone, Copy, Debug)]
 struct Lists {
     cells: u64,
     steps: u64,
+    new: u64,
     across: u64,
     heights: u64,
 }
@@ -390,6 +391,7 @@ impl Lists {
         };
         of(self.cells, cells, size_of::<Cell>())
             .saturating_add(of(self.steps, steps, size_of::<(f64, i32)>()))
+            .saturating_add(of(self.new, steps, size_of::<(f64, i32)>()))
             .saturating_add(of(self.across, largest, size_of::<(f64, u32, i32)>()))
             .saturating_add(of(self.heights, heights, size_of::<f64>()))
     }
@@ -400,12 +402,13 @@ impl Lists {
 const FEW: u64 = (2 + MANY * MANY / 2) as u64;
 
 impl Room {
-    const EMPTY: Lists = Lists { cells: 0, steps: 0, across: 0, heights: 0 };
+    const EMPTY: Lists = Lists { cells: 0, steps: 0, new: 0, across: 0, heights: 0 };
 
     const fn lists(&self) -> Lists {
         Lists {
             cells: self.cells.capacity() as u64,
             steps: self.left.steps.capacity() as u64,
+            new: self.left.new.capacity() as u64,
             across: self.pixel.across.capacity() as u64,
             heights: self.pixel.heights.capacity() as u64,
         }
@@ -490,24 +493,53 @@ fn cut(edge: &Edge, number: u32, window: Rect, cells: &mut Vec<Cell>) {
 struct Left {
     base: i32,
     steps: Vec<(f64, i32)>,
+    /// What one pixel's cells add to them, while it is put in order.
+    new: Vec<(f64, i32)>,
+    /// The most steps the row may leave, as it is counted: what `new` is made room for, and not what `steps` kept from
+    /// a longer row before.
+    most: usize,
 }
+
+/// The most cells of one pixel whose steps are put in one at a time.
+const ONE_BY_ONE: usize = 4;
 
 impl Left {
     /// Nothing passed yet, with room for what a row of `cells` may leave: where each starts and ends.
     fn start(&mut self, cells: usize) {
         self.base = 0;
-        emptied(&mut self.steps, 2 * cells);
+        self.most = 2 * cells;
+        emptied(&mut self.steps, self.most);
     }
 
-    /// Takes in a cell the row has now passed.
-    fn pass(&mut self, cell: &Cell) {
-        if cell.y0 <= 0.0 {
-            self.base += cell.winding;
-        } else {
-            self.step(cell.y0, cell.winding);
+    /// Takes in the cells of a pixel the row has now passed. Many are put in order by themselves and then merged with the
+    /// steps there are, so a row crowded with lines takes no more than sorting them.
+    fn pass(&mut self, cells: &[Cell]) {
+        let many = cells.len() > ONE_BY_ONE;
+        if many {
+            // Room for all the row may bring is made once.
+            emptied(&mut self.new, self.most);
         }
-        if cell.y1 < 1.0 {
-            self.step(cell.y1, -cell.winding);
+        for cell in cells {
+            let first = (cell.y0, cell.winding);
+            let last = (cell.y1 < 1.0).then_some((cell.y1, -cell.winding));
+            if first.0 <= 0.0 {
+                self.base += first.1;
+            }
+            for (y, by) in (first.0 > 0.0).then_some(first).into_iter().chain(last) {
+                if many { self.new.push((y, by)) } else { self.step(y, by) }
+            }
+        }
+        if many {
+            self.new.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+            merge(&mut self.steps, &self.new, |&step| step, |step| step.0);
+            self.steps.dedup_by(|next, kept| {
+                let same = next.0 == kept.0;
+                if same {
+                    kept.1 += next.1;
+                }
+                same
+            });
+            self.steps.retain(|step| step.1 != 0);
         }
     }
 
@@ -539,6 +571,21 @@ impl Left {
     }
 }
 
+/// Puts `more` into `list`, both in order, in order: from the end, so in the list's own room.
+fn merge<T: Copy, U>(list: &mut Vec<T>, more: &[U], of: impl Fn(&U) -> T, height: impl Fn(&T) -> f64) {
+    let (mut kept, mut to) = (list.len(), list.len() + more.len());
+    let Some(last) = more.last() else { return };
+    list.resize(to, of(last));
+    for next in more.iter().rev().map(of) {
+        while kept > 0 && height(&list[kept - 1]) > height(&next) {
+            (kept, to) = (kept - 1, to - 1);
+            list[to] = list[kept];
+        }
+        to -= 1;
+        list[to] = next;
+    }
+}
+
 /// What measuring one pixel works in.
 #[derive(Debug, Default)]
 struct Pixel {
@@ -565,12 +612,13 @@ impl Pixel {
             // The pixel's own, each step's, each cell's two, and one for each pair that may cross.
             emptied(heights, 2 + left.steps.len() + 2 * cells.len() + cells.len() * cells.len() / 2);
             heights.extend([0.0, 1.0]);
-            heights.extend(left.steps.iter().map(|&(y, _)| y));
             for (i, a) in cells.iter().enumerate() {
                 heights.extend([a.y0, a.y1]);
                 heights.extend(cells[i + 1..].iter().filter_map(|b| a.crosses(b)));
             }
             heights.sort_unstable_by(f64::total_cmp);
+            // The steps are in order already, and may be a thousand times as many.
+            merge(heights, &left.steps, |step| step.0, |&y| y);
             heights.dedup();
         }
         // The heights go down and the steps with them, so each step is taken once and not again for every height.
@@ -624,9 +672,13 @@ impl Cell {
 mod tests {
     use super::*;
 
-    /// Bytes `room`'s lists take.
+    /// Bytes `room`'s lists take, added up from the lists themselves and not as they are counted.
     fn held(room: &Room) -> u64 {
-        room.lists().with(0, 0)
+        let Room { cells, left, pixel } = room;
+        let steps = (left.steps.capacity() + left.new.capacity()) * size_of::<(f64, i32)>();
+        let across = pixel.across.capacity() * size_of::<(f64, u32, i32)>();
+        let heights = pixel.heights.capacity() * size_of::<f64>();
+        (cells.capacity() * size_of::<Cell>() + steps + across + heights) as u64
     }
 
     /// `path` as an outline on a tile.
@@ -655,8 +707,9 @@ mod tests {
         let mut crowd = bars(2_000, &|s| [10.1 + 0.5 * s, 100.0 + 0.9 * s, 0.2, 0.03]);
         crowd.extend(bars(1, &|_| [99.5, 100.0, 0.2, 1.0]));
         let full = outline(&Path::new(crowd));
-        // Enough for either with nothing kept, and for no more: each is cut a few rows at a time.
-        let bytes = 1 << 20;
+        // Enough for either with nothing kept, and for no more: each is cut a few rows at a time. (The full row's steps are
+        // put in order in a list of their own, as many again: its lines are all in one pixel.)
+        let bytes = 5 << 18;
         let mut room = Room::default();
         let mut most = 0;
         for shape in [&tall, &full, &tall, &full] {
@@ -670,5 +723,96 @@ mod tests {
             most = most.max(held(&room));
         }
         assert!(most > bytes / 2, "{most} of {bytes}: nothing was put to the proof");
+    }
+
+    #[test]
+    fn a_crowded_row_is_counted_as_all_it_holds() {
+        // Two thousand bars in one pixel of one row and on past the window, each its two heights, which every pixel after
+        // it keeps: what making it holds, against what it was counted.
+        let bars: Vec<crate::Contour> = (0..2_000)
+            .flat_map(|i| {
+                let y = 100.0 + 0.9 * f64::from(i) / 2_000.0;
+                Path::rectangle(10.1, y, 400.0, 0.03).expect("a bar").contours().to_vec()
+            })
+            .collect();
+        // A few lines crossing later in the row, which ask few heights of their own: so what the steps take is not hidden
+        // in what was counted for those.
+        let mut bars = bars;
+        for i in 0..3 {
+            let x = 120.0 + 9.0 * f64::from(i);
+            let slant =
+                Path::build().move_to(x, 99.0).line_to(x + 3.0, 102.0).line_to(x + 3.5, 102.0).line_to(x + 0.5, 99.0);
+            bars.extend(slant.close().finish().expect("a slant").contours().to_vec());
+        }
+        let crowd = outline(&Path::new(bars));
+        let row = Rect::new(0, 100, 256, 101);
+        let mut room = Room::default();
+        crowd.cover(FillRule::NonZero, row, 1 << 30, &mut room, |_, _, _, _| {}).expect("room");
+        let holds = held(&room);
+        // What it keeps is counted to the byte, every list of it.
+        assert_eq!(room.lists().with(0, 0), holds, "what a room keeps, as counted");
+        let mut short = Room::default();
+        let asked = crowd.cover(FillRule::NonZero, row, holds - 1, &mut short, |_, _, _, _| {});
+        assert!(asked.is_err() || held(&short) < holds, "{holds} held, and counted as less: {asked:?}");
+    }
+
+    #[test]
+    fn a_room_kept_from_a_longer_row_holds_a_small_knot_within_its_bytes() {
+        // A long row of at most four cells a pixel, which makes no list of a pixel's own, then a knot of eight cells in
+        // one pixel with the room it kept, given the least that lets it be kept: what it holds then is within that.
+        let bar = |x: f64, y: f64, w: f64, h: f64| Path::rectangle(x, y, w, h).expect("a bar").contours().to_vec();
+        for width in [256, 4_096] {
+            let window = Rect::new(0, 0, width, 512);
+            let long: Path = (0..width - 1)
+                .flat_map(|x| [0.1, 0.5].into_iter().flat_map(move |y| bar(f64::from(x) + 0.2, y, 0.5, 0.3)))
+                .collect();
+            let knot: Path = (0..4).flat_map(|i| bar(10.2, 300.1 + 0.2 * f64::from(i), 0.5, 0.1)).collect();
+            let of = |path: &Path| {
+                let mut outline = Outline::new(path, 0.01, window).expect("something");
+                outline.index();
+                outline
+            };
+            let mut room = Room::default();
+            of(&long).cover(FillRule::NonZero, window, 1 << 32, &mut room, |_, _, _, _| {}).expect("room");
+            assert_eq!(room.left.new.capacity(), 0, "the long row made no pixel's own list");
+            let knot = of(&knot);
+            let most: u64 = knot.edges.iter().map(|edge| edge.reach(window.intersect(knot.bounds()))).sum();
+            let bytes = room.lists().with(most, most);
+            knot.cover(FillRule::NonZero, window, bytes, &mut room, |_, _, _, _| {}).expect("room");
+            assert!(room.left.new.capacity() > 0, "the knot made a pixel's own list");
+            assert!(held(&room) <= bytes, "{} held at {width} wide, given {bytes}", held(&room));
+        }
+    }
+
+    #[test]
+    fn a_pixels_cells_leave_the_same_steps_taken_in_together_or_one_by_one() {
+        // Heights on a coarse grid, so that many are the same and many cancel.
+        let mut state = 3u64;
+        let mut next = move |of: u64| {
+            state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            (state >> 33) % of
+        };
+        let mut longest = 0;
+        for _ in 0..200 {
+            let (mut together, mut apart) = (Left::default(), Left::default());
+            together.start(400);
+            apart.start(400);
+            for _ in 0..next(12) {
+                let cells: Vec<Cell> = (0..next(30))
+                    .map(|i| {
+                        let (a, b) = (next(40), next(40));
+                        let (y0, y1) = (a.min(b) as f64 / 40.0, (a.max(b) + 1) as f64 / 40.0);
+                        let winding = if next(2) == 0 { 1 } else { -1 };
+                        Cell { y: 0, x: 1, edge: i as u32, winding, x0: 0.5, y0, x1: 0.5, y1 }
+                    })
+                    .collect();
+                together.pass(&cells);
+                cells.chunks(1).for_each(|cell| apart.pass(cell));
+                assert_eq!((together.base, &together.steps), (apart.base, &apart.steps));
+                assert!(together.steps.is_sorted_by(|a, b| a.0 < b.0));
+                longest = longest.max(together.steps.len());
+            }
+        }
+        assert!(longest > 30, "{longest} steps at the most");
     }
 }

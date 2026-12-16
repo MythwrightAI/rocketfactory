@@ -56,6 +56,17 @@ thread keeps from one shape to the next counts too, and is let go where the next
 doubling, which would hold twice what was counted and more. Measured by an allocator that counts: a fill of 4,000 lines
 across a tile held to 8 MiB took 6.7 at the most, where uncounted it took 50.
 
+**A crowded row's steps are put in order by a sort, and still read pixel by pixel.** The winding left of a pixel changes
+at every height where a line has ended part way down the row, and lines from a file may end at a million heights in one
+row. What one pixel's lines add is put in order by itself and merged into what is there, in room counted at the row's own
+size. Putting each in its place alone took the square of their number: bars that begin along one row and run past it took
+68 ms for 20,000 and 250 for 40,000, which would be a minute for 640,000. Merged, 40,000 take 35 ms and 640,000 0.72 s
+(`--example page`, at a load of 26). That is the cost of putting them in order, a sort for each pixel. Keeping and reading
+them still costs the steps times the pixels that touch them, since each crowded pixel merges and goes over the whole list
+again, and each pixel reads every step to its left: a row 40,000 wide with two bars begun in each pixel takes about 21 s
+(the council's probe, single runs). A reader of files bounds that work itself, or leaves it to the host's clock knowingly
+(card rocketfactory-68).
+
 **Measured** (`cargo run --release --offline --locked -p rocketfactory-vector --example page`, the middle of seven runs on
 8 threads of the development machine, at a load of 15 to 22): a page of 10,000 shapes in 80 ms at 2,048 pixels square and
 1.1 s at 8,192, where storing 67 million pixels on one thread is most of it; what a 1,920 by 1,080 window sees of the

@@ -79,4 +79,17 @@ fn main() {
         });
         println!("{side} square, one circle across the page: {took}");
     }
+    // Bars that begin part way along one row of pixels and run past its end, at heights in no order: each one's two
+    // heights are kept for every pixel after it.
+    for count in [10_000u32, 20_000, 40_000, 160_000, 640_000] {
+        let bars: Path = (0..count)
+            .flat_map(|_| {
+                let (x, y) = (250.0 * next(), 0.9 * next());
+                Path::rectangle(x, y, 300.0, 0.05).expect("a bar").contours().to_vec()
+            })
+            .collect();
+        let row = Rect::new(0, 0, 256, 1);
+        let took = timed(|| drop(rocketfactory_vector::coverage(&bars, FillRule::NonZero, row)));
+        println!("{count} bars within one row of 256 pixels: {took}");
+    }
 }
