@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use rocketfactory_core::RationalTime;
 
+use crate::clip::About;
 use crate::speed::moved;
 use crate::{Clip, ClipId, Edge, Item, Kind, Source, Speed, TimelineError, TrackId, Transition, limits};
 
@@ -333,9 +334,20 @@ impl Work<'_> {
         speed.check(first.clip.start)?;
         let long = if stretch { self.stretched(members, speed)? } else { first.clip.length };
         let later = long - first.clip.length;
+        let mut about: Option<About> = None;
         self.longer(members, (first.end(), later), alone, |work, it| {
             let own = work.timeline.own_rate(work.sequence.tracks[it.track].kind, it.clip.source)?;
-            let (clip, rounded) = it.clip.sped(work.sequence.clock, speed.clone(), own)?;
+            let clock = work.sequence.clock;
+            // The first is changed about its own head, or its end, and the others about the same moment.
+            let (clip, rounded) = match &about {
+                Some(about) => it.clip.follows(clock, it.start, speed, about)?,
+                None => {
+                    let (clip, its) = it.clip.leads(clock, it.start, speed, own)?;
+                    let rounded = its.was_put();
+                    about = Some(its);
+                    (clip, rounded)
+                }
+            };
             if rounded {
                 work.said.rounded.push(it.id);
             }
@@ -346,7 +358,8 @@ impl Work<'_> {
     /// How long clips of one length are at another speed, for the same stretch of their source.
     pub(super) fn stretched(&self, members: &[Member], speed: &Speed) -> Result<i64, TimelineError> {
         let first = &members[0];
-        if let Some(it) = members.iter().find(|it| it.clip.length != first.clip.length) {
+        let alike = |it: &&Member| (it.start, it.clip.length) == (first.start, first.clip.length);
+        if let Some(it) = members.iter().find(|it| !alike(it)) {
             return Err(TimelineError::Unalike(it.id));
         }
         let (old, new) = match (&first.clip.speed, speed) {

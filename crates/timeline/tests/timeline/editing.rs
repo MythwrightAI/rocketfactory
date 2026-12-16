@@ -597,6 +597,94 @@ fn another_clock_says_all_it_did() {
     assert_eq!(clips(&changed, id, track).len(), 2, "a locked track is cut again with the rest");
 }
 
+/// How far into their sources a picture and its sound are at frame 15 of the sequence, in samples, the picture counted
+/// as if it were sound.
+fn heard(it: &Linked, ids: [ClipId; 2]) -> [i64; 2] {
+    let at = |track, id| {
+        let items = &it.timeline.sequence(it.id).and_then(|it| it.track(track)).expect("the track").items;
+        let found = items.iter().find_map(|(start, item)| Some((start, item.clip().filter(|it| it.id == id)?)));
+        let (start, clip) = found.expect("the clip");
+        clip.place(it.clock, it.clock.frames(15) - start, FrameRate::integer(48_000)).expect("a place")
+    };
+    [at(it.v, ids[0]), at(it.a, ids[1])]
+}
+
+/// Where a change of speed puts the picture to the edge of a frame, its sound is put as far: frozen where it ran
+/// backwards to a boundary, and left in the middle of a ramp, at a place no fraction kept here can say.
+#[test]
+fn sound_is_put_as_far_as_its_picture() {
+    let set = |clip, speed| Edit::SetSpeed { clip, speed, stretch: false, alone: false };
+    for from in [Some(speed(-1, 1)), None] {
+        let mut early = Early::new(0);
+        let pair = early.ids[1];
+        let by = early.it.clock.frames(1);
+        let keys = [(0, 501, true), (by * 7 + 1, 1499, false)];
+        let ramp = Ramp::new(&keys.map(|(at, speed, straight)| SpeedKey { at, speed, straight })).expect("a ramp");
+        early.it.made(&[set(pair[0], from.clone().unwrap_or(Speed::Ramp(ramp)))]);
+        // The picture's head within the ramp, whose zero it was at.
+        early.it.made(&[Edit::Trim { clip: pair[0], edge: Edge::Start, by, alone: true }]);
+        if from.is_some() {
+            // Slipped so that it has run back to where a frame of its source begins, at 24.
+            let clip = early.it.on(early.it.v).into_iter().find(|it| it.id == pair[0]).expect("the picture");
+            let at = clip.start.minus(early.it.clock.time(clip.head));
+            let by = RationalTime::new(at.frames_at(24), 24).minus(at);
+            early.it.made(&[Edit::Slip { clip: pair[0], by, alone: false }]);
+        }
+        let still = if from.is_some() { speed(0, 1) } else { speed(1, 1) };
+        let before = heard(&early.it, pair);
+        assert!((before[0] - before[1]).abs() <= 1, "{from:?}: {before:?}");
+        let said = early.it.made(&[set(pair[0], still)]);
+        assert_eq!(said.rounded, pair, "{from:?}: both were put, so both are said");
+        let after = heard(&early.it, pair);
+        assert!((after[0] - after[1]).abs() <= 1, "{from:?}: {after:?}");
+    }
+}
+
+/// Sound that starts before its picture keeps its place under it through any change of speed: slowed, run faster, turned
+/// about, frozen and ramped, and back. What is on at a moment is worked out again for both from one place, the
+/// picture's head, or its end where they turn about.
+#[test]
+fn another_speed_keeps_early_sound_under_its_picture() {
+    let frames = |n| clock(NTSC).frames(n);
+    let ramp = |speeds: [i32; 2]| {
+        let keys = [(0, speeds[0]), (frames(6), speeds[1])].map(|(at, speed)| SpeedKey { at, speed, straight: true });
+        Speed::Ramp(Ramp::new(&keys).expect("a ramp"))
+    };
+    let changes = [
+        speed(1, 2),
+        speed(2, 1),
+        speed(-1, 1),
+        speed(0, 1),
+        ramp([500, 1500]),
+        ramp([900, 300]),
+        speed(-3, 2),
+        ramp([-400, -1600]),
+        speed(1, 1),
+    ];
+    let mut early = Early::new(0);
+    let pair = early.ids[1];
+    let first = heard(&early.it, pair);
+    assert_eq!(first[0], first[1], "as they were cut");
+    let (cut, mut made) = (early.it.timeline.clone(), 0);
+    // Each change on the pair as it was cut, and then each on the pair as the one before left it.
+    for (n, speed) in changes.iter().chain(&changes).enumerate() {
+        if n < changes.len() {
+            early.it.timeline = cut.clone();
+        }
+        let set = |clip| [Edit::SetSpeed { clip, speed: speed.clone(), stretch: false, alone: false }];
+        let edited = early.it.timeline.edited(&set(pair[0]));
+        assert_eq!(edited, early.it.timeline.edited(&set(pair[1])), "{speed:?}: the same by either");
+        // The sound starts before the picture's head and may be asked for what is before its source.
+        let Ok((timeline, _)) = edited else { continue };
+        early.it.timeline = timeline;
+        made += 1;
+        let [picture, sound] = heard(&early.it, pair);
+        // Both are put alike where the picture is, so they are one instant, down to the sample.
+        assert!((picture - sound).abs() <= 1, "change {n}, {speed:?}: {picture} and {sound}");
+    }
+    assert!(made > 14, "only {made} of {} were made", 2 * changes.len());
+}
+
 /// What its source has not is refused through every edit that would reach for it, and said in frames.
 #[test]
 fn no_edit_reaches_past_the_source() {

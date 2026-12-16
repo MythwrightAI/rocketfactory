@@ -351,6 +351,29 @@ impl Rows {
                 }
                 it.divide(cut, at);
             }
+            // At the source's own rate, one way or the other: each clip goes on from where it is in its source as the first
+            // of them starts, or, where that one turns about, as it ends.
+            Edit::SetSpeed { clip, speed: to, alone, .. } => {
+                let way = if *to == speed(-1, 1) { -1 } else { 1 };
+                let members = self.members(clip.0, *alone);
+                let (_, first, end) = self.find(members[0]);
+                let moment = if self.way(members[0]) == way { first } else { end } as i64;
+                for member in members {
+                    let (track, start, end) = self.find(member);
+                    let was = self.way(member);
+                    // Run backwards, a frame is shown from its end.
+                    let instant = self.rows[track][start]?.1 + (moment - start as i64) * was + i64::from(was < 0);
+                    for n in start..end {
+                        let source = instant + (n as i64 - first as i64) * way - i64::from(way < 0);
+                        it.rows[track][n] = Some((member, source));
+                    }
+                    if way < 0 {
+                        it.back.insert(member)
+                    } else {
+                        it.back.remove(&member)
+                    };
+                }
+            }
             // A transition changes no slot, only how two clips are shown about a cut.
             Edit::SetTransition { .. } => {}
             Edit::Move { clip, to, by, alone } => {

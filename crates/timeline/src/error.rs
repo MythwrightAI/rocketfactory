@@ -125,7 +125,7 @@ pub enum TimelineError {
         /// what their sources have. None is said past what was asked.
         room: (i64, i64),
     },
-    /// Clips linked with each other of other lengths, which no one change of length keeps in step.
+    /// Clips linked with each other that start or end at different places, which no one change of length keeps in step.
     Unalike(ClipId),
     /// A clip stretched to or from a freeze or a ramp, which has no one length for a stretch of its source.
     NoOneLength(ClipId),
@@ -252,7 +252,10 @@ impl fmt::Display for TimelineError {
                 room.1.max(0).min(asked.1)
             ),
             Self::Unalike(id) => {
-                write!(f, "The {id} is linked with a clip of another length, so one change of length cannot fit both.")
+                write!(
+                    f,
+                    "The {id} starts or ends elsewhere than the clip it is linked with, so one change of length cannot fit both."
+                )
             }
             Self::NoOneLength(id) => {
                 write!(

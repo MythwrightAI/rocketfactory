@@ -575,6 +575,14 @@ fn a_move_is_one_edit() {
     let refused = it.refused(Edit::Move { clip: first, to: Some(sound), by: by(40), alone: true });
     let why = Box::new(TimelineError::LinkedOnOneTrack(sound));
     assert_eq!(refused.why, TimelineError::NoMove { clip: first, track: sound, why });
+    // Onto the track of one it is linked with, though it would lie on that one whole and leave one clip there.
+    let twin = vec![(above, cut(it.clock, it.media, FILM, 70, 10))];
+    let mut twins = Three { timeline: it.timeline.clone(), ..it };
+    let twin = twins.made(&[Edit::Overwrite { sequence: it.id, at: by(20), clips: twin }]).clips[0];
+    twins.made(&[Edit::Link { clips: vec![third, twin] }]);
+    let refused = twins.refused(Edit::Move { clip: third, to: Some(above), by: 0, alone });
+    let why = Box::new(TimelineError::LinkedOnOneTrack(above));
+    assert_eq!(refused.why, TimelineError::NoMove { clip: third, track: above, why });
     let mut silent = it.timeline.clone();
     let media = silent.add_media(Media::of_pictures("silent", FILM, None)).expect("media");
     silent.lay(it.id, above, [cut(it.clock, media, FILM, 0, 5).into()]).expect("laid");

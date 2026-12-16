@@ -160,12 +160,17 @@ the cuts move.
   - An edit that keeps the cut and leaves too little room is refused, with the frames there are room for. One that lays
     over a range or takes one out takes the transition away instead, and says so. Nothing is shortened with no word.
 - **A clip is moved by one edit**: lifted from where it is and laid where it goes, over what is there, with its id, what
-  is linked with it going as far on its own track. A fade goes with it, unless it comes to stand beside another clip.
+  is linked with it going as far on its own track. A fade goes with it, unless it comes to stand beside another clip. It
+  is not moved to a track where a clip it is linked with stands, since one would lie on the other.
   The refusal speaks of the move: how far it could go, or why the track has no place for it.
 - **Another speed** shows at the head what was there. Turned about, a clip starts from where it ended, so it shows the
   same stretch the other way. Frozen, it holds the frame at its head. A ramp given to a clip that has one is read in the
   same time, so its speeds are dragged without the clip moving under them. An edit may also fit the length to the
-  stretch, down to whole frames, and what follows moves as in a ripple. Linked clips are then stretched to one length.
+  stretch, down to whole frames, and what follows moves as in a ripple. Linked clips are then stretched to one length,
+  and refused where they start or end at different places.
+  - **Linked clips change about one moment**, the head of the picture, or its end where it turns about. Sound that starts
+    two frames before its picture, changed about its own head, would be a frame out at twice the speed. Where the picture
+    is put to the edge of a frame, its sound is put as far, so leaving one ramp after another parts them by nothing.
 - **Markers** are on a sequence or on a clip. Those on a sequence move with what they mark as an edit in step moves it,
   and one in a range taken out goes to its start, since a note is not to be lost. Those on a clip are in its own time.
 
@@ -214,9 +219,10 @@ alone, and the linked ones were tried only on pairs cut at the same places. The 
 picture, and found it left ten frames behind. An oracle finds only what it has been told about: a new relation between
 things is taught to it before the edits that must keep it are believed.
 
-Faults were put in one at a time, 19 for the first card and 33 for the edits, with others at each mending. Each was found
-by the tests. Five were missed at first, and the tests that find them were written for that. One fault of the edits the
-oracle found by itself: a ripple by nothing took away what was beside the clip on another track.
+Faults were put in one at a time, for each card and at each mending. Each was found by the tests; those missed at first
+have tests written for them. Two faults of the edits the oracle found by itself:
+- a ripple by nothing took away what was beside the clip on another track;
+- a clip moved onto the track of one it is linked with could cover that one whole, and it was gone.
 
 **Measured** (`cargo run --release --offline --locked -p rocketfactory-timeline --example long`) on the development
 machine (Linux under WSL2), 2026-12-15, with other work on it at a load of 20. A tenth of the clips are ramped.
@@ -245,6 +251,8 @@ The middle time is the least and most of the three rounds:
 | an extract of 20 frames of every track | 26 to 33 | 383 to 393 | 530 to 548 |
 
 Looking for what must go along is the cost of an insert and an extract among linked clips: half a millisecond at 40,000.
+Where links cross for a long way, so that each clip pulled along pulls one more, every clip is still looked at once: a
+ripple that pulls along all of 16,000 clips a track took 4 ms, and all of a million 0.9 s.
 The worst single edit of any took 9.7 ms, with other work on the machine. A history of 1,000 ripples over the four
 tracks held 21.8 MiB more than the timeline.
 

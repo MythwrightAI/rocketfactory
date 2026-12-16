@@ -80,6 +80,7 @@ fn named(edit: &Edit) -> Option<(ClipId, bool)> {
         | Edit::Slip { clip, alone, .. }
         | Edit::Split { clip, alone, .. }
         | Edit::Move { clip, alone, .. }
+        | Edit::SetSpeed { clip, alone, .. }
         | Edit::Remove { clip, alone, .. } => Some((*clip, *alone)),
         _ => None,
     }
@@ -95,6 +96,7 @@ fn naming(edit: &Edit, id: ClipId) -> Edit {
         | Edit::Slip { clip, .. }
         | Edit::Split { clip, .. }
         | Edit::Move { clip, to: None, .. }
+        | Edit::SetSpeed { clip, .. }
         | Edit::Remove { clip, .. } => *clip = id,
         _ => {}
     }
@@ -135,7 +137,7 @@ fn random(noise: &mut Noise, world: &World) -> Edit {
             .collect::<Vec<_>>()
     };
     let (id, alone) = (world.id, noise.below(4) == 0);
-    match noise.below(17) {
+    match noise.below(19) {
         0 | 1 => Edit::Ripple { clip, edge, by, alone },
         2 => Edit::Trim { clip, edge, by, alone },
         3 => Edit::Roll { clip, edge, by, alone },
@@ -150,6 +152,10 @@ fn random(noise: &mut Noise, world: &World) -> Edit {
         12 | 13 => {
             let to = (noise.below(2) == 0).then(|| world.tracks[noise.below(5) as usize]);
             Edit::Move { clip, to, by: frames(noise.within(-12, 12)), alone }
+        }
+        14 | 15 => {
+            let speed = speed([-1, 1][noise.below(2) as usize], 1);
+            Edit::SetSpeed { clip, speed, stretch: noise.below(3) == 0, alone }
         }
         _ => {
             let (before, after) = (frames(noise.within(0, 3)), frames(noise.within(0, 3)));
@@ -233,6 +239,7 @@ fn each_edit_does_what_its_words_say() {
                         TimelineError::TooShort { .. }
                         | TimelineError::NothingBeside(_)
                         | TimelineError::TransitionRoom { .. }
+                        | TimelineError::Unalike(_)
                         | TimelineError::NotWithin(_) => {}
                         TimelineError::Length if matches!(edit, Edit::SetTransition { .. }) => {}
                         // A clip moved to a track where one it is linked with is.
@@ -257,6 +264,8 @@ fn each_edit_does_what_its_words_say() {
             assert!(sorted(&said.clips).iter().eq(has.difference(&had)), "{at}");
 
             let now = world.zeros(&after);
+            // A change of speed puts the zero of every one at one place; the oracle has where each is in its source.
+            let zeros = if matches!(edit, Edit::SetSpeed { .. }) { BTreeMap::new() } else { zeros };
             for (a, (link, zero)) in &zeros {
                 for (b, (_, other)) in zeros.iter().filter(|it| it.1.0 == *link && it.0 > a) {
                     let (Some(x), Some(y)) = (now.get(a), now.get(b)) else { continue };
