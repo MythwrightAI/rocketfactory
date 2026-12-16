@@ -10,14 +10,14 @@ use super::options;
 
 /// Bits put into bytes, the lowest first, as deflate has them.
 #[derive(Default)]
-struct Bits {
-    bytes: Vec<u8>,
+pub(crate) struct Bits {
+    pub(crate) bytes: Vec<u8>,
     count: usize,
 }
 
 impl Bits {
     /// The `n` lowest bits of `value`, the lowest first.
-    fn put(&mut self, value: u32, n: usize) {
+    pub(crate) fn put(&mut self, value: u32, n: usize) {
         for i in 0..n {
             if self.count.is_multiple_of(8) {
                 self.bytes.push(0);

@@ -1,7 +1,8 @@
 //! The gate's fuzzer (decision 0022): for each format the readers read, every
 //! kept seed and every kept crash, then a fixed budget of mutations of the seeds, made with the format's structure in
 //! mind (`mutate`), each read under tight limits. A read may succeed or be refused in a sentence; anything else is a
-//! crash: a panic, a refusal that is not a sentence, a stack of more tiles than it was allowed, or a seed not read.
+//! crash: a panic, a refusal that is not a sentence, a stack of more tiles than it was allowed, a canvas not its
+//! header's, or a seed not read.
 //!
 //! It is seeded, so the same inputs are tried on every run and every target: ./check runs it natively and in
 //! WebAssembly. Natively a crash is caught, its input kept under the build's scratch folder, and the test fails saying
@@ -12,11 +13,11 @@ mod asked;
 mod corpus;
 mod mutate;
 
-use rocketfactory_core::Limits;
+use rocketfactory_core::{Format, Limits, identify};
 use rocketfactory_formats::limits::{PngLimits, PsdLimits, TiffLimits};
 use rocketfactory_raster::Memory;
 use rocketfactory_readers::timeline::{TimelineLimits, read_within};
-use rocketfactory_readers::{ReadError, ReadOptions, read};
+use rocketfactory_readers::{Opened, ReadError, ReadOptions, read_sized};
 
 use mutate::Random;
 
@@ -53,10 +54,12 @@ enum Verdict {
 
 /// The readers' verdict on `bytes`: read, refused in a sentence, or broken.
 fn readers(bytes: &[u8]) -> Verdict {
-    match read(bytes, &tight()) {
-        Ok(stack) => {
+    match read_sized(bytes, &tight()) {
+        Ok(Opened { stack, width, height }) => {
             let (made, most) = (Memory::of([&stack]), tight().stack_bytes);
-            if made.pixel_bytes + made.mask_bytes <= most {
+            if let Some(broken) = canvas(bytes, width, height) {
+                Verdict::Broken(broken)
+            } else if made.pixel_bytes + made.mask_bytes <= most {
                 Verdict::Read
             } else {
                 Verdict::Broken(format!(
@@ -66,6 +69,25 @@ fn readers(bytes: &[u8]) -> Verdict {
             }
         }
         Err(error) => sentence(&error),
+    }
+}
+
+/// Where an accepted picture's canvas is not what its header says, why. A PNG's is in its first chunk, at bytes 16 to
+/// 24, and a layered document's at 14 to 22, height first, so each is read here apart from the reader. A TIFF's is in
+/// a directory anywhere in the file, so it is held to what any canvas must be: a pixel at least, within the limit.
+fn canvas(bytes: &[u8], width: u32, height: u32) -> Option<String> {
+    let at = |i: usize| u32::from_be_bytes([bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]]);
+    let header = match identify(bytes) {
+        Ok(Format::Png) => Some((at(16), at(20))),
+        Ok(Format::Psd) => Some((at(18), at(14))),
+        _ => None,
+    };
+    match header {
+        Some(said) if said != (width, height) => Some(format!("a canvas of {width} × {height}, its header {said:?}")),
+        None if width == 0 || height == 0 || u64::from(width) * u64::from(height) > tight().tiff.pixels => {
+            Some(format!("a canvas of {width} × {height}"))
+        }
+        _ => None,
     }
 }
 

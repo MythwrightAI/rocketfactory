@@ -85,16 +85,38 @@ impl Default for ReadOptions {
     }
 }
 
-/// The file `bytes` as a stack, its format told by its first bytes.
+/// A picture read, with its canvas: the width and height its file's header gives. The stack's layers may reach past
+/// it (a layered document's layer may hang over the edge), so what is shown and exported is the canvas, not the stack's
+/// content.
+#[derive(Debug)]
+pub struct Opened {
+    /// The picture.
+    pub stack: Stack,
+    /// The canvas's width, as the header gives it.
+    pub width: u32,
+    /// The canvas's height, as the header gives it.
+    pub height: u32,
+}
+
+/// The file `bytes` as a stack, its format told by its first bytes. The stack of [`read_sized`], by the same path.
 ///
 /// # Errors
 ///
 /// [`ReadError::NotAllowed`] for a file on no signature of the allowlist, and whatever its reader refuses.
 pub fn read(bytes: &[u8], options: &ReadOptions) -> Result<Stack, ReadError> {
+    read_sized(bytes, options).map(|opened| opened.stack)
+}
+
+/// The file `bytes` as a stack with its canvas, its format told by its first bytes.
+///
+/// # Errors
+///
+/// As [`read`].
+pub fn read_sized(bytes: &[u8], options: &ReadOptions) -> Result<Opened, ReadError> {
     match identify(bytes).map_err(ReadError::NotAllowed)? {
-        Format::Png => png::read(bytes, options),
-        Format::Tiff => tiff::read(bytes, options),
-        Format::Psd => psd::read(bytes, options),
+        Format::Png => png::read_sized(bytes, options),
+        Format::Tiff => tiff::read_sized(bytes, options),
+        Format::Psd => psd::read_sized(bytes, options),
         Format::Timeline | Format::Font => Err(ReadError::NotOfKind { wanted: "a picture" }),
     }
 }

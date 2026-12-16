@@ -21,7 +21,7 @@ use rocketfactory_raster::{Format as Words, Stack};
 use crate::bytes::{Cursor, Order};
 use crate::decode::Decoder;
 use crate::error::{corrupt, invalid, not_yet, within};
-use crate::{ReadError, ReadOptions, inflate, place};
+use crate::{Opened, ReadError, ReadOptions, inflate, place};
 
 const TIFF: &str = "TIFF";
 
@@ -50,6 +50,15 @@ struct Entry {
 ///
 /// [`ReadError::NotAllowed`] for a file that is no TIFF, and [`ReadError`]'s others for what the file breaks.
 pub fn read(bytes: &[u8], options: &ReadOptions) -> Result<Stack, ReadError> {
+    read_sized(bytes, options).map(|opened| opened.stack)
+}
+
+/// The TIFF `bytes` as [`read`] makes it, with its canvas: the image's width and height.
+///
+/// # Errors
+///
+/// As [`read`].
+pub fn read_sized(bytes: &[u8], options: &ReadOptions) -> Result<Opened, ReadError> {
     if identify(bytes).map_err(ReadError::NotAllowed)? != Format::Tiff {
         return Err(ReadError::NotAllowed(Refusal::NotAllowed));
     }
@@ -149,19 +158,23 @@ pub fn read(bytes: &[u8], options: &ReadOptions) -> Result<Stack, ReadError> {
     within("bytes of strips, their lengths added up, beside the file's own", Some(together), bytes.len() as u64)?;
     let bytes_a_sample = usize::from(image.bits[0] / 8);
     let line = image.width as usize * samples as usize * bytes_a_sample;
-    // Grown as the strips come, each held to the file, rather than taken whole for strips that may not be there.
+    // Reserved once, to what the strips' stored bytes can make and no more than the image (`reserved`), so a small
+    // file that declares a large image takes no more than its strips could fill. Each strip is inflated straight onto
+    // the end, so none is held twice.
+    let declared = u64::from(image.height) * line as u64;
+    let deflated = image.compression != 1;
     let mut data = Vec::new();
+    data.reserve_exact(usize::try_from(reserved(declared, &counts, deflated)).unwrap_or(usize::MAX));
     let file = Cursor::new(bytes, TIFF, order);
     for (i, (offset, count)) in offsets.iter().zip(&counts).enumerate() {
         let rows = (image.height - i as u32 * rows_per_strip).min(rows_per_strip) as usize;
         let expected = rows * line;
         let stored = file.at(u64::from(*offset), "strip")?.take(u64::from(*count), "strip")?;
-        match image.compression {
-            1 => {
-                let raw = stored.get(..expected).ok_or(ReadError::Truncated { format: TIFF, what: "strip" })?;
-                data.extend_from_slice(raw);
-            }
-            _ => data.extend(inflate::zlib(stored, expected, TIFF)?.bytes),
+        if deflated {
+            inflate::zlib_into(stored, &mut data, expected, TIFF)?;
+        } else {
+            let raw = stored.get(..expected).ok_or(ReadError::Truncated { format: TIFF, what: "strip" })?;
+            data.extend_from_slice(raw);
         }
     }
     if image.predictor == 2 {
@@ -189,7 +202,18 @@ pub fn read(bytes: &[u8], options: &ReadOptions) -> Result<Stack, ReadError> {
             _ => [s(0), s(1), s(2), s(3)],
         })
     })?;
-    Ok(stack)
+    Ok(Opened { stack, width: image.width, height: image.height })
+}
+
+/// The bytes a TIFF's samples are reserved before its strips are read: the image's `declared` bytes, but no more than
+/// its strips' stored bytes (`counts`) can make, each byte at most 1,032 when `deflated` (deflate's most) and one when
+/// raw. A file that declares a large image and holds little is reserved little; one whose strips can fill its image is
+/// reserved it whole, once, so its buffer is never regrown.
+#[must_use]
+pub fn reserved(declared: u64, counts: &[u32], deflated: bool) -> u64 {
+    let each = if deflated { 1032 } else { 1 };
+    let can = counts.iter().fold(0u64, |sum, count| sum.saturating_add(u64::from(*count).saturating_mul(each)));
+    declared.min(can)
 }
 
 /// What the samples' colours are: sRGB with no profile, else the profile the writers embed that it is.
