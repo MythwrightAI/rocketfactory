@@ -32,3 +32,4 @@ gives it the next free number as the lane lands (decision 0016).
 | [0022](0022-the-gates-own-fuzzer-lets-the-readers-in.md) | The gate's own fuzzer lets a parser in, and the readers of PNG, 16-bit TIFF and the layered format are the first | proposed | 2026-12-15 |
 | [0023](0023-what-the-steps-hold-is-kept-count-of.md) | What the history's steps hold is kept count of as steps come and go, by the maps of tiles each state holds | proposed | 2026-12-15 |
 | [next](next-a-session-served-by-a-worker-and-a-native-host.md) | A document's session answers commands as data and draws frames, behind a worker, moon glass's surface and a native host | proposed | 2026-12-15 |
+| [next](next-what-a-strip-costs-is-told-apart.md) | What a strip costs is told apart into what every strip pays, what beginning a tile adds and what each row takes | proposed | 2026-12-15 |

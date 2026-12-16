@@ -17,7 +17,7 @@ use std::time::Duration;
 use rocketfactory_colour::half;
 #[cfg(not(target_arch = "wasm32"))]
 use rocketfactory_gpu::block_on;
-use rocketfactory_gpu::{Gpu, MOST_SLOTS, SLOT_BYTES, Viewer};
+use rocketfactory_gpu::{Gpu, MOST_SLOTS, SLOT_BYTES, StripCost, Viewer};
 #[cfg(not(target_arch = "wasm32"))]
 use rocketfactory_raster::view::{TileKey, TileWords, composite_tile, downsample};
 use rocketfactory_raster::view::{View, content, render};
@@ -346,19 +346,28 @@ fn cpu_tile(stack: &Stack, key: TileKey) -> Option<TileWords> {
     }
 }
 
-/// Draws `view` within `budget` a frame until a frame is sharp, failing with a sentence past `most` frames rather than
-/// drawing forever; the frames it took.
+/// The fewest rows a strip of a tile has, and so the most pieces a tile of 256 is made in.
 #[cfg(not(target_arch = "wasm32"))]
-fn until_sharp(viewer: &mut Viewer, stack: &Stack, view: &View, budget: Duration, most: usize) -> usize {
-    let gpu = gpu_now();
-    for frame in 1..=most {
-        let stats = block_on(viewer.draw_within(gpu, stack, view, budget)).expect("drawn");
+const MOST_PIECES: usize = 256 / 4;
+
+/// Draws `view` within `budget` a frame until a frame is sharp; the frames it took.
+///
+/// What it waits for is the pieces the view's tiles still lack, and nothing else: each frame with any budget makes one
+/// at least, however slow the machine, and a tile is made in [`MOST_PIECES`] at most. So it ends by the work there is,
+/// counted before it begins, and a frame that makes no piece while the view is not sharp fails at once, saying so.
+#[cfg(not(target_arch = "wasm32"))]
+fn until_sharp(viewer: &mut Viewer, stack: &Stack, view: &View, budget: Duration) -> usize {
+    let most = to_make(viewer, stack, view) * MOST_PIECES;
+    let mut pieces = 0;
+    for frame in 1.. {
+        let stats = block_on(viewer.draw_within(gpu_now(), stack, view, budget)).expect("drawn");
         if stats.sharp {
             return frame;
         }
-        if frame == most {
-            panic!("the view was not sharp after {most} frames of {budget:?}: the last frame {stats:?}");
-        }
+        let made = stats.strips + stats.downsampled;
+        assert!(made > 0, "frame {frame} of {budget:?} made nothing of a view not sharp: {stats:?}");
+        pieces += made;
+        assert!(pieces <= most, "not sharp after {pieces} pieces, and its tiles are {most} at most: {stats:?}");
     }
     unreachable!("the loop returns or fails")
 }
@@ -431,7 +440,7 @@ fn a_pan_makes_the_tiles_ahead_of_it_so_they_are_sharp_when_they_come_into_view(
     let mut viewer = block_on(Viewer::new(gpu, 128)).expect("a viewer");
     let mut view = View { x: 0.0, y: 0.0, scale: 1.0, width: 300, height: 200 };
     // Settle, then pan right 40 pixels a frame with time enough for a tile or two a frame.
-    until_sharp(&mut viewer, &stack, &view, Duration::from_millis(500), 50);
+    until_sharp(&mut viewer, &stack, &view, Duration::from_millis(500));
     let mut blurred = 0;
     for _ in 0..12 {
         view.x += 40.0;
@@ -455,7 +464,7 @@ fn a_change_while_a_tile_is_made_a_strip_at_a_time_starts_it_again_and_the_resul
     let changed =
         stack.fill_region(photo, Rect::new(0, 0, 256, 256), Rgba { r: 0.0, g: 0.0, b: 1.0, a: 1.0 }).expect("painted");
     viewer.invalidate(changed);
-    until_sharp(&mut viewer, &stack, &view, Duration::from_millis(4), 2000);
+    until_sharp(&mut viewer, &stack, &view, Duration::from_millis(4));
     held(
         &block_on(viewer.read_frame(gpu)).expect("read"),
         &render(&stack, &view).expect("the oracle"),
@@ -478,7 +487,7 @@ fn tiles_begun_and_left_by_a_pan_give_their_slots_back_and_the_view_still_become
             .expect("drawn");
     }
     let view = View { x: 300.0, y: 200.0, scale: 1.0, width: 256, height: 256 };
-    until_sharp(&mut viewer, &stack, &view, Duration::from_secs(1), 20);
+    until_sharp(&mut viewer, &stack, &view, Duration::from_secs(1));
     block_on(viewer.draw(gpu, &stack, &view_at_origin())).expect("drawn whole through the same 8 slots");
     held(
         &block_on(viewer.read_frame(gpu)).expect("read"),
@@ -498,7 +507,7 @@ fn a_view_that_fills_the_cache_exactly_becomes_sharp_a_strip_at_a_time() {
     let (gpu, stack) = (gpu_now(), document());
     // Four tiles in four slots: the last tile, begun in a slot of its own, goes on in it though none is to spare.
     let mut viewer = block_on(Viewer::new(gpu, 4)).expect("a viewer");
-    let frames = until_sharp(&mut viewer, &stack, &view_at_origin(), Duration::from_millis(3), 3_000);
+    let frames = until_sharp(&mut viewer, &stack, &view_at_origin(), Duration::from_millis(3));
     held(&block_on(viewer.read_frame(gpu)).expect("read"), &render(&stack, &view_at_origin()).expect("oracle"), "full");
     eprintln!("four tiles in four slots: sharp after {frames} frames");
 }
@@ -527,7 +536,7 @@ fn a_run_of_tiles_too_wide_for_the_devices_binding_is_cut_to_fit_on_both_paths()
     assert_eq!(stats.composited, 8);
     held(&block_on(whole.read_frame(gpu)).expect("read"), &render(&stack, &view).expect("oracle"), "whole");
     let mut budgeted = block_on(Viewer::new(gpu, 16)).expect("a viewer");
-    until_sharp(&mut budgeted, &stack, &view, Duration::from_secs(5), 10);
+    until_sharp(&mut budgeted, &stack, &view, Duration::from_secs(5));
     held(&block_on(budgeted.read_frame(gpu)).expect("read"), &render(&stack, &view).expect("oracle"), "budgeted");
 }
 
@@ -572,12 +581,12 @@ fn a_strip_left_inside_a_full_cache_gives_its_slot_up_in_its_turn_and_the_view_b
     let first = View { x: 0.0, y: 0.0, scale: 1.0, width: 512, height: 512 };
     block_on(viewer.draw_within(gpu, &stack, &first, Duration::from_nanos(1))).expect("drawn");
     let panned = View { x: 256.0, ..first };
-    until_sharp(&mut viewer, &stack, &panned, Duration::from_secs(1), 20);
+    until_sharp(&mut viewer, &stack, &panned, Duration::from_secs(1));
     oracle(&viewer, &stack, &panned, "after a one-tile pan in four slots");
     // At about one piece a frame, the fewest rows each, the same view in four slots still becomes sharp.
     let mut slow = block_on(Viewer::new(gpu, 4)).expect("a viewer");
     block_on(slow.draw_within(gpu, &stack, &first, Duration::from_nanos(1))).expect("drawn");
-    until_sharp(&mut slow, &stack, &panned, Duration::from_nanos(1), 2_000);
+    until_sharp(&mut slow, &stack, &panned, Duration::from_nanos(1));
     oracle(&slow, &stack, &panned, "a piece a frame in four slots");
 }
 
@@ -597,7 +606,7 @@ fn a_pan_over_a_view_that_fills_its_cache_leaves_no_strip_holding_a_slot_it_need
     begin(&mut viewer, &stack, 0, 0);
     begin(&mut viewer, &stack, 7, 3);
     let still = View { x: 256.0, y: 0.0, scale: 1.0, width: 1536, height: 1024 };
-    until_sharp(&mut viewer, &stack, &still, Duration::from_secs(2), 30);
+    until_sharp(&mut viewer, &stack, &still, Duration::from_secs(2));
     oracle(&viewer, &stack, &still, "after the pan in 24 slots");
 }
 
@@ -614,7 +623,7 @@ fn strips_begun_under_a_coarser_tile_never_keep_a_view_from_the_slots_it_holds()
             begin(&mut viewer, &stack, x, y);
         }
         if budgeted {
-            until_sharp(&mut viewer, &stack, &view, Duration::from_secs(5), 10);
+            until_sharp(&mut viewer, &stack, &view, Duration::from_secs(5));
         } else {
             block_on(viewer.draw(gpu, &stack, &view)).expect("drawn in the slots it holds");
         }
@@ -677,7 +686,7 @@ fn a_child_made_in_an_earlier_frame_is_held_until_its_parent_is_made_so_the_pare
         for x in [0, 1] {
             let out = View { x: (x * 512) as f32, y: 0.0, scale: 2.0, width: 256, height: 256 };
             if budgeted {
-                until_sharp(&mut viewer, &stack, &out, Duration::from_millis(200), 20);
+                until_sharp(&mut viewer, &stack, &out, Duration::from_millis(200));
             } else {
                 assert!(block_on(viewer.draw(gpu, &stack, &out)).expect("drawn").sharp);
             }
@@ -696,15 +705,141 @@ fn a_still_view_whose_cache_cannot_make_the_level_above_stops_making_tiles_once_
     // view is sharp, a frame makes nothing. Raster 6 made one tile a frame for good, letting go of another.
     let still = View { x: 256.0, y: 0.0, scale: 1.0, width: 512, height: 512 };
     let mut viewer = block_on(Viewer::new(gpu, 5)).expect("a viewer");
-    until_sharp(&mut viewer, &stack, &still, Duration::from_millis(200), 20);
-    let mut made = Vec::new();
-    for _ in 0..12 {
-        let stats = block_on(viewer.draw_within(gpu, &stack, &still, Duration::from_millis(200))).expect("drawn");
+    let budget = Duration::from_millis(200);
+    eprintln!("held still in 5 slots: sharp after {} frames", until_sharp(&mut viewer, &stack, &still, budget));
+    // Sharp, it makes what it can of the level above: the one child it has a slot for, a strip at a time, so in as many
+    // pieces as a tile at most. Then it makes nothing, however long it is held.
+    let (mut pieces, mut quiet) = (0, 0);
+    while quiet < 8 {
+        let stats = block_on(viewer.draw_within(gpu, &stack, &still, budget)).expect("drawn");
         assert!(stats.sharp, "{stats:?}");
-        made.push(stats.composited + stats.downsampled);
+        let made = stats.strips + stats.downsampled;
+        assert!(made == 0 || quiet == 0, "a frame made a piece after one that had nothing to make: {stats:?}");
+        pieces += made;
+        assert!(pieces <= MOST_PIECES, "{pieces} pieces made once sharp, where one tile is all there is a slot for");
+        quiet += usize::from(made == 0);
     }
-    assert!(made[4..].iter().all(|n| *n == 0), "tiles made a frame once sharp: {made:?}");
     oracle(&viewer, &stack, &still, "held still in 5 slots");
+}
+
+/// What tiles made on a machine of made-up costs came to.
+struct Made {
+    frames: usize,
+    /// Strips that went on with a tile and passed what was left for them.
+    over: usize,
+    /// The most a strip of several tiles took, of what was left for it.
+    dearest: f64,
+    /// The longest frame but the first, in milliseconds.
+    worst: f64,
+    /// The most tiles one strip began.
+    together: u32,
+}
+
+/// The rows of `tiles` tiles side by side made as `draw_within` makes them, on a machine where in each frame a strip
+/// costs a fixed part, a part for each tile it begins and a part for each row, times what `busy` says for each strip in
+/// turn.
+fn make(costs: impl Fn(usize) -> [f64; 3], budget: f64, busy: &[f64], mut tiles: u32) -> Made {
+    let mut cost = StripCost::default();
+    let mut made = Made { frames: 0, over: 0, dearest: 0.0, worst: 0.0, together: 1 };
+    let (mut strips, mut done) = (0, 0);
+    while tiles > 0 {
+        let [fixed, begin, row] = costs(made.frames);
+        made.frames += 1;
+        cost.frame();
+        let (mut left, mut first) = (budget, true);
+        while tiles > 0 {
+            let begins = done == 0;
+            let beside = if begins { cost.begin_ms(1) } else { 0.0 };
+            let fit = cost.rows_within(left - beside, 4, 256 - done).or(first.then_some(4));
+            let Some(mut rows) = fit else { break };
+            if first && !begins {
+                rows = cost.first(rows, 256 - done);
+            }
+            let whole = begins && rows == 256;
+            let together = if whole { cost.tiles_within(left, 256, tiles.min(8)) } else { 1 };
+            let begun = if begins { begin * f64::from(together) } else { 0.0 };
+            let ms = (fixed + begun + row * f64::from(rows * together)) * busy[strips % busy.len()];
+            if begins {
+                cost.began(together, rows * together, ms, whole);
+            } else {
+                cost.measured(rows, ms, left);
+                made.over += usize::from(ms > left);
+            }
+            if together > 1 {
+                made.dearest = made.dearest.max(ms / left);
+                made.together = made.together.max(together);
+            }
+            (left, first, strips) = (left - ms, false, strips + 1);
+            done = (done + rows) % 256;
+            tiles -= if done == 0 { together } else { 0 };
+        }
+        if made.frames > 1 {
+            made.worst = made.worst.max(budget - left);
+        }
+    }
+    made
+}
+
+browser::tests! {
+    /// What a strip costs whatever it holds is told from what its rows do, so a crowded machine makes tall strips.
+    async fn a_strips_fixed_cost_is_told_from_its_rows_so_a_busy_machine_does_not_keep_strips_small() {
+        // The crowd the still view's test was lost in: 110 ms a strip, 300 more to begin a tile, 0.06 a row, and 200 ms
+        // a frame. Charged to the rows, each frame made 4 of the 1,024, so 256 frames.
+        let Made { frames, over, .. } = make(|_| [110.0, 300.0, 0.06], 200.0, &[1.0], 4);
+        assert!(frames <= 16 && over == 0, "{frames} frames, {over} past the budget");
+        // The same, each strip at a moment more or less busy, the first of all the dearest.
+        let busy = [4.3, 1.8, 0.6, 1.2, 0.8, 0.9, 1.1, 0.9, 1.0, 0.9, 1.2];
+        let uneven = make(|_| [110.0, 300.0, 0.06], 200.0, &busy, 4).frames;
+        assert!(uneven <= 40, "{uneven} frames");
+        // A machine whose rows are what is dear, 8 of them past a frame's budget: it tries 8 now and then, seldom.
+        let Made { frames: slow, over, .. } = make(|_| [0.5, 10.0, 30.0], 200.0, &[1.0], 4);
+        assert!((200..=256).contains(&slow) && over <= 12, "{slow} frames, {over} past the budget");
+        // And a quiet one is in no way held back.
+        let Made { frames: quick, over, .. } = make(|_| [0.7, 2.0, 0.06], 8.0, &[1.0], 4);
+        assert!(quick <= 12 && over == 0, "{quick} frames, {over} past the budget");
+        format!("frames for four tiles: {frames} crowded, {uneven} unevenly, {slow} where rows are dear, {quick} quiet")
+    }
+
+    /// Tiles begun together take no longer than what was left, times how uneven the machine is.
+    async fn tiles_begun_together_take_no_longer_than_was_left_times_how_uneven_the_machine_is() {
+        // Timings as uneven as these, 0.7 to 1.4 of what a strip costs, from each place in the list in turn; so no
+        // strip of several tiles may take more than twice what was left for it. The machines are the council's: a card
+        // that makes a tile in 3 ms against a frame of 12, and one that makes it in 0.4 against 4. Told by what strips
+        // lately cost alone, the first made a frame of 31 ms here, a strip of several tiles 2.96 times what was left.
+        let uneven = [
+            0.8, 1.4, 1.4, 0.8, 1.3, 1.2, 0.7, 1.3, 0.7, 0.9, 1.4, 0.9, 1.1, 1.4, 1.1, 0.7, 1.3, 0.7, 0.8, 1.2, 0.7, 1.3,
+            0.7,
+        ];
+        let mut said = Vec::new();
+        for (name, costs, budget, most) in
+            [("3 ms a tile", [0.5, 0.5, 0.008], 12.0, 45), ("0.4 ms a tile", [0.1, 0.1, 0.0008], 4.0, 20)]
+        {
+            let (mut dearest, mut worst, mut frames, mut together) = (0.0f64, 0.0f64, 0, 0);
+            for start in 0..uneven.len() {
+                let busy = [&uneven[start..], &uneven[..start]].concat();
+                let made = make(|_| costs, budget, &busy, 160);
+                dearest = dearest.max(made.dearest);
+                worst = worst.max(made.worst);
+                frames = frames.max(made.frames);
+                together = together.max(made.together);
+            }
+            assert!(dearest <= 2.0, "{name}: tiles together took {dearest:.2} of what was left for them");
+            // What is left is never more than the frame's budget, and a frame ends with the strip that passes it. So
+            // no frame, but the first that knows no cost, takes more than twice its budget.
+            assert!(worst <= 2.0 * budget, "{name}: a frame of {worst:.1} ms within {budget}");
+            assert!(together > 1 && frames <= most, "{name}: {frames} frames, {together} tiles together at most");
+            said.push(format!("{name}: {dearest:.2} of what was left, {worst:.1} ms of {budget}, {frames} frames"));
+        }
+        // A view ten times as dear from one frame to the next: the first frame finds it out with one tile.
+        let dearer = |frame| if frame < 9 { [0.5, 0.5, 0.008] } else { [0.5, 0.5, 0.08] };
+        let worst = make(dearer, 12.0, &[1.0], 160).worst;
+        assert!(worst <= 12.0 + 21.5, "{worst:.1} ms, where one such tile takes 21.5");
+        // And after a busy spell what strips cost comes down, though every tile is then made whole.
+        let calmer = |frame| if frame < 30 { [8.0, 0.1, 0.0008] } else { [0.1, 0.1, 0.0008] };
+        let calm = make(calmer, 12.0, &[1.0], 400).frames;
+        assert!(calm <= 45, "{calm} frames, the last 15 enough for what is left once calm");
+        format!("{}; ten times dearer at once: {worst:.1} ms of 12; calm after busy: {calm} frames", said.join("; "))
+    }
 }
 
 /// The tiles a frame of `view` must make: those not cached that have something in them, and, under each, the same.
@@ -734,7 +869,7 @@ fn a_budgeted_frame_lets_go_of_children_made_into_their_parent_and_makes_a_zoome
     let slots = View::held_at_once(shown, view.level());
     assert_eq!((shown, slots), (2, 9));
     let mut viewer = block_on(Viewer::new(gpu, slots as u32)).expect("a viewer");
-    assert_eq!(until_sharp(&mut viewer, &stack, &view, Duration::from_secs(30), 1), 1);
+    assert_eq!(until_sharp(&mut viewer, &stack, &view, Duration::from_secs(30)), 1);
     held(&block_on(viewer.read_frame(gpu)).expect("read"), &render(&stack, &view).expect("oracle"), "level 2");
 }
 

@@ -2,9 +2,12 @@
 //! level standing in for a tile not yet made; tiles ahead of a pan and the level above made when there is time left
 //! (card rocketfactory-40, decision 0013).
 //!
-//! Each piece of work is waited for and timed, and what each kind has cost lately says how much more fits: a strip of
-//! a level-0 tile is as many rows as fit (4 at least, 256 at most), a whole tile that fits takes with it the tiles to
-//! its right that fit too (up to eight in one run), and a coarser tile made from its children is one piece. Native only: in a browser a device is not waited for in this way, and the clock is the page's.
+//! Each piece of work is waited for and timed, and what each kind has cost lately says how much more fits. A strip of a
+//! level-0 tile is as many rows as fit, 4 at least and 256 at most: what every strip costs, and beginning a tile, are
+//! told apart from what each row does ([`StripCost`](super::StripCost)). A whole tile that fits takes with it the tiles
+//! to its right that fit too, up to eight in one run, once the frame has made one alone and knows what one costs. A
+//! coarser tile made from its children is one piece. Native only: in a browser a device is not waited for in this way,
+//! and the clock is the page's.
 
 use std::time::{Duration, Instant};
 
@@ -47,6 +50,7 @@ impl Viewer {
         let keys = self.drawable(gpu, view, bounds)?;
         self.hold(&keys);
         let mut stats = FrameStats { drawn: keys.len(), ..FrameStats::default() };
+        self.strips.frame();
         let budget_ms = budget.as_secs_f64() * 1000.0;
         let mut wanted = by_nearness(view, &keys);
         wanted.extend(self.ahead(view));
@@ -75,19 +79,29 @@ impl Viewer {
                         // rather than guessed forever. A budget of nothing makes nothing.
                         let first = budget_ms > 0.0 && stats.strips + stats.downsampled == 0;
                         let fewest = first.then_some(LEAST_ROWS.min(VIEW_TILE - done));
-                        let Some(rows) = self.rows_within(left, VIEW_TILE - done).or(fewest) else { break 'work };
+                        let begins = done == 0;
+                        let beside = if begins { self.strips.begin_ms(1) } else { 0.0 };
+                        let fit = self.strips.rows_within(left - beside, LEAST_ROWS, VIEW_TILE - done).or(fewest);
+                        let Some(mut rows) = fit else { break 'work };
+                        if first && !begins {
+                            rows = self.strips.first(rows, VIEW_TILE - done);
+                        }
                         // A whole tile that fits takes with it the tiles to its right that fit too.
                         let mut batch = vec![tile];
-                        if done == 0 && rows == VIEW_TILE {
-                            let per_tile = self.row_ms.unwrap_or(f64::INFINITY) * f64::from(VIEW_TILE);
-                            let fit = (left / per_tile).floor().max(1.0) as usize;
+                        if begins && rows == VIEW_TILE {
                             batch = self.batch(tile, bounds);
-                            batch.truncate(fit.min(self.spare()).max(1));
+                            let most = batch.len().min(self.spare()) as u32;
+                            batch.truncate(self.strips.tiles_within(left, VIEW_TILE, most) as usize);
                         }
                         let made = self.strip(gpu, stack, &batch, rows).await?;
                         self.finish(gpu)?;
                         let ms = started.elapsed().as_secs_f64() * 1000.0;
-                        self.row_ms = Some(blend(self.row_ms, ms / f64::from(rows) / made as f64));
+                        let made_rows = rows * made as u32;
+                        if begins {
+                            self.strips.began(made as u32, made_rows, ms, rows == VIEW_TILE);
+                        } else {
+                            self.strips.measured(made_rows, ms, left);
+                        }
                         stats.strips += 1;
                         if !self.building.contains_key(&tile) {
                             stats.composited += made;
@@ -150,17 +164,6 @@ impl Viewer {
             }
         }
         Some(Piece::Down(key))
-    }
-
-    /// How many rows of a strip fit in `left` milliseconds, as rows have cost lately: a power of two from 4 to
-    /// `most`; `None` if not even 4 do. Before anything is measured, 4.
-    fn rows_within(&self, left: f64, most: u32) -> Option<u32> {
-        let Some(per_row) = self.row_ms else { return (left > 0.0).then_some(LEAST_ROWS.min(most)) };
-        let mut rows = VIEW_TILE;
-        while rows > LEAST_ROWS && (rows > most || f64::from(rows) * per_row > left) {
-            rows /= 2;
-        }
-        (f64::from(rows) * per_row <= left && rows <= most).then_some(rows)
     }
 
     /// The next `rows` rows of level-0 tiles `keys`, side by side and at the same row, composited on the device and

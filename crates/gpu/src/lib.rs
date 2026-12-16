@@ -49,4 +49,4 @@ pub use display::{DisplayLutPass, MOST_COLOURS, SAMPLE_WGSL, Texels};
 pub use feather::{FEATHER_WGSL, FeatherPass, FeatherTimes, feather_bytes_a_tile};
 pub use paint::{DabPass, MOST_DABS, PAINT_WGSL, PaintCanvas};
 pub use shaders::{SHADERS, Shader, marker, shader};
-pub use viewer::{FrameStats, MOST_SLOTS, SLOT_BYTES, VIEW_WGSL, Viewer};
+pub use viewer::{FrameStats, MOST_SLOTS, SLOT_BYTES, StripCost, VIEW_WGSL, Viewer};
