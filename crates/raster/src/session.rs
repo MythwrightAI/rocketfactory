@@ -368,12 +368,14 @@ impl Session {
             }
         };
         while self.tiles.len() >= self.most && !self.tiles.contains_key(&key) {
-            // The least lately used tile not touched since this make began; children made into a parent first.
+            // The least lately used tile not touched since this make began; children made into a parent first. Of tiles
+            // as old, the first by key: an order of the tiles' own, never the map's, so the same work keeps the same
+            // tiles in every session and on every machine.
             let victim = self
                 .used
                 .iter()
                 .filter(|(_, used)| **used == 0 || **used <= started)
-                .min_by_key(|(_, used)| **used)
+                .min_by_key(|(key, used)| (**used, **key))
                 .map(|(key, _)| *key);
             let Some(victim) = victim else { break };
             self.tiles.remove(&victim);

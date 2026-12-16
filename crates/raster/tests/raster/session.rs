@@ -251,3 +251,23 @@ fn a_view_made_a_level_coarser_is_finished_though_frames_are_drawn_between_its_m
         assert!(session.kept() <= 16, "{} kept", session.kept());
     }
 }
+
+#[test]
+fn which_tiles_are_let_go_is_the_same_in_every_session_and_on_every_machine() {
+    // Many tiles a make lets go of were made into their parent, and are equally old. Which of those went first was
+    // the hash map's order: random in each session natively, and fixed in WebAssembly by how many maps were made
+    // before, so a test could pass in one build and fail in another. Sessions doing the same must keep the same tiles.
+    let near = View { x: -40.0, y: 30.0, scale: 1.0, width: 320, height: 200 };
+    let whole = View { x: 0.0, y: 0.0, scale: 8.0, width: 256, height: 256 };
+    let mut seen = Vec::new();
+    for _ in 0..12 {
+        let mut session = Session::new(16);
+        session.command("raster.document.open-test-image width=2048 height=2048 seed=3").expect("opened");
+        let mut frame = Vec::new();
+        while session.make(&near, 4).expect("made") > 0 {}
+        while session.make(&whole, 4).expect("made") > 0 {}
+        let stats = session.frame(&near, &mut frame).expect("drawn");
+        seen.push((stats.own, stats.stood_in, stats.blank));
+    }
+    assert!(seen.windows(2).all(|two| two[0] == two[1]), "the same work kept different tiles: {seen:?}");
+}
