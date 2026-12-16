@@ -1,12 +1,12 @@
 //! What a boolean costs: two paths of 10,000 cubics each that cross many times, every operation; the same of lines;
-//! two of the size people draw; and ten thousand small shapes united.
+//! two of the size people draw; ten thousand small shapes united; and cubics crowded together until it is refused.
 //!
 //! `cargo run --release --offline --locked -p rocketfactory-vector --example boolean`
 
 use std::time::Instant;
 
 use rocketfactory_core::parallel;
-use rocketfactory_vector::{FillRule, Operation, Path, Point, Precision, combine, turn};
+use rocketfactory_vector::{Contour, FillRule, Operation, Path, Point, Precision, Segment, combine, turn};
 
 /// The middle of five runs, and the least and the most, in milliseconds.
 fn timed(mut run: impl FnMut()) -> String {
@@ -44,6 +44,24 @@ fn ring(seed: u64, count: usize, at: Point, reach: f64, curved: bool) -> Path {
         };
     }
     drawn.close().finish().expect("a ring")
+}
+
+/// One contour of `count` cubics whose ends are all within a twentieth of a unit, every hull over most of the others':
+/// the nearest place to every end is sought on nearly every curve.
+fn crowd(count: usize) -> Path {
+    let mut state = 3u64;
+    let mut next = move || {
+        state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        0.05 * (state >> 11) as f64 / (1u64 << 53) as f64
+    };
+    let mut knot = move || Point::new(next(), next());
+    let start = knot();
+    let drawn = (0..count).map(|i| {
+        let (by, to) = (knot(), knot());
+        let left = if i % 2 == 0 { -0.1 } else { 0.15 };
+        Segment::Cubic(Point::new(left, -0.1) + by, Point::new(0.05 - left, 0.15) + by, to)
+    });
+    [Contour::new(start, drawn.collect(), true).expect("a crowd")].into_iter().collect()
 }
 
 fn main() {
@@ -93,4 +111,11 @@ fn main() {
         .collect();
     let took = timed(|| drop(nested.resolved(FillRule::EvenOdd, &precision)));
     println!("10,000 squares each within the last: {took}");
+    for count in [1_000, 2_000, 8_000, 32_000] {
+        let crowd = crowd(count);
+        let mut answer = None;
+        let took = timed(|| answer = Some(crowd.resolved(FillRule::NonZero, &precision)));
+        let said = answer.expect("run").map_or_else(|refused| refused.to_string(), |_| "answered".to_string());
+        println!("{count} cubics crowded in a twentieth of a unit: {took}, {said}");
+    }
 }

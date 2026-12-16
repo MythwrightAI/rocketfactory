@@ -86,6 +86,12 @@ impl Tally {
         self.count.fetch_add(more, Ordering::Relaxed).saturating_add(more) <= self.most
     }
 
+    /// What was counted, for a test of how far past the limit it went.
+    #[cfg(test)]
+    pub(crate) fn counted(&self) -> u64 {
+        self.count.load(Ordering::Relaxed)
+    }
+
     pub(crate) fn within(&self) -> bool {
         self.count.load(Ordering::Relaxed) <= self.most
     }
@@ -168,7 +174,7 @@ pub(crate) fn round(lines: &[Line], limits: &BooleanLimits, asked: &Tally) -> Re
     let tree = Tree::new(&points);
     drop(points);
     // Each crossing parts two lines, and a line is also sent through spots it merely passes, of which there are few.
-    let kept = Tally::new("pieces of edges", 4 * (limits.lines + limits.crossings));
+    let kept = Tally::new("pieces of edges", limits.lines.saturating_add(limits.crossings).saturating_mul(4));
     let mut pieces = over_lines(lines, &kept, asked, |_, line, found| {
         let mut through: Vec<(i128, u32)> = Vec::new();
         let near = line_near(line.from.in_steps(), line.to.in_steps(), 0.5);

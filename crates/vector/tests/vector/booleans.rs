@@ -12,7 +12,7 @@ const RULES: [FillRule; 2] = [FillRule::NonZero, FillRule::EvenOdd];
 
 fn combined(a: &Path, b: &Path, rule: FillRule, operation: Operation) -> Path {
     let answer = combine(a, b, rule, operation, &Precision::default()).expect("an answer");
-    lawful(&answer, &Precision::default());
+    lawful(&answer, &[a, b], &Precision::default());
     answer.path
 }
 
@@ -23,13 +23,30 @@ fn both(a: &Path, b: &Path, operation: Operation) -> Path {
 
 fn resolved(path: &Path, rule: FillRule) -> Path {
     let answer = path.resolved(rule, &Precision::default()).expect("an answer");
-    lawful(&answer, &Precision::default());
+    lawful(&answer, &[path], &Precision::default());
     answer.path
 }
 
-/// The answer's own law, asked again from outside, every pair of its lines compared: no two cross by more than half the
-/// tolerance, but at an end they share. For answers of a few hundred curves.
-fn lawful(answer: &Combined, precision: &Precision) {
+/// How far the curve of `answer` that strays most is from every curve of `paths`, asked at five places of each. Where
+/// the two are so many that every place would take long, of evenly spread ones.
+fn strays(answer: &Path, paths: &[&Path]) -> f64 {
+    let curves: Vec<Curve> = answer.contours().iter().flat_map(Contour::curves).collect();
+    // An open contour is filled as if closed, so the line that closes it is one of those given.
+    let closed = |c: &Contour| Contour::new(c.start(), c.segments().to_vec(), true).expect("a contour");
+    let paths: Vec<Path> = paths.iter().map(|path| path.contours().iter().map(closed).collect()).collect();
+    let given: usize = paths.iter().flat_map(Path::contours).map(|c| c.segments().len() + 1).sum();
+    let every = (curves.len() * given).div_ceil(40_000).max(1);
+    let places = curves.iter().step_by(every).flat_map(|curve| [0.0, 0.2, 0.5, 0.8, 1.0].map(|t| curve.at(t)));
+    let off = |at: Point| paths.iter().filter_map(|p| p.nearest(at)).map(|n| n.distance).fold(f64::INFINITY, f64::min);
+    places.map(off).fold(0.0, f64::max)
+}
+
+/// What every answer keeps, asked again from outside. Each of its curves lies within two tolerances of a curve of
+/// `paths`, whether it was kept as lines or not. And, every pair of its lines compared, no two cross by more than half
+/// the tolerance, but at an end they share: that for answers of a few hundred curves.
+fn lawful(answer: &Combined, paths: &[&Path], precision: &Precision) {
+    let off = strays(&answer.path, paths);
+    assert!(off <= 2.0 * precision.tolerance + 4.0 * answer.step, "a curve of the answer is {off} from all given");
     let lines: Vec<(Point, Point)> = answer
         .path
         .flatten(precision.tolerance / 8.0)
@@ -45,10 +62,10 @@ fn lawful(answer: &Combined, precision: &Precision) {
     if lines.len() > 2_500 {
         return;
     }
-    // No stretch is gone over twice, either way round.
+    // No stretch is gone over twice, either way round, but one shorter than the grid's step, which to it is a point.
     let key = |p: Point| [p.x.to_bits(), p.y.to_bits()];
     let mut once = std::collections::BTreeSet::new();
-    for &(a, b) in &lines {
+    for &(a, b) in lines.iter().filter(|(a, b)| a.distance(*b) >= answer.step) {
         let (a, b) = (key(a), key(b));
         assert!(once.insert((a.min(b), a.max(b))), "two edges of the answer lie along one another");
     }
@@ -304,6 +321,7 @@ fn arcs_of_one_curve_cut_in_different_places_are_one_curve() {
         let (a, b) = (part(), part());
         let of = |operation| {
             let answer = combine(&a, &b, FillRule::NonZero, operation, &Precision::default()).expect("an answer");
+            assert!(strays(&answer.path, &[&a, &b]) <= 2.0 * Precision::default().tolerance, "case {case}");
             answer.path
         };
         let (union, shared) = (of(Operation::Union), of(Operation::Intersect));
@@ -490,7 +508,7 @@ fn an_answer_that_would_break_the_law_as_curves_is_kept_as_lines() {
             let (a, b) = (tangles(seed, 2, 6), tangles(seed + 500, 2, 6));
             for operation in [Operation::Exclude, Operation::Union] {
                 let answer = combine(&a, &b, FillRule::NonZero, operation, &coarse).expect("an answer");
-                lawful(&answer, &coarse);
+                lawful(&answer, &[&a, &b], &coarse);
                 flattened += answer.flattened;
                 let curves = answer.path.contours().iter().flat_map(|c| c.curves().collect::<Vec<_>>());
                 let curved = curves.filter(|c| !matches!(c, Curve::Line(_))).count();
@@ -540,7 +558,71 @@ fn ends_on_many_curves_are_counted_as_they_split_them() {
     };
     assert_eq!(resolved(50_000), Err(BooleanError::TooMany { what: "lines", most: 50_000 }));
     let answer = resolved(1 << 20).expect("an answer");
-    lawful(&answer, &Precision::default());
+    lawful(&answer, &[&slivers(300)], &Precision::default());
+}
+
+#[test]
+fn a_nearest_place_is_counted_as_the_work_it_is() {
+    // 200 cubics crowded together, each hull over most of the others' ends: forty thousand nearest places, each of them
+    // some hundreds of times the work of asking one box.
+    let mut next = noise(3);
+    let mut knot = move || Point::new(0.05 * next(), 0.05 * next());
+    let start = knot();
+    let drawn = (0..200).map(|i| {
+        let (by, to) = (knot(), knot());
+        let (low, high) = (Point::new(-0.1, -0.1), Point::new(0.15, 0.15));
+        let (low, high) = if i % 2 == 0 { (low, high) } else { (Point::new(0.15, -0.1), Point::new(-0.1, 0.15)) };
+        Segment::Cubic(low + by, high + by, to)
+    });
+    let crowd: Path = [Contour::new(start, drawn.collect(), true).expect("a crowd")].into_iter().collect();
+    let within = |tests| {
+        let limits = BooleanLimits { tests, ..BooleanLimits::DEFAULT };
+        crowd.resolved(FillRule::NonZero, &Precision { limits, ..Precision::default() })
+    };
+    let most = 5_000_000;
+    assert_eq!(within(most), Err(BooleanError::TooMany { what: "comparisons of two edges", most }));
+    lawful(&within(1 << 30).expect("an answer"), &[&crowd], &Precision::default());
+}
+
+#[test]
+fn no_limit_is_too_large_to_count_to() {
+    let circle = |x: f64| Path::ellipse(Point::new(x, 0.0), 40.0, 40.0).expect("a circle");
+    let united = both(&circle(0.0), &circle(20.0), Operation::Union);
+    for most in [1 << 62, u64::MAX / 4, u64::MAX] {
+        let limits = BooleanLimits { lines: most, crossings: most, tests: most };
+        let precision = Precision { limits, ..Precision::default() };
+        let answer = combine(&circle(0.0), &circle(20.0), FillRule::NonZero, Operation::Union, &precision);
+        assert_eq!(answer.expect("an answer").path, united, "limits of {most}");
+    }
+}
+
+#[test]
+fn a_path_at_the_edge_of_the_plane_is_answered_or_refused_in_a_sentence() {
+    // Cubics whose points are the plane's own corners: a corner of the answer may round to just past the edge.
+    let most = rocketfactory_vector::MOST_COORDINATE;
+    let mut next = noise(9);
+    let (mut answered, mut refused) = (0, 0);
+    let coarse = Precision { tolerance: 1e6, ..Precision::default() };
+    for _ in 0..150 {
+        let mut number = || match next() {
+            v if v < 0.35 => -most,
+            v if v < 0.7 => most,
+            v => (v - 0.85) * 6.0 * most,
+        };
+        let mut p = || Point::new(number(), number());
+        let start = p();
+        let drawn = (0..4).map(|_| Segment::Cubic(p(), p(), p())).collect();
+        let path: Path = [Contour::new(start, drawn, true).expect("on the plane")].into_iter().collect();
+        match path.resolved(FillRule::EvenOdd, &coarse) {
+            Ok(answer) => {
+                lawful(&answer, &[&path], &coarse);
+                answered += 1;
+            }
+            Err(BooleanError::Path(PathError::OutOfRange { .. })) => refused += 1,
+            Err(other) => panic!("{other}"),
+        }
+    }
+    assert!(answered > 100 && refused > 0, "{answered} answered, {refused} refused");
 }
 
 #[test]
@@ -620,4 +702,127 @@ fn many_segments_are_right() {
     near(area(Operation::Exclude), either - shared, 0.02, "the areas");
     let union = both(&a, &b, Operation::Union);
     assert!(union.contours().iter().map(|c| c.segments().len()).sum::<usize>() > 300);
+}
+
+/// Discs, bars and polygons at round places, through shared points and touching, three turned together.
+fn designed(seed: u64) -> [Path; 2] {
+    let mut next = noise(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+    let spin = turn([0.0, 45.0, 30.0, 17.3][(seed % 4) as usize], Point::default());
+    let mut shape = || {
+        let mut round = || (next() * 8.0).floor() * 10.0 - 40.0;
+        let at = Point::new(round(), round());
+        let size = ((next() * 4.0).floor() + 1.0) * 10.0;
+        let own = turn((next() * 8.0).floor() * 45.0, at);
+        let shape = match (next() * 5.0) as u32 {
+            0 | 1 => Path::ellipse(at, size, size),
+            2 => Path::rectangle(at.x, at.y, size, 20.0),
+            3 => Path::rectangle(at.x - size, at.y, 2.0 * size, 0.001 * (1.0 + (next() * 20.0).floor())),
+            _ => Path::polygon(at, size, 3 + (next() * 4.0) as u32, 0.0),
+        };
+        shape.and_then(|p| p.transformed(&own)).and_then(|p| p.transformed(&spin)).expect("a shape")
+    };
+    [0, 1].map(|_| (0..3).flat_map(|_| shape().contours().to_vec()).collect())
+}
+
+/// Circles of near sizes, several passing near one point, most of them nearly along each other there.
+fn bundles(seed: u64) -> [Path; 2] {
+    let mut next = noise(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+    let spread = [0.0, 0.002, 0.02, 0.1][(seed % 4) as usize];
+    let flat = [0.002, 0.02, 0.2][(seed % 3) as usize];
+    [0, 1].map(|_| {
+        (0..2 + (next() * 2.0) as usize)
+            .flat_map(|_| {
+                let size = 10.0 + next() * 60.0;
+                let angle = if next() < 0.6 { (next() - 0.5) * flat } else { next() * std::f64::consts::TAU };
+                let mut about = |way: f64| way * size + (next() - 0.5) * spread;
+                let at = Point::new(about(angle.cos()), about(angle.sin()));
+                Path::ellipse(at, size, size).expect("a circle").contours().to_vec()
+            })
+            .collect()
+    })
+}
+
+/// Every operation by every rule of two paths, each answer held to what every answer keeps.
+fn every_answer(what: &str, seed: u64, [a, b]: &[Path; 2]) {
+    for operation in Operation::ALL {
+        for rule in RULES {
+            let answer = combine(a, b, rule, operation, &Precision::default()).expect("an answer");
+            let off = strays(&answer.path, &[a, b]);
+            assert!(off <= 2.0 / 64.0, "{what} {seed}, {operation:?} by {rule:?}: a curve is {off} from all given");
+            lawful(&answer, &[a, b], &Precision::default());
+        }
+    }
+}
+
+#[test]
+fn a_corner_put_back_on_the_grid_takes_the_ends_of_its_curves_back_with_it() {
+    // Each end is where on its curve a piece ends and the point it ends at. Where the second alone went back, the piece
+    // drawn was another stretch of the curve, and ten tolerances from where it should be.
+    for seed in [837, 186] {
+        every_answer("designed", seed, &designed(seed));
+    }
+}
+
+#[test]
+fn a_piece_turned_about_by_one_corner_put_back_has_its_other_put_back_too() {
+    // Both corners of a short piece had moved the same way along its curve, and one went back past the other: the piece
+    // lies on its curve still, and runs it the wrong way. Every answer is asked for that as it is made.
+    for seed in [44, 1211, 1257, 1489] {
+        every_answer("bundle", seed, &bundles(seed));
+    }
+}
+
+#[test]
+fn a_crossing_is_taken_only_where_it_suits_every_curve_that_ends_there() {
+    // Four pieces end at one spot, and two of their curves cross nearly flat, far along: the others do not come by there.
+    every_answer("bundle", 822, &bundles(822));
+}
+
+#[test]
+fn shapes_people_draw_and_circles_nearly_along_each_other_stay_on_their_curves() {
+    for seed in 0..20 {
+        every_answer("designed", seed, &designed(seed));
+        every_answer("bundle", seed, &bundles(seed));
+    }
+}
+
+#[test]
+fn a_hair_however_long_takes_nothing_wide_with_it() {
+    // A square with a square hole, and on its side a hair as wide as a few grid steps. All round it is as narrow, on the
+    // whole, as a thing to be let go; it is the solid it was, and the hole a hole.
+    let drawn = |points: &[(f64, f64)]| {
+        let to = points[1..].iter().map(|&(x, y)| Segment::Line(Point::new(x, y))).collect();
+        Contour::new(Point::new(points[0].0, points[0].1), to, true).expect("a contour")
+    };
+    for hair in [1e3, 1e5, 1e6] {
+        for bent in [false, true] {
+            let side = [(0.0, 0.0), (1.0, 0.0), (1.0, 0.5), (1.0 + hair, 0.5), (1.0, 0.500_2), (1.0, 1.0), (0.0, 1.0)];
+            let outer = if bent {
+                // Curves, so that it is asked again once they are back.
+                let (far, third) = (1.0 + hair, hair / 3.0);
+                let drawn = Path::build().move_to(0.0, 0.0).line_to(1.0, 0.0).line_to(1.0, 0.5);
+                let drawn = drawn.cubic_to((1.0 + third, 0.49), (far - third, 0.49), (far, 0.5));
+                let drawn = drawn.cubic_to((far - third, 0.490_2), (1.0 + third, 0.490_2), (1.0, 0.500_2));
+                let drawn = drawn.line_to(1.0, 1.0).line_to(0.0, 1.0).close().finish().expect("a square with a hair");
+                drawn.contours()[0].clone()
+            } else {
+                drawn(&side)
+            };
+            let hole = drawn(&[(0.2, 0.2), (0.2, 0.8), (0.8, 0.8), (0.8, 0.2)]);
+            let whole: Path = [outer.clone(), hole].into_iter().collect();
+            for rule in RULES {
+                let path = resolved(&whole, rule);
+                for (x, y, solid) in [(0.1, 0.1, true), (0.9, 0.9, true), (0.5, 0.5, false), (-0.1, 0.5, false)] {
+                    assert_eq!(path.contains(Point::new(x, y), rule), solid, "hair {hair}, bent {bent}, at {x}, {y}");
+                }
+            }
+            near(resolved(&[outer].into_iter().collect(), FillRule::NonZero).area(), 1.0, hair * 3e-4, "the square");
+        }
+    }
+    // And a block a hundredth across, which is 160 grid steps, its hair one step wide.
+    let (low, high) = (2f64.powi(-8), 2f64.powi(-8) + 2f64.powi(-14));
+    let hair = [(0.01, low), (1e3, low), (1e3, high), (0.01, high)];
+    let side = [&[(0.0, 0.0), (0.01, 0.0)], &hair[..], &[(0.01, 0.01), (0.0, 0.01)]].concat();
+    let small: Path = [drawn(&side)].into_iter().collect();
+    assert!(resolved(&small, FillRule::NonZero).contains(Point::new(0.005, 0.005), FillRule::NonZero), "a small block");
 }

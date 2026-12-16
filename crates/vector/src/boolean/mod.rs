@@ -102,8 +102,9 @@ pub struct Combined {
 ///
 /// # Errors
 ///
-/// [`BooleanError::Path`] for a tolerance that is not a finite number above 0, and [`BooleanError::TooMany`] past one of
-/// the limits.
+/// [`BooleanError::Path`] for a tolerance that is not a finite number above 0, and for paths that reach to
+/// [`MOST_COORDINATE`](crate::MOST_COORDINATE) itself, where a corner of the answer may come to lie a rounding past it;
+/// and [`BooleanError::TooMany`] past one of the limits.
 pub fn combine(
     a: &Path,
     b: &Path,

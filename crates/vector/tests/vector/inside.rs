@@ -82,3 +82,20 @@ fn it_holds_far_from_the_origin() {
     assert_eq!(far.winding(Point::new(4e9 + 9.0, -4e9)), 0);
     assert_eq!(far.winding(Point::new(4e9 + 6.0, -4e9 + 6.0)), 0);
 }
+
+#[test]
+fn on_the_path_it_is_the_count_of_one_side_or_the_other() {
+    for seed in 0..60 {
+        let path = tangles(seed, 2, 6);
+        for curve in path.contours().iter().flat_map(|c| c.curves().collect::<Vec<_>>()) {
+            for t in [0.0, 0.37, 0.5, 0.81] {
+                let (at, way) = (curve.at(t), curve.direction(t).expect("a direction"));
+                let aside = Point::new(-way.y, way.x) * 1e-6;
+                // At a corner there are more than two sides.
+                let beside = [path.winding(at + aside), path.winding(at - aside)];
+                let count = path.winding(at);
+                assert!(t == 0.0 || beside.contains(&count), "seed {seed}, {at:?}: {count}, beside it {beside:?}");
+            }
+        }
+    }
+}

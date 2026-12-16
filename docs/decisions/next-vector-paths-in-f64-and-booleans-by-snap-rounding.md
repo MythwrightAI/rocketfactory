@@ -91,10 +91,17 @@ f64 where the rounding cannot have changed it, and in i128 elsewhere. Rounding a
 **One point for each corner.** Step 4 could spoil a right answer, so it keeps to one rule: each corner of the solved
 answer has one point, chosen once, and every piece that ends there takes it.
 
-- Where two curves that end there cross nearby, it is that crossing, found on the curves.
-- Where only their lines crossed and the curves do not (two nearly equal circles, cut differently), or where several
-  corners fell into one grid square and no crossing is found, it is the grid's point.
-- A piece keeps its curve's shape but for its ends, which are moved to its corners: by less than the tolerance and a step.
+- Where two curves that end there cross nearby, it is that crossing, found on the curves, if it suits every other piece
+  that ends there too: if the place where each ends on its own curve is within the tolerance and four steps of it.
+- Otherwise it is the grid's point: where only their lines crossed and the curves do not (two nearly equal circles, cut
+  differently), where several corners fell into one grid square, or where a third curve does not come by the crossing.
+- Where a piece ends on its curve and the point it ends at go together. A corner put back on the grid puts the ends of
+  all its pieces back where their lines had them. If that turns a piece about, so that it would run its curve the other
+  way, its other corner goes back as well, and so on until none is turned. A corner once put back stays so; so this ends.
+- A piece keeps its curve's shape but for its ends, which are moved to its corners: by no more than the tolerance and four
+  steps.
+
+So every curve of an answer lies within two tolerances and four steps of a curve given, whether any was kept as lines or not.
 
 **The law of the answer, and what is done where it fails.** Every answer is held to a law, and not only in tests. Read at
 a quarter of the tolerance:
@@ -117,14 +124,20 @@ edges compared (2^30). The first two bound its memory, the third its work.
 - Everything that may grow past the paths' own size is counted before it is kept: the lines, before anything is made of
   the paths and again where they are split at one another's ends; those splits; the crossings; the pieces edges are cut
   into; and the lines the answer is read as for its law, four times the first limit at most.
+- The work limit counts work, not questions. Seeking the nearest place on a cubic takes as long as asking about 500
+  boxes, and is counted as 512 before it is sought. Uncounted, 8,000 cubics crowded in a twentieth of a unit took 81 s to
+  be refused, and the time grew as the square; they take 3.0 s, and four times as many 3.2.
 - Every thread counts against the one limit, not each against its own. Passing one refuses the whole in a sentence.
 - Measured by an allocator that counts: at the limit of crossings alone 0.6 GB was held at the most and 3 s taken, at that
   of lines alone 0.4 GB and 4 s, and at both at once 1.0 GB and 7 s. What is refused holds little: 64 million crossings
   36 MiB, and a hundred million splits 53.
 
 **What it promises.** The lines are solved exactly: they are the boolean of two paths, each within the tolerance and a
-grid step of the one given. The curves put back follow them within as much again, and keep the law. Parts thinner than a
-few grid steps may vanish: a contour no wider than two, as lines or once back on its curves, is let go. One thing is not promised: where two curves run within the tolerance of each other and do not
+grid step of the one given. The curves put back follow them within as much again, and keep the law. A contour
+that is nowhere wider than eight grid steps may be let go, as lines or once back on its curves: what is filled then
+changes only that near its own edge. That it is nowhere wider is shown, not judged by its area over its length, which a
+hair long enough makes small for any shape: two hands go from one point of it, one each way round, and meet again
+without ever being further apart. One thing is not promised: where two curves run within the tolerance of each other and do not
 cross, which of them is the outer is decided on their lines, and the curves may have it the other way. Where the step
 would be coarser than the tolerance (a fine tolerance on a drawing that reaches far), it is the step that says how near
 the answer is, and the answer says the step.

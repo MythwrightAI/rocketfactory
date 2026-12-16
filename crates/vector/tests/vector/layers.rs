@@ -131,6 +131,10 @@ fn a_mask_takes_the_paths_cover() {
 fn what_cannot_be_drawn_is_refused_and_changes_nothing() {
     let circle = Path::ellipse(Point::new(100.0, 80.0), 50.0, 50.0).expect("a circle");
     let (mut stack, layer) = page(64);
+    assert!(
+        matches!(fill_mask(&mut stack, layer, CANVAS, &circle, FillRule::NonZero), Err(FillError::Layer(_))),
+        "a layer with no mask"
+    );
     stack.add_mask(layer, MaskDepth::U8, true).expect("a mask");
     let was = stack.clone();
 

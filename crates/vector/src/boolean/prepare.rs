@@ -56,9 +56,12 @@ pub(crate) fn prepare(
             |held| held.distance(end) <= near,
             |c| {
                 let curve = &curves[c as usize];
-                if curve.start() == end || curve.end() == end {
+                // The nearest point of a curve costs as much as asking some hundred boxes, and is counted as that before
+                // it is sought; once that is too many no more are.
+                if curve.start() == end || curve.end() == end || !asked.within() {
                     return;
                 }
+                asked.add(cost(curve));
                 let (t, point) = curve.nearest(end);
                 // Each makes a line more at least. One end may be on every curve, and every end on as many.
                 if t > 0.0 && t < 1.0 && point.distance(end) <= near && parts.add(1) {
@@ -90,6 +93,16 @@ pub(crate) fn prepare(
     }
     share(&mut stretches, near);
     Ok((curves, stretches))
+}
+
+/// What the nearest point of a curve takes, in boxes asked: measured at some 1.3 µs for a cubic, where a box is asked in
+/// 2 or 3 ns.
+const fn cost(curve: &Curve) -> u64 {
+    match curve {
+        Curve::Line(_) => 16,
+        Curve::Quadratic(_) => 256,
+        Curve::Cubic(_) => 512,
+    }
 }
 
 /// Makes stretches between the same two points that run along each other one: the first's curve is all of theirs.
@@ -180,5 +193,25 @@ mod tests {
         // Of 60 sides, each of the 20 along the line is split at 19 others' starts or ends.
         assert_eq!(split(380), Ok(60 + 380));
         assert_eq!(split(379), Err(BooleanError::TooMany { what: "lines", most: 379 }));
+    }
+
+    #[test]
+    fn no_nearest_place_is_sought_once_the_limit_is_passed() {
+        // The end of one line within the hulls of a thousand cubics, which begin and end together. Where those begin takes
+        // some 2,000 boxes and no nearest place; then the line's end would take a thousand, and the limit is passed at the
+        // thirtieth or so.
+        let mut drawn = Path::build().move_to(0.0, 3.0).line_to(0.0, 1.0);
+        for i in 0..1_000 {
+            let x = f64::from(i);
+            drawn = drawn.move_to(-9.0, 9.0).cubic_to((-9.0 - x, -90.0), (9.0 + x, 50.0), (9.0, -9.0));
+        }
+        let path = drawn.finish().expect("a path");
+        let most = 20_000;
+        let asked = Tally::new("comparisons of two edges", most);
+        let refused = prepare(&[&path], 1e-4, 1 << 20, &asked);
+        assert_eq!(refused.map(|_| ()), Err(BooleanError::TooMany { what: "comparisons of two edges", most }));
+        // No more than one past the limit, and the boxes of one search.
+        let counted = asked.counted();
+        assert!(counted > most && counted < most + 512 + 2_200, "{counted} counted past {most}");
     }
 }

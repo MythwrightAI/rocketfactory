@@ -84,3 +84,43 @@ fn a_shape_of_no_size_is_refused() {
     assert!(matches!(Path::polygon(ORIGIN, 1.0, 5, f64::INFINITY), Err(PathError::NotFinite { .. })));
     assert!(matches!(Path::rectangle(0.0, 0.0, 1e300, 1.0), Err(PathError::OutOfRange { .. })));
 }
+
+#[test]
+fn every_curve_of_a_shape_lies_where_its_shape_does() {
+    // Round corners: on a circle of the radius about the point that far in from both sides, and its sides on the box's.
+    let (wide, tall, radius) = (100.0, 50.0, 8.0);
+    let rounded = Path::rounded_rectangle(3.0, 4.0, wide, tall, radius).expect("a rectangle");
+    let mut round = 0;
+    for curve in rounded.contours()[0].curves() {
+        for i in 0..=20 {
+            let at = curve.at(f64::from(i) / 20.0) - Point::new(3.0 + wide / 2.0, 4.0 + tall / 2.0);
+            // Past the corner's centre both ways, or on a side.
+            let (x, y) = (at.x.abs() - (wide / 2.0 - radius), at.y.abs() - (tall / 2.0 - radius));
+            let out = Point::new(x.max(0.0), y.max(0.0)).length() - radius;
+            assert!((-1e-9..=radius / 3_600.0).contains(&out), "{at:?} is {out} out of {curve:?}");
+            round += i32::from(x > 1e-9 && y > 1e-9);
+        }
+    }
+    assert_eq!(round, 4 * 19, "four round corners");
+    let ellipse = Path::ellipse(Point::new(5.0, -7.0), 40.0, 9.0).expect("an ellipse");
+    for curve in ellipse.contours()[0].curves() {
+        for i in 0..=20 {
+            let at = curve.at(f64::from(i) / 20.0) - Point::new(5.0, -7.0);
+            let out = Point::new(at.x / 40.0, at.y / 9.0).length() - 1.0;
+            assert!((-1e-12..=1.0 / 3_600.0).contains(&out), "{at:?} is {out} out");
+        }
+    }
+    // A polygon's corners and a star's: each as far out as was said, and the same turn on from the one before.
+    let about = Point::new(-2.0, 11.0);
+    let polygon = Path::polygon(about, 10.0, 7, 12.0).expect("a polygon");
+    let star = Path::star(about, 10.0, 4.0, 5, 12.0).expect("a star");
+    for (shape, reach) in [(polygon, vec![10.0; 7]), (star, [10.0, 4.0].repeat(5))] {
+        let corners: Vec<Point> = shape.contours()[0].curves().map(|c| c.start() - about).collect();
+        assert_eq!(corners.len(), reach.len());
+        let step = 360.0 / reach.len() as f64;
+        for (i, (corner, reach)) in corners.iter().zip(&reach).enumerate() {
+            let (x, y) = turn(12.0 + step * i as f64, ORIGIN).apply((0.0, -reach));
+            assert!(corner.distance(Point::new(x, y)) < 1e-12, "corner {i} at {corner:?}");
+        }
+    }
+}
