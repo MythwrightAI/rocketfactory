@@ -671,6 +671,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rocketfactory-vector"
+version = "0.1.0"
+dependencies = [
+ "rocketfactory-core",
+ "rocketfactory-raster",
+]
+
+[[package]]
 name = "rocketfactory-wasm"
 version = "0.1.0"
 dependencies = [

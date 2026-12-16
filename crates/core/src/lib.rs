@@ -5,8 +5,8 @@
 //!
 //! 1. `core` (this crate) and `simd`, the one explicit-vector crate (decision 0003);
 //! 2. `colour`;
-//! 3. `raster`, `vector`, `text`, `audio`;
-//! 4. `paint`, `timeline`;
+//! 3. `raster`, `text`, `audio`;
+//! 4. `vector`, `paint`, `timeline`;
 //! 5. `media`, `formats`;
 //! 6. `gpu`;
 //! 7. `wasm`, `host`, `cli`.

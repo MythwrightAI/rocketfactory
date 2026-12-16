@@ -83,6 +83,11 @@ drifts. Which frame of which source is on screen is worked out exactly, at mixed
 through nested sequences. Every edit is a plain value, made whole or refused in a sentence that says the way out, and
 undo keeps the timeline as it was (decision 0026).
 
+`rocketfactory-vector` begins vector M1: paths of lines, quadratics and cubics in f64, checked as they are built, with
+their bounds, area, windings, nearest point, length and lines within a tolerance, the same numbers on every machine
+([its decision](docs/decisions/next-vector-paths-in-f64-and-booleans-by-snap-rounding.md), which also says how the
+booleans to come are solved).
+
 Ideas are taken from the owner's earlier project Argo (read only, as contracts, without its history).
 
 ## Building and checking

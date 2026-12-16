@@ -10,6 +10,8 @@ and `rocketfactory-raster`, its tiles, layer stack and undo (decision 0006). Pai
 in `rocketfactory-formats` (decision 0020), and its readers in `rocketfactory-readers`, the first parser, let in by
 the gate's own fuzzer (decision 0022). Timeline M1 has begun with `rocketfactory-timeline`, an edit list of lengths on
 one whole clock (decision 0026).
+Vector M1 has begun with `rocketfactory-vector`, its paths in f64; its whole design, booleans and all, is in
+docs/decisions/next-vector-paths-in-f64-and-booleans-by-snap-rounding.md.
 
 ## The workspace and its gate
 
