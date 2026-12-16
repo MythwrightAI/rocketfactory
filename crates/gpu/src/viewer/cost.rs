@@ -74,8 +74,11 @@ impl StripCost {
     /// `left` milliseconds: one, until the frame has made a whole tile; then as many as fit if each costs the most one
     /// has in this frame, and if the strip costs what strips lately say.
     ///
-    /// A strip's own cost is shared by its tiles, so a tile among others costs no more than one alone did. So such a
-    /// strip takes at most `left`, times how much busier the machine has grown since the frame's dearest tile. What
+    /// A strip's own cost is shared by its tiles, so where tiles cost alike, one among others costs no more than one
+    /// alone did. So such a strip takes at most `left`, times how much busier the machine has grown since the frame's
+    /// dearest tile, and times how much dearer its tiles are than that one. Tiles need not cost alike: a chunk that is
+    /// empty, solid or on the device already is not sent, and a cheap tile may come before dear ones (card
+    /// rocketfactory-82). What
     /// earlier frames cost never lets more through: noise among small strips can make rows look free, and the first
     /// frame on a dearer view or a busier machine finds that out with one tile and not with eight.
     #[must_use]

@@ -5,8 +5,9 @@
 //! Each piece of work is waited for and timed, and what each kind has cost lately says how much more fits. A strip of a
 //! level-0 tile is as many rows as fit, 4 at least and 256 at most: what every strip costs, and beginning a tile, are
 //! told apart from what each row does ([`StripCost`](super::StripCost)). A whole tile that fits takes with it the tiles
-//! to its right that fit too, up to eight in one run, once the frame has made one alone and knows what one costs. A coarser tile made from its children is one piece. Native only:
-//! in a browser a device is not waited for in this way, and the clock is the page's.
+//! to its right that fit too, up to eight in one run, once the frame has made one alone and knows what one costs. A
+//! coarser tile made from its children is one piece. Native only: in a browser a device is not waited for in this way,
+//! and the clock is the page's.
 
 use std::time::{Duration, Instant};
 

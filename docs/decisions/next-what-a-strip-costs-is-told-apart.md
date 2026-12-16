@@ -46,8 +46,15 @@ that slowly where the machine is busy.
   first whole tile is made alone. Then as many go together as fit what is left if each costs the most one has in this
   frame, and if the strip costs what strips lately say.
   - **The bound.** A strip of several tiles takes at most what was left for it, times how much busier the machine has
-    grown since the frame's dearest tile: a tile among others shares its strip's own cost, so it costs no more than
-    one alone did. What one tile takes is held by nothing but the estimate, as a strip's rows are.
+    grown since the frame's dearest tile, and times how much dearer its tiles are than that one. A tile among others
+    shares its strip's own cost, so where tiles cost alike it costs no more than one alone did. What one tile takes is
+    held by nothing but the estimate, as a strip's rows are.
+  - **Where tiles cost unalike** the bound is weak. A chunk that is empty, solid or already on the device is not sent,
+    so a cheap tile may come before dear ones. In the council's model, a tile in 3 ms and 12 ms a frame, a run of
+    cheap tiles and then dear ones takes 29.0 ms at worst, and took 28.8 before this card. So the longest frame is no
+    worse than before, but not every frame: with one cheap tile at the head of each row of eight the worst is 14.6 ms
+    against 12.9, or 15.3 against 12.8, by how cheap it is. A safeguard and its cases are card rocketfactory-82, due
+    before any host calls `draw_within`.
   - **Why not what strips lately cost, alone**, as this was first written. The line is fitted through a few small
     strips, and noise among them can leave rows looking free. The council's model showed it on a card that makes a
     tile in 3 ms, against a frame of 12: up to eight tiles at once, and frames of 26 ms.
@@ -56,7 +63,8 @@ that slowly where the machine is busy.
     tile already allows four. One tile at a time overshoots least, and takes a quarter more frames on a fast card.
 - **What strips cost comes down where tiles are made whole.** Where every strip begins a tile, none measures the line
   again. So a strip that began its tiles for less than its rows alone were thought to take brings the line down. Left
-  out, a fast card took 52 frames after a busy spell where it needed 39.
+  out, a fast card took 52 frames after a busy spell where it needed 39 in the council's model, and 58 where it needs
+  41 in the test's own case.
 - **What decision 0013 says still holds**: with any budget a frame makes its first piece, the fewest rows where no more
   are thought to fit.
 - **Tests wait for the work, not for a number of frames.** A view is drawn until it is sharp. Every frame must make a
@@ -97,7 +105,9 @@ changed. What the change costs is in the council's model, below: one submission 
 **Faults put back**: charging a strip's whole cost to its rows takes the table of cases from 12 frames to 256, and it
 fails; raster 6's, a child found made and not held, fails the still view's test, which counts the pieces made once it
 is sharp. Of the batch: the rule as first written, the same held to four times the most rows, the frame before's tiles
-counted for this one's, and a line that never comes down, each refused by the new cases.
+counted for this one's, and a line that never comes down, each refused by the new cases. A fifth was not: the frame's
+dearest tile forgotten for its last, which no case tells from the rule. A dear tile, then a cheap one, then a batch
+would; that case is card rocketfactory-82's too.
 
 **The batch, in the council's model**: made-up machines, 400 tiles, the middle of 200 runs, timings uneven by a fifth
 either way and one strip in fifty 2.6 times as dear. Worst frame in ms, and frames taken:
@@ -114,8 +124,8 @@ strip of several tiles may take more than twice what was left, nor a frame after
 budget. The worst was 1.6 times what was left, and a frame of 16.0 ms within 12. As first written, 2.96 times, and
 31 ms.
 
-**On the RTX 4070 Ti**, 2026-12-15, `frames --adapter fastest --budget` built from 608db70, the code this decision
-lands with: one run through Vulkan (driver 610.88) and one through Direct3D 12 (32.0.16.1088), with nobody at the
+**On the RTX 4070 Ti**, 2026-12-15, `frames --adapter fastest --budget` built from 608db70, whose viewer
+is the one this decision lands with: one run through Vulkan (driver 610.88) and one through Direct3D 12 (32.0.16.1088), with nobody at the
 machine. 8192 × 8192, 20 layers and 3 adjustments, a view of 1920 × 1080, within 16.7 ms less drawing and 2 ms.
 
 | Phase | Frames | Over 16.7 ms | Vulkan: p50, p95, worst; sharp | Direct3D 12: p50, p95, worst; sharp |
