@@ -664,6 +664,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rocketfactory-timeline"
+version = "0.1.0"
+dependencies = [
+ "rocketfactory-core",
+]
+
+[[package]]
 name = "rocketfactory-wasm"
 version = "0.1.0"
 dependencies = [

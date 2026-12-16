@@ -1,0 +1,185 @@
+# next: A timeline is an edit list of lengths on one whole clock, changed by edits that are values and undone by shared snapshots
+
+## Status
+
+proposed
+
+## Date
+
+2026-12-15
+
+## Context
+
+The owner, 2026-12-15: video starts now, and timeline M1 comes first, since it is values and no codecs (card
+rocketfactory-61, docs/spec.md, *Pieces and sizes*). It is to hold tracks, trims of every kind, nesting, keyframes,
+speed changes and an interchange, and to answer one question fast and always alike: what frame of what source is on
+screen at this moment.
+
+Four things make that hard, and each has broken an editor:
+- **Time.** 29.97 frames a second is 30000/1001. A float drifts, a rounded rate lies, and sound is cut between frames.
+- **Rates that do not divide.** A 24 frame source in a 29.97 sequence must repeat the same frames on every machine,
+  and a cut through it must change none.
+- **Speed that varies.** The place a ramp has reached is an integral. Rounded part way, a frame is lost or doubled.
+- **Length.** A feature is 10,000 clips. An insert at the head moves them all, on every drag of the pointer.
+
+Argo has the mapping of one clip (`argo-media`'s `timeline.rs`), keyframes (`argo-core`'s `anim.rs`) and retimes, taken
+here as contracts. It has no track of clips, no ripple and no nesting of sequences to take.
+
+## Decision
+
+**The model: plain values, shared until changed.**
+- A `Timeline` holds media, sequences and the next id to give. A `Sequence` has a clock and tracks, bottom first. A
+  `Track` is of pictures or of sound, and is a list of items, each a clip or a gap **with a length and no place**.
+  Where an item starts is the sum of what is before it. So two clips cannot overlap, a hole is always a gap somebody
+  can see and close, and a ripple changes one length.
+- The items are kept in shared runs of at most 128, each with its length summed. An edit copies one run and the list
+  of runs. A lookup searches the sums.
+- A nested sequence is a clip whose source is a sequence of the same timeline, so a change in it is seen wherever it
+  is used. A sequence that would hold itself is refused. So is one whose layers, counted through every nesting, could
+  pass a limit: ten levels of ten would otherwise be ten thousand million layers at one frame.
+
+**Time: whole ticks of one clock a sequence.**
+- A sequence's clock is the least common multiple of its frame rate's numerator and its sample rate: 240,000 ticks a
+  second for 30000/1001 and 48,000, where a frame is 8,008 ticks and a sample 5. Every place and length is a whole
+  number of ticks, an exact rational with no fraction to reduce.
+- Pictures stand on whole frames. Sound stands on any tick, so it is cut exactly where its picture is: a frame at
+  30000/1001 is 1,601.6 samples, and sound held to whole samples would leave a hair of silence at each linked cut. Each
+  sample still comes from one clip, the one there at the moment it starts.
+- A clip keeps the source instant its own zero shows as a `RationalTime`, and its head, the ticks between that zero
+  and where it starts. **A trim moves the head and never the instant**, so ten thousand trims make no fraction longer
+  and come back exactly.
+- Speed is an exact ratio (nothing, backwards and faster among them), or a ramp: speeds in whole thousandths at
+  places in the clip's own time, held or straight between. A straight ramp's integral is a quadratic with whole
+  coefficients, and the frame it has reached is worked out in 128-bit integers, exactly, with no step and no grid.
+- **The frame on screen** is the one that holds the source instants just after the moment asked about. Forwards that
+  is the floor. Backwards it is the frame before a boundary, so a reversed clip shows its source's frames, each once,
+  in the other order.
+- The question is asked at a rate: the source's frames, its samples, or a file's own ticks. A source of a varying rate
+  is asked for its tick, and the media crate finds the frame that holds it. A nested sequence is asked for its frame.
+- Limits make the arithmetic unable to overflow: they are constants, checked as a value comes in, and past one a
+  sentence says so.
+
+**How long a clip's source instant can get.** It is a whole number over a whole number, held to 2^22 seconds and to
+2^36 below the line.
+- A trim moves the head alone, so a thousand trims leave it as it was, to the digit. So do a ripple, a roll and a slide.
+- A change of speed takes the instant at the head, which divides by the sequence's rate and the old speed's
+  denominator. With speeds in tenths of a percent at 30000/1001, what is below the line never passes 30,000,000,
+  however many changes there are. A slip by the source's own frames brings in that source's rate, once.
+- Speeds each of another fine denominator could pass 2^36. The clip is then put to the edge of the source frame its
+  head shows: its start, or its end where the clip then runs backwards. So the frame there is the same, and the change
+  says it did so. Nothing is rounded with no word.
+- A freeze on a boundary between two frames shows the one it was come to from, and the instant alone does not say which.
+  So where a clip stood still at its head, or is to stand still from there, it is put to the edge of the frame it shows
+  if the instant would show another. Frozen and run backwards again and again, it stays on one frame.
+- A clip that was moving and still moves, turned about on a boundary, keeps its instant and shows the frame on the other
+  side. That is the one case in which a change of speed shows another frame at the head.
+- A source at 44,100 in a sequence at 48,000 needs no rounding: the sample is the floor of an exact ratio, with no
+  drift. A telephone's film of no one rate is asked in its file's own ticks, and shows the frame whose time had begun.
+
+**A sequence given another rate after it was cut** (`Timeline::with_clock`). What is on screen at a moment stays, and
+the cuts move.
+- The new clock is that of the two rates, as at first. Each cut goes to the first frame of the new rate at or after it
+  (the first tick, for sound), worked out from where it was, so no error adds up and no cut moves a whole frame.
+- So each new frame shows what was on screen at the moment it starts. With the sample rate changed alone, no picture
+  moves.
+- A length is kept whole where both its cuts fall on a new frame: all of them from 24 to 48, few from 24 to 25.
+- The first frame keeps its label. At the same frame rate nothing of the labels changes. At another it has the same
+  hours, minutes and seconds and is as far into the second, and drop-frame stays where the new rate has it: frame
+  107,892 of a drop-frame sequence is 01:00:00;00, and at 24 its first frame is 86,400, 01:00:00:00.
+- It gives the new timeline and a list to be said before it is taken:
+  - the clips a cut of which moved, and by how long;
+  - the clips on screen at the start of no new frame (one frame of 60, in 24), which are gone;
+  - the clips whose ramp has a speed at no tick of the new clock, moved by less than a tick.
+- A finer rate may ask a clip past its source's last frame. The clip ends there, and the list says how much earlier.
+
+**Edits: values, each whole or not at all.**
+- An `Edit` is plain data: trims (one edge, ripple, roll), slip, slide, split, lift, extract, insert, overwrite, speed,
+  transitions, markers, links, effects and their keys, tracks and sequences. `apply` gives a new timeline or a refusal
+  in a sentence, and says what it made and what it took away. A list of edits is one step, all or none.
+- **Undo keeps the timeline as it was**, as raster does (decision 0006). It shares every run an edit did not touch. So
+  an undo is the same value, and the same bytes written out, for every edit there is or will be.
+- **What a ripple moves.** Tracks are kept in step unless one is told not to be. A ripple, an insert and an extract
+  move every item that starts at or after the place, on every track kept in step, by the same ticks. An insert opens a
+  clip it falls inside; an extract takes its range from every track in step.
+- **A ripple with no room says the way out.** Where a track kept in step has less room than must close, nothing is
+  changed, and the refusal lists each such track: its id, the ticks of room it has, the ticks asked for, the clip that
+  stands in the way, and the clips that would fall out of step if that track were not kept in step, and by how much. So
+  a panel can offer the three ways out: the most that fits, the track let out of step, or the clip in the way moved.
+  This is built, with its test, with the edits (card rocketfactory-71).
+- Clips linked together are trimmed, slipped, slid, split and taken away together unless the edit says not to.
+- A clip is never trimmed past what its source has. The refusal says how many frames there were.
+- **A transition is a span at a cut**: frames before it and after it. It is kept by the clip it leads into, or by the
+  clip it leads out of where nothing follows. Both clips must have the source to fill it. A trim that leaves it no room
+  is refused; an edit that takes its cut away takes it too, and says so.
+
+**Two people on one timeline, later.** Nothing is built for it. What these edits would do is this:
+- Edits that name a clip, a cut, a track or a transition by id, and say by how much, survive another's edit landing
+  first. They apply to the clip wherever it is now, or are refused because it is gone.
+- Edits that name a place (insert, overwrite, lift, extract, a marker on a sequence) do not. Another's ripple before
+  them moves what they meant. They will need the place said as a clip and a distance from its start, beside the ticks.
+- Ids are given from a count, so two people who each add a clip to the same timeline would give the same one. One
+  party must put the edits in order and give the ids.
+
+**Keyframes and effects** live in the clip's own time, the ticks from its zero, as a ramp's places do. So a trim or a
+split moves no key against the picture, and both halves of a split look as the one clip did. A slip leaves the keys
+where they are and moves the picture under them. A key has a value and how it leaves: held, straight, or a curve of two
+handles normalised to its segment (Argo's contract). An effect is a handle's id and its parameters, each a value or
+keys. The timeline gives the values at a frame, and never runs one.
+
+**Written out** as its own document: JSON, exact, with one spelling for one timeline. And as an interchange in the shape
+of OpenTimelineIO's schema, which says what it could not carry. The readers of both go to `rocketfactory-readers`, held
+and fuzzed as decision 0022 asks; this crate writes and reads no file.
+
+**Built so far** (card rocketfactory-70): the model, the clock, the lookup, speeds, nesting, timecode and another rate
+after the cut. The edits, transitions, keys, effects and files are later cards, held to this entry.
+
+**Tested** natively and in WebAssembly, against answers found another way:
+- a ramp against the sum of its speed over every tick, on 300 random ramps with turns and freezes;
+- how far a ramp reaches against every frame of it looked at, on 300 more;
+- drop-frame labels against a count kept by hand, and what is at a tick against a walk of the list;
+- a clip cut anywhere against the clip uncut, at seven speeds, 24 frames in 29.97;
+- another rate against what the old sequence had on screen at each moment, for every pair of five rates;
+- the arithmetic with every number at its limit, in a build where an overflow ends the test.
+
+19 faults were put in one at a time, and each was found by the test made for it. Two were missed at first, and the
+tests that find them were written for that.
+
+**Measured** (`cargo run --release --offline --locked -p rocketfactory-timeline --example long`) on the development
+machine (Linux under WSL2), 2026-12-15, with other work on it at a load of 20. A tenth of the clips are ramped.
+
+| Sequence | Frames | A frame at random | Each in order |
+|---|---|---|---|
+| 10,000 clips on one track | 701,541 | 0.21 µs | 0.13 µs |
+| 40,000 clips on four tracks | 701,541 | 1.26 µs | 0.47 µs |
+| the first, shown through two more sequences | 500,000 | 0.30 µs | 0.25 µs |
+
+Building and checking the first took 3.9 ms.
+
+## Alternatives that lost
+
+- **Items with a start and an end.** Every ripple rewrites every later item, overlap is a state to be guarded against,
+  and a gap is nothing that can be named.
+- **A `RationalTime` for every place.** Exact too, but each sum reduces a fraction and each denominator is the file's to
+  choose: 10,000 of them can pass 64 bits, where core's sums saturate. Places on one clock need no division.
+- **One clock for every sequence** (a flick, 705,600,000 to the second). It divides every usual rate, and keys would
+  need no changing from one sequence to another. But it divides no odd one (23.98 written so), and its numbers are
+  3,000 times larger: a place worked out from a source instant as fine as is kept here would pass 128 bits. A
+  nanosecond divides neither film's rates nor sound's.
+- **Frames alone.** Sound is slipped by samples, and a nested sequence has another rate.
+- **Sound held to whole samples**, as this entry first had it. A cut at a frame falls between two.
+- **A ramp summed step by step** (core's `integrate`). It is exact for straight ramps but walks every frame from the
+  start: an hour in, a lookup would take 86,400 steps.
+- **Undo by each edit's inverse.** Each edit then needs a second one written and kept right, and what an overwrite
+  covered must be kept anyway.
+- **A graph of nodes for each frame**, as some compositing tools have. Effects may be one later; the order of cuts is a
+  list, and everything here that must be right is about that list.
+- **The nested sequence copied into its clip.** A change would be made in each copy.
+
+## Consequences
+
+- Changing a sequence's rate and changing it back does not give the cuts back where they were. Undo does.
+- A place between two ticks cannot be said.
+- Sound begins part way between two samples where its picture does. Whoever mixes it reads each sample's place here.
+- Rates whose clock passes 2^25 ticks a second are refused. The usual ones are within it: the most is 17,640,000, for
+  120000/1001 beside 44,100.
+- The audio crate and the GPU's effects read the same lookup, so picture and sound cannot map a clip differently.

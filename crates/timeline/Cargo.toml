@@ -1,0 +1,24 @@
+[package]
+name = "rocketfactory-timeline"
+description = "Timeline 1: an edit list as plain values on one whole clock (clips and gaps with lengths and no places, on tracks of pictures and of sound), sources of any rate, speeds constant, frozen, backwards and ramped worked out exactly, nested sequences, drop-frame timecode, and the lookup of what frame of what source is on screen, natively and in WebAssembly."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# What the crate is, for ./check: `boundary`, `engine`, `parser` (needs fuzz targets and a kept corpus), `simd`
+# (the one crate allowed `unsafe`), `host` (the one crate allowed a socket), `wasm` or `cli`.
+[package.metadata.rocketfactory]
+role = "engine"
+
+[dependencies]
+rocketfactory-core = { workspace = true }
+
+[lints]
+workspace = true
+
+# What a lookup costs in a sequence of 10,000 clips, run with `cargo run --release --example long`. Built as a test as
+# well, so that cargo test builds it with libtest and runs it as a binary of no tests, natively and in WebAssembly.
+[[example]]
+name = "long"
+test = true

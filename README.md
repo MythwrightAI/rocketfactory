@@ -76,6 +76,12 @@ animation frames keep 60 a second as it pans and zooms the 8k test picture on th
 other work shares the software GPU's processors. On software WebGPU some are late and some draws skipped, for a cause
 not yet known. The worker hands it a fresh frame for most of them; a view whose own tiles are
 more than are kept is drawn a level coarser, never refused (decision 0024).
+
+`rocketfactory-timeline` begins timeline M1: an edit list as plain values. A track holds clips and gaps with lengths
+and no places, on a clock where the sequence's frames and samples are both whole, so nothing overlaps and nothing
+drifts. Which frame of which source is on screen is worked out exactly, at mixed rates, backwards, frozen, ramped and
+through nested sequences (decision next-an-edit-list-of-lengths-on-one-whole-clock).
+
 Ideas are taken from the owner's earlier project Argo (read only, as contracts, without its history).
 
 ## Building and checking
