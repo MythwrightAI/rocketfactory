@@ -1,0 +1,25 @@
+[package]
+name = "rocketfactory-session"
+description = "A document's session for a host (host M1, the photo editor's tools): commands as data, each a handle of the manifest, the raster engine's layers, paint's strokes and selection's tools as undo steps, and frames of a view drawn from tiles kept at mip levels."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# What the crate is, for ./check: `boundary`, `engine`, `parser` (needs fuzz targets and a kept corpus), `simd`
+# (the one crate allowed `unsafe`), `host` (the one crate allowed a socket), `wasm` or `cli`.
+[package.metadata.rocketfactory]
+role = "engine"
+
+[[test]]
+name = "session"
+path = "tests/session/main.rs"
+
+[dependencies]
+rocketfactory-core = { workspace = true }
+rocketfactory-colour = { workspace = true }
+rocketfactory-raster = { workspace = true }
+rocketfactory-paint = { workspace = true }
+
+[lints]
+workspace = true

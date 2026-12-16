@@ -45,7 +45,7 @@ declare -A LAYER=(
   [rocketfactory-colour]=2
   [rocketfactory-raster]=3 [rocketfactory-text]=3 [rocketfactory-audio]=3
   [rocketfactory-vector]=4 [rocketfactory-paint]=4 [rocketfactory-timeline]=4
-  [rocketfactory-media]=5 [rocketfactory-formats]=5
+  [rocketfactory-media]=5 [rocketfactory-formats]=5 [rocketfactory-session]=5
   [rocketfactory-gpu]=6 [rocketfactory-readers]=6
   [rocketfactory-wasm]=7 [rocketfactory-host]=7 [rocketfactory-cli]=7
 )

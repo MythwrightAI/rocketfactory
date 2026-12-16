@@ -2,8 +2,10 @@
 //! from the tiles made so far, held to the CPU oracle once sharp.
 
 use rocketfactory_core::{HandleRegistry, Rect};
-use rocketfactory_raster::session::{HANDLES, Session, display_word, register};
 use rocketfactory_raster::view::{View, render};
+use rocketfactory_session::{HANDLES, Session, display_word, register};
+
+mod tools;
 
 fn opened(side: u32) -> Session {
     let mut session = Session::default();
@@ -20,12 +22,28 @@ fn the_sessions_handles_register_in_the_order_of_their_ids_and_each_answers_a_co
     let ids: Vec<&str> = registry.iter().map(|handle| handle.id).collect();
     assert_eq!(
         ids,
-        ["raster.document.open-test-image", "raster.history.redo", "raster.history.undo", "raster.layer.add"]
+        [
+            "paint.brush",
+            "paint.eraser",
+            "paint.smudge",
+            "raster.document.open-test-image",
+            "raster.history.redo",
+            "raster.history.undo",
+            "raster.layer.add",
+            "raster.layer.choose",
+            "raster.select.all",
+            "raster.select.feather",
+            "raster.select.invert",
+            "raster.select.lasso",
+            "raster.select.marquee",
+            "raster.select.none",
+            "raster.select.wand",
+        ]
     );
     assert_eq!(HANDLES.len(), ids.len());
     // Before a document is open, each but the opening is refused in a sentence.
     let mut session = Session::default();
-    for id in &ids[1..] {
+    for id in ids.iter().filter(|id| **id != "raster.document.open-test-image") {
         let refused = session.command(id).expect_err("no document");
         assert!(refused.ends_with('.'), "{refused}");
     }
@@ -55,20 +73,20 @@ fn a_layer_added_is_undone_and_redone_and_the_state_says_so() {
     let mut session = opened(300);
     assert_eq!(
         session.state_json(),
-        r#"{"open":true,"width":300,"height":300,"layers":[{"id":1,"name":"Test picture"}],"undo":[],"redo":[]}"#
+        r#"{"open":true,"width":300,"height":300,"layers":[{"id":1,"name":"Test picture"}],"active":1,"selected":false,"selection":null,"stroking":false,"undo":[],"redo":[]}"#
     );
     let added = session.command("raster.layer.add").expect("added");
     assert_eq!(added.said, "Added a layer.");
     assert!(
         session
             .state_json()
-            .contains(r#""layers":[{"id":2,"name":"Layer 2"},{"id":1,"name":"Test picture"}],"undo":["New layer"]"#),
+            .contains(r#""layers":[{"id":2,"name":"Layer 2"},{"id":1,"name":"Test picture"}],"active":2,"selected":false,"selection":null,"stroking":false,"undo":["New layer"]"#),
         "{}",
         session.state_json()
     );
     assert_eq!(session.command("raster.history.undo").expect("undone").said, "Undid New layer.");
     assert!(
-        session.state_json().ends_with(r#""layers":[{"id":1,"name":"Test picture"}],"undo":[],"redo":["New layer"]}"#),
+        session.state_json().ends_with(r#""layers":[{"id":1,"name":"Test picture"}],"active":1,"selected":false,"selection":null,"stroking":false,"undo":[],"redo":["New layer"]}"#),
         "{}",
         session.state_json()
     );

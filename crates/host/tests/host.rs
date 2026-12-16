@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use rocketfactory_host::protocol::{MOST_MESSAGE, MOST_REQUEST};
 use rocketfactory_host::{Client, Request};
-use rocketfactory_raster::session::Session;
 use rocketfactory_raster::view::View;
+use rocketfactory_session::Session;
 
 /// The host started as its starter starts it, a child with its input and output piped, and a client over them.
 fn started() -> (Child, Client<ChildStdout, ChildStdin>) {
@@ -75,6 +75,44 @@ fn the_host_answers_commands_and_frames_as_the_session_does() {
         starter.ask(&Request::Command("raster.history.undo".to_owned())).expect("asked").expect_err("nothing to undo");
     assert_eq!(refused, "There is nothing to undo.");
     for line in ["paint", "make 1 2", "frame 0 0 1 a 2"] {
+        assert!(Request::parse(line).is_err(), "{line}");
+    }
+    // A stroke of pointer samples, as the session lays it, one undo step.
+    let samples: Vec<f32> =
+        (0..20).flat_map(|i| [30.0 + i as f32 * 20.0, 200.0, 0.7, 10.0, 0.0, i as f32 * 8.0]).collect();
+    let begin = "paint.brush radius=9 colour=#20a040";
+    assert_eq!(
+        starter.ask(&Request::StrokeBegin(begin.to_owned())).expect("asked").expect("begun"),
+        b"Brush stroke begun."
+    );
+    starter.ask(&Request::StrokeTo(samples[..60].to_vec())).expect("asked").expect("drawn");
+    starter.ask(&Request::StrokeTo(samples[60..].to_vec())).expect("asked").expect("drawn");
+    let ended_stroke = starter.ask(&Request::StrokeEnd).expect("asked").expect("ended").to_vec();
+    assert_eq!(ended_stroke, "Brush stroke of 20 samples.".as_bytes());
+    here.stroke_begin(begin).expect("begun here");
+    here.stroke_to(&samples).expect("drawn here");
+    here.stroke_end().expect("ended here");
+    let state = String::from_utf8(starter.ask(&Request::State).expect("asked").expect("done").to_vec()).expect("text");
+    assert_eq!(state, here.state_json());
+    while starter
+        .ask(&Request::Make([view.x, view.y, view.scale], [view.width, view.height], 4))
+        .expect("asked")
+        .expect("done")
+        != b"0"
+    {}
+    while here.make(&view, 4).expect("made") > 0 {}
+    let frame = starter
+        .ask(&Request::Frame([view.x, view.y, view.scale], [view.width, view.height]))
+        .expect("asked")
+        .expect("done")
+        .to_vec();
+    let at = frame.iter().position(|b| *b == b'\n').expect("its statistics, then its pixels");
+    let mut pixels = Vec::new();
+    here.frame(&view, &mut pixels).expect("drawn here");
+    let bytes: Vec<u8> = pixels.iter().flat_map(|p| p.to_le_bytes()).collect();
+    assert!(frame[at + 1..] == bytes[..], "the host's stroke differs from the session's");
+    assert!(Request::parse(&Request::StrokeTo(samples.clone()).line()) == Ok(Request::StrokeTo(samples)));
+    for line in ["stroke-to", "stroke-to 1 x", "stroke-end now", "stroke-begin"] {
         assert!(Request::parse(line).is_err(), "{line}");
     }
     // Its input closed, the host ends, and well.

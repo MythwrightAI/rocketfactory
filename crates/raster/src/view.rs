@@ -248,6 +248,58 @@ pub fn downsample(children: [Option<&TileWords>; 4]) -> TileWords {
     out
 }
 
+/// Makes again the part of tile `key` that `region` (the document's pixels) reaches, in `tile`, a tile of `key` made
+/// before: the block of the document's pixels under those of the tile composited, then halved level by level as
+/// [`downsample`] halves them, rounded to a half at each level. The result is the tile a full make would give, to the
+/// word, without the finer tiles under it. Returns the document's pixels made again, empty where `region` misses the
+/// tile.
+///
+/// # Errors
+///
+/// As [`composite`], for the block.
+pub fn remake_region(stack: &Stack, key: TileKey, tile: &mut TileWords, region: Rect) -> Result<Rect, StackError> {
+    let unit = 1i64 << key.level;
+    let side = i64::from(VIEW_TILE);
+    let (ox, oy) = key.origin();
+    let reach = region.intersect(key.rect());
+    if reach.is_empty() {
+        return Ok(Rect::EMPTY);
+    }
+    // The tile's own pixels the region touches, and the block of the document's pixels under them.
+    let px0 = (i64::from(reach.x0) - ox).div_euclid(unit);
+    let py0 = (i64::from(reach.y0) - oy).div_euclid(unit);
+    let px1 = (i64::from(reach.x1) - ox + unit - 1).div_euclid(unit).min(side);
+    let py1 = (i64::from(reach.y1) - oy + unit - 1).div_euclid(unit).min(side);
+    let block = Rect::new(
+        (ox + px0 * unit) as i32,
+        (oy + py0 * unit) as i32,
+        (ox + px1 * unit) as i32,
+        (oy + py1 * unit) as i32,
+    );
+    let mut width = block.width() as usize;
+    let mut words: Vec<[u16; 4]> = composite(stack, block)?.into_iter().map(quantize).collect();
+    // Halved level by level, each pixel the mean of the 2 × 2 block under it as `downsample` takes it.
+    for _ in 0..key.level {
+        let (w, h) = (width / 2, words.len() / width / 2);
+        let mut halved = Vec::with_capacity(w * h);
+        for y in 0..h {
+            for x in 0..w {
+                let at = |dx: usize, dy: usize| words[(2 * y + dy) * width + 2 * x + dx].map(half::decode);
+                let (a, b, c, d) = (at(0, 0), at(1, 0), at(0, 1), at(1, 1));
+                halved.push([0, 1, 2, 3].map(|k| half::encode(((a[k] + b[k]) + (c[k] + d[k])) * 0.25)));
+            }
+        }
+        words = halved;
+        width = w;
+    }
+    let tile_side = VIEW_TILE as usize;
+    for (i, word) in words.into_iter().enumerate() {
+        let (x, y) = (px0 as usize + i % width, py0 as usize + i / width);
+        tile[y * tile_side + x] = word;
+    }
+    Ok(block)
+}
+
 /// The view drawn on the CPU: the oracle. Every tile it reaches is made (a level-0 tile composited, a coarser one from
 /// its children, depth first, each child let go once its parent is made), and each view pixel is the nearest pixel of
 /// its level, premultiplied, as `f32`.

@@ -2,7 +2,8 @@
 // ladder (WebGPU, WebGL2, the 2D canvas: moon glass's `gpuSurface`), the worker's frames shown on it with the present
 // shader, moon glass's gestures and keys to pan and zoom it (`navigate`), and the kit's marks (`CanvasMarks`) drawn
 // over it on a plane that follows the view. The view is moon glass's: a content point and a scale in the canvas's CSS
-// pixels; the worker is asked for frames in the canvas's own pixels.
+// pixels; the worker is asked for frames in the canvas's own pixels. The photo editor's tools hear the pointer on it
+// (`tools.ts`), and the selection's bounds, and the marquee's box or the lasso's path while dragged, are marks too.
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { MoonGlass } from 'moonglass/src/core/app.ts';
@@ -17,6 +18,8 @@ import { CanvasMarks } from 'moonglass/src/preact/index.ts';
 import type { Frame, RfEngine } from './engine.ts';
 import { present } from './present.ts';
 import type { ViewAsk } from './protocol.ts';
+import { attachTools } from './tools.ts';
+import type { Drag, Settings } from './tools.ts';
 
 /** The least and most a CSS pixel may show of the document: a 64th of a pixel up to 32 pixels. */
 const LIMITS = { min: 1 / 64, max: 32 };
@@ -45,6 +48,17 @@ const MOST_AHEAD = 2;
  *  animation frame that was held is on time and shows nothing new, so the measure says both. */
 export const canvasFrames = { drawn: 0, held: 0 };
 
+/** A stroke's latency: the page's time of the oldest pointer sample a frame was the first to show, when that frame was
+ *  put on the canvas (the animation frame that drew it), and what laying the samples and making the tiles again took
+ *  the worker. */
+export interface StrokeShown {
+  sampled: number;
+  drawn: number;
+  laidMs: number;
+}
+
+export const strokesShown: StrokeShown[] = [];
+
 export interface CanvasStatus {
   zoom: number;
   rung: string;
@@ -53,11 +67,13 @@ export interface CanvasStatus {
   kept: number;
 }
 
-export function CanvasView({ app, engine }: { app: MoonGlass; engine: RfEngine }) {
+export function CanvasView({ app, engine, settings, say }: { app: MoonGlass; engine: RfEngine; settings: Settings; say: (text: string) => void }) {
   const holder = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<CanvasStatus>({ zoom: 1, rung: 'opening graphics…', sharp: false, coarser: 0, kept: 0 });
   const [plane, setPlane] = useState<View2D>({ x: 0, y: 0, scale: 1 });
   const [size, setSize] = useState({ width: engine.state.width, height: engine.state.height });
+  const [selection, setSelection] = useState(engine.state.selection);
+  const [drag, setDrag] = useState<Drag>(null);
 
   useEffect(() => {
     const into = holder.current!;
@@ -133,6 +149,7 @@ export function CanvasView({ app, engine }: { app: MoonGlass; engine: RfEngine }
                 shown = { ...pending, again: false };
                 pending = null;
                 if (!again) engine.shown();
+                if (shown.strokeFirst !== null) strokesShown.push({ sampled: shown.strokeFirst, drawn: performance.now(), laidMs: shown.laidMs });
               }
               const g = ground();
               let uniforms = [2, 2, 1, 1, g[0], g[1], g[2], 1];
@@ -178,6 +195,7 @@ export function CanvasView({ app, engine }: { app: MoonGlass; engine: RfEngine }
     const unhear = engine.listen(() => {
       setStatus((now) => ({ ...now }));
       setSize({ width: engine.state.width, height: engine.state.height });
+      setSelection(engine.state.selection);
       if (!fitted && engine.state.open) {
         fitted = true;
         fit();
@@ -189,7 +207,8 @@ export function CanvasView({ app, engine }: { app: MoonGlass; engine: RfEngine }
       panBy: (dx, dy) => look(panBy(view, dx, dy)),
       fit,
       actualSize: () => look(zoomAbout(view, 1 / view.scale, middle(), LIMITS)),
-    });
+    }, { leftPans: false });
+    const untool = attachTools({ app, element: into, engine, settings, view: () => view, panBy: (dx, dy) => look(panBy(view, dx, dy)), drag: setDrag, say });
     const watch = new ResizeObserver(([entry]) => {
       if (!entry || entry.contentRect.width <= 0 || entry.contentRect.height <= 0) return;
       css = { width: entry.contentRect.width, height: entry.contentRect.height };
@@ -216,19 +235,33 @@ export function CanvasView({ app, engine }: { app: MoonGlass; engine: RfEngine }
       engine.look(null);
       watch.disconnect();
       unnav();
+      untool();
       unhear();
       unframe();
       surface.dispose();
     };
   }, []);
 
-  const marks = size.width ? [{ id: 'document', box: { x: 0, y: 0, width: size.width, height: size.height }, name: `${size.width} × ${size.height}` }] : [];
+  const marks = selection
+    ? [{ id: 'selection', box: { x: selection[0], y: selection[1], width: selection[2] - selection[0], height: selection[3] - selection[1] }, name: `Selection ${selection[2] - selection[0]} × ${selection[3] - selection[1]}` }]
+    : size.width
+      ? [{ id: 'document', box: { x: 0, y: 0, width: size.width, height: size.height }, name: `${size.width} × ${size.height}` }]
+      : [];
+  const dragged = drag?.kind === 'marquee' ? { box: { x: drag.x0, y: drag.y0, width: drag.x1 - drag.x0, height: drag.y1 - drag.y0 }, name: `${drag.ellipse ? 'Ellipse' : 'Box'} ${Math.round(drag.x1 - drag.x0)} × ${Math.round(drag.y1 - drag.y0)}` } : null;
+  const path = drag?.kind === 'lasso' ? drag.points.map((p) => `${p.x},${p.y}`).join(' ') : '';
   return (
     <div class="ic rf-canvas">
       <div class="ic-host" ref={holder} aria-label="Canvas: the document" role="img" />
       <div class="rf-marks" aria-hidden="true">
         <div class="rf-plane" style={{ transform: `translate(${-plane.x * plane.scale}px, ${-plane.y * plane.scale}px) scale(${plane.scale})`, transformOrigin: '0 0' }}>
-          <CanvasMarks zoom={plane.scale} selected={marks} handles={false} />
+          <CanvasMarks zoom={plane.scale} selected={marks} hover={dragged} handles={false}>
+            {/* Nothing, not an empty text: that would be written again at every render. */}
+            {path ? (
+              <svg class="rf-lasso" width={size.width} height={size.height} aria-hidden="true">
+                <polyline points={path} style={{ strokeWidth: `${1 / plane.scale}px` }} />
+              </svg>
+            ) : null}
+          </CanvasMarks>
         </div>
       </div>
       <div class="ic-status">
@@ -241,6 +274,7 @@ export function CanvasView({ app, engine }: { app: MoonGlass; engine: RfEngine }
         ) : (
           <span data-sharp={String(status.sharp)}>{status.sharp ? 'sharp' : status.coarser ? `drawn ${status.coarser === 1 ? 'a level' : `${status.coarser} levels`} coarser: more than ${status.kept} tiles kept` : 'making tiles…'}</span>
         )}
+        {engine.state.selected && !engine.state.selection && <span data-selected-nothing>a selection stands with nothing of the picture in it: Ctrl+D lets it go</span>}
         <span data-rung>{status.rung}</span>
         <span>{status.kept} tiles kept</span>
       </div>

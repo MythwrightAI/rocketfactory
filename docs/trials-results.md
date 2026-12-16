@@ -4,6 +4,35 @@ What the trials in [trials](trials.md) measured, on this machine (AMD Ryzen 9 79
 Linux 6.6 under WSL2, glibc 2.43, g++ 15.2) and on the Windows host it runs in. The kernels' exact definitions are in
 [the brief](../trials/BRIEF.md).
 
+## The photo editor's tools: a stroke's latency in the browser (2026-12-15)
+
+Decision next-a-stroke-is-its-pointer-samples-and-the-tools-are-session-handles (card rocketfactory-49) makes paint's brushes and selection's tools handles of the session. In
+headless Chromium (`web/check.mjs`), the 8192 × 8192 test picture on this machine, with other work on it:
+a pen's stroke of each brush at 100%, and the brush again at Fit, 90 pointer events, one each animation frame, 6 pixels apart, pressure and tilt
+changing. A stroke's latency is from a pointer event's time to the animation frame that put the first frame showing
+it on the canvas.
+
+| Rung | Brush: p50, p95, worst | Eraser: p50, p95, worst | Smudge: p50, p95, worst | Brush at Fit: p50, p95, worst | Laid and made again, p95 | Frames late (over 18.7 ms) | Frames showing new samples, of 90 events: brush; eraser; smudge; at Fit |
+|---|---|---|---|---|---|---|---|
+| WebGPU (SwiftShader) | 22.1, 41.2, 50.0 ms | 22.5, 45.8, 75.1 ms | 25.2, 44.0, 49.0 ms | 21.4, 38.7, 62.7 ms | 1.2 to 3.4 ms | 43 of 356 | 83; 78; 79; 82 |
+| WebGL2 (SwiftShader) | 17.4, 20.3, 22.1 ms | 17.4, 19.0, 24.2 ms | 17.5, 19.5, 34.0 ms | 17.4, 18.5, 40.1 ms | 1.0 to 2.7 ms | 0 of 356 | 90; 90; 89; 90 |
+| Canvas 2D | 17.3, 17.8, 18.0 ms | 17.3, 17.7, 18.1 ms | 17.3, 17.8, 18.1 ms | 17.3, 18.3, 33.8 ms | 1.2 to 3.2 ms | 0 of 356 | 90; 90; 90; 90 |
+
+- On WebGL2 and the 2D canvas a sample shows in the next animation frame after the one it came in, at 100% and at Fit
+  alike, read from the oldest sample a frame is the first to show. The worker laid a frame's samples and made their
+  tiles again in under 1 ms at the median at 100%, and 2 ms at Fit.
+- **On software WebGPU the strokes are late, for a cause not yet known** (card rocketfactory-79). In the table's run
+  they stayed within the check's 50 ms at p95, with 43 of 356 animation frames late. In three others they did not: 44
+  to 84 ms, 45 to 51, and 54 to 67. In the first of those and in the table's no other work was on the processors in
+  the pans just before. The worker laid and made again in 3.4 ms at p95 in the table's run and the canvas held no draw,
+  so neither the engine nor the canvas was behind there; in the last run it held 5 to 10 draws a stroke.
+  - In three runs of the check a screenshot asked for after the strokes did not come in 30 s. With all of the page
+    hidden but the canvas, one came in 0.3 s.
+  - The check now goes on past a picture that does not come, and every step that is not a frame time passes on
+    WebGPU as on the others: the selection's, the pointers', the canvas closed and opened, the engine's traps.
+
+**On the RTX's machine**: still to run, in the host's own browser with `?measure`.
+
 ## Host M1: the 8k test picture in the browser's worker and through the native host (2026-12-15)
 
 Decision 0024 (card rocketfactory-44) runs a document's session in a browser's worker as WebAssembly,

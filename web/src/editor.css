@@ -26,3 +26,23 @@
 .rf-undone {
   opacity: 0.55;
 }
+/* The lasso's path while it is dragged, on the marks' plane: a line a screen pixel wide at any zoom. */
+.rf-lasso {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+.rf-lasso polyline {
+  fill: none;
+  stroke: var(--mg-accent, #e8833a);
+}
+/* The layer strokes paint: a click on a row chooses it. */
+.rf-list li[data-layer] {
+  cursor: pointer;
+}
+.rf-list li.rf-active {
+  background: rgb(232 131 58 / 0.14);
+  box-shadow: inset 2px 0 0 var(--mg-accent, #e8833a);
+}

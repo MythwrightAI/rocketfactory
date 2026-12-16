@@ -21,6 +21,7 @@ rocketfactory-paint = { path = "crates/paint" }
 rocketfactory-formats = { path = "crates/formats" }
 rocketfactory-host = { path = "crates/host" }
 rocketfactory-timeline = { path = "crates/timeline" }
+rocketfactory-session = { path = "crates/session" }
 
 # Outside crates, each admitted by the owner's word (decision 0004) and written in docs/dependencies.md with what it
 # brings into the lock. wgpu (card rocketfactory-31): its default set off, so every feature is named. `std` and

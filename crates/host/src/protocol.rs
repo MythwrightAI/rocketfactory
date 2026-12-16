@@ -25,6 +25,12 @@ pub enum Request {
     Make([f32; 3], [u32; 2], u32),
     /// A frame of a view: `x y scale width height`.
     Frame([f32; 3], [u32; 2]),
+    /// Begin a stroke: a brush's handle id and its parameters as `name=value` words.
+    StrokeBegin(String),
+    /// The stroke's pointer samples since the last, six numbers each: x, y, pressure, tilt across, tilt down, time.
+    StrokeTo(Vec<f32>),
+    /// End the stroke, one undo step.
+    StrokeEnd,
     /// Stop serving.
     Stop,
 }
@@ -39,6 +45,16 @@ impl Request {
             Self::State => "state".to_owned(),
             Self::Make([x, y, s], [w, h], most) => format!("make {x} {y} {s} {w} {h} {most}"),
             Self::Frame([x, y, s], [w, h]) => format!("frame {x} {y} {s} {w} {h}"),
+            Self::StrokeBegin(line) => format!("stroke-begin {line}"),
+            Self::StrokeTo(samples) => {
+                let mut line = "stroke-to".to_owned();
+                for n in samples {
+                    line.push(' ');
+                    line.push_str(&n.to_string());
+                }
+                line
+            }
+            Self::StrokeEnd => "stroke-end".to_owned(),
             Self::Stop => "stop".to_owned(),
         }
     }
@@ -70,6 +86,16 @@ impl Request {
             "state" if rest.is_empty() => Ok(Self::State),
             "stop" if rest.is_empty() => Ok(Self::Stop),
             "command" if !rest.is_empty() => Ok(Self::Command(rest.to_owned())),
+            "stroke-begin" if !rest.is_empty() => Ok(Self::StrokeBegin(rest.to_owned())),
+            "stroke-end" if rest.is_empty() => Ok(Self::StrokeEnd),
+            "stroke-to" => {
+                let found: Option<Vec<f32>> =
+                    rest.split_whitespace().map(|word| word.parse::<f32>().ok().filter(|v| v.is_finite())).collect();
+                match found {
+                    Some(samples) if !samples.is_empty() => Ok(Self::StrokeTo(samples)),
+                    _ => Err(format!("stroke-to takes pointer samples, six numbers each, and {rest:?} is not them.")),
+                }
+            }
             "make" => {
                 let n = numbers(6)?;
                 Ok(Self::Make([n[0] as f32, n[1] as f32, n[2] as f32], [whole(n[3])?, whole(n[4])?], whole(n[5])?))

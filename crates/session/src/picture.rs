@@ -66,3 +66,17 @@ fn table() -> &'static [u8] {
             .collect()
     })
 }
+
+/// A colour written `#rrggbb` (or `#rrggbbaa`), 8-bit sRGB as a page's colour picker gives it, as a linear,
+/// straight-alpha colour in the working space; `None` where it is not one.
+#[must_use]
+pub(crate) fn colour(text: &str) -> Option<Rgba> {
+    let hex = text.strip_prefix('#')?;
+    if !(hex.len() == 6 || hex.len() == 8) || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let byte = |at: usize| u8::from_str_radix(&hex[at..at + 2], 16).ok().map(|v| f32::from(v) / 255.0);
+    let a = if hex.len() == 8 { byte(6)? } else { 1.0 };
+    let linear = |v: f32| TransferFunction::Srgb.to_linear(v);
+    Some(Rgba { r: linear(byte(0)?), g: linear(byte(2)?), b: linear(byte(4)?), a })
+}

@@ -1,5 +1,5 @@
 //! rocketfactory's native host (host M1, card rocketfactory-44, decision 0024): a document's session
-//! ([`rocketfactory_raster::session`]) served to the process that started it, beside the desktop window, over the
+//! ([`rocketfactory_session`]) served to the process that started it, beside the desktop window, over the
 //! host's own standard input and output.
 //!
 //! What AGENTS.md's Security asks of it, and the owner's word on how it is reached (2026-12-15):

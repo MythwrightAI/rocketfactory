@@ -4,8 +4,8 @@
 use std::io::{self, Read, Write};
 
 use rocketfactory_core::HandleRegistry;
-use rocketfactory_raster::session::{Session, register};
 use rocketfactory_raster::view::View;
+use rocketfactory_session::{Session, register};
 
 use crate::protocol::{MOST_REQUEST, Request, send_parts};
 
@@ -71,6 +71,9 @@ fn answer(session: &mut Session, request: Request) -> Result<Vec<u8>, String> {
         }
         Request::State => Ok(session.state_json().into_bytes()),
         Request::Command(line) => session.command(&line).map(|done| done.said.into_bytes()),
+        Request::StrokeBegin(line) => session.stroke_begin(&line).map(|done| done.said.into_bytes()),
+        Request::StrokeTo(samples) => session.stroke_to(&samples).map(|done| done.said.into_bytes()),
+        Request::StrokeEnd => session.stroke_end().map(|done| done.said.into_bytes()),
         Request::Make([x, y, scale], [width, height], most) => session
             .make(&View { x, y, scale, width, height }, most as usize)
             .map(|made| made.to_string().into_bytes())

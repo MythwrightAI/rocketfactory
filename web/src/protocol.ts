@@ -23,12 +23,21 @@ export interface FrameStats {
   kept: number;
 }
 
-/** The session as the worker says it: the document's size, its layers top first, undo's and redo's steps. */
+/** A region of the document: `[x0, y0, x1, y1]`, in its pixels. */
+export type Region = [number, number, number, number];
+
+/** The session as the worker says it: the document's size, its layers top first, the layer strokes paint, the bounds
+ *  of what is selected, whether a stroke is being drawn, undo's and redo's steps. */
 export interface SessionState {
   open: boolean;
   width: number;
   height: number;
   layers: { id: number; name: string }[];
+  active: number | null;
+  /** Whether a selection stands, and the bounds of what of the document it selects (`null` where none of it). */
+  selected: boolean;
+  selection: Region | null;
+  stroking: boolean;
   undo: string[];
   redo: string[];
 }
@@ -47,6 +56,14 @@ export type ToWorker =
   | { kind: 'open'; wasm: string; kept: number; faults: boolean }
   | { kind: 'fault'; at: 'command' | 'work' }
   | { kind: 'command'; id: number; line: string }
+  /** `stroke` is the stroke's own number, apart from the request's `id`: the worker takes samples and an end only for
+   *  the stroke it accepted, so what follows a refused or an abandoned one reaches no other. */
+  | { kind: 'stroke-begin'; id: number; stroke: number; line: string }
+  /** Pointer samples, six numbers each (x, y, pressure, tilt across, tilt down, time); `first` and `at`
+   *  the page's times of the oldest and the newest, which the frame that first shows them carries back. Those of a
+   *  stroke not accepted are dropped without a word. */
+  | { kind: 'stroke-to'; stroke: number; samples: Float32Array<ArrayBuffer>; first: number; at: number }
+  | { kind: 'stroke-end'; id: number; stroke: number }
   /** The view frames are to show; `null` once nothing shows them (the canvas closed): the worker stops. */
   | { kind: 'view'; view: ViewAsk | null }
   | { kind: 'shown' };
@@ -56,8 +73,13 @@ export type FromWorker =
   | { kind: 'failed'; why: string }
   /** The engine trapped: it is gone, and every command after is refused. */
   | { kind: 'dead'; why: string }
-  | { kind: 'done'; id: number; ok: boolean; said: string; changed: [number, number, number, number] | null; state: SessionState; ms: number }
-  /** What the engine refused of the view (a view past its limits), said once each time it changes. */
+  /** `dropped`: the end of a stroke that was not accepted. It did nothing and is nobody's news; it is answered so that
+   *  what waits for it does not wait for good. */
+  | { kind: 'done'; id: number; dropped?: boolean; ok: boolean; said: string; changed: Region | null; selection: boolean; state: SessionState; ms: number }
+  /** What the engine refused, said once on the canvas's foot: a view past its limits, or a stroke's samples (the
+   *  stroke goes on without them). */
   | { kind: 'refused'; said: string }
-  /** A frame; `idle` once nothing is left to make for its view (it is sharp, or as sharp as what is kept allows). */
-  | { kind: 'frame'; view: ViewAsk; pixels: ArrayBuffer; stats: FrameStats; made: number; makeMs: number; frameMs: number; idle: boolean };
+  /** A frame; `idle` once nothing is left to make for its view (it is sharp, or as sharp as what is kept allows);
+   *  `strokeAt` the page's time of the newest pointer sample it is the first to show, `laidMs` what laying and making
+   *  it again took the worker. */
+  | { kind: 'frame'; view: ViewAsk; pixels: ArrayBuffer; stats: FrameStats; made: number; makeMs: number; frameMs: number; idle: boolean; strokeAt: number | null; strokeFirst: number | null; laidMs: number };

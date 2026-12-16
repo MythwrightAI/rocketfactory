@@ -3,9 +3,13 @@
 // given between frames (within a budget of time, nearest the view's middle first), and hands the page a frame whenever
 // the view changed or more of it was made, one frame at a time: the next waits until the page says it drew the last.
 // A trap in the engine, in a command or between frames, ends it: the page is told, and nothing more is asked of it.
+//
+// A stroke's samples come as the pointer moves (card rocketfactory-49). Each batch is laid at once, and the session
+// makes the part of each kept tile it reached again in place, so the next frame shows it; that frame carries back the
+// page's times of the oldest and newest samples it is the first to show, which is how the page measures latency.
 
 import init, { Engine, manifest } from '../dist/pkg/rocketfactory_wasm.js';
-import type { FromWorker, HandleInfo, SessionState, ToWorker, ViewAsk } from './protocol.ts';
+import type { FromWorker, HandleInfo, Region, SessionState, ToWorker, ViewAsk } from './protocol.ts';
 
 /** How long the worker makes tiles before it hands over a frame, in milliseconds. */
 const BUDGET_MS = 12;
@@ -20,6 +24,15 @@ let owed = false;
 let scheduled = false;
 /** Whether the last frame handed over said nothing was left to make. */
 let idleSaid = false;
+/** The page's time of the newest stroke sample laid and not yet in a frame handed over, and what laying it took. */
+let strokeAt: number | null = null;
+/** The page's time of the oldest stroke sample laid and not yet in a frame: what a frame's latency is read from once
+ *  several calls' samples meet in one frame. */
+let strokeFirst: number | null = null;
+let laidMs = 0;
+/** The stroke the engine is drawing, by the number the page gave it; none while it draws none. Messages come in order,
+ *  so this alone says whose the samples and the end that follow are. */
+let accepted: number | null = null;
 
 const post = (message: FromWorker, transfer: Transferable[] = []) => self_.postMessage(message, transfer);
 const stateOf = (): SessionState => JSON.parse(engine!.state()) as SessionState;
@@ -62,7 +75,10 @@ function work(): void {
     owed = false;
     drawn = false;
     idleSaid = !more;
-    post({ kind: 'frame', view, pixels: words.buffer as ArrayBuffer, stats, made, makeMs, frameMs, idle: !more }, [words.buffer as ArrayBuffer]);
+    post({ kind: 'frame', view, pixels: words.buffer as ArrayBuffer, stats, made, makeMs, frameMs, idle: !more, strokeAt, strokeFirst, laidMs }, [words.buffer as ArrayBuffer]);
+    strokeAt = null;
+    strokeFirst = null;
+    laidMs = 0;
   }
   if (more) schedule();
 }
@@ -86,6 +102,14 @@ function die(error: unknown): void {
   engine = null;
   view = null;
   post({ kind: 'dead', why: `The engine stopped: ${(error as Error)?.message ?? String(error)}. Reload the page to start it again; what was not saved is lost.` });
+}
+
+type Reply = { ok: boolean; said: string; changed: Region | null; selection: boolean };
+
+function done(id: number, at: number, reply: Reply): void {
+  post({ kind: 'done', id, ...reply, state: stateOf(), ms: performance.now() - at });
+  owed = true;
+  schedule();
 }
 
 function schedule(): void {
@@ -131,11 +155,34 @@ function heard(said: ToWorker): void {
     faultInWork = true;
     schedule();
   } else if (said.kind === 'command') {
+    done(said.id, performance.now(), JSON.parse(engine.command(said.line)) as Reply);
+  } else if (said.kind === 'stroke-begin') {
     const at = performance.now();
-    const reply = JSON.parse(engine.command(said.line)) as { ok: boolean; said: string; changed: [number, number, number, number] | null };
-    post({ kind: 'done', id: said.id, ...reply, state: stateOf(), ms: performance.now() - at });
+    const reply = JSON.parse(engine.stroke_begin(said.line)) as Reply;
+    if (reply.ok) accepted = said.stroke;
+    done(said.id, at, reply);
+  } else if (said.kind === 'stroke-end') {
+    if (said.stroke !== accepted) {
+      post({ kind: 'done', id: said.id, dropped: true, ok: false, said: '', changed: null, selection: false, state: stateOf(), ms: 0 });
+      return;
+    }
+    accepted = null;
+    done(said.id, performance.now(), JSON.parse(engine.stroke_end()) as Reply);
+  } else if (said.kind === 'stroke-to') {
+    if (said.stroke !== accepted) return;
+    const at = performance.now();
+    const reply = JSON.parse(engine.stroke_to(said.samples)) as Reply;
+    if (!reply.ok) {
+      post({ kind: 'refused', said: reply.said });
+      return;
+    }
+    // The session made the kept tiles the samples reached again in place (its `remade`): nothing waits to be made.
+    strokeAt = said.at;
+    strokeFirst ??= said.first;
+    laidMs += performance.now() - at;
     owed = true;
-    schedule();
+    if (drawn) work();
+    else schedule();
   } else if (said.kind === 'view') {
     view = said.view;
     refusedLast = '';
