@@ -384,6 +384,7 @@ try {
   await dab('pointerdown', 100, 260);
   for (let i = 1; i <= 8; i++) await dab('pointermove', 100 + i * 10, 260);
   await page.waitForFunction(() => window.rocketfactory.engine.state.stroking, null, { timeout: 10_000 });
+  const viewHeld = await page.evaluate(() => window.rocketfactoryView.get());
   await page.evaluate(() => window.moonglassDemo.app.closeTab('canvas'));
   await page.waitForFunction(() => !document.querySelector('.ic-host'), null, { timeout: 10_000 });
   await steps(before + 1);
@@ -397,8 +398,12 @@ try {
   await steps(before + 2);
   const nextOne = { said: await said1(), undo: (await state()).undo.slice(before) };
   said(!leftOff.stroking && /of 9 samples/.test(leftOff.said) && /of 5 samples/.test(nextOne.said) && nextOne.undo.join() === 'Brush,Brush', `the canvas closed with the pen down and opened again: "${leftOff.said}" is one step, and the next stroke one of its own, "${nextOne.said}"`);
+  // The panels as they began and the view where it was, for what follows: the canvas opened again fits the picture to
+  // the place it opened in, and card 50's marquee and transform are dragged at 100%.
   await page.evaluate(() => window.moonglassTemplate.reset());
   await page.waitForFunction(() => document.querySelector('.ic-host')?.getBoundingClientRect().width > 600, null, { timeout: 10_000 });
+  await page.evaluate((view) => window.rocketfactoryView.set(view), viewHeld);
+  await page.waitForFunction(() => window.rocketfactoryView.settled(), null, { timeout: 60_000, polling: 100 });
   await run('raster.history.undo');
   await run('raster.history.undo');
   await steps(before);
