@@ -18,6 +18,8 @@
 //! - **Strokes and offsets.** [`Path::stroked`] is the outline a pen covers, with its joins, caps and dashes, right where
 //!   a thick pen folds over a tight bend; [`Path::offset`] grows or shrinks what a path fills (vector 4 and 5, cards
 //!   rocketfactory-65 and 66).
+//! - **Drawings.** A [`Drawing`] is shapes, each filled, stroked or both, and groups of them, drawn into a layer whole
+//!   ([`Drawing::render`]); `rocketfactory-formats` writes one as SVG (vector 6, card rocketfactory-67).
 //! - **Length.** [`Contour::measure`] gives a contour's length and the place at any distance along it.
 //!
 //! Pure Rust, no `unsafe`, and the same numbers on every machine, natively and in WebAssembly: only what IEEE 754
@@ -30,6 +32,7 @@ mod bounds;
 mod contour;
 mod coverage;
 mod curve;
+mod drawing;
 mod error;
 mod fill;
 mod flatten;
@@ -47,6 +50,7 @@ pub use boolean::{BooleanError, BooleanLimits, Combined, Operation, Precision, c
 pub use bounds::Bounds;
 pub use contour::{Contour, Segment};
 pub use curve::Curve;
+pub use drawing::{Drawing, Group, Item, MOST_DEPTH, Paint, Shape};
 pub use error::{FillError, PathError};
 pub use fill::{Fill, coverage, fill, fill_mask};
 pub use flatten::{DEFAULT_TOLERANCE, MOST_LINES, Polyline};

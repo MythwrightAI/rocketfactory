@@ -8,7 +8,7 @@ use std::time::Instant;
 use rocketfactory_colour::WorkingSpace;
 use rocketfactory_core::{Rect, Rgba, parallel};
 use rocketfactory_raster::{Format, Stack, TileSize};
-use rocketfactory_vector::{Fill, FillRule, Path, Point, fill};
+use rocketfactory_vector::{Affine, Drawing, Fill, FillRule, Item, Path, Point, Shape, Stroke, fill};
 
 /// The middle of seven runs, and the least and the most, in milliseconds.
 fn timed(mut run: impl FnMut()) -> String {
@@ -92,4 +92,18 @@ fn main() {
         let took = timed(|| drop(rocketfactory_vector::coverage(&bars, FillRule::NonZero, row)));
         println!("{count} bars within one row of 256 pixels: {took}");
     }
+    // A drawing of shapes each filled, stroked and half opaque, which makes each a group of its own.
+    let items = (0..10_000).map(|i| {
+        let at = Point::new(next() * 2_048.0, next() * 2_048.0);
+        let path = Path::polygon(at, 4.0 + next() * 20.0, 5, f64::from(i)).expect("a polygon");
+        let stroke = Some((Stroke::new(1.5), Rgba::BLACK));
+        Item::Shape(Shape { opacity: 0.5, stroke, ..Shape::filled(path, Rgba::new(0.2, 0.4, 0.8, 1.0)) })
+    });
+    let drawing = Drawing { size: (2_048.0, 2_048.0), items: items.collect() };
+    let took = timed(|| {
+        let mut stack = Stack::new(Format::F16, TileSize::DEFAULT, WorkingSpace::LinearSrgb);
+        let layer = stack.insert(0, "drawing").expect("a layer");
+        drawing.render(&mut stack, layer, Rect::new(0, 0, 2_048, 2_048), &Affine::IDENTITY).expect("a drawing");
+    });
+    println!("10,000 shapes filled, stroked and half opaque on 2,048 square: {took}");
 }

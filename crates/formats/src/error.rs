@@ -40,6 +40,8 @@ pub enum WriteError {
     NotAPixelLayer(LayerId),
     /// The stack holds no layer, or more than the layered format counts.
     LayerCount(usize),
+    /// A vector drawing holds a number no file can: what is wrong with it, as the end of a sentence.
+    Drawing(&'static str),
     /// The colour profile to embed could not be made.
     Profile(ProfileError),
     /// The destination refused a write or a move, with its kind and what it said.
@@ -102,6 +104,7 @@ impl fmt::Display for WriteError {
                 "Nothing was written: the layered format counts at most {} layers, and the stack has {layers}.",
                 i16::MAX
             ),
+            Self::Drawing(why) => write!(f, "Nothing was written: in the drawing, {why}."),
             Self::Profile(why) => write!(f, "Nothing was written: its colour profile could not be made. {why}"),
             Self::Io { kind, said } => write!(
                 f,

@@ -5,7 +5,8 @@
 //! splitting, bounds and area to dense sampling and to each other; `flattening` holds polylines to their tolerance and
 //! to the same points from either end; `measuring` holds lengths to circles, parabolas and long sums, and places to the
 //! lengths they were asked at; `nearest` holds the nearest point to a search of every curve; `inside` holds windings to
-//! turns counted by angle; `filling` holds each pixel's cover to a slow reading of the same lines, and `layers` what is
+//! turns counted by angle; `drawings` holds a drawing to the same
+//! laid by hand, and arcs to their ellipses; `filling` holds each pixel's cover to a slow reading of the same lines, and `layers` what is
 //! laid into a layer and a mask to its arithmetic by hand; `shapes` holds the shapes to their areas; `strokes` holds outlines to every point
 //! within half the width of the path, and `offsets` to the distance; `everywhere` pins the numbers themselves, so a
 //! machine that computes others fails.
@@ -13,6 +14,7 @@
 mod booleans;
 mod building;
 mod curves;
+mod drawings;
 mod everywhere;
 mod filling;
 mod flattening;

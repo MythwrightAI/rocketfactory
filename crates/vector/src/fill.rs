@@ -45,34 +45,88 @@ pub struct Fill<'a> {
 /// there, not a pixel layer or locked, and [`FillError::PastLimit`] where the region, the tiles or what is held at once
 /// would pass the stack's limits.
 pub fn fill(stack: &mut Stack, layer: LayerId, canvas: Rect, fills: &[Fill<'_>]) -> Result<Rect, FillError> {
+    let laid = |fill: &Fill<'_>| Laid { rule: fill.rule, colour: fill.colour, group: 0 };
+    lay(stack, layer, canvas, (fills, |fill| fill.path, laid), &[], 0)
+}
+
+/// How a path is laid, and the group it is in: 0 for none, and otherwise one more than the group's place.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Laid {
+    pub(crate) rule: FillRule,
+    pub(crate) colour: Rgba,
+    pub(crate) group: u32,
+}
+
+/// A group drawn by itself and then laid at its opacity.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Layered {
+    /// The group it is in, 0 for none.
+    pub(crate) parent: u32,
+    /// How many groups it is in, itself counted.
+    pub(crate) depth: u32,
+    pub(crate) opacity: f32,
+}
+
+/// Lays `shapes`, each the path `path` gives as `laid` says, into layer `layer` of `stack`, the first lowest, each in its
+/// group of `groups`, a group's paths one after another and each group after the one it is in. What is held beside is
+/// `held` bytes already.
+pub(crate) fn lay<T: Sync>(
+    stack: &mut Stack,
+    layer: LayerId,
+    canvas: Rect,
+    (shapes, path, laid): (&[T], impl Fn(&T) -> &Path + Sync, impl Fn(&T) -> Laid + Sync),
+    groups: &[Layered],
+    held: u64,
+) -> Result<Rect, FillError> {
     if stack.format() != Format::F16 {
         return Err(FillError::EncodedWords);
     }
     // Asked first with nothing to write, so a layer that cannot be drawn on is refused before any work.
     stack.clone().write(layer, Rect::EMPTY, &[]).map_err(FillError::layer)?;
-    for fill in fills {
-        let Rgba { r, g, b, a } = fill.colour;
+    for shape in shapes {
+        let Rgba { r, g, b, a } = laid(shape).colour;
         if ![r, g, b, a].iter().all(|v| v.is_finite()) {
             return Err(FillError::Colour);
         }
     }
     let mut budget = Budget::new(stack.limits());
-    let outlines = outlines(fills, |fill| fill.path, canvas, stack.limits(), &mut budget)?;
+    budget.take(held)?;
+    let outlines = outlines(shapes, path, canvas, stack.limits(), &mut budget)?;
     let page = Page::new(&outlines, stack.tile_size(), &mut budget)?;
+    // What each group reaches: its own paths, and then the groups in it, which all come after it.
+    let mut reach = reaches(groups, &mut budget)?;
+    for (shape, outline) in shapes.iter().zip(&outlines) {
+        if let (Some(outline), Some(group)) = (outline, (laid(shape).group as usize).checked_sub(1)) {
+            reach[group] = reach[group].union(outline.bounds());
+        }
+    }
+    for (i, group) in groups.iter().enumerate().rev() {
+        if let Some(parent) = (group.parent as usize).checked_sub(1) {
+            reach[parent] = reach[parent].union(reach[i]);
+        }
+    }
 
     let mut drawn = stack.clone();
     let before = &*stack;
     let make = |rect: Rect, over: &[u32], bytes: u64| {
-        let mut tile = Tile::read(before, layer, rect).map_err(Short::Refused)?;
+        let top = Tile::read(before, layer, rect).map_err(Short::Refused)?;
+        let mut open = Open { groups, reach: &reach, below: Vec::new(), top: (rect, top), within: 0 };
         let mut room = Room::default();
         for &i in over {
-            if let (Some(outline), Some(fill)) = (&outlines[i as usize], fills.get(i as usize)) {
-                tile.lay(rect, fill.colour, |each| outline.cover(fill.rule, rect, bytes, &mut room, each))?;
+            if let (Some(outline), Some(shape)) = (&outlines[i as usize], shapes.get(i as usize)) {
+                let Laid { rule, colour, group } = laid(shape);
+                open.enter(group);
+                let (rect, top) = &mut open.top;
+                top.lay(*rect, colour, |each| outline.cover(rule, *rect, bytes, &mut room, each))?;
             }
         }
-        Ok(tile.changed())
+        open.enter(0);
+        Ok(open.top.1.changed())
     };
-    page.make(&budget, size_of::<Rgba>() + size_of::<Premultiplied>(), make, |rect, changed| {
+    // Each group open at once holds a tile of its own, or the part of one it reaches.
+    let deep = groups.iter().map(|group| group.depth as usize).max().unwrap_or(0);
+    let pixel = size_of::<Rgba>() + (1 + deep) * size_of::<Premultiplied>();
+    page.make(&budget, pixel, make, |rect, changed| {
         match changed {
             Changed::No => {}
             Changed::Whole(pixel) => drop(drawn.fill_region(layer, rect, pixel)?),
@@ -82,6 +136,51 @@ pub fn fill(stack: &mut Stack, layer: LayerId, canvas: Rect, fills: &[Fill<'_>])
     })?;
     *stack = drawn;
     Ok(page.region)
+}
+
+/// The groups open while a tile is made, each with the part of it the group reaches, and what they are laid on. So many
+/// small groups on one tile cost their own pixels, and not a tile each.
+struct Open<'a> {
+    groups: &'a [Layered],
+    reach: &'a [Rect],
+    below: Vec<(Rect, Tile)>,
+    top: (Rect, Tile),
+    /// The group the top tile is of, 0 for the layer itself.
+    within: u32,
+}
+
+impl Open<'_> {
+    /// Closes the groups `group` is not in and opens those it is in, down to itself.
+    fn enter(&mut self, group: u32) {
+        let depth = |g: u32| if g == 0 { 0 } else { self.groups[g as usize - 1].depth };
+        let parent = |g: u32| if g == 0 { 0 } else { self.groups[g as usize - 1].parent };
+        // The groups to open, the innermost first, down to one that is open; and how many to close before.
+        let (mut to_open, mut shared, mut closing) = (Vec::new(), group, self.within);
+        let mut closed = 0;
+        while closing != shared {
+            if depth(shared) >= depth(closing) {
+                to_open.push(shared);
+                shared = parent(shared);
+            } else {
+                closed += 1;
+                closing = parent(closing);
+            }
+        }
+        for _ in 0..closed {
+            let Layered { parent, opacity, .. } = self.groups[self.within as usize - 1];
+            if let Some(below) = self.below.pop() {
+                let (rect, done) = std::mem::replace(&mut self.top, below);
+                self.top.1.lay_part(self.top.0, &done, rect, opacity);
+            }
+            self.within = parent;
+        }
+        for &one in to_open.iter().rev() {
+            let nothing = Tile::Whole { was: Rgba::new(0.0, 0.0, 0.0, 0.0), is: Premultiplied::TRANSPARENT };
+            let rect = self.top.0.intersect(self.reach[one as usize - 1]);
+            self.below.push(std::mem::replace(&mut self.top, (rect, nothing)));
+        }
+        self.within = group;
+    }
 }
 
 /// Sets entry `entry`'s mask over `canvas` to how much of each pixel `path` covers by `rule`: a vector mask. Returns the
@@ -138,6 +237,12 @@ fn covered(outline: &Outline, rule: FillRule, rect: Rect, bytes: u64) -> Result<
         values[row + x0.abs_diff(rect.x0) as usize..row + x1.abs_diff(rect.x0) as usize].fill(cover as f32);
     })?;
     Ok(values)
+}
+
+/// Room for what each of `groups` reaches, a rectangle each, taken from `budget` before it is made.
+fn reaches(groups: &[Layered], budget: &mut Budget) -> Result<Vec<Rect>, FillError> {
+    budget.take((groups.len() * size_of::<Rect>()) as u64)?;
+    Ok(vec![Rect::EMPTY; groups.len()])
 }
 
 /// The bytes a fill may hold at once, less those it holds for as long as it lasts.
@@ -280,6 +385,44 @@ impl Tile {
         Ok(())
     }
 
+    /// Lays `above`, what a group came to on `part` of `rect`, over this at `opacity`.
+    fn lay_part(&mut self, rect: Rect, above: &Self, part: Rect, opacity: f32) {
+        if matches!(above, Self::Whole { is, .. } if is.a == 0.0) || part.is_empty() {
+            return;
+        }
+        let over = |below: &mut Premultiplied, above: Premultiplied| {
+            let rest = 1.0 - above.a * opacity;
+            let mix = |above: f32, below: f32| above * opacity + below * rest;
+            *below = Premultiplied {
+                r: mix(above.r, below.r),
+                g: mix(above.g, below.g),
+                b: mix(above.b, below.b),
+                a: mix(above.a, below.a),
+            };
+        };
+        if let (Self::Whole { is, .. }, Self::Whole { is: above, .. }) = (&mut *self, above)
+            && part == rect
+        {
+            over(is, *above);
+            return;
+        }
+        if let Self::Whole { is, .. } = self {
+            *self = Self::Pixels(vec![*is; rect.width() as usize * rect.height() as usize]);
+        }
+        let Self::Pixels(below) = self else { return };
+        let (width, wide) = (rect.width() as usize, part.width() as usize);
+        let (down, across) = (part.y0.abs_diff(rect.y0) as usize, part.x0.abs_diff(rect.x0) as usize);
+        for row in 0..part.height() as usize {
+            let below = &mut below[(down + row) * width + across..][..wide];
+            match above {
+                Self::Whole { is, .. } => below.iter_mut().for_each(|below| over(below, *is)),
+                Self::Pixels(above) => {
+                    below.iter_mut().zip(&above[row * wide..][..wide]).for_each(|(below, &above)| over(below, above));
+                }
+            }
+        }
+    }
+
     /// What is to be written. A pixel nothing was laid on comes back to its own words: a half float times a half float is
     /// exact in 32 bits, so a colour taken through its alpha and back is the colour it was.
     fn changed(self) -> Changed {
@@ -415,5 +558,26 @@ impl Page {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_each_group_reaches_is_charged_to_the_byte_before_it_is_made() {
+        // The budget counts bytes as they are, with no rounding to blocks: so what is charged is what the list holds.
+        for count in [1, 5, 64, 1_000] {
+            let groups = vec![Layered { parent: 0, depth: 1, opacity: 0.5 }; count];
+            let mut budget = Budget::new(Limits { decompressed_bytes: 1 << 30, ..Limits::DEFAULT });
+            let reach = reaches(&groups, &mut budget).expect("room");
+            assert_eq!(reach.len(), count);
+            assert_eq!(budget.taken, (reach.capacity() * size_of_val(&reach[0])) as u64, "{count} groups");
+            // A byte less than that, and it is refused with nothing taken.
+            let mut short = Budget::new(Limits { decompressed_bytes: budget.taken - 1, ..Limits::DEFAULT });
+            assert!(matches!(reaches(&groups, &mut short), Err(FillError::PastLimit(_))));
+            assert_eq!(short.taken, 0);
+        }
     }
 }

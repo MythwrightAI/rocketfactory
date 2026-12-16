@@ -614,6 +614,7 @@ dependencies = [
  "rocketfactory-colour",
  "rocketfactory-core",
  "rocketfactory-raster",
+ "rocketfactory-vector",
 ]
 
 [[package]]

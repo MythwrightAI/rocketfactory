@@ -165,6 +165,11 @@ impl PathBuilder {
         }
     }
 
+    /// Where the pen is, if it was put down.
+    pub(crate) fn at(&self) -> Option<Point> {
+        self.open.as_ref().map(|(start, segments, _)| segments.last().map_or(*start, Segment::end))
+    }
+
     fn segment(mut self, segment: Segment) -> Self {
         match &mut self.open {
             Some((_, segments, _)) => segments.push(segment),

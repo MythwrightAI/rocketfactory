@@ -13,6 +13,7 @@ mod layered;
 mod limits;
 mod png;
 mod read;
+mod svg;
 mod tiff;
 
 use std::io::Cursor;

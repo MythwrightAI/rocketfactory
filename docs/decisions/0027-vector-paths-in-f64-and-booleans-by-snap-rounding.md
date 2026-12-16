@@ -198,6 +198,24 @@ default, 16 at 10,000. The same holds for rounded corners, round joins and caps.
 it, would be 2.7 units out at 10,000, and an offset or a boolean would carry that on. `ellipse_within` takes a tolerance
 for a shape that is drawn much larger than it is measured.
 
+**A drawing is shapes and groups, a plain value.** A shape is a path with a fill, a stroke over it, or both; a group is
+drawn together. Each has a transform, which holds for all within it, and an opacity, which holds for it as a whole: what
+overlaps within a half opaque group does not show through. So such a group takes the part of a tile it reaches while
+that tile is made, counted like the rest, and a group wholly opaque takes none; a shape filled and stroked is one. All
+that rendering makes of a drawing is counted before it is held, since a file of a few lines can ask for much: its paths
+brought to the canvas, its strokes' outlines, and what making an outline holds on the way. That last is worked out from
+each list the stroke keeps (its curves, their measures, a round of dashes, the dash in hand and its pieces), allowing for
+lists that double and curves cut in four, and the outline is given that much less room.
+
+**SVG out is that and no more.** Every shape is written as a `path`, every group as a `g`, every transform as a matrix.
+Each number is the shortest text that reads back to the same f64, so a drawing read again is the same to the bit. Its
+colours are not: a file's are sRGB in 8 bits a channel, as every reader takes them. Nor is a dot, an open contour of one
+point: a move alone is drawn by no reader, so it is written as a line of no length, the same picture and not the same
+value. And what is seen through looks other in a reader, which lays colours over each other in sRGB where this lays
+them in linear light: black half opaque on white is near 188 of 255 here and 128 there. A path is checked as it is built, so
+no text from a caller reaches the file, and there is nothing in it to escape. A stroke no pen has (a width of 0 or
+below, a miter limit below 1, a dash below 0) is refused, as rendering refuses it: a reader would take it as another.
+
 **Kurbo, or our own.** Our own, for now. The case is below, since the spec said otherwise; admitting it later stays
 the owner's word (decision 0004), and the path type does not stand in its way.
 

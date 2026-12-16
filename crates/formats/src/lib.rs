@@ -11,6 +11,8 @@
 //!   uncompressed or deflated with horizontal differencing.
 //! - **The layered document** ([`psd`]): each pixel layer with its blend mode, opacity, fill, visibility, clipping and
 //!   mask, and the composite, in 8 or 16 bits.
+//! - **SVG** ([`svg`]): a vector drawing, its paths and groups as they are, every number read back to the bit (card
+//!   rocketfactory-67).
 //!
 //! Colours leave the linear working space once, here, at the boundary (colour M1's first rule), held to what a file
 //! can hold, 0 to 1. Every writer refuses in a sentence, before its first byte; and stops where its destination fails.
@@ -24,6 +26,7 @@ mod error;
 mod out;
 mod png;
 mod psd;
+mod svg;
 mod tiff;
 
 pub use crc::{Adler32, Crc32};
@@ -32,4 +35,5 @@ pub use encode::{Depth, Encoding, embedded_profile};
 pub use error::WriteError;
 pub use png::{PngOptions, png};
 pub use psd::{PsdOptions, psd};
+pub use svg::svg;
 pub use tiff::{TiffCompression, TiffOptions, tiff};
