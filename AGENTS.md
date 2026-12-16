@@ -8,7 +8,8 @@ M1 has begun with `rocketfactory-gpu`, on wgpu, the workspace's first outside de
 and `rocketfactory-raster`, its tiles, layer stack and undo (decision 0006). Paint M1 has begun with
 `rocketfactory-paint`, a brush engine writing its dabs into raster's layers (decision 0011). Formats M1's writers are
 in `rocketfactory-formats` (decision 0020), and its readers in `rocketfactory-readers`, the first parser, let in by
-the gate's own fuzzer (decision 0022).
+the gate's own fuzzer (decision 0022). Timeline M1 has begun with `rocketfactory-timeline`, an edit list of lengths on
+one whole clock (decision next-an-edit-list-of-lengths-on-one-whole-clock).
 
 ## The workspace and its gate
 

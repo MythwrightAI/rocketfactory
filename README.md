@@ -66,6 +66,12 @@ and clipping. Its deflate and checksums are its own, and each writer streams to 
 same formats from outside: PNG, 16-bit TIFF and the layered format with 16-bit layers into a stack, every read bounded
 and every refusal a sentence, fuzzed in the gate by a fuzzer of its own (decision
 0022).
+
+`rocketfactory-timeline` begins timeline M1: an edit list as plain values. A track holds clips and gaps with lengths
+and no places, on a clock where the sequence's frames and samples are both whole, so nothing overlaps and nothing
+drifts. Which frame of which source is on screen is worked out exactly, at mixed rates, backwards, frozen, ramped and
+through nested sequences (decision next-an-edit-list-of-lengths-on-one-whole-clock).
+
 Ideas are taken from the owner's earlier project Argo (read only, as contracts, without its history).
 
 ## Building and checking

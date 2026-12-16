@@ -1,0 +1,46 @@
+//! The timeline engine: an edit list as plain values, and what is on screen at a frame of it.
+//!
+//! - A [`Timeline`] holds [`Media`] (what a file has, never the file) and [`Sequence`]s. A sequence has a [`Clock`]
+//!   and [`Track`]s of pictures or of sound, bottom first. A track is a list of [`Item`]s: [`Clip`]s, and gaps. An
+//!   item has a length and no place, so two can never overlap, and where one starts is the sum of what is before it.
+//! - Every place and length is a whole number of ticks of the sequence's clock, on which its frames and its samples
+//!   are both whole. No float and no fraction decides where anything is.
+//! - A [`Clip`] shows its source at a [`Speed`]: a constant ratio, a freeze, backwards, or a [`Ramp`]. Which frame that
+//!   is, at any rate, is worked out in integers with nothing rounded on the way ([`Clip::place`]).
+//! - [`Timeline::shown`] is the one answer to what frame of what source is on screen, through nested sequences too,
+//!   and [`Timeline::heard`] the same for sound.
+//! - [`Timecode`] is the label a person reads, drop-frame among them.
+//!
+//! It reads no file, decodes nothing and runs no effect. Its arithmetic cannot overflow because every number is held
+//! to [`limits`] as it comes in, and what passes one is refused in a sentence ([`TimelineError`]).
+//!
+//! The mapping of one clip onto its source, and that an instant and never a frame number crosses it, are contracts of
+//! Argo's `argo-media` (`timeline.rs`), written anew here.
+
+mod clip;
+mod clock;
+mod error;
+mod exact;
+mod ids;
+mod items;
+pub mod limits;
+mod media;
+mod reclock;
+mod shown;
+mod speed;
+mod timecode;
+mod timeline;
+mod track;
+
+pub use clip::{Clip, Source};
+pub use clock::Clock;
+pub use error::TimelineError;
+pub use ids::{ClipId, LinkId, MediaId, SequenceId, TrackId};
+pub use items::{Item, Items};
+pub use media::{Media, Pictures, Sound};
+pub use reclock::{Moved, Reclocked};
+pub use shown::{Layer, Shows};
+pub use speed::{Ramp, Speed, SpeedKey};
+pub use timecode::{Timecode, TimecodeError};
+pub use timeline::Timeline;
+pub use track::{Kind, Sequence, Track};
