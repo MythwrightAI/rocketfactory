@@ -28,7 +28,7 @@ fn split(x: f64) -> (f64, f64) {
 
 /// `a × b` as two numbers whose sum it is exactly, the second the product's rounding error (Dekker), with no fused
 /// multiply-add. For `|a × b|` below 2^996, where the split cannot overflow.
-fn two_product(a: f64, b: f64) -> (f64, f64) {
+pub(crate) fn two_product(a: f64, b: f64) -> (f64, f64) {
     let p = a * b;
     let (ah, al) = split(a);
     let (bh, bl) = split(b);

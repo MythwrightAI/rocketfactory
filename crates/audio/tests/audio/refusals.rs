@@ -70,6 +70,22 @@ fn every_refusal_is_one_sentence_naming_its_number() {
         (AudioError::OtherChannels { block: 1, meter: 2 }, "1"),
         (AudioError::Sample { channel: 1, frame: 2, value: f32::NAN }, "NaN"),
         (AudioError::BinPower(-1.0), "-1"),
+        (AudioError::SoundRate(7_999), "7999"),
+        (AudioError::SoundChannels(9), "9"),
+        (AudioError::SoundRagged { channel: 1, frames: 3, expected: 4 }, "3"),
+        (AudioError::Held { asked: 1_073_741_856, left: 12 }, "1073741856"),
+        (AudioError::ToneFrequency { hertz: 24_000.5, rate: 48_000 }, "24000.5"),
+        (AudioError::TonePhase(f64::INFINITY), "inf"),
+        (AudioError::Amplitude(256.5), "256.5"),
+        (AudioError::Position(9_007_199_254_740_993), "9007199254740993"),
+        (AudioError::Fraction(1.0), "1"),
+        (AudioError::Ratio(16.5), "16.5"),
+        (AudioError::OutputChannels { block: 1, sound: 2 }, "2"),
+        (AudioError::OutputFrames { block: 4, asked: 3 }, "4"),
+        (AudioError::Gain(24.5), "24.5"),
+        (AudioError::Pan(-1.5), "-1.5"),
+        (AudioError::RampRate(7_999), "7999"),
+        (AudioError::RampValue(f64::NAN), "NaN"),
     ];
     for (refusal, number) in refusals {
         let said = refusal.to_string();

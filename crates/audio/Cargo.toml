@@ -1,6 +1,6 @@
 [package]
 name = "rocketfactory-audio"
-description = "Audio M1, the part that knows no timeline: blocks of samples, arithmetic that gives the same bits natively and in WebAssembly, and loudness and meters after ITU-R BS.1770-4 and EBU R 128 (K-weighting at any rate, momentary on 10 ms sub-blocks, short-term, integrated and loudness range by bins, sample and true peak)."
+description = "Audio M1, the part that knows no timeline: blocks of samples, arithmetic that gives the same bits natively and in WebAssembly, loudness and meters after ITU-R BS.1770-4 and EBU R 128 (K-weighting at any rate, momentary on 10 ms sub-blocks, short-term, integrated and loudness range by bins, sample and true peak), sources of sound, a band-limited resampler at three qualities, and the gain and pan laws."
 edition.workspace = true
 version.workspace = true
 license.workspace = true

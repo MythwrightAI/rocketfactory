@@ -6,20 +6,46 @@
 //! response; `oracle` the bins to a measure that keeps every block; `edges` the gates, sub-blocks at rates that do not
 //! divide, and any cut into blocks; `peaks` the true peak to the most oversampling can miss, from the first sample to
 //! the tail; `ranges` the loudness range's bracket on values given directly; `refusals` each refusal to its origin and
-//! its sentence.
+//! its sentence. `sources` holds the sources to their charge and their windows; `resampling` the resampler to its
+//! contracts (the copy, Argo's linear rule, any split, reading backwards, its work and what it reads, what it hears as
+//! silence); `response` its filters to their passband, stopband and residual, and their taps to their sums; `line` it
+//! to the steep line at named ratios; `laws` the gain and pan laws and the desk's ramp.
 
 mod closed;
 mod ebu;
 mod edges;
+mod laws;
+mod line;
 mod math;
+mod measure;
 mod oracle;
 mod peaks;
 mod ranges;
 mod refusals;
+mod resampling;
+mod response;
+mod sources;
 mod weighting;
 
+use std::sync::{Arc, OnceLock};
+
 use rocketfactory_audio::math::{db_to_gain, sin_pi};
-use rocketfactory_audio::{Block, Channel, Loudness};
+use rocketfactory_audio::{Block, Channel, Kernel, Loudness, Resampler};
+use rocketfactory_core::Quality;
+
+/// A resampler of `quality`, its kernel made once for the whole binary: the table at `Final` is 319,489 points.
+fn resampler(quality: Quality) -> Resampler {
+    static KERNELS: [OnceLock<Arc<Kernel>>; 3] = [OnceLock::new(), OnceLock::new(), OnceLock::new()];
+    let slot = match quality {
+        Quality::Draft => 0,
+        Quality::Interactive => 1,
+        Quality::Final => 2,
+    };
+    Resampler::new(KERNELS[slot].get_or_init(|| Arc::new(Kernel::new(quality))).clone())
+}
+
+/// The three qualities.
+const QUALITIES: [Quality; 3] = [Quality::Final, Quality::Interactive, Quality::Draft];
 
 /// The same numbers on every machine: a linear congruential generator.
 struct Noise(u64);

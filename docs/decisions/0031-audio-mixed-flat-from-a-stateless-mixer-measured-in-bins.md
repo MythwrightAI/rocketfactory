@@ -71,11 +71,44 @@ meters and R128 loudness, plus resampling and output to an AudioWorklet.
   in. Filter states below 1e−30 are set to zero after every 4,096th sample of the whole, so silence runs into no
   subnormal number, and any cut into blocks gives the same bits.
 
+**Sources.** A source is read a channel and a window at a time, silent where it has no sample, and keeps no place of
+its own. Samples handed in are charged before they are kept, with the allocator's rounding, to a holder that may keep
+1 GiB. Tones, noise and silence are made from the position alone.
+- A source gives its bytes back to its own holder, once, as it is dropped. Neither a source nor a holder can be
+  cloned, so no bytes are kept uncharged and no budget is doubled (the council, on eef314c).
+- A tone's phase is held to −1 to 1 turns, and its turns are worked out from the position's whole seconds and what is
+  left, so it keeps its fraction to 2⁵³.
+
 **Resampling** is band-limited interpolation from one Kaiser-windowed sinc table for every ratio, stretched by the
 read ratio r when r > 1.
-- `Final` has 78 zero crossings a side, and `Interactive` 38. `Draft` is Argo's linear rule.
+- `Final` has 78 zero crossings a side, and `Interactive` 38. `Draft` is Argo's linear rule, and above r = 1 a
+  triangle r samples wide either side.
+- The first guesses for β and the cut-off missed the stopband: 115.5 dB at `Final` and 85.5 dB at `Interactive`.
+  So `Final` takes β for 124 dB and a cut-off of 0.945, and `Interactive` β for 94 dB and 0.92. The taps are as
+  approved.
 - At r > 1, each output is divided by its own tap sum, charged one unit per tap per frame (council condition).
 - The steep line, `x[k] = (k − c)/16`, is held to 1/64 of a sample, at named ratios, 1.075 among them.
+- Each output sample is a function of its position and ratio alone, so any split of a range gives the same bits.
+- A window of the source is read only where it is no wider than the taps of the outputs it serves. So the samples
+  read never pass the work counted, however positions jump.
+- A source sample that is not finite, or past 256, is heard as silence. What is counted is the output samples whose
+  taps read one, not the source samples: windows overlap, and only the first count is the same however a range is
+  split.
+- Output samples standing before a bounded source, or past its end, are counted (`before`, `short`).
+
+**Measured** (commit 2, release build, the figures probe on the card):
+
+| | `Final` | `Interactive` | `Draft` |
+|---|---|---|---|
+| Passband, worst | 0.0018 dB to 0.9 | 0.0074 dB to 0.85 | 1.83 dB to 0.5 |
+| Stopband from the lower Nyquist, worst | −124.4 dB | −93.7 dB | −3.7 dB |
+| Residual of 1 kHz, 44,100 to 48,000 and back | −144.0, −145.0 dB | −125.2, −122.0 dB | −62.4, −46.7 dB |
+| The steep line, worst, at the named ratios | 5.0 × 10⁻⁵ of a sample | 7.3 × 10⁻⁵ | 0.061 at r = 1.25 |
+| The tap sum's leak above r = 1, before division | 1.7 × 10⁻⁷ | 5.0 × 10⁻⁶ | 0.12 |
+| The taps' magnitudes summed, at most | 2.66 | 2.34 | 1 |
+
+**The gain and pan laws** are functions: gain `10^(dB/20)` from −144 to +24 dB, the constant-power pan, the stereo
+balance, and the fold to mono. The desk's ramp runs `⌊rate/100⌋` samples, its ends exact and held to 16 either way.
 
 **The mixer keeps no state between calls.**
 - Each output sample is a function of the timeline revision, a desk snapshot, the sources and its sample index. So
@@ -118,7 +151,8 @@ read ratio r when r > 1.
   `work + unspent = charge`; tracks in gaps built through nesting;
 - commit 6: the scale figures counting 64 units a position, and the tap sum in the cost table.
 
-**Built so far**: the `rocketfactory-audio` crate's blocks, `math`, loudness and meters (commit 1).
+**Built so far**: the `rocketfactory-audio` crate's blocks, `math`, loudness and meters (commit 1); its sources, the
+resampler, the gain and pan laws and the desk's ramp (commit 2).
 
 **Tested** natively and in WebAssembly, every signal made by the tests:
 - the arithmetic against the standard library, exact at whole and half arguments, and one hash on both targets;
@@ -130,7 +164,17 @@ read ratio r when r > 1.
 - the true peak of sines against the most oversampling can miss, a burst at the first sample against the same burst
   later, and a burst ending on the last sample reached only by the tail;
 - the loudness range's bracket on values given directly, the cases that showed one figure wrong among them;
-- each refusal by its origin.
+- each refusal by its origin;
+- a source's charge to the byte, refused before anything is kept; each source silent where it has none, and the same
+  however a window is asked for;
+- the copy bit for bit, and `Draft` as Argo's linear rule with its edges;
+- any split into calls, and a source read backwards, giving the same bits;
+- the work as its units to the unit at pinned ratios, and the samples read never past it;
+- passband, stopband and the residual of a sine at both qualities, at named conversions;
+- each phase's taps summing to one within their count times 2⁻²⁴, and a constant level passed unchanged at every
+  ratio;
+- the steep line at 17 named ratios and through a ramp of ratios;
+- the laws at their values and edges, and the ramp's first and last sample.
 
 ## Alternatives that lost
 

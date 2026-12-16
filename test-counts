@@ -17,8 +17,8 @@ native rocketfactory-font   test:font        73
 native rocketfactory-font   test:fuzz         4
 native rocketfactory-font   doc               0
 native rocketfactory-audio  lib               0
-native rocketfactory-audio  test:audio       48
-native rocketfactory-audio  doc               0
+native rocketfactory-audio  test:audio       80
+native rocketfactory-audio  doc               2
 native rocketfactory-raster lib               0
 native rocketfactory-raster test:raster     101
 native rocketfactory-raster example:memory    0
@@ -70,7 +70,7 @@ wasm   rocketfactory-colour test:colour      37
 wasm   rocketfactory-font   test:font        73
 wasm   rocketfactory-font   test:fuzz         4
 wasm   rocketfactory-audio  lib               0
-wasm   rocketfactory-audio  test:audio       48
+wasm   rocketfactory-audio  test:audio       80
 wasm   rocketfactory-raster lib               0
 wasm   rocketfactory-raster test:raster      99
 wasm   rocketfactory-raster example:memory    0
