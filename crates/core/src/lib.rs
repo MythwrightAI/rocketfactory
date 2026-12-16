@@ -3,8 +3,8 @@
 //! This is the lowest layer of the workspace. The crates the spec names stand above it, lower first, and a crate
 //! depends only on crates of lower layers (./check holds the order):
 //!
-//! 1. `core` (this crate) and `simd`, the one explicit-vector crate (decision 0003);
-//! 2. `colour`;
+//! 1. `core` (this crate), `simd`, the one explicit-vector crate (decision 0003), and `unicode`;
+//! 2. `colour` and `font`;
 //! 3. `raster`, `text`, `audio`;
 //! 4. `vector`, `paint`, `timeline`;
 //! 5. `media`, `formats`;
@@ -55,3 +55,8 @@ pub use refusal::Refusal;
 pub use request::{IntervalRequest, RegionRequest, Request, RequestError};
 pub use time::{FrameRate, Quality, Rate, RationalTime, Span, TimeMap};
 pub use value::{Deferred, Value, ValueTypeId};
+
+/// What the allocator may round a block up to beyond what was asked, at most, made high: its own header and the rest of
+/// the step of sizes it hands out. Whatever keeps what a file says charges each block it keeps this beside its bytes,
+/// so the readers, the timeline and the font charge alike.
+pub const BLOCK: usize = 4 * size_of::<usize>();

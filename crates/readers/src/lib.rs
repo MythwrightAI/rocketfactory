@@ -95,6 +95,6 @@ pub fn read(bytes: &[u8], options: &ReadOptions) -> Result<Stack, ReadError> {
         Format::Png => png::read(bytes, options),
         Format::Tiff => tiff::read(bytes, options),
         Format::Psd => psd::read(bytes, options),
-        Format::Timeline => Err(ReadError::NotOfKind { wanted: "a picture" }),
+        Format::Timeline | Format::Font => Err(ReadError::NotOfKind { wanted: "a picture" }),
     }
 }

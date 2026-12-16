@@ -108,9 +108,8 @@ impl PartialEq for Items {
     }
 }
 
-/// What the allocator may round a block up to beyond what was asked, at most, made high: its own header and the rest of
-/// the step of sizes it hands out. A block is charged this beside its bytes.
-pub const BLOCK: usize = 4 * size_of::<usize>();
+/// What the allocator may round a block up to, charged beside a block's bytes: core's, so every reader charges alike.
+pub use rocketfactory_core::BLOCK;
 
 impl Items {
     /// The bytes a list of `len` items holds beside each item's own and its id and link: the shared list of its runs,

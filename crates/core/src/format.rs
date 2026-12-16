@@ -22,6 +22,9 @@ pub enum Format {
     Psd,
     /// A timeline's own document, as the timeline crate writes it: JSON whose first key is the same in every one.
     Timeline,
+    /// A font: TrueType or CFF outlines in the sfnt wrapping OpenType gives them, or a collection of such faces. The
+    /// packings for the web (WOFF and WOFF2) and the older Apple wrapping are not on the list.
+    Font,
 }
 
 /// Each format's signatures: the bytes a file of it begins with. A format may have more than one.
@@ -31,11 +34,15 @@ const SIGNATURES: &[(Format, &[u8])] = &[
     (Format::Tiff, b"MM\0*"),
     (Format::Psd, b"8BPS"),
     (Format::Timeline, b"{\"rocketfactory-timeline\":"),
+    // TrueType outlines (sfnt version 1.0), CFF outlines, and a collection of faces.
+    (Format::Font, b"\0\x01\0\0"),
+    (Format::Font, b"OTTO"),
+    (Format::Font, b"ttcf"),
 ];
 
 impl Format {
     /// Every format on the allowlist.
-    pub const ALL: &[Self] = &[Self::Png, Self::Tiff, Self::Psd, Self::Timeline];
+    pub const ALL: &[Self] = &[Self::Png, Self::Tiff, Self::Psd, Self::Timeline, Self::Font];
 
     /// The most bytes [`identify`] needs to tell any format.
     pub const HEAD: usize = 32;
@@ -50,6 +57,11 @@ impl Format {
             // Of a timeline only the bytes of the file are held here; the timeline crate holds what it makes to its own.
             Self::Timeline => {
                 Limits { pixels: 0, layers: 0, frames: 0, tiles: 0, decompressed_bytes: 1 << 28, ..Limits::DEFAULT }
+            }
+            // Of a font only its bytes are held here, 128 MiB at most; the font crate holds what it keeps and does to
+            // its own limits.
+            Self::Font => {
+                Limits { pixels: 0, layers: 0, frames: 0, tiles: 0, decompressed_bytes: 1 << 27, ..Limits::DEFAULT }
             }
         }
     }
@@ -110,6 +122,11 @@ mod tests {
             b"\0\0\0\0\0\0\0\0",
             b"{\"timeline\":1",
             b" {\"rocketfactory-timeline\":",
+            b"true\0\x0b",
+            b"wOFF\0\x01\0\0",
+            b"wOF2\0\x01\0\0",
+            b"\0\x01\0",
+            b"\0\x02\0\0",
         ] {
             assert_eq!(identify(head), Err(Refusal::NotAllowed), "{head:?}");
         }

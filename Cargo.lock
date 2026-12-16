@@ -608,6 +608,13 @@ name = "rocketfactory-core"
 version = "0.1.0"
 
 [[package]]
+name = "rocketfactory-font"
+version = "0.1.0"
+dependencies = [
+ "rocketfactory-core",
+]
+
+[[package]]
 name = "rocketfactory-formats"
 version = "0.1.0"
 dependencies = [
