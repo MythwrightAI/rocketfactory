@@ -2,6 +2,9 @@
 
 use std::fmt;
 
+use rocketfactory_core::Refusal;
+use rocketfactory_raster::StackError;
+
 use crate::MOST_COORDINATE;
 
 /// Why a path was refused. Its [`Display`](fmt::Display) is one sentence, for a person.
@@ -73,3 +76,45 @@ impl fmt::Display for PathError {
 }
 
 impl std::error::Error for PathError {}
+
+/// Why a fill was refused. Its [`Display`](fmt::Display) is one sentence, for a person. A refused fill changes nothing.
+#[derive(Clone, Debug, PartialEq)]
+pub enum FillError {
+    /// The path, or what was asked of it.
+    Path(PathError),
+    /// A colour with a number that is not finite.
+    Colour,
+    /// The stack keeps a 16-bit file's own words in the file's encoding, which it cannot name yet (decision 0006).
+    EncodedWords,
+    /// The layer cannot be drawn on, or the mask written: it is not in the stack, is not what was asked, or is locked.
+    Layer(StackError),
+    /// The fill would pass one of the stack's limits.
+    PastLimit(Refusal),
+}
+
+impl FillError {
+    /// What the stack said of the layer.
+    pub(crate) const fn layer(error: StackError) -> Self {
+        match error {
+            StackError::PastLimit(refusal) => Self::PastLimit(refusal),
+            other => Self::Layer(other),
+        }
+    }
+}
+
+impl fmt::Display for FillError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Path(why) => write!(f, "{why}"),
+            Self::Colour => f.write_str("A shape's colour was refused: one of its numbers is not finite."),
+            Self::EncodedWords => f.write_str(
+                "This stack keeps a 16-bit file's own words in the file's encoding, which it cannot name yet \
+                 (decision 0006), so no shape is filled into it.",
+            ),
+            Self::Layer(why) => write!(f, "{why}"),
+            Self::PastLimit(why) => write!(f, "{why}"),
+        }
+    }
+}
+
+impl std::error::Error for FillError {}

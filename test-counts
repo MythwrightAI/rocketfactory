@@ -27,8 +27,9 @@ native rocketfactory-timeline lib             3
 native rocketfactory-timeline test:timeline  82
 native rocketfactory-timeline example:long    0
 native rocketfactory-timeline doc             0
-native rocketfactory-vector lib               2
-native rocketfactory-vector test:vector      39
+native rocketfactory-vector lib               3
+native rocketfactory-vector test:vector      64
+native rocketfactory-vector example:page      0
 native rocketfactory-vector doc               0
 native rocketfactory-formats lib              0
 native rocketfactory-formats test:formats    30
@@ -66,8 +67,9 @@ wasm   rocketfactory-paint  test:paint       36
 wasm   rocketfactory-timeline lib             3
 wasm   rocketfactory-timeline test:timeline  82
 wasm   rocketfactory-timeline example:long    0
-wasm   rocketfactory-vector lib               2
-wasm   rocketfactory-vector test:vector      39
+wasm   rocketfactory-vector lib               3
+wasm   rocketfactory-vector test:vector      64
+wasm   rocketfactory-vector example:page      0
 wasm   rocketfactory-formats lib              0
 wasm   rocketfactory-formats test:formats    30
 wasm   rocketfactory-formats example:write    0

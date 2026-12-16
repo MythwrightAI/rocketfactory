@@ -674,6 +674,7 @@ dependencies = [
 name = "rocketfactory-vector"
 version = "0.1.0"
 dependencies = [
+ "rocketfactory-colour",
  "rocketfactory-core",
  "rocketfactory-raster",
 ]
