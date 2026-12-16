@@ -285,6 +285,21 @@ fn lines_that_reach_nothing_drawn_are_counted_too() {
 }
 
 #[test]
+fn a_place_for_each_shape_is_counted_though_it_draws_nothing() {
+    // Just past a power of two of them, where a list that grew by doubling would have room for twice as many.
+    let empty = Path::default();
+    let many = vec![solid(&empty, RED); 65_537];
+    let filled = |bytes: u64| {
+        let (stack, layer) = page(64);
+        let mut stack = stack.with_limits(Limits { decompressed_bytes: bytes, ..Limits::DEFAULT });
+        fill(&mut stack, layer, CANVAS, &many)
+    };
+    assert_eq!(filled(16 << 20), Ok(Rect::EMPTY));
+    // 96 bytes each, and 60 where an address is 32 bits.
+    assert!(matches!(filled(2 << 20), Err(FillError::PastLimit(_))));
+}
+
+#[test]
 fn the_region_is_held_to_its_pixels_before_a_line_is_made() {
     // A path of too many lines on a region of too many pixels: the region is what is said, since it was asked first.
     let wild = Path::build().move_to(0.0, 0.0).cubic_to((4e9, 4e9), (-4e9, 4e9), (0.0, 1.0)).finish().expect("a path");

@@ -57,8 +57,7 @@ pub fn fill(stack: &mut Stack, layer: LayerId, canvas: Rect, fills: &[Fill<'_>])
         }
     }
     let mut budget = Budget::new(stack.limits());
-    let paths: Vec<&Path> = fills.iter().map(|fill| fill.path).collect();
-    let outlines = outlines(&paths, canvas, stack.limits(), &mut budget)?;
+    let outlines = outlines(fills, |fill| fill.path, canvas, stack.limits(), &mut budget)?;
     let page = Page::new(&outlines, stack.tile_size(), &mut budget)?;
 
     let mut drawn = stack.clone();
@@ -103,7 +102,7 @@ pub fn fill_mask(
     // All of it hidden, which takes no pixels; then the tiles the path reaches.
     drawn.fill_mask(entry, canvas, 0.0).map_err(FillError::layer)?;
     let mut budget = Budget::new(stack.limits());
-    let outlines = outlines(&[path], canvas, stack.limits(), &mut budget)?;
+    let outlines = outlines(&[path], |path| path, canvas, stack.limits(), &mut budget)?;
     if let Some(outline) = outlines.iter().flatten().next() {
         let page = Page::new(&outlines, stack.tile_size(), &mut budget)?;
         let make = |rect: Rect, _: &[u32], bytes: u64| covered(outline, rule, rect, bytes).map_err(Short::Row);
@@ -124,7 +123,7 @@ pub fn coverage(path: &Path, rule: FillRule, rect: Rect) -> Result<Vec<f32>, Fil
     limits.pixels(u64::from(rect.width()), u64::from(rect.height())).map_err(FillError::PastLimit)?;
     let mut budget = Budget::new(limits);
     budget.take(rect.area() * size_of::<f32>() as u64)?;
-    match outlines(&[path], rect, limits, &mut budget)?.into_iter().flatten().next() {
+    match outlines(&[path], |path| path, rect, limits, &mut budget)?.into_iter().flatten().next() {
         None => Ok(vec![0.0; rect.area() as usize]),
         Some(outline) => covered(&outline, rule, rect, budget.left()).map_err(|row| budget.refused(row)),
     }
@@ -173,25 +172,34 @@ impl Budget {
     }
 }
 
-/// Each path's lines, those that reach `canvas`, and which of its rows each reaches: the region they fill held to the
-/// pixels `limits` allow before a line is made, and the lines and their places to `budget` before each is.
-fn outlines(
-    paths: &[&Path],
+/// The lines of each of `shapes`' paths (`path` gives it), those that reach `canvas`, and which of its rows each reaches:
+/// the region they fill held to the pixels `limits` allow before a line is made, and the outlines, their lines and the
+/// places of those to `budget` before each is.
+fn outlines<T: Sync>(
+    shapes: &[T],
+    path: impl Fn(&T) -> &Path + Sync,
     canvas: Rect,
     limits: Limits,
     budget: &mut Budget,
 ) -> Result<Vec<Option<Outline>>, FillError> {
-    let bounds = paths.iter().filter_map(|path| path.bounds());
+    let bounds = shapes.iter().filter_map(|shape| path(shape).bounds());
     let region = bounds.map(|bounds| bounds.pixels().intersect(canvas)).fold(Rect::EMPTY, Rect::union);
     limits.pixels(u64::from(region.width()), u64::from(region.height())).map_err(FillError::PastLimit)?;
 
     let mut lines = 0u64;
-    for path in paths {
-        lines = lines.saturating_add(path.lines(TOLERANCE).map_err(FillError::Path)?);
+    for shape in shapes {
+        lines = lines.saturating_add(path(shape).lines(TOLERANCE).map_err(FillError::Path)?);
     }
-    budget.take((paths.len() * size_of::<Option<Outline>>()) as u64)?;
+    budget.take((shapes.len() as u64).saturating_mul(size_of::<Option<Outline>>() as u64))?;
     budget.take(lines.saturating_mul(Outline::LINE_BYTES))?;
-    let mut made = parallel::map(paths, parallel::workers(), |path| Outline::new(path, TOLERANCE, canvas));
+    // One list, as long as it will ever be, each place filled by whichever thread takes it: results gathered by each
+    // thread and joined would be held twice, in lists that grow by doubling.
+    let mut made = Vec::new();
+    made.reserve_exact(shapes.len());
+    made.resize_with(shapes.len(), || None);
+    parallel::each_mut(&mut made, parallel::workers(), |i, outline| {
+        *outline = Outline::new(path(&shapes[i]), TOLERANCE, canvas);
+    });
     let index = made.iter().flatten().map(Outline::index_bytes).fold(0, u64::saturating_add);
     budget.take(index)?;
     parallel::each_mut(&mut made, parallel::workers(), |_, outline| {
@@ -365,10 +373,11 @@ impl Page {
         make: impl Fn(Rect, &[u32], u64) -> Result<T, Short> + Sync,
         mut put: impl FnMut(Rect, T) -> Result<(), StackError>,
     ) -> Result<(), FillError> {
-        let tile = self.size.pixels() as u64 * pixel as u64;
+        // Its pixels, and a little for its places in the lists of those in hand.
+        let tile = self.size.pixels() as u64 * pixel as u64 + 256;
         let left = budget.left();
-        let reached: Vec<usize> = (0..self.starts.len() - 1).filter(|&i| self.starts[i] < self.starts[i + 1]).collect();
-        if reached.is_empty() {
+        let mut reached = (0..self.starts.len() - 1).filter(|&i| self.starts[i] < self.starts[i + 1]).peekable();
+        if reached.peek().is_none() {
             return Ok(());
         }
         if tile > left {
@@ -379,12 +388,16 @@ impl Page {
         let workers = parallel::workers() as u64;
         let together = (left / 2 / tile).clamp(1, 4 * workers);
         let cells = (left - together * tile) / together.min(workers);
-        for batch in reached.chunks(together as usize) {
-            let made = parallel::map(batch, workers as usize, |&i| {
+        let (mut batch, mut alone) = (Vec::new(), Vec::new());
+        batch.reserve_exact(together as usize);
+        alone.reserve_exact(together as usize);
+        while reached.peek().is_some() {
+            batch.clear();
+            batch.extend(reached.by_ref().take(together as usize));
+            let made = parallel::map(&batch, workers as usize, |&i| {
                 let (rect, shapes) = self.tile(i);
                 make(rect, shapes, cells)
             });
-            let mut alone = Vec::new();
             for (&i, made) in batch.iter().zip(made) {
                 match made {
                     Ok(made) => put(self.tile(i).0, made).map_err(FillError::layer)?,
@@ -392,7 +405,7 @@ impl Page {
                     Err(Short::Refused(error)) => return Err(FillError::layer(error)),
                 }
             }
-            for i in alone {
+            for i in alone.drain(..) {
                 let (rect, shapes) = self.tile(i);
                 match make(rect, shapes, left - tile) {
                     Ok(made) => put(rect, made).map_err(FillError::layer)?,

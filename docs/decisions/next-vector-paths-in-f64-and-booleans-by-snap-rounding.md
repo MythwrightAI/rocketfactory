@@ -51,8 +51,10 @@ lobes that cancel, edges counted twice.
 across a tile take far more than themselves. All that is held at once is counted before it is held, against one limit,
 the bytes the stack allows: the lines, which of them reach which rows, which shapes reach which tiles, the tiles in hand
 and their cells. Where the cells are too many, fewer rows are cut at a time, and then the tile is made alone; both give
-the same words. Only a single row that could not be held alone is refused, whatever the number of threads. Measured: a
-fill of 4,000 lines across a tile held to 8 MiB took 7 at the most, where uncounted it took 50.
+the same words. Only a single row that could not be held alone is refused, whatever the number of threads. What a
+thread keeps from one shape to the next counts too, and is let go where the next needs the room; and no list grows by
+doubling, which would hold twice what was counted and more. Measured by an allocator that counts: a fill of 4,000 lines
+across a tile held to 8 MiB took 6.7 at the most, where uncounted it took 50.
 
 **Measured** (`cargo run --release --offline --locked -p rocketfactory-vector --example page`, the middle of seven runs on
 8 threads of the development machine, at a load of 15 to 22): a page of 10,000 shapes in 80 ms at 2,048 pixels square and

@@ -240,7 +240,8 @@ impl Outline {
             // A line that only climbs or falls passes into a new pixel at each row's edge and each column's.
             let most: u64 = self.reaching(band).map(|(_, e)| e.reach(rows)).sum();
             if taken(most, most) <= bytes {
-                self.rows(rule, rows, band, most, room, &mut each);
+                room.ready(most, most, bytes);
+                self.rows(rule, rows, band, room, &mut each);
                 continue;
             }
             let mut needs = [0u64; BAND as usize];
@@ -257,32 +258,33 @@ impl Outline {
                     return Err(taken(need, need));
                 }
                 if taken(sum + need, need.max(largest)) > bytes {
-                    self.rows(rule, Rect::new(rows.x0, top, rows.x1, y), band, sum, room, &mut each);
+                    room.ready(sum, largest, bytes);
+                    self.rows(rule, Rect::new(rows.x0, top, rows.x1, y), band, room, &mut each);
                     (top, sum, largest) = (y, 0, 0);
                 }
                 (sum, largest) = (sum + need, need.max(largest));
             }
-            self.rows(rule, Rect { y0: top, ..rows }, band, sum, room, &mut each);
+            room.ready(sum, largest, bytes);
+            self.rows(rule, Rect { y0: top, ..rows }, band, room, &mut each);
         }
         Ok(())
     }
 
-    /// The cover of some rows of band `band`, whose cells are `most` at most.
+    /// The cover of some rows of band `band`, whose cells `room` is ready for.
     fn rows(
         &self,
         rule: FillRule,
         window: Rect,
         band: i32,
-        most: u64,
         room: &mut Room,
         each: &mut impl FnMut(i32, i32, i32, f64),
     ) {
         let Room { cells, left, pixel } = room;
-        emptied(cells, most as usize);
+        let most = cells.capacity();
         for (number, e) in self.reaching(band) {
             cut(e, number, window, cells);
         }
-        debug_assert!(cells.len() as u64 <= most, "{} cells, counted as {most}", cells.len());
+        debug_assert!(cells.capacity() == most, "{} cells, counted as {most}", cells.len());
         // By row, by column, and then by edge, so a pixel's cells are taken in the same order however it is asked for.
         cells.sort_unstable_by_key(|cell| (cell.y, cell.x, cell.edge));
         // A cell's column is counted from the one before the window, which a window at the first column there is has not.
@@ -316,10 +318,9 @@ impl Outline {
     }
 }
 
-/// Bytes `cells` take, `largest` of them in one row: themselves, and what measuring the fullest row works in (its steps,
-/// heights and places across), with a little for any pixel.
-const fn taken(cells: u64, largest: u64) -> u64 {
-    cells.saturating_mul(size_of::<Cell>() as u64).saturating_add(largest.saturating_mul(96)).saturating_add(4_096)
+/// Bytes `cells` take, `largest` of them in one row, where nothing is kept from before.
+fn taken(cells: u64, largest: u64) -> u64 {
+    Room::EMPTY.with(cells, largest)
 }
 
 /// `list` empty, with room for `count`: the room it had is let go first where it has to grow, so the two are never held
@@ -358,12 +359,66 @@ struct Cell {
     y1: f64,
 }
 
-/// What filling works in, kept from one window to the next so that nothing is allocated for each.
+/// What filling works in, kept from one shape and one group of rows to the next so that nothing is allocated for each,
+/// and let go where what is kept and what is needed next would be more than may be held.
 #[derive(Debug, Default)]
 pub(crate) struct Room {
     cells: Vec<Cell>,
     left: Left,
     pixel: Pixel,
+}
+
+/// How many things each of a room's four lists has room for.
+#[derive(Clone, Copy, Debug)]
+struct Lists {
+    cells: u64,
+    steps: u64,
+    across: u64,
+    heights: u64,
+}
+
+impl Lists {
+    /// Bytes they take once there is room for `cells`, `largest` of them in one row, each list growing alone: in the
+    /// fullest row every cell may leave two steps and be across one pixel, whose heights are its own two, every step's,
+    /// two for each of its lines and one for each pair of those.
+    fn with(self, cells: u64, largest: u64) -> u64 {
+        let steps = largest.saturating_mul(2);
+        let heights = steps.saturating_mul(2).saturating_add(FEW);
+        let of = |kept: u64, needed: u64, size: usize| {
+            let most = if kept > needed { kept } else { needed };
+            most.saturating_mul(size as u64)
+        };
+        of(self.cells, cells, size_of::<Cell>())
+            .saturating_add(of(self.steps, steps, size_of::<(f64, i32)>()))
+            .saturating_add(of(self.across, largest, size_of::<(f64, u32, i32)>()))
+            .saturating_add(of(self.heights, heights, size_of::<f64>()))
+    }
+}
+
+/// The most heights a pixel of few lines has beside two for each line and one for each step: its own two, and one for
+/// each pair of [`MANY`]; and more than a thicket is read on.
+const FEW: u64 = (2 + MANY * MANY / 2) as u64;
+
+impl Room {
+    const EMPTY: Lists = Lists { cells: 0, steps: 0, across: 0, heights: 0 };
+
+    const fn lists(&self) -> Lists {
+        Lists {
+            cells: self.cells.capacity() as u64,
+            steps: self.left.steps.capacity() as u64,
+            across: self.pixel.across.capacity() as u64,
+            heights: self.pixel.heights.capacity() as u64,
+        }
+    }
+
+    /// Makes it ready for `cells`, `largest` of them in one row, within `bytes`: what it keeps is let go where the two
+    /// together would be more.
+    fn ready(&mut self, cells: u64, largest: u64, bytes: u64) {
+        if self.lists().with(cells, largest) > bytes {
+            *self = Self::default();
+        }
+        emptied(&mut self.cells, cells as usize);
+    }
 }
 
 /// Cuts an edge into the cells it has in `window`. What it has left of the window is one cell of the column before it,
@@ -562,5 +617,58 @@ impl Cell {
         let (a, b) = (gap(top), gap(bottom));
         // Their distance apart changes evenly, so where it is 0 is in proportion.
         ((a < 0.0) != (b < 0.0)).then(|| between(top, bottom, a / (a - b))).filter(|y| top < *y && *y < bottom)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Bytes `room`'s lists take.
+    fn held(room: &Room) -> u64 {
+        room.lists().with(0, 0)
+    }
+
+    /// `path` as an outline on a tile.
+    fn outline(path: &Path) -> Outline {
+        let mut outline = Outline::new(path, 0.01, TILE).expect("it fills something");
+        outline.index();
+        outline
+    }
+
+    const TILE: Rect = Rect::new(0, 0, 256, 256);
+
+    #[test]
+    fn what_is_kept_from_one_shape_and_what_the_next_needs_are_held_to_the_bytes_together() {
+        let bars = |count: u32, bar: &dyn Fn(f64) -> [f64; 4]| -> Vec<crate::Contour> {
+            let of = |i| bar(f64::from(i) / f64::from(count));
+            (0..count)
+                .flat_map(|i| {
+                    let [x, y, w, h] = of(i);
+                    Path::rectangle(x, y, w, h).expect("a bar").contours().to_vec()
+                })
+                .collect()
+        };
+        // Many cells in all, a few in each row: lines from top to bottom of the tile. And one very full row: short bars in
+        // one pixel, each at heights of its own, and a line in a later pixel, whose heights are every step of theirs.
+        let tall = outline(&Path::new(bars(150, &|s| [250.0 * s, 0.0, 1.7, 256.0])));
+        let mut crowd = bars(2_000, &|s| [10.1 + 0.5 * s, 100.0 + 0.9 * s, 0.2, 0.03]);
+        crowd.extend(bars(1, &|_| [99.5, 100.0, 0.2, 1.0]));
+        let full = outline(&Path::new(crowd));
+        // Enough for either with nothing kept, and for no more: each is cut a few rows at a time.
+        let bytes = 1 << 20;
+        let mut room = Room::default();
+        let mut most = 0;
+        for shape in [&tall, &full, &tall, &full] {
+            let (mut kept, mut alone) = (Vec::new(), Vec::new());
+            shape.cover(FillRule::NonZero, TILE, bytes, &mut room, |y, a, b, c| kept.push((y, a, b, c))).expect("room");
+            shape
+                .cover(FillRule::NonZero, TILE, 1 << 30, &mut Room::default(), |y, a, b, c| alone.push((y, a, b, c)))
+                .expect("room");
+            assert_eq!(kept, alone, "the same runs, whatever was kept");
+            assert!(held(&room) <= bytes, "{} bytes kept, past {bytes}", held(&room));
+            most = most.max(held(&room));
+        }
+        assert!(most > bytes / 2, "{most} of {bytes}: nothing was put to the proof");
     }
 }
