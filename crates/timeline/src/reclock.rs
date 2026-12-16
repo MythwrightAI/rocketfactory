@@ -10,11 +10,12 @@ use std::sync::Arc;
 use rocketfactory_core::RationalTime;
 use rocketfactory_core::time::Rate;
 
+use crate::keys::TOO_FAR;
 use crate::speed::moved;
 use crate::transition::{kept, without};
 use crate::{
-    Clip, ClipId, Clock, Edge, Item, Items, Kind, Ramp, Sequence, SequenceId, Speed, SpeedKey, Timecode, Timeline,
-    TimelineError, Transition, limits, marker,
+    Clip, ClipId, Clock, Edge, Item, Items, Key, Keys, Kind, Ramp, Sequence, SequenceId, Speed, SpeedKey, Timecode,
+    Timeline, TimelineError, Transition, limits, marker,
 };
 
 /// How far a clip's cuts moved, in seconds later; below zero where its end came earlier for want of source.
@@ -35,10 +36,12 @@ pub struct Reclocked {
     pub moved: Vec<Moved>,
     /// The clips that were on screen at the start of no frame of the new rate, so are gone.
     pub gone: Vec<ClipId>,
-    /// The clips whose ramp has a speed at a place the new clock has no tick for, so moved by less than a tick.
+    /// The clips whose ramp has a speed, or whose effects have a key, at a place the new clock has no tick for, so moved by
+    /// less than a tick.
     pub bent: Vec<ClipId>,
-    /// The clips whose ramp lost a speed: there were more of them close together than the new clock has ticks, and each
-    /// that had none took the place of the one before it. That one was less than two ticks from the one before it.
+    /// The clips whose ramp lost a speed, or an effect of which lost a key: there were more of them close together than the
+    /// new clock has ticks, and each that had none took the place of the one before it. That one was less than two ticks
+    /// from the one before it.
     pub lost: Vec<ClipId>,
     /// The transitions taken away: the clip that kept each, and at which edge. One is, where what was beside its clip is
     /// gone, where it has no whole frame left, or where its cut no longer has the room for it.
@@ -95,7 +98,7 @@ struct Turn<'a> {
     kind: Kind,
 }
 
-/// A clip on another clock, whether a speed of its ramp moved by part of a tick, and whether one was lost.
+/// A clip on another clock, whether a speed of its ramp or a key moved by part of a tick, and whether one was lost.
 struct Turned {
     clip: Clip,
     bent: bool,
@@ -273,7 +276,15 @@ impl Turn<'_> {
         let markers = marker::moved(&clip.markers, sent, sent);
         // Two may come to one tick, where the one with the lower id goes first whichever did before.
         let markers = markers.map_or_else(|| Ok(Arc::clone(&clip.markers)), |it| marker::sorted(it, false))?;
-        let mut changed = Clip { start, speed, head: from - new_zero, length, markers, ..clip.clone() };
+        let mut sent_on = |keys: &Keys| {
+            let put = self.keys(zero, keys.all(), |key| key.at, |key, at| Key { at, ..key.clone() });
+            // A place there is no number for is past the most there may be too.
+            let put = put.map_err(|_| TimelineError::Keys(TOO_FAR))?;
+            (bent, lost) = (bent || put.bent, lost || put.lost);
+            Keys::new(&put.keys)
+        };
+        let effects = clip.effects.iter().map(|it| it.moved(&mut sent_on)).collect::<Result<_, _>>()?;
+        let mut changed = Clip { start, speed, effects, head: from - new_zero, length, markers, ..clip.clone() };
         let step = self.kind.step(self.new);
         for _ in 0..TAKEN_BACK {
             match self.timeline.check_clip(self.new, self.kind, &changed) {

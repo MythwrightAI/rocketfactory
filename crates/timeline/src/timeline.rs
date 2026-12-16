@@ -7,15 +7,15 @@ use rocketfactory_core::time::FrameRate;
 
 use crate::media::check_text;
 use crate::{
-    Clip, ClipId, Clock, Edge, Item, Items, Kind, LinkId, MarkerId, Media, MediaId, Sequence, SequenceId, Source,
-    Timecode, TimelineError, Track, TrackId, limits, marker,
+    Clip, ClipId, Clock, Edge, Effect, EffectId, Item, Items, Kind, LinkId, MarkerId, Media, MediaId, Sequence,
+    SequenceId, Source, Timecode, TimelineError, Track, TrackId, effect, limits, marker,
 };
 
 /// A timeline, as a plain value.
 ///
 /// Cloning one copies pointers: its media, its sequences, their tracks and the runs of their items are shared until
 /// changed. So keeping it as it was before a change, which is what undo does, costs what the change wrote.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Timeline {
     media: Arc<BTreeMap<MediaId, Media>>,
     sequences: BTreeMap<SequenceId, Arc<Sequence>>,
@@ -239,6 +239,7 @@ impl Timeline {
             given(clip.id.0)?;
             clip.link.map_or(Ok(()), |it| given(it.0))?;
             clip.markers.iter().try_for_each(|it| given(it.id.0))?;
+            clip.effects.iter().try_for_each(|it| given(it.id.0))?;
             if !clips.insert(clip.id) {
                 return Err(TimelineError::ClipTwice(clip.id));
             }
@@ -253,13 +254,15 @@ impl Timeline {
         Ok(())
     }
 
-    /// Gives a clip to be laid, and its markers, the ids they have not, puts its markers in order, and takes note of the
-    /// ids it came with, so that none is given again.
+    /// Gives a clip to be laid the ids it has not, it and its markers and its effects, puts its settings in their one
+    /// spelling and its markers in order, and takes note of the ids it came with, so that none is given again.
     pub(crate) fn settle(&mut self, clip: &mut Clip) -> Result<(), TimelineError> {
+        effect::check(&clip.effects)?;
         // 0 is no thing's id, so a clip linked by it is linked with nothing.
         clip.link = clip.link.filter(|link| *link != LinkId(0));
         let came = [clip.id.0, clip.link.map_or(0, |link| link.0)].into_iter();
-        self.known(came.chain(clip.markers.iter().map(|it| it.id.0)).max().unwrap_or(0))?;
+        let came = came.chain(clip.markers.iter().map(|it| it.id.0)).chain(clip.effects.iter().map(|it| it.id.0));
+        self.known(came.max().unwrap_or(0))?;
         if clip.id == ClipId(0) {
             clip.id = ClipId(self.id()?);
         }
@@ -270,6 +273,16 @@ impl Timeline {
                 marker.id = MarkerId(self.id()?);
             }
             clip.markers = marker::sorted(markers, false)?;
+        }
+        if !clip.effects.is_empty() {
+            let mut effects = clip.effects.iter().cloned().map(Effect::tidy).collect::<Result<Vec<_>, _>>()?;
+            for effect in effects.iter_mut().filter(|it| it.id == EffectId(0)) {
+                effect.id = EffectId(self.id()?);
+            }
+            clip.effects = effects.into();
+        }
+        for turn in [&mut clip.opens, &mut clip.closes].into_iter().flatten() {
+            *turn = turn.tidy()?;
         }
         Ok(())
     }
@@ -303,6 +316,8 @@ impl Timeline {
     pub(crate) fn check_clip(&self, clock: Clock, kind: Kind, clip: &Clip) -> Result<(), TimelineError> {
         check_text(&clip.name)?;
         marker::check(&clip.markers, false)?;
+        effect::check(&clip.effects)?;
+        effect::own_ids(&clip.effects)?;
         whole(kind, clock, clip.length)?;
         let end = clip.head.checked_add(clip.length).ok_or(TimelineError::Length)?;
         if clip.head.saturating_abs() > limits::TICKS || end > limits::TICKS {

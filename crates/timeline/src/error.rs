@@ -4,7 +4,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::limits;
-use crate::{ClipId, Edge, MarkerId, MediaId, SequenceId, TrackId};
+use crate::{ClipId, Edge, EffectId, MarkerId, MediaId, SequenceId, TrackId};
 
 /// Why a timeline refused something. Its [`Display`](fmt::Display) is one sentence, for a person.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -133,6 +133,21 @@ pub enum TimelineError {
     MarkerTwice,
     /// Markers that are not in the order of their places, which every way to put one keeps.
     Disorder,
+    /// No effect of the clip has this id.
+    NoSuchEffect(EffectId),
+    /// No key of the setting is at this place.
+    NoSuchKey {
+        /// The setting.
+        name: Arc<str>,
+        /// The place asked for, in the clip's own time.
+        at: i64,
+    },
+    /// Two effects of one clip with one id.
+    EffectTwice,
+    /// A setting with a number that is none, or has no end.
+    NotANumber,
+    /// Keys that cannot be, and why.
+    Keys(&'static str),
     /// More of something than a timeline holds.
     TooMany {
         /// What, as a person says it.
@@ -269,6 +284,13 @@ impl fmt::Display for TimelineError {
             }
             Self::MarkerTwice => f.write_str("Two markers of one thing have the same id."),
             Self::Disorder => f.write_str("The markers of something are not in the order of their places."),
+            Self::NoSuchEffect(id) => write!(f, "The clip has no {id}."),
+            Self::NoSuchKey { name, at } => {
+                write!(f, "The setting {name:?} has no key {at} ticks into the clip's time.")
+            }
+            Self::EffectTwice => f.write_str("Two effects of one clip have the same id."),
+            Self::NotANumber => f.write_str("A setting's numbers must be finite."),
+            Self::Keys(why) => f.write_str(why),
             Self::TooMany { what, limit } => write!(f, "There may be at most {limit} {what}."),
         }
     }

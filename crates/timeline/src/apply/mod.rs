@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use crate::media::check_text;
 use crate::{
-    ClipId, Edit, Item, LinkId, Marker, MarkerId, On, Said, Sequence, Timeline, TimelineError, Track, TrackChange,
-    marker,
+    ClipId, Edit, Effect, EffectId, Item, LinkId, Marker, MarkerId, On, Said, Sequence, Timeline, TimelineError, Track,
+    TrackChange, marker,
 };
 
 mod cuts;
@@ -126,6 +126,36 @@ impl Timeline {
                 let (mut work, members) = Work::to(self, *clip, true, said)?;
                 return work.transition(&members[0], *edge, to.as_ref()).and_then(|()| work.finish());
             }
+            Edit::SetEffect { clip, effect, place } => {
+                let mut effect = effect.clone().tidy()?;
+                if effect.id == EffectId(0) {
+                    effect.id = EffectId(self.id()?);
+                    said.effects.push(effect.id);
+                }
+                self.known(effect.id.0)?;
+                return self.effects(*clip, said, |effects| {
+                    let was = effects.iter().position(|it| it.id == effect.id);
+                    if let Some(was) = was {
+                        effects.remove(was);
+                    }
+                    let place = place.or(was).unwrap_or(effects.len()).min(effects.len());
+                    effects.insert(place, effect);
+                    Ok(())
+                });
+            }
+            Edit::RemoveEffect { clip, effect } => {
+                return self.effects(*clip, said, |effects| {
+                    let place = effects.iter().position(|it| it.id == *effect);
+                    effects.remove(place.ok_or(TimelineError::NoSuchEffect(*effect))?);
+                    Ok(())
+                });
+            }
+            Edit::SetKey { clip, effect, name, key } => {
+                return self.effect(*clip, *effect, said, |effect| effect.key(name, key.clone()));
+            }
+            Edit::RemoveKey { clip, effect, name, at } => {
+                return self.effect(*clip, *effect, said, |effect| effect.unkey(name, *at));
+            }
             Edit::SetMarker { on, marker } => {
                 let mut marker = marker.clone();
                 if marker.id == MarkerId(0) {
@@ -159,6 +189,28 @@ impl Timeline {
         self.sequences().find_map(|sequence| {
             let found = |(place, track): (usize, &Arc<Track>)| Some((sequence, place, track.items.find(id)?));
             sequence.tracks.iter().enumerate().find_map(found)
+        })
+    }
+
+    /// Changes a clip's effects.
+    fn effects(&mut self, id: ClipId, said: &mut Said, change: impl FnOnce(&mut Vec<Effect>) -> Done) -> Done {
+        let (mut work, members) = Work::to(self, id, true, said)?;
+        let mut effects = members[0].clip.effects.to_vec();
+        change(&mut effects)?;
+        work.change(id, |clip| clip.effects = effects.into())?;
+        work.finish()
+    }
+
+    /// Changes one effect of a clip.
+    fn effect(
+        &mut self,
+        clip: ClipId,
+        id: EffectId,
+        said: &mut Said,
+        change: impl FnOnce(&mut Effect) -> Done,
+    ) -> Done {
+        self.effects(clip, said, |effects| {
+            change(effects.iter_mut().find(|it| it.id == id).ok_or(TimelineError::NoSuchEffect(id))?)
         })
     }
 

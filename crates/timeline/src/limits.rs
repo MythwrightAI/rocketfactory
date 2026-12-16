@@ -40,6 +40,12 @@ pub const TRACKS: usize = 1_000;
 pub const ITEMS: usize = 1 << 20;
 /// Markers of one sequence, or of one clip, at most.
 pub const MARKERS: usize = 10_000;
+/// Effects of one clip, at most.
+pub const EFFECTS: usize = 256;
+/// Settings of one effect, or of one transition, at most.
+pub const PARAMS: usize = 256;
+/// Keys of one setting, at most.
+pub const KEYS: usize = 10_000;
 /// Sequences one inside another, at most.
 pub const DEPTH: usize = 16;
 /// The highest id anything may have, so that a document's ids are whole in any number format.

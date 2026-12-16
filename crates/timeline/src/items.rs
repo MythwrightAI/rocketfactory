@@ -13,7 +13,7 @@ use crate::{Clip, ClipId, LinkId, SequenceId, Source, TimelineError, limits};
 const RUN: usize = 128;
 
 /// One item of a track.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Item {
     /// A clip.
     Clip(Arc<Clip>),
@@ -107,8 +107,6 @@ impl PartialEq for Items {
             || (self.length == other.length && self.count == other.count && self.iter().eq(other.iter()))
     }
 }
-
-impl Eq for Items {}
 
 impl Items {
     /// `items` in order, gaps beside each other made one, and one at the end left out.

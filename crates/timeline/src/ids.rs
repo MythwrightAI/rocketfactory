@@ -32,4 +32,6 @@ ids! {
     LinkId, "link";
     /// A [`Marker`](crate::Marker) of a sequence or of a clip.
     MarkerId, "marker";
+    /// An [`Effect`](crate::Effect) of a clip.
+    EffectId, "effect";
 }

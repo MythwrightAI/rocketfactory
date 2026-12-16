@@ -1,6 +1,6 @@
 [package]
 name = "rocketfactory-timeline"
-description = "Timeline 1 to 3: an edit list as plain values on one whole clock (clips and gaps with lengths and no places, on tracks of pictures and of sound), sources of any rate, speeds constant, frozen, backwards and ramped worked out exactly, nested sequences, drop-frame timecode, the lookup of what frame of what source is on screen, and the edits as values (trim, ripple, roll, slip, slide, split, lift, extract, insert, overwrite, move, speeds, transitions and markers), each whole or refused in a sentence, with undo by shared snapshots, natively and in WebAssembly."
+description = "Timeline 1 to 4: an edit list as plain values on one whole clock (clips and gaps with lengths and no places, on tracks of pictures and of sound), sources of any rate, speeds constant, frozen, backwards and ramped worked out exactly, nested sequences, drop-frame timecode, the lookup of what frame of what source is on screen, and the edits as values (trim, ripple, roll, slip, slide, split, lift, extract, insert, overwrite, move, speeds, transitions, markers, and effects with keys on their settings), each whole or refused in a sentence, with undo by shared snapshots, natively and in WebAssembly."
 edition.workspace = true
 version.workspace = true
 license.workspace = true

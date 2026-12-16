@@ -34,7 +34,7 @@ impl Three {
 
     fn turn(&self, before: i64, after: i64) -> Transition {
         let (before, after) = (self.clock.frames(before), self.clock.frames(after));
-        Transition { handle: "video.transition.dissolve".into(), before, after }
+        Transition::new("video.transition.dissolve", before, after)
     }
 
     fn set(&self, n: usize, edge: Edge, before: i64, after: i64) -> Edit {
@@ -272,7 +272,7 @@ fn sound_crosses_sample_by_sample() {
     let track = timeline.add_track(id, Kind::Sound, "A1").expect("a track");
     let media = timeline.add_media(Media::of_sound("m", 48_000, Some(100_000))).expect("media");
     let clip = |from| Clip::new(Source::Media(media), RationalTime::new(from, 48_000), clock.frame());
-    let cross = Transition { handle: "audio.transition.crossfade".into(), before: 20, after: 20 };
+    let cross = Transition::new("audio.transition.crossfade", 20, 20);
     let second = Clip { opens: Some(cross), ..clip(50_000) };
     timeline.lay(id, track, [clip(100).into(), second.into()]).expect("laid");
     // The cut is at tick 8,008, sample 1601.6: the cross runs from 7,988 to 8,028, so samples 1598 to 1605.
@@ -484,7 +484,7 @@ fn another_rate_keeps_transitions_that_fit() {
     let media = timeline.add_media(Media::of_pictures("m", FILM, None)).expect("media");
     let turn = |before, after| {
         let (before, after) = (sixty.frames(before), sixty.frames(after));
-        Some(Transition { handle: "x".into(), before, after })
+        Some(Transition::new("x", before, after))
     };
     let clip = |n| cut(sixty, media, FILM, 50, n);
     let items = [
@@ -543,7 +543,7 @@ fn nearly_too_many() -> (Timeline, SequenceId, TrackId, SequenceId, MediaId) {
 fn no_edit_leaves_too_many_layers() {
     let (timeline, child, track, parent, media) = nearly_too_many();
     let clock = clock(FILM);
-    let turn = || Some(Transition { handle: "x".into(), before: clock.frames(2), after: clock.frames(2) });
+    let turn = || Some(Transition::new("x", clock.frames(2), clock.frames(2)));
     let held = |edits: &[Edit], timeline: &Timeline| {
         let before = timeline.clone();
         let refused = timeline.edited(edits).expect_err("made what must be refused").why;
@@ -580,7 +580,7 @@ fn another_rate_holds_transitions_to_each_other_as_they_are_now() {
     let old = clock(NTSC);
     let (mut timeline, id, track) = one(old);
     let media = timeline.add_media(Media::of_pictures("m", NTSC, None)).expect("media");
-    let turn = Some(Transition { handle: "x".into(), before: old.frames(2), after: old.frames(2) });
+    let turn = Some(Transition::new("x", old.frames(2), old.frames(2)));
     let clip = |opens| Item::from(Clip { opens, ..cut(old, media, NTSC, 50, 10) });
     timeline.lay(id, track, [clip(None), clip(turn.clone()), clip(turn)]).expect("laid");
     for rate in [FrameRate::integer(30), FrameRate::integer(60), FrameRate::new(60_000, 1001)] {
@@ -605,7 +605,7 @@ fn another_rate_takes_away_what_the_source_is_short_of() {
     let nine = timeline.add_media(media).expect("media");
     let other = timeline.add_media(Media::of_pictures("m", FILM, None)).expect("media");
     // Six frames at 24 and two more to leave by: the eighth starts at 7/24 s, in the ninth frame of thirty.
-    let turn = Some(Transition { handle: "x".into(), before: 0, after: old.frames(2) });
+    let turn = Some(Transition::new("x", 0, old.frames(2)));
     let next = Clip { opens: turn, ..cut(old, other, FILM, 50, 10) };
     timeline.lay(id, track, [cut(old, nine, FILM, 0, 6).into(), next.into()]).expect("laid");
     let next = clips(&timeline, id, track)[1].id;
@@ -736,7 +736,7 @@ fn a_transition_counts_for_two_layers() {
         let id = timeline.add_sequence("s", clock).expect("a sequence");
         let track = timeline.add_track(id, Kind::Pictures, "V").expect("a track");
         let clip = Clip::new(source, RationalTime::new(10, 24), clock.frames(20));
-        let cross = Transition { handle: "x".into(), before: clock.frames(4), after: clock.frames(4) };
+        let cross = Transition::new("x", clock.frames(4), clock.frames(4));
         let laid = timeline.lay(id, track, [clip.clone().into(), Clip { opens: Some(cross), ..clip }.into()]);
         // 2, 6, 14: twice what is inside and one more.
         if 2 * ((1u64 << level) - 1) > 4_096 {
