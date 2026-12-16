@@ -6,7 +6,7 @@ Linux 6.6 under WSL2, glibc 2.43, g++ 15.2) and on the Windows host it runs in. 
 
 ## Host M1: the 8k test picture in the browser's worker and through the native host (2026-12-15)
 
-Decision next-a-session-served-by-a-worker-and-a-native-host (card rocketfactory-44) runs a document's session in a browser's worker as WebAssembly,
+Decision 0024 (card rocketfactory-44) runs a document's session in a browser's worker as WebAssembly,
 shown by moon glass's image-editor template, and behind a native host over its own pipes. The figures are of the
 8192 × 8192 test picture on this machine, with other work on it.
 

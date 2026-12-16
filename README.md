@@ -75,7 +75,7 @@ standard input and output (`crates/host`). In headless Chromium at 1440 × 900 t
 animation frames keep 60 a second as it pans and zooms the 8k test picture on the 2D canvas, and on WebGL2 while no
 other work shares the software GPU's processors. On software WebGPU some are late and some draws skipped, for a cause
 not yet known. The worker hands it a fresh frame for most of them; a view whose own tiles are
-more than are kept is drawn a level coarser, never refused (decision next-a-session-served-by-a-worker-and-a-native-host).
+more than are kept is drawn a level coarser, never refused (decision 0024).
 Ideas are taken from the owner's earlier project Argo (read only, as contracts, without its history).
 
 ## Building and checking

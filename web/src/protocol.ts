@@ -1,4 +1,4 @@
-// What the page and the engine's worker say to each other (host M1, decision next-a-session-served-by-a-worker-and-a-native-host): commands go in as data, each a
+// What the page and the engine's worker say to each other (host M1, decision 0024): commands go in as data, each a
 // handle's id and its parameters, and frames come out as pixels. Plain objects, posted; a frame's pixels are handed
 // over (transferred), never copied twice.
 

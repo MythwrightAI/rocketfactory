@@ -1,4 +1,4 @@
-// The engine's worker (host M1, decision next-a-session-served-by-a-worker-and-a-native-host): rocketfactory as WebAssembly, a document's session behind
+// The engine's worker (host M1, decision 0024): rocketfactory as WebAssembly, a document's session behind
 // wasm-bindgen's exports, so the page never waits on it. It answers commands, makes tiles of the view it was last
 // given between frames (within a budget of time, nearest the view's middle first), and hands the page a frame whenever
 // the view changed or more of it was made, one frame at a time: the next waits until the page says it drew the last.

@@ -28,7 +28,7 @@ wgpu = { version = "31.0.1", default-features = false, features = ["std", "wgsl"
 # rocketfactory-32, decision 0018): at the versions the lock holds, with the features
 # wgpu builds them with, so the lock's packages and their features are unchanged.
 # wasm-bindgen is the WebAssembly worker's boundary too (rocketfactory-wasm, host M1, decision
-# next-a-session-served-by-a-worker-and-a-native-host): its macro writes the exports' unsafe attributes, so the crate
+# 0024): its macro writes the exports' unsafe attributes, so the crate
 # that uses it stays under `forbid(unsafe_code)`.
 wasm-bindgen = { version = "0.2.130", default-features = false, features = ["std"] }
 wasm-bindgen-futures = { version = "0.4.80", default-features = false, features = ["std"] }

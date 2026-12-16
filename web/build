@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the editor's page into web/dist/ (host M1, decision next-a-session-served-by-a-worker-and-a-native-host): the engine as WebAssembly for the worker, its
+# Builds the editor's page into web/dist/ (host M1, decision 0024): the engine as WebAssembly for the worker, its
 # JavaScript from wasm-bindgen, and the page and the worker bundled by esbuild, type-checked first.
 #
 # Nothing is installed or fetched. moon glass is read from beside this repository (ROCKETFACTORY_MOONGLASS names

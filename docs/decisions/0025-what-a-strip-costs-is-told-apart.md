@@ -1,4 +1,4 @@
-# next: What a strip costs is told apart into what every strip pays, what beginning a tile adds and what each row takes
+# 0025: What a strip costs is told apart into what every strip pays, what beginning a tile adds and what each row takes
 
 ## Status
 

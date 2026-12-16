@@ -1,4 +1,4 @@
-//! rocketfactory's native host (host M1, card rocketfactory-44, decision next-a-session-served-by-a-worker-and-a-native-host): a document's session
+//! rocketfactory's native host (host M1, card rocketfactory-44, decision 0024): a document's session
 //! ([`rocketfactory_raster::session`]) served to the process that started it, beside the desktop window, over the
 //! host's own standard input and output.
 //!
