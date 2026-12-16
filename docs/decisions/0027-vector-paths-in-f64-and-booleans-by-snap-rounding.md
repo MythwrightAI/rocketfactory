@@ -1,4 +1,4 @@
-# next: Vector's paths are checked f64 curves of our own, its booleans are solved on an integer grid by snap rounding and put back on the curves, and it stands above raster
+# 0027: Vector's paths are checked f64 curves of our own, its booleans are solved on an integer grid by snap rounding and put back on the curves, and it stands above raster
 
 ## Status
 

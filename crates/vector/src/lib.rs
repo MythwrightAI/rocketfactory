@@ -1,7 +1,7 @@
 //! Vector: paths, and what is done with them.
 //!
 //! Vector 1, the first slice of vector M1 (docs/spec.md, Pieces and sizes; card rocketfactory-62), on the decision
-//! next-vector-paths-in-f64-and-booleans-by-snap-rounding:
+//! 0027:
 //!
 //! - **A path is a checked, plain value.** [`Path`] is [`Contour`]s of lines, quadratics and cubics in f64, every
 //!   number finite and within [`MOST_COORDINATE`] of the origin, so no operation has to ask again.
