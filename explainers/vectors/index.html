@@ -7,8 +7,10 @@
 <!--
   An explainer for proposal @-topics-1406 (card rocketfactory-4). Self-contained: no network, no storage.
   Every measured figure is docs/trials-results.md's (the 16-bit path of 2026-12-14 and the full trial of 2026-12-13);
-  the deinterleave is trials/cpp/src/simd.hpp against trials/rust/kernels/src/composite_rows.rs; the gather note is
-  trials/rust/making.json. The rounding counter in step 5 is computed in the browser, and says so.
+  the deinterleave is https://github.com/MythwrightAI/rocketfactory/blob/867ea3a/trials/cpp/src/simd.hpp
+  against https://github.com/MythwrightAI/rocketfactory/blob/867ea3a/trials/rust/kernels/src/composite_rows.rs;
+  the gather note is https://github.com/MythwrightAI/rocketfactory/blob/867ea3a/trials/rust/making.json.
+  The rounding counter in step 5 is computed in the browser, and says so.
   It follows the client's keys protocol (mythwright-app docs/working/visuals.md): Space, ., n/p, arrows, 1-3, r.
 -->
 <style>
@@ -71,7 +73,7 @@ code{font:12.5px ui-monospace,Menlo,Consolas,monospace}
     You are asked for the trial only: nothing goes into the product, and the result comes back to you.</p>
   </div>
   <div class="grid2" style="margin-top:10px">
-    <div class="opt rec"><b>Authorise the gated trial <span class="tag">council: ready for you</span></b><span class="small">Build it on a branch or under trials/, measure colour and path fairly against C++, and bring the numbers back.</span></div>
+    <div class="opt rec"><b>Authorise the gated trial <span class="tag">council: ready for you</span></b><span class="small">Build it on a branch or as a trial, measure colour and path fairly against C++, and bring the numbers back.</span></div>
     <div class="opt"><b>Not yet</b><span class="small">Rust stays one pixel at a time where the compiler cannot vectorise. The gap to C++ stays about 2× on one thread, and decision 0003's test of Rust cannot be read.</span></div>
   </div>
   <div class="grid2" style="margin-top:10px">
@@ -160,7 +162,7 @@ code{font:12.5px ui-monospace,Menlo,Consolas,monospace}
     <div class="panel">
       <h3 class="yes">The trial would</h3>
       <ul class="small">
-        <li>Build a small <code>rocketfactory-simd</code> layer on a branch or under trials/, with a plain fallback for every vector path.</li>
+        <li>Build a small <code>rocketfactory-simd</code> layer on a branch or as a trial, with a plain fallback for every vector path.</li>
         <li>Pick the vector path only after asking the processor what it has, and prove in tests which path ran.</li>
         <li>Make two WebAssembly builds, one plain and one with vectors, each tested and counted on its own.</li>
         <li>Fix the numeric contract before timing anything.</li>

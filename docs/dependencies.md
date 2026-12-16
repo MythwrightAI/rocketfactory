@@ -14,7 +14,7 @@ prose cites, and `tools/dependency-table <folder>` writes the same for another C
 lane's own builds compiled and ran (`target/debug/build/`, `target/debug/deps/*.so`) is said beside it.
 
 **The gate reads this file.** `./check`'s `locks` step (card rocketfactory-27) holds every `Cargo.lock` in the
-repository to it, the workspace's, a tool's own project's and the trials' (`target/` and `.lanes/` aside):
+repository to it, the workspace's and a tool's own project's (`target/` and `.lanes/` aside):
 
 - An admission is a heading `## <n>. ...` with a line under it that begins `**The owner's word, <date>**`. Its
   packages are the rows of a table headed `| package | version | checksum |` (more columns may follow). A package in
@@ -24,9 +24,6 @@ repository to it, the workspace's, a tool's own project's and the trials' (`targ
   the review of each change holds that (decision 0004, What counts).
 - A `links` key is let in only for a package named in the table under "The `links` keys admitted under decision
   0005", at that version, with that key.
-- The trials' packages that no admission covers are the rows under "The trials' locks: held as they came in, not
-  admitted". They are not admitted. The gate lets a lock under `trials/` have exactly those and says so on every run,
-  until the owner's word turns them into an admission or takes them out.
 - A table with any other heading (what runs at build time, below) is prose to the gate.
 
 ## 1. wgpu 31.0.1, for rocketfactory-gpu (card rocketfactory-31)
@@ -271,85 +268,9 @@ speaks over its own standard input and output, on every system), as decision 002
 
 [Decision 0005](decisions/0005-a-links-key-that-links-nothing.md): a crate with a `links` key may be admitted by the
 owner's word when its build script links nothing, and each is named here with its admission. A new version is a new
-row, its build script read again. `./check` asks cargo for every `links` key in the workspace's lock (and in any other
-lock outside `trials/`) and fails on one that is not a row here.
+row, its build script read again. `./check` asks cargo for every `links` key in every lock of the repository and fails
+on one that is not a row here.
 
 | package | version | links | admitted | what its build script does (read in its source) |
 |---|---|---|---|---|
 | wasm-bindgen-shared | 0.2.130 | `wasm_bindgen` | 2026-12-14, with wgpu 31.0.1 (1, above; decision 0005) | prints two `cargo:rustc-env` lines (a hash of its own `src/lib.rs` and `src/tys.rs`, and the output of `git rev-parse HEAD` run in its own folder) and `cargo:rerun-if-changed`; links, searches for and compiles nothing |
-
-## The trials' locks: held as they came in, not admitted
-
-**Nothing in this section is admitted.** The trials' locks came into the repository with the trials (decisions 0002
-and 0003, and the GPU trials after them), before decision 0004, which puts them to the owner "as a named set of their
-own". That word has not been given. Until it is, `./check` holds the set exactly as it stands: a lock under `trials/`
-may have the rows below, each at this version and checksum, and nothing else that is not admitted; no lock outside
-`trials/` may have them; a row that no trial's lock has any more must be taken out; and every run of the gate says how
-many are held so, and names the ones the decisions refuse whatever the word. When the owner speaks, this section
-becomes an admission (a numbered heading, the owner's words and date, and a decision for what 0004 refuses), or the
-rows go, with the locks that need them.
-
-The trials' seven locks hold 111 outside packages between them, all from crates.io, each with a checksum:
-`trials/gpu-rust` and `trials/display-gpu` 98 (the same 98: wgpu 30.0.0 with Vulkan alone, pollster and bytemuck),
-`trials/rust` 18 (rayon and wasm-bindgen 0.2.126), `trials/cpp/join/desktop` 3 (cc and the two crates it uses),
-`trials/codec-helper` 1 (`libc`, which the GPU trials' locks hold too), `trials/display-range` and
-`trials/mojo/join/desktop` none. 77 of the 111 are packages admitted with wgpu 31.0.1 (1, above) at the same version
-and checksum. The 34 below are covered by no admission.
-
-**What the owner is asked**, since three of the 34 are refused by decision 0004 whatever the word, unless a decision
-admits them:
-
-- **cc 1.11.1, a crate that builds native code** (`trials/cpp/join/desktop`, with find-msvc-tools and shlex, which
-  only it uses). The C++ trial's desktop join is a Rust host whose build script compiles the trial's C++ kernels with
-  the system's C++ compiler and links them (`cc::Build`, in `build.rs` there). It is what the trial measured, and
-  C++ lost (decision 0003). Either a decision admits cc for that trial alone, or the trial's Cargo project and its
-  lock are taken out and its results kept.
-- **Two `links` keys**, each of the kind decision 0005 admits by name, neither named yet: rayon-core 1.13.0
-  (`links = "rayon-core"`; its build script prints `cargo:rerun-if-changed=build.rs` and nothing else, and its own
-  comment says the key is there so that one rayon-core alone is in a program) and wasm-bindgen-shared 0.2.126
-  (`links = "wasm_bindgen"`; its build script prints `cargo:rustc-env` twice, a hash of its own `src/lib.rs` and the
-  output of `git rev-parse HEAD`, and nothing that links, searches for or compiles a library). Both are in
-  `trials/rust`, and both scripts were read in the cargo cache's sources.
-- **The other 31**, as a set or not: the table names each, with the locks that have it.
-
-How each runs is `tools/dependency-table <the trial's folder>`'s account of it, from `cargo metadata`, run where cargo
-can describe the trial's lock (a copy of the repository outside the lanes, the trials' crates unpacked from the cargo
-cache into a cargo home of its own; nothing fetched). The same command writes each trial's whole table, with the
-features every package is built with on each platform, for the ask.
-
-| package | version | checksum | in the lock of | how it runs |
-|---|---|---|---|---|
-| android_system_properties | 0.1.5 | `819e7219dbd41043ac279b19830f2efc897156490d7fd6ea916720117ee66311` | `trials/display-gpu`, `trials/gpu-rust` | compiled in |
-| arrayvec | 0.7.8 | `d3fb67a6e08acf24fdeccbac2cb6ac4305825bd1f117462e0e6f2f193345ad56` | `trials/display-gpu`, `trials/gpu-rust` | compiled in |
-| bit-set | 0.10.0 | `09ec2f926cc3060f09db9ebc5b52823d85268d24bb917e472c0c4bea35780a7d` | `trials/display-gpu`, `trials/gpu-rust` | compiled in |
-| bit-vec | 0.9.1 | `b71798fca2c1fe1086445a7258a4bc81e6e49dcd24c8d0dd9a1e57395b603f51` | `trials/display-gpu`, `trials/gpu-rust` | compiled in |
-| bumpalo | 3.20.3 | `72f5acc6cb2ba439de613abc23857ec3d78374d8ed5ac84e9d11336e87da8649` | `trials/display-gpu`, `trials/gpu-rust`, `trials/rust` | used at build time |
-| cc | 1.11.1 | `4ff2a8126fff0f8c839080d619675a585e61720bb12d2baceae45769fd66f155` | `trials/cpp/join/desktop` | used at build time |
-| crossbeam-deque | 0.8.8 | `622f3fc73690be383c7214310406f28a90e6edeadc3cea882f9d71e495b9711a` | `trials/rust` | build script |
-| crossbeam-epoch | 0.9.21 | `dc74980687109a3b14c72fd458107bf0baa1da1a1a805e178d15501ba9b86d9d` | `trials/rust` | build script |
-| either | 1.19.0 | `0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be` | `trials/rust` | compiled in |
-| find-msvc-tools | 0.1.15 | `1c66915cc5391097de7a2b0b972e8505aa33c0df401fd3a6811dbdb32881ba48` | `trials/cpp/join/desktop` | used at build time |
-| hashbrown | 0.17.1 | `ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a` | `trials/display-gpu`, `trials/gpu-rust` | compiled in |
-| indexmap | 2.14.2 | `cc4e190f5d26ca7051642629da2c52fc03bde85a03197c99408dcd291734c855` | `trials/display-gpu`, `trials/gpu-rust` | compiled in |
-| litrs | 1.0.0 | `11d3d7f243d5c5a8b9bb5d6dd2b1602c0cb0b9db1621bafc7ed66e35ff9fe092` | `trials/display-gpu`, `trials/gpu-rust` | used at build time |
-| naga | 30.0.0 | `23bf0a141a9ab6f07dbb492db53245e464bc9db42f407772d9ae03d83a2c1033` | `trials/display-gpu`, `trials/gpu-rust` | build script |
-| naga-types | 30.0.0 | `658200ddc25c6c7b860747516d132d1b284c0fafb7a380233acee9a72fb30e11` | `trials/display-gpu`, `trials/gpu-rust` | compiled in |
-| ordered-float | 5.3.0 | `b7d950ca161dc355eaf28f82b11345ed76c6e1f6eb1f4f4479e0323b9e2fbd0e` | `trials/display-gpu`, `trials/gpu-rust` | compiled in |
-| pollster | 0.4.0 | `2f3a9f18d041e6d0e102a0a46750538147e5e8992d3b4873aaafee2520b00ce3` | `trials/display-gpu`, `trials/gpu-rust` | compiled in |
-| rayon | 1.12.0 | `fb39b166781f92d482534ef4b4b1b2568f42613b53e5b6c160e24cfbfa30926d` | `trials/rust` | compiled in |
-| rayon-core | 1.13.0 | `22e18b0f0062d30d4230b2e85ff77fdfe4326feb054b9783a3460d8435c8ab91` | `trials/rust` | build script; `links = "rayon-core"` |
-| shlex | 2.0.1 | `f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba` | `trials/cpp/join/desktop` | used at build time |
-| smallvec | 1.16.5 | `149309498a5f7334b12ddae0cad8aba81ce785fe91755068867e017cf98fee46` | `trials/display-gpu`, `trials/gpu-rust` | compiled in |
-| tokio | 1.54.1 | `b52fd3255258d26fac7264ab5a76b53c13367136dc011d3d6ad4f8ed070396a3` | `trials/display-gpu`, `trials/gpu-rust` | compiled in |
-| wasm-bindgen | 0.2.126 | `4b067c0c11094aef6b7a801c1e34a26affafdf3d051dba08456b868789aaf9a4` | `trials/rust` | build script |
-| wasm-bindgen-macro | 0.2.126 | `167ce5e579f6bcf889c4f7175a8a5a585de84e8ff93976ce393efa5f2837aab1` | `trials/rust` | procedural macro |
-| wasm-bindgen-macro-support | 0.2.126 | `f3997c7839262f4ef12cf90b818d6340c18e80f263f1a94bf157d0ec4420380e` | `trials/rust` | used at build time |
-| wasm-bindgen-shared | 0.2.126 | `dc1b4cb0cc549fcf58d7dfc081778139b3d283a081644e833e84682ad71cea24` | `trials/rust` | build script; used at build time; `links = "wasm_bindgen"` |
-| wgpu | 30.0.0 | `6d8f4bd44d92da5270f03409dba9f952dab24f128e05d6a554926101d1bf9114` | `trials/display-gpu`, `trials/gpu-rust` | build script |
-| wgpu-core | 30.0.0 | `08763620e76fc980bca7bf84de82568614487a53172dd968d89187282eb87fa2` | `trials/display-gpu`, `trials/gpu-rust` | build script |
-| wgpu-core-deps-windows-linux-android | 30.0.0 | `f76bc9c1c186ff3d9054e0d224c93c8c1c79d6653907c5249a5c1ea1a2cb1e43` | `trials/display-gpu`, `trials/gpu-rust` | compiled in |
-| wgpu-hal | 30.0.0 | `cf765132d8d5f50e192e7880464890c13f4e7457aafe8e5466e8174586e9f101` | `trials/display-gpu`, `trials/gpu-rust` | build script |
-| wgpu-naga-bridge | 30.0.0 | `c9eaac644e5008925c78567d272b9d66ef83da55a53cc17fc7daade7bb6e66e5` | `trials/display-gpu`, `trials/gpu-rust` | compiled in |
-| wgpu-types | 30.0.0 | `1a9c93c2b35edde326df60ffdee4c0f5864eac3011d6768b70d43f028ad93565` | `trials/display-gpu`, `trials/gpu-rust` | compiled in |
-| zerocopy | 0.8.56 | `556764e583adb45a9f8d413c2a147fa7e8d821e48e12b14fd560b607998b75eb` | `trials/display-gpu`, `trials/gpu-rust` | build script |
-| zerocopy-derive | 0.8.56 | `f2ab42fc20575779bd240faa45f94a74256f755c0fa9e89f0ede20d91d0cdfc1` | `trials/display-gpu`, `trials/gpu-rust` | procedural macro |

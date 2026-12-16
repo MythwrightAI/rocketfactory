@@ -1,6 +1,7 @@
 //! The display table on the device: [`DisplayLut::WGSL`] run over a list of colours in one compute dispatch, ported
-//! from `trials/display-gpu` (card rocketfactory-22), so that what the GPU shows is read back and held to the
-//! table's CPU oracle, [`DisplayLut::sample`].
+//! from the trial `display-gpu` (card rocketfactory-22), so that what the GPU shows is read back and held to the
+//! table's CPU oracle, [`DisplayLut::sample`]. The trial, as it was run:
+//! <https://github.com/MythwrightAI/rocketfactory/tree/867ea3a/trials/display-gpu>.
 
 use rocketfactory_colour::{DISPLAY_LUT_SIZE, DisplayLut};
 use wgpu::util::DeviceExt as _;

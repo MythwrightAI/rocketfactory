@@ -1,9 +1,10 @@
 //! Every shader on the list, loaded on the software device and run against its CPU oracle (card rocketfactory-31).
 //!
 //! The device is a software adapter's (Mesa's llvmpipe here), which filters with exact weights, so a shader's output
-//! is held to its oracle at the tolerance `trials/display-gpu` found there: 1e-5 in the canvas's encoding (llvmpipe
-//! came within 1.7e-6 of it), and a soft proof's gamut flag to 1e-4. A machine with no software adapter fails every
-//! test here, saying so: none is skipped.
+//! is held to its oracle at the tolerance the trial `display-gpu` found there: 1e-5 in the canvas's encoding (llvmpipe
+//! came within 1.7e-6 of it), and a soft proof's gamut flag to 1e-4. The trial, as it was run:
+//! <https://github.com/MythwrightAI/rocketfactory/tree/867ea3a/trials/display-gpu>. A machine with no software
+//! adapter fails every test here, saying so: none is skipped.
 //!
 //! The same tests run in a browser, through wgpu's WebGPU backend (card rocketfactory-32): built for WebAssembly, each
 //! is an async function exported to the page (`browser/mod.rs`), which `./check`'s browser step calls in headless
@@ -297,7 +298,7 @@ fn decode_half(h: u16) -> f32 {
     if h & 0x8000 == 0 { magnitude } else { -magnitude }
 }
 
-/// `trials/display-gpu`'s colours, fewer of the first two: 50,000 of the working cube, 50,000 of the canvas's gamut
+/// The trial `display-gpu`'s colours, fewer of the first two: 50,000 of the working cube, 50,000 of the canvas's gamut
 /// (beyond the cube), and its two images, `sweep` and `exposure` (480 by 240, both reaching beyond the cube).
 fn colours() -> Vec<[f32; 3]> {
     let working = Profile::working_linear_srgb();

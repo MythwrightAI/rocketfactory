@@ -19,7 +19,8 @@
 //! canvas can show is shown as it is,
 //! and bringing brighter or wider colours in gently is a view's choice, made before the table. 45 nodes keep the
 //! default table's spacing inside the cube as fine as a 33³ table over the cube alone (proposed on rocketfactory-16;
-//! `trials/display-range/` measures each way that was weighed: clip, compress, two tables, and this one).
+//! the trial `display-range` measures each way that was weighed: clip, compress, two tables, and this one, at
+//! <https://github.com/MythwrightAI/rocketfactory/tree/867ea3a/trials/display-range>).
 //!
 //! A soft proof is the same table made from a proofing transform: its colours are the print as the display shows it,
 //! and its fourth channel says where the print cannot reach (1 outside the proof's gamut, 0 inside), so the shader

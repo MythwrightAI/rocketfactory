@@ -2,10 +2,11 @@
 
 How to work on this repository. [README.md](README.md) says what rocketfactory is, [docs/spec.md](docs/spec.md) what
 it is to become, and [docs/decisions/](docs/decisions/README.md) what has been decided and why. Read the entries that
-touch an area before you propose new structure there. The trials in `trials/` chose the language (decision 0003);
-the workspace and its gate stand, and the first engine, `rocketfactory-colour`, has colour M1 in two slices. Raster
-M1 has begun with `rocketfactory-gpu`, on wgpu, the workspace's first outside dependency (`docs/dependencies.md`),
-and `rocketfactory-raster`, its tiles, layer stack and undo (decision 0006). Paint M1 has begun with
+touch an area before you propose new structure there. Measured trials chose the language (decision 0003); they live
+in a repository of their own now, and `docs/trials-results.md` says what they measured. The workspace and its gate
+stand, and the first engine, `rocketfactory-colour`, has colour M1 in two slices. Raster M1 has begun with
+`rocketfactory-gpu`, on wgpu, the workspace's first outside dependency (`docs/dependencies.md`), and
+`rocketfactory-raster`, its tiles, layer stack and undo (decision 0006). Paint M1 has begun with
 `rocketfactory-paint`, a brush engine writing its dabs into raster's layers (decision 0011). Formats M1's writers are
 in `rocketfactory-formats` (decision 0020), and its readers in `rocketfactory-readers`, the first parser, let in by
 the gate's own fuzzer (decision 0022). Timeline M1 has begun with `rocketfactory-timeline`, an edit list of lengths on
@@ -161,8 +162,8 @@ layer, and holds nothing: no credential, no session, no key, and no rule of its 
     tokio counts as one when its `net` feature is on anywhere in the tree, or when cargo cannot say: its sockets are
     all behind `net` (with mio and socket2, refused by name). wgpu brings it without, for one target nothing builds.
   - A `Cargo.lock` that holds what the owner has not admitted (decision 0004). Every lock in the repository is held to
-    `docs/dependencies.md`, the workspace's, a tool's own project's and the trials' (a folder named `target`, and
-    `.git/` and `.lanes/`, aside): each outside package must be a row of an admission there, at its name, version and
+    `docs/dependencies.md`, the workspace's and a tool's own project's (a folder named `target`, and `.git/` and
+    `.lanes/`, aside): each outside package must be a row of an admission there, at its name, version and
     checksum, and a lock that has any other fails with the row to write. Its source must be crates.io with a checksum:
     a git source, another registry, a path out of the repository, a `[patch]` and a `[replace]` are refused, in the
     lock and in every `Cargo.toml`. A `Cargo.toml` is read as TOML (Python's `tomllib`), not by patterns, so a key is
@@ -171,16 +172,10 @@ layer, and holds nothing: no credential, no session, no key, and no rule of its 
     `target`, `.git/` and `.lanes/`). Where cargo is asked, every package with no source must be built from a manifest
     inside the repository, and the lock's project must be its own workspace, whatever brought them in. A crate that
     builds native code (`cc`, `cmake`, `pkg-config`, `bindgen` and the like) is refused, admitted or not, and a
-    `links` key unless decision 0005 admits the package by name in that file (asked of cargo for the workspace's lock
-    and any other outside `trials/`). A Cargo project outside the workspace with no lock is refused, and so is a lock
-    in a form the gate does not know line by line. A source replacement is not seen here: it lives in cargo's
-    configuration, which the `.cargo` refusal holds inside the repository.
-    **The trials' locks are held, not admitted.** They came in before decision 0004, and the owner's word on them is
-    awaited: 34 of their packages are covered by no admission, `cc` and two `links` keys among them. Until the word
-    comes, those are rows of a section of their own in `docs/dependencies.md`, a lock under `trials/` may have exactly
-    those, and every run says so in a `note`. That note is the gap, not a pass. A trial's lock is held by what the
-    lock shows; cargo is not asked about it, since it cannot describe a trial from every machine or from a lane.
-    Its canaries, each a small tree with one thing wrong, must each be refused.
+    `links` key unless decision 0005 admits the package by name in that file (asked of cargo for every lock). A Cargo
+    project outside the workspace with no lock is refused, and so is a lock in a form the gate does not know line by
+    line. A source replacement is not seen here: it lives in cargo's configuration, which the `.cargo` refusal holds
+    inside the repository. Its canaries, each a small tree with one thing wrong, must each be refused.
   - A shader left off `rocketfactory-gpu`'s list. Every shader the crates ship is WGSL whose first line names it,
     `// rocketfactory shader: <crate>.<shader>`, and is on `SHADERS` in `crates/gpu/src/shaders.rs`, which that
     crate's tests load on the software device (`create_shader_module`) and run against its CPU oracle, within a named
@@ -192,7 +187,7 @@ layer, and holds nothing: no credential, no session, no key, and no rule of its 
     the gpu crate's in headless Chromium instead (above), where its own canary must fail first. Every test binary,
     native and WebAssembly, must run the number of tests `test-counts` keeps for it.
     No entry named `.cargo` (a folder, a file or a link, in any case: on macOS and Windows a `.CARGO` or `.Cargo` is
-    the same folder cargo opens) is let in anywhere outside `target/`, `trials/`, `.git/` and `.lanes/` until a
+    the same folder cargo opens) is let in anywhere outside `target/`, `.git/` and `.lanes/` until a
     decision admits one: its configuration could change how every build is made (compiler flags that cap lints or
     turn on atomics, a rustc wrapper that undoes `forbid(unsafe_code)`, a runner that lets the tests pass running
     nothing). `.lanes/` holds the factory's lane worktrees, each a checkout of its own that its own `./check` gates;
@@ -207,16 +202,15 @@ layer, and holds nothing: no credential, no session, no key, and no rule of its 
     It is a file at the root, not a link, in a form the gate knows line by line: `[toolchain]` alone, holding
     `channel = "stable"` once and at most `components`, `targets` (each on one line) and `profile`. A `path`, another
     channel or a pinned version, a quoted or dotted key, another table, and any other toolchain file (a
-    `rust-toolchain` beside it, or either in a folder below, in any case) outside `target/`, `trials/`, `.git/` and
-    `.lanes/` are refused. A set of bad files, kept in `./check`, must each be refused, as the WebAssembly canary must
-    fail.
+    `rust-toolchain` beside it, or either in a folder below, in any case) outside `target/`, `.git/` and `.lanes/` are
+    refused. A set of bad files, kept in `./check`, must each be refused, as the WebAssembly canary must fail.
   - An absolute path into a home folder (Linux's, root's, macOS's, or a Windows user's, by drive letter or through
-    WSL's drive mounts) or a scratch folder, in any file of the repository, `trials/` among them (tracked, or
-    untracked and not ignored): rocketfactory is written as if public, and names no folder of one machine. A script
-    finds the repository from its own place and takes what is outside it from an environment variable (the trials':
-    `RF_ROOT`, `RF_GOLDEN`, `RF_CAPPED`, `RF_LOCKS`, `RF_ZIGBUILD`, `RF_MOONGLASS`, `RF_WINDOWS_SCRATCH`, `EMSDK`),
-    with no machine's default, failing in a sentence where it is needed and unset. The browser step's `RF_BROWSER`
-    falls back to Playwright's cache, found from the home folder the system names, never a path written down.
+    WSL's drive mounts) or a scratch folder, in any file of the repository (tracked, or untracked and not ignored):
+    rocketfactory is written as if public, and names no folder of one machine. A script or a written command finds the
+    repository from its own place and takes what is outside it from an environment variable (the decisions' commands:
+    `RF_CAPPED`, `RF_ZIGBUILD`, `RF_WINDOWS_SCRATCH`), with no machine's default, failing in a sentence where it is
+    needed and unset. The browser step's `RF_BROWSER` falls back to Playwright's cache, found from the home folder the
+    system names, never a path written down.
   - Also: rustfmt, clippy with `-D warnings`, the tests, 1,000 lines a file and 25,000 a crate, the layers, and the
     decisions ledger (entries numbered with no gap, each with its sections, and its status and date as the index has
     them). In a lane, a new entry is a draft, `next-<words>.md`, checked whole but for its number and named by its

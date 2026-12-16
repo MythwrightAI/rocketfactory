@@ -1,4 +1,6 @@
-"""Fills index.html's data from what trials/display-range wrote to its out/ folder (rocketfactory-16).
+"""Fills index.html's data from what the trial display-range wrote to its out/ folder (rocketfactory-16).
+
+The trial, as kept: https://github.com/MythwrightAI/rocketfactory/tree/867ea3a/trials/display-range
 
 Run from anywhere: `python3 make.py <the trial's out folder>`. It reads metrics.json, canvas.icc and, for each test
 image and each way, the canvas values (`<image>-<way>.rgb16`) and the error map (`<image>-<way>-error.rgb8`). The

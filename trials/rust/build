@@ -1,9 +1,0 @@
-#!/bin/sh
-# Builds the trials' Rust program, release and optimised, with nothing fetched.
-#   build              for x86-64-v3 (AVX2 and FMA), into target/x86-64-v3/
-#   CPU=native build   for this machine's processor, into target/native/
-set -e
-here=$(cd "$(dirname "$0")" && pwd)
-cpu=${CPU:-x86-64-v3}
-RUSTFLAGS="-C target-cpu=$cpu" exec cargo build --offline --release --locked \
-  --manifest-path "$here/Cargo.toml" --target-dir "$here/target/$cpu" -p rf-trial

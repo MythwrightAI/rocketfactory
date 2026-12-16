@@ -1,8 +1,0 @@
-test lock::tests::a_set_high_word_never_turns_a_refusal_into_an_allow ... ok
-test lock::tests::the_filter_assembles_and_ends_in_returns ... ok
-test lock::tests::nothing_frees_or_replaces_the_device_fd ... FAILED
-test lock::tests::the_signal_routes_and_strict_stat ... ok
-test lock::tests::the_weaker_guards_have_their_holes ... ok
-thread 'lock::tests::nothing_frees_or_replaces_the_device_fd' (2098) panicked at src/lock.rs:602:17:
-assertion `left == right` failed: close_range(5, 5) must be killed
-test result: FAILED. 4 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

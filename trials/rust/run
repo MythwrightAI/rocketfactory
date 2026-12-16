@@ -1,4 +1,0 @@
-#!/bin/sh
-# Runs the trials' Rust program as the brief says; CPU=native runs the build for this machine instead.
-here=$(cd "$(dirname "$0")" && pwd)
-exec "$here/target/${CPU:-x86-64-v3}/release/rf-trial" "$@"

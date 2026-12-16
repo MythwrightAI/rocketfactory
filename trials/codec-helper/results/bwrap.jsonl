@@ -1,3 +1,0 @@
-{"machine":"6.6.114.1-microsoft-standard-WSL2","glibc":"2.43","cpus":32,"render_node":false,"landlock_abi":3,"host_seccomp":"0","host_no_new_privs":"1","lsm":"No such file or directory (os error 2)"}
-{"measure":"bwrap_unshare_all","unit":"ms","n":40,"median":5.5359,"p95":5.9954,"min":4.7776,"max":6.5222}
-{"measure":"bwrap_unshare_all_share_net","unit":"ms","n":40,"median":5.0966,"p95":5.6242,"min":4.2394,"max":5.8881}

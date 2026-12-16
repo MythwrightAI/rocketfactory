@@ -2,8 +2,8 @@
 # member names it as `{ workspace = true }`; ./check fails on any other form.
 [workspace]
 members = ["crates/*"]
-# The trials keep their own workspaces and lockfiles, and a crate's fuzz targets build apart with the fuzzing tool.
-exclude = ["trials", "crates/*/fuzz"]
+# A crate's fuzz targets build apart with the fuzzing tool.
+exclude = ["crates/*/fuzz"]
 resolver = "3"
 
 [workspace.package]

@@ -1,6 +1,0 @@
-#!/bin/sh
-# Builds rf-gpu, release, with nothing fetched: Linux by default (target/release/rf-gpu).
-# The lockfile was seeded from carmack-canvas's, which is how wgpu 30 resolves offline.
-set -e
-here=$(cd "$(dirname "$0")" && pwd)
-exec cargo build --offline --locked --release --manifest-path "$here/Cargo.toml" --target-dir "$here/target"

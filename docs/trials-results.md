@@ -2,7 +2,21 @@
 
 What the trials in [trials](trials.md) measured, on this machine (AMD Ryzen 9 7950X, 16 cores and 32 threads, AVX-512,
 Linux 6.6 under WSL2, glibc 2.43, g++ 15.2) and on the Windows host it runs in. The kernels' exact definitions are in
-[the brief](../trials/BRIEF.md).
+[the brief](https://github.com/MythwrightAI/rocketfactory/blob/867ea3a/trials/BRIEF.md).
+
+The trials now live in a repository of their own, rocketfactory-trials, split out of this one with their history;
+rocketfactory no longer builds or checks them. The paths below name them as they stood here, under `trials/`. Each
+reads at 867ea3a, the last commit of rocketfactory that holds them: the kernels in
+[rust](https://github.com/MythwrightAI/rocketfactory/tree/867ea3a/trials/rust),
+[cpp](https://github.com/MythwrightAI/rocketfactory/tree/867ea3a/trials/cpp) and
+[mojo](https://github.com/MythwrightAI/rocketfactory/tree/867ea3a/trials/mojo); the measuring in
+[bench](https://github.com/MythwrightAI/rocketfactory/tree/867ea3a/trials/bench), and what it wrote in
+[results](https://github.com/MythwrightAI/rocketfactory/tree/867ea3a/trials/results); the libm probe in
+[libm](https://github.com/MythwrightAI/rocketfactory/tree/867ea3a/trials/libm); the GPU composite in
+[gpu-rust](https://github.com/MythwrightAI/rocketfactory/tree/867ea3a/trials/gpu-rust); and the display table's trials,
+[display-gpu](https://github.com/MythwrightAI/rocketfactory/tree/867ea3a/trials/display-gpu) and
+[display-range](https://github.com/MythwrightAI/rocketfactory/tree/867ea3a/trials/display-range). Decision 0017's codec helper is
+[codec-helper](https://github.com/MythwrightAI/rocketfactory/tree/867ea3a/trials/codec-helper).
 
 ## The selection drawn: marching ants, a tint, a transform (2026-12-15)
 

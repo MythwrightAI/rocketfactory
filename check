@@ -164,7 +164,7 @@ ROOT=$(pwd)
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 rel() { printf '%s' "${1#"$ROOT"/}"; }
-# Rust sources of the workspace's crates (never the trials, never target).
+# Rust sources of the workspace's crates (never target).
 rust_files() { find crates -name target -prune -o -name '*.rs' -type f -print 2>/dev/null | sort; }
 
 gate_fmt() { "${CARGO[@]}" fmt --all --check; }
@@ -427,9 +427,9 @@ gate_shaders() {
 }
 
 # Decision 0004: an outside crate comes in only by the owner's word, and every Cargo.lock in the repository is held to
-# it: the workspace's, a tool's own project's, the trials' (found by tree_find: a folder named target, which a build
-# wrote, and .git and .lanes at the root are left out). docs/dependencies.md is the ledger: under each admission, a
-# heading `## <n>. ...` with a line that begins `**The owner's word, <date>**`, a table headed `| package | version |
+# it: the workspace's and a tool's own project's (found by tree_find: a folder named target, which a build wrote, and
+# .git and .lanes at the root are left out). docs/dependencies.md is the ledger: under each admission, a heading
+# `## <n>. ...` with a line that begins `**The owner's word, <date>**`, a table headed `| package | version |
 # checksum |` whose rows are the packages admitted, each at one version and one checksum. What the step holds:
 #   - a lock is in the form cargo writes (version 4), line by line, so that nothing in it is passed over unread: a
 #     `[[patch.unused]]` table, a `replace` key, a `[metadata]` table and any other line are refused;
@@ -444,17 +444,10 @@ gate_shaders() {
 #     `package.workspace` and `package.build` stays inside the repository; a file that is not TOML is refused;
 #   - a Cargo project outside the workspace has a Cargo.lock, its own folder's or its workspace's above it, so that
 #     none is held by nothing;
-#   - where cargo itself is asked (the workspace's lock and any other outside trials/; `cargo metadata --locked`, which
-#     also fails on a lock out of step with its manifests): a `links` key only on a package the ledger's table under
-#     $LINKS_HEADING names, at that version, with that key (decision 0005); every package with no source built from a
-#     manifest inside the repository; and the workspace cargo puts the lock's project in is the lock's own folder.
-# The trials' locks came in before decision 0004, and the owner's word on them is still awaited. Until it is given,
-# their packages that no admission covers are kept in the ledger under $HELD_HEADING, each at its version and
-# checksum: held, not admitted. A lock under trials/ may have exactly those; nothing else may have them; a row no
-# trial's lock has any more must go; and each run says how many are held so, naming those the decisions refuse
-# whatever the word (a native-build crate, a `links` key). A trial's lock is held by what the lock shows: cargo is not
-# asked about it, since cargo cannot describe it everywhere (its crates are not in every cargo cache, and from a lane
-# cargo walks up into the main checkout's workspace), so a `links` key there is the ledger's row to say.
+#   - where cargo itself is asked (every lock; `cargo metadata --locked`, which also fails on a lock out of step with its
+#     manifests): a `links` key only on a package the ledger's table under $LINKS_HEADING names, at that version, with
+#     that key (decision 0005); every package with no source built from a manifest inside the repository; and the
+#     workspace cargo puts the lock's project in is the lock's own folder.
 # A source replacement is not this step's: it lives in cargo's configuration, not in a lock (the config step refuses a
 # .cargo in the repository; outside it, the owner and the factory hold it). A lock is read line by line in the one form
 # cargo writes, and a manifest as TOML, not by patterns. Its canaries, each the control with one thing wrong, must each
@@ -462,7 +455,6 @@ gate_shaders() {
 LEDGER=docs/dependencies.md
 CRATES_IO='registry+https://github.com/rust-lang/crates.io-index'
 NATIVE_CRATES='cc|cmake|pkg-config|bindgen|cxx-build|vcpkg|system-deps|autotools|nasm-rs'
-HELD_HEADING="## The trials' locks: held as they came in, not admitted"
 LINKS_HEADING='## The `links` keys admitted under decision 0005'
 tree_find() { local root=$1; shift; find "$root" \( -name target -o -path "$root/.git" -o -path "$root/.lanes" \) -prune -o "$@"; }
 # in_repository <path, resolved> <the repository, resolved>: whether the path is the repository or inside it, and not in
@@ -573,23 +565,23 @@ sys.exit(1 if bad else 0)
 PY
 }
 
-# ledger_read <ledger> <folder>: the ledger's rows, written into the folder as `admitted` and `held` (name, version,
-# checksum, tab-separated; `held` with the row's `links` key after them, where it names one) and `links` (name,
-# version, key). What is wrong with the ledger, one a line, and a status of 1 when anything is.
+# ledger_read <ledger> <folder>: the ledger's rows, written into the folder as `admitted` (name, version, checksum,
+# tab-separated) and `links` (name, version, key). What is wrong with the ledger, one a line, and a status of 1 when
+# anything is.
 ledger_read() {
-  awk -v f="$1" -v out="$2" -v held="$HELD_HEADING" -v links="$LINKS_HEADING" '
+  awk -v f="$1" -v out="$2" -v links="$LINKS_HEADING" '
     function no(why) { print f ":" FNR ": " why; bad = 1 }
     function section_ends() {
       if (kind == "admitted" && !word) { print f ":" at ": " title " (an admission with no line that begins **The owner'"'"'s word, <date>**)"; bad = 1 } }
-    BEGIN { printf "" > (out "/admitted"); printf "" > (out "/held"); printf "" > (out "/links") }
+    BEGIN { printf "" > (out "/admitted"); printf "" > (out "/links") }
     /^## / { section_ends(); title = $0; at = FNR; word = 0; table = ""
-      kind = ($0 ~ /^## [0-9]+\. /) ? "admitted" : ($0 == held) ? "held" : ($0 == links) ? "links" : ""; next }
+      kind = ($0 ~ /^## [0-9]+\. /) ? "admitted" : ($0 == links) ? "links" : ""; next }
     /^\*\*The owner'"'"'s word, [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\*\*/ { word = 1 }
     !/^\|/ { table = ""; next }
     { split($0, cell, /[[:space:]]*\|[[:space:]]*/) }
     table == "" {
       table = (cell[2] != "package" || cell[3] != "version") ? "other" : (cell[4] == "checksum") ? "packages" : (cell[4] == "links") ? "links" : "other"
-      if (table == "packages" && kind != "admitted" && kind != "held") no("a table of packages under no admission (" title ")")
+      if (table == "packages" && kind != "admitted") no("a table of packages under no admission (" title ")")
       if (table == "links" && kind != "links") no("a table of links keys that is not under \"" links "\"")
       next }
     table == "other" || /^\|[-|: ]+$/ { next }
@@ -600,7 +592,6 @@ ledger_read() {
       if ((key in sums) && sums[key] != sum) no(cell[2] " " cell[3] " is given two checksums")
       sums[key] = sum; key = key "\t" sum
       if (kind == "admitted") print key > (out "/admitted")
-      if (kind == "held") print key "\t" (match($0, /links = "[^"]+"/) ? substr($0, RSTART + 9, RLENGTH - 10) : "") > (out "/held")
       next }
     { key = cell[4]; gsub(/`/, "", key)
       if (cell[4] !~ /^`[A-Za-z0-9_.-]+`$/) no(cell[2] " " cell[3] ": its links key is not a name in backticks")
@@ -637,13 +628,11 @@ lock_read() {
 
 # locks_problems <root> <the folder ledger_read wrote> <members>: every Cargo.lock and Cargo.toml of the tree at
 # <root> held as said above (all but what cargo is asked), <members> a file of the workspace's members' folders, one a
-# line. What is wrong, one a line, and a status of 1 when anything is. The held rows the trials' locks have are written
-# to `held-used` in the folder.
+# line. What is wrong, one a line, and a status of 1 when anything is.
 locks_problems() {
-  local root=$1 rows=$2 members=$3 bad=0 locks=() manifests=() regular=() file where out dir name version checksum key
+  local root=$1 rows=$2 members=$3 bad=0 locks=() manifests=() regular=() file where out dir name version key
   mapfile -t locks < <(tree_find "$root" -iname Cargo.lock -print | sort)
   mapfile -t manifests < <(tree_find "$root" -iname Cargo.toml -print | sort)
-  : > "$rows/held-used"
   for file in "${manifests[@]}"; do
     [[ -f "$file" && ! -L "$file" ]] && regular+=("$file") ||
       { printf '%s: not a file (a link'"'"'s text is wherever it points)\n' "${file#"$root"/}"; bad=1; }
@@ -653,15 +642,14 @@ locks_problems() {
   for file in "${locks[@]}"; do
     where=${file#"$root"/}
     [[ -f "$file" && ! -L "$file" ]] || { printf '%s: not a file (a link'"'"'s text is wherever it points)\n' "$where"; bad=1; continue; }
-    out=$(lock_read "$file" "$where" | awk -F'\t' -v where="$where" -v trial="$([[ "$where" == trials/* ]] && echo 1)" \
+    out=$(lock_read "$file" "$where" | awk -F'\t' -v where="$where" \
       -v native="^($NATIVE_CRATES)\$" -v crates_io="$CRATES_IO" -v ledger="$LEDGER" -v rows="$rows" '
       function no(why) { print where ": " why; bad = 1 }
       BEGIN {
         while ((getline line < (rows "/own")) > 0) own[line]
-        while ((getline line < (rows "/admitted")) > 0) { split(line, c, "\t"); admitted[line]; at[c[1]] = at[c[1]] ", " c[2] }
-        while ((getline line < (rows "/held")) > 0) { split(line, c, "\t"); held[c[1] "\t" c[2] "\t" c[3]] } }
+        while ((getline line < (rows "/admitted")) > 0) { split(line, c, "\t"); admitted[line]; at[c[1]] = at[c[1]] ", " c[2] } }
       $1 == "bad" { print $2; bad = 1; next }
-      { name = $2; version = $3; source = $4; checksum = $5; key = name "\t" version "\t" checksum; kept = 0
+      { name = $2; version = $3; source = $4; checksum = $5; key = name "\t" version "\t" checksum
         row = "| " name " | " version " | `" checksum "` |" }
       source == "-" {
         if (checksum != "-") no(name " " version " has a checksum and no source")
@@ -671,18 +659,12 @@ locks_problems() {
       length(checksum) != 64 || checksum !~ /^[0-9a-f]+$/ { no(name " " version " has no checksum of 64 hex digits, so nothing holds its code"); next }
       key in admitted { }
       !(key in admitted) {
-        if ((key in held) && trial) { kept = 1; print key >> (rows "/held-used") }
-        else if (key in held) no(name " " version " is held for the trials'"'"' locks alone, as they came in, and is not admitted: it comes in here by the owner'"'"'s word, as a row of an admission in " ledger)
-        else if (name in at) no(name " " version " is not admitted at this version and checksum (admitted: " substr(at[name], 3) "); a change of version is a new admission, by the owner'"'"'s word (decision 0004), written in " ledger " as the row " row)
+        if (name in at) no(name " " version " is not admitted at this version and checksum (admitted: " substr(at[name], 3) "); a change of version is a new admission, by the owner'"'"'s word (decision 0004), written in " ledger " as the row " row)
         else no(name " " version " is not admitted: an outside package comes in only by the owner'"'"'s word (decision 0004), written in " ledger " as the row " row) }
-      name ~ native && !kept { no(name " " version " is a crate that builds native code; decision 0004 refuses it whatever the word, until a decision admits it") }
+      name ~ native { no(name " " version " is a crate that builds native code; decision 0004 refuses it whatever the word, until a decision admits it") }
       END { exit bad }') || bad=1
     [[ -z "$out" ]] || printf '%s\n' "$out"
   done
-  while IFS=$'\t' read -r name version checksum key; do
-    grep -qxF -- "$name"$'\t'"$version"$'\t'"$checksum" "$rows/held-used" ||
-      { printf '%s: %s %s is held for the trials'"'"' locks, and no lock under trials/ has it unadmitted any more; take its row out\n' "$LEDGER" "$name" "$version"; bad=1; }
-  done < "$rows/held"
   while IFS=$'\t' read -r name version key; do
     grep -q "^$name"$'\t'"$version"$'\t' "$rows/admitted" ||
       { printf '%s: %s %s is given a links key, and is not a package admitted at that version\n' "$LEDGER" "$name" "$version"; bad=1; }
@@ -741,8 +723,8 @@ locks_held() {
   return "$bad"
 }
 
-# The canaries' control, a tree that must pass: a workspace of one crate with one outside package admitted, and a trial
-# with one held. The ledger admits a crate named cc too, in no lock, so that the canary which adds it is refused for
+# The canaries' control, a tree that must pass: a workspace of one crate with one outside package admitted, and a
+# tool's own Cargo project beside it, with a lock of its own that has the same package. The ledger admits a crate named cc too, in no lock, so that the canary which adds it is refused for
 # what it builds and not for want of a row. Then the canaries, set by locks_canaries: its name, a tab, the file of the
 # control it replaces or adds, a tab, the file's text.
 lock_package() {
@@ -750,22 +732,22 @@ lock_package() {
   [[ -z "${3:-}" ]] || printf 'source = "%s"\nchecksum = "%s"\n' "${4:-$CRATES_IO}" "$3"
 }
 locks_canaries() {
-  local a b c d head lock trial ledger own t meta dir=$1 git='git+https://example.com/outside?rev=0123abc#0123abc'
-  a=$(printf 'a%.0s' {1..64}); b=${a//a/b}; c=${a//a/c}; d=${a//a/d}
+  local a c d head lock tool ledger own t meta dir=$1 git='git+https://example.com/outside?rev=0123abc#0123abc'
+  a=$(printf 'a%.0s' {1..64}); c=${a//a/c}; d=${a//a/d}
   head=$'# This file is automatically @generated by Cargo.\n# It is not intended for manual editing.\nversion = 4\n'
   lock=$head$(lock_package outside 1.0.0 "$a"; lock_package own 0.1.0; printf 'dependencies = [\n "outside",\n]\n')
-  trial=$head$(lock_package kept 1.0.0 "$b"; lock_package own 0.1.0; lock_package t 0.1.0; printf 'dependencies = [\n "kept",\n "own",\n]\n')
+  tool=$head$(lock_package outside 1.0.0 "$a"; lock_package own 0.1.0; lock_package t 0.1.0; printf 'dependencies = [\n "outside",\n "own",\n]\n')
   own=$'[package]\nname = "own"\nversion = "0.1.0"\n\n[dependencies]\noutside = "1"\n'
-  t=$'[package]\nname = "t"\nversion = "0.1.0"\n\n[workspace]\n\n[dependencies]\nkept = "1"\nown = { path = "../../own" }\n'
+  t=$'[package]\nname = "t"\nversion = "0.1.0"\n\n[workspace]\n\n[dependencies]\noutside = "1"\nown = { path = "../../own" }\n'
   ledger="## 1. outside, for the canaries"$'\n\n'"**The owner's word, 2026-01-01**: \"yes\"."$'\n\n| package | version | checksum |\n|---|---|---|\n'
   ledger+="| outside | 1.0.0 | \`$a\` |"$'\n'"| cc | 1.0.0 | \`$c\` |"$'\n\n'"$LINKS_HEADING"$'\n\n| package | version | links |\n|---|---|---|\n'
-  ledger+='| outside | 1.0.0 | `outside_key` |'$'\n\n'"$HELD_HEADING"$'\n\n| package | version | checksum |\n|---|---|---|\n'"| kept | 1.0.0 | \`$b\` |"
+  ledger+='| outside | 1.0.0 | `outside_key` |'
   meta='{"packages":[{"name":"outside","version":"1.0.0","links":"outside_key","source":"'"$CRATES_IO"'","manifest_path":"/cache/outside-1.0.0/Cargo.toml"},{"name":"own","version":"0.1.0","links":null,"source":null,"manifest_path":"@ROOT@/own/Cargo.toml"}],"workspace_root":"@ROOT@"}'
-  mkdir -p "$dir/control/own" "$dir/control/trials/t"
+  mkdir -p "$dir/control/own" "$dir/control/tools/t"
   printf '[workspace]\nmembers = ["own"]\n' > "$dir/control/Cargo.toml"
   printf 'own\n' > "$dir/control/members"
-  printf '%s\n' "$lock" > "$dir/control/Cargo.lock"; printf '%s\n' "$trial" > "$dir/control/trials/t/Cargo.lock"
-  printf '%s' "$own" > "$dir/control/own/Cargo.toml"; printf '%s' "$t" > "$dir/control/trials/t/Cargo.toml"
+  printf '%s\n' "$lock" > "$dir/control/Cargo.lock"; printf '%s\n' "$tool" > "$dir/control/tools/t/Cargo.lock"
+  printf '%s' "$own" > "$dir/control/own/Cargo.toml"; printf '%s' "$t" > "$dir/control/tools/t/Cargo.toml"
   printf '%s\n' "$ledger" > "$dir/control/ledger.md"; printf '%s\n' "$meta" > "$dir/control/metadata.json"
   LOCK_CANARIES=(
     "git-source"$'\tCargo.lock\t'"${lock/"$CRATES_IO"/$git}"
@@ -783,26 +765,26 @@ locks_canaries() {
     "another-version"$'\tCargo.lock\t'"${lock/'version = "1.0.0"'/'version = "1.0.1"'}"
     "another-checksum"$'\tCargo.lock\t'"${lock/"$a"/$d}"
     "native-build"$'\tCargo.lock\t'"$lock"$'\n'"$(lock_package cc 1.0.0 "$c")"
-    "held-outside-the-trials"$'\tCargo.lock\t'"$lock"$'\n'"$(lock_package kept 1.0.0 "$b")"
-    "trial-not-admitted"$'\ttrials/t/Cargo.lock\t'"$trial"$'\n'"$(lock_package stowaway 1.0.0 "$d")"
-    "trial-git-source"$'\ttrials/t/Cargo.lock\t'"${trial/"$CRATES_IO"/$git}"
-    "trial-native-build"$'\ttrials/t/Cargo.lock\t'"$trial"$'\n'"$(lock_package cc 1.0.0 "$c")"
+    # A tool's own project's lock is held as the workspace's is.
+    "tool-not-admitted"$'\ttools/t/Cargo.lock\t'"$tool"$'\n'"$(lock_package stowaway 1.0.0 "$d")"
+    "tool-git-source"$'\ttools/t/Cargo.lock\t'"${tool/"$CRATES_IO"/$git}"
+    "tool-native-build"$'\ttools/t/Cargo.lock\t'"$tool"$'\n'"$(lock_package cc 1.0.0 "$c")"
     "manifest-patch"$'\town/Cargo.toml\t'"$own"$'\n[patch.crates-io]\noutside = { path = "../outside" }'
     "manifest-replace"$'\town/Cargo.toml\t'"$own"$'\n[replace]\n"outside:1.0.0" = { path = "../outside" }'
-    "path-out-of-the-repository"$'\ttrials/t/Cargo.toml\t'"${t/'../../own'/'../../../elsewhere/own'}"
-    "path-into-target"$'\ttrials/t/Cargo.toml\t'"${t/'../../own'/'../../target/own'}"
-    "path-quoted-otherwise"$'\ttrials/t/Cargo.toml\t'"${t/'"../../own"'/"'../../../elsewhere/own'"}"
+    "path-out-of-the-repository"$'\ttools/t/Cargo.toml\t'"${t/'../../own'/'../../../elsewhere/own'}"
+    "path-into-target"$'\ttools/t/Cargo.toml\t'"${t/'../../own'/'../../target/own'}"
+    "path-quoted-otherwise"$'\ttools/t/Cargo.toml\t'"${t/'"../../own"'/"'../../../elsewhere/own'"}"
     # Every spelling of a key that TOML gives one meaning, each of which the patterns once let through: a dotted key, a
     # quoted one, a literal one and one with an escape, for `path`, `patch` and `replace`; and what brings in code with no
     # `path` key at all (a workspace's members, `package.workspace`, `package.build`).
-    "path-dotted-key"$'\ttrials/t/Cargo.toml\t'"${t/'own = { path = "../../own" }'/'own.path = "../../../elsewhere/own"'}"
-    "path-dotted-quoted-key"$'\ttrials/t/Cargo.toml\t'"${t/'own = { path = "../../own" }'/'own."path" = "../../../elsewhere/own"'}"
-    "path-dotted-literal-key"$'\ttrials/t/Cargo.toml\t'"${t/'own = { path = "../../own" }'/"own.'path' = \"../../../elsewhere/own\""}"
-    "path-escaped-key"$'\ttrials/t/Cargo.toml\t'"${t/'own = { path = "../../own" }'/'own."p\u0061th" = "../../../elsewhere/own"'}"
-    "path-escaped-key-inline"$'\ttrials/t/Cargo.toml\t'"${t/'own = { path = "../../own" }'/'own = { "p\u0061th" = "../../../elsewhere/own" }'}"
-    "path-in-a-table"$'\ttrials/t/Cargo.toml\t'"${t/'own = { path = "../../own" }'/$'[dependencies.own]\npath = "../../../elsewhere/own"'}"
-    "path-escaped-value"$'\ttrials/t/Cargo.toml\t'"${t/'"../../own"'/'"..\u002f..\u002f..\u002felsewhere/own"'}"
-    "path-not-a-string"$'\ttrials/t/Cargo.toml\t'"${t/'"../../own"'/'["../../own"]'}"
+    "path-dotted-key"$'\ttools/t/Cargo.toml\t'"${t/'own = { path = "../../own" }'/'own.path = "../../../elsewhere/own"'}"
+    "path-dotted-quoted-key"$'\ttools/t/Cargo.toml\t'"${t/'own = { path = "../../own" }'/'own."path" = "../../../elsewhere/own"'}"
+    "path-dotted-literal-key"$'\ttools/t/Cargo.toml\t'"${t/'own = { path = "../../own" }'/"own.'path' = \"../../../elsewhere/own\""}"
+    "path-escaped-key"$'\ttools/t/Cargo.toml\t'"${t/'own = { path = "../../own" }'/'own."p\u0061th" = "../../../elsewhere/own"'}"
+    "path-escaped-key-inline"$'\ttools/t/Cargo.toml\t'"${t/'own = { path = "../../own" }'/'own = { "p\u0061th" = "../../../elsewhere/own" }'}"
+    "path-in-a-table"$'\ttools/t/Cargo.toml\t'"${t/'own = { path = "../../own" }'/$'[dependencies.own]\npath = "../../../elsewhere/own"'}"
+    "path-escaped-value"$'\ttools/t/Cargo.toml\t'"${t/'"../../own"'/'"..\u002f..\u002f..\u002felsewhere/own"'}"
+    "path-not-a-string"$'\ttools/t/Cargo.toml\t'"${t/'"../../own"'/'["../../own"]'}"
     "patch-literal-key"$'\town/Cargo.toml\t'"$own"$'\n'"['patch'.crates-io]"$'\noutside = { path = "../outside" }'
     "patch-quoted-key"$'\town/Cargo.toml\t'"$own"$'\n["patch".crates-io]\noutside = { path = "../outside" }'
     "patch-escaped-key"$'\town/Cargo.toml\t'"$own"$'\n''["p\u0061tch".crates-io]'$'\noutside = { path = "../outside" }'
@@ -810,7 +792,7 @@ locks_canaries() {
     "replace-literal-key"$'\town/Cargo.toml\t'"$own"$'\n'"['replace']"$'\n"outside:1.0.0" = { path = "../outside" }'
     "replace-escaped-key"$'\town/Cargo.toml\t'"$own"$'\n''["re\u0070lace"]'$'\n"outside:1.0.0" = { path = "../outside" }'
     "member-out-of-the-repository"$'\tCargo.toml\t[workspace]\nmembers = ["own", "../elsewhere/own"]'
-    "member-out-of-a-trial"$'\ttrials/t/Cargo.toml\t'"${t/'[workspace]'/$'[workspace]\nmembers = ["../../../elsewhere/own"]'}"
+    "member-out-of-a-tool"$'\ttools/t/Cargo.toml\t'"${t/'[workspace]'/$'[workspace]\nmembers = ["../../../elsewhere/own"]'}"
     "package-workspace-out-of-the-repository"$'\town/Cargo.toml\t'"${own/'version = "0.1.0"'/$'version = "0.1.0"\nworkspace = "../../elsewhere"'}"
     "package-build-out-of-the-repository"$'\town/Cargo.toml\t'"${own/'version = "0.1.0"'/$'version = "0.1.0"\nbuild = "../../elsewhere/build.rs"'}"
     "manifest-not-toml"$'\town/Cargo.toml\t'"${own/'[dependencies]'/'[dependencies'}"
@@ -822,7 +804,6 @@ locks_canaries() {
     "project-with-no-lock"$'\ttools/x/Cargo.toml\t[package]\nname = "x"\nversion = "0.1.0"\n\n[workspace]'
     "ledger-no-word"$'\tledger.md\t'"${ledger/"**The owner's word, 2026-01-01**"/The owner has not been asked}"
     "ledger-no-admission"$'\tledger.md\t'"${ledger/"## 1. outside"/"## outside"}"
-    "ledger-held-no-longer"$'\tledger.md\t'"$ledger"$'\n'"| gone | 1.0.0 | \`$d\` |"
     "ledger-two-checksums"$'\tledger.md\t'"${ledger/"| cc |"/"| outside | 1.0.0 | \`$d\` |"$'\n'"| cc |"}"
     "ledger-short-checksum"$'\tledger.md\t'"${ledger/"$c"/0123abc}"
     "ledger-links-of-no-admission"$'\tledger.md\t'"${ledger/'| outside | 1.0.0 | `outside_key`'/'| stranger | 1.0.0 | `outside_key`'}"
@@ -844,7 +825,7 @@ locks_tree() {
 }
 
 gate_locks() {
-  local before=${#failures[@]} dir=$TMP/locks problems file where case name rest held n=0 outside
+  local before=${#failures[@]} dir=$TMP/locks problems file where case name rest n=0 outside
   mkdir -p "$dir"
   [[ -f "$LEDGER" ]] || { fail locks "$LEDGER is not there; it keeps every outside package admitted (decision 0004)"; return; }
   python3 -I -c 'import sys, tomllib; sys.exit(sys.version_info < (3, 11))' 2> /dev/null ||
@@ -852,10 +833,9 @@ gate_locks() {
   cut -f 2 <<< "$MEMBERS" | while read -r name; do rel "$name"; printf '\n'; done > "$dir/members"
   problems=$(locks_held . "$LEDGER" "$dir/members" "$dir/rows") ||
     { printf '%s\n' "$problems"; fail locks "a Cargo.lock, a Cargo.toml or $LEDGER is not as decision 0004 holds them: every outside package admitted at its version and checksum, from crates.io alone"; }
-  # What a lock does not show, asked of cargo: the workspace's lock, and any other that is not a trial's.
+  # What a lock does not show, asked of cargo: every lock.
   while read -r file; do
     where=${file#./}; n=$((n + 1))
-    [[ "$where" == trials/* ]] && continue
     "${CARGO[@]}" metadata "${OFFLINE[@]}" --format-version 1 --manifest-path "$(dirname "$file")/Cargo.toml" > "$dir/metadata.json" 2> "$dir/metadata.err" ||
       { tail -n 3 "$dir/metadata.err"; fail locks "cargo could not describe $where (its Cargo.toml, with the lock as it stands), so its links keys are unchecked"; continue; }
     problems=$(links_problems "$dir/metadata.json" "$dir/rows/links" "$where") || { printf '%s\n' "$problems"; fail locks "a links key that decision 0005 has not admitted"; }
@@ -864,7 +844,7 @@ gate_locks() {
   done < <(tree_find . -iname Cargo.lock -print | sort)
   locks_canaries "$dir"
   locks_tree "$dir/control" "$dir/control-rows" > "$dir/control.out" ||
-    { cat "$dir/control.out"; fail locks 'the canaries'"'"' control, a tree with every package admitted or held, was refused: no canary can show what the step refuses'; }
+    { cat "$dir/control.out"; fail locks 'the canaries'"'"' control, a tree with every package admitted, was refused: no canary can show what the step refuses'; }
   # Each canary is a copy of the control with one file of it replaced or added. They are held side by side, each in a
   # folder of its own, and one that was let through leaves its name behind.
   mkdir -p "$dir/cases" "$dir/let-through"
@@ -886,10 +866,6 @@ gate_locks() {
     outside=$(sort -u "$dir/rows/admitted" | wc -l)
     printf '  ok %d locks are held to %s (%d packages admitted there), and the %d canaries were each refused\n' "$n" "$LEDGER" "$outside" "${#LOCK_CANARIES[@]}"
   }
-  # The trials' packages held and not admitted: said every run, until the owner's word turns them into an admission.
-  held=$(sort -u "$dir/rows/held-used" 2>/dev/null | wc -l)
-  (( held == 0 )) || printf '  note %d packages of the trials'"'"' locks are held as they came in and are NOT admitted (%s): the owner'"'"'s word on them is awaited. Among them, what the decisions refuse whatever the word:%s\n' \
-    "$held" "$LEDGER" "$(awk -F'\t' -v native="^($NATIVE_CRATES)\$" '$1 ~ native { printf " %s %s (builds native code);", $1, $2 } $4 != "" { printf " %s %s (links = \"%s\");", $1, $2, $4 }' "$dir/rows/held" | sed 's/;$//')"
 }
 
 # docs/decisions (card rocketfactory-48). An entry is numbered from 0001 with no gap, each with its sections and a status
@@ -898,7 +874,7 @@ gate_locks() {
 # numbered rows, checked whole but for its number; an entry may be superseded by a draft there. A draft is named by
 # its token alone, next- and its words, wherever it stands in any file of the repository, code included, however a
 # line wraps: tools/number-decisions --names lists them, so the gate and the tool read names the same way. The files are
-# every one git carries (tracked, or untracked and not ignored), this script, the tools and the trials among them; a
+# every one git carries (tracked, or untracked and not ignored), this script and the tools among them; a
 # text file (UTF-8, no NUL) has its names rewritten as the lane lands, and a binary file or a link, whose names cannot
 # be, is refused where it names a draft of the lane. The tool gives each draft the next free number as the lane lands.
 # Main holds no draft and names none, so its ledger allows no gap.
@@ -1032,15 +1008,14 @@ ledger_control() {
   ledger_index "$d" "${LEDGER_ROWS[@]}"
   drafted "$LEDGER_NOTE" > "$1/notes.md"
   printf '\n' >> "$1/notes.md"
-  # And in the files the scan once left out: a gate of its own, a script with no extension, a trial, a page.
-  mkdir -p "$1/tools" "$1/trials/t" "$1/site"
+  # And in the files the scan once left out: a gate of its own, a script with no extension, a page.
+  mkdir -p "$1/tools" "$1/site"
   drafted $'#!/bin/sh\n# As decision NEXT-c says.\n' > "$1/check"
   drafted $'#!/bin/sh\necho "decision NEXT-c"\n' > "$1/tools/run"
-  drafted $'Run as decision NEXT-c says.\n' > "$1/trials/t/notes.txt"
   drafted $'<p>See <a href="docs/decisions/NEXT-c.md">decision NEXT-c</a>.</p>\n' > "$1/site/page.html"
 }
 # The control's files that name its draft, which the numbering tool must rewrite each of.
-LEDGER_NAMING=(notes.md check tools/run trials/t/notes.txt site/page.html)
+LEDGER_NAMING=(notes.md check tools/run site/page.html)
 # Each canary: its name, the mode it is checked in, a few words of the problem it must be refused for, and what is
 # done to a copy of the control ($t the tree, $d its decisions).
 LEDGER_CANARIES=(
@@ -1064,7 +1039,6 @@ LEDGER_CANARIES=(
   $'names-no-draft-in-a-wrapped-span\tlane\tnames NEXT-gone, which\tprintf \'Opens `a\\nspan` as decision NEXT-gone says of `b\\nc`.\\n\' >> $t/notes.md'
   $'names-no-draft-in-a-gate\tlane\tnames NEXT-gone, which\tprintf \'# NEXT-gone\\n\' >> $t/check'
   $'names-no-draft-in-a-script\tlane\tnames NEXT-gone, which\tprintf \'echo NEXT-gone\\n\' >> $t/tools/run'
-  $'names-no-draft-in-a-trial\tlane\tnames NEXT-gone, which\tprintf \'NEXT-gone\\n\' >> $t/trials/t/notes.txt'
   $'names-no-draft-in-a-page\tlane\tnames NEXT-gone, which\tprintf \'<p>NEXT-gone</p>\\n\' >> $t/site/page.html'
   $'names-a-draft-in-a-binary-file\tlane\tis binary, and names NEXT-c\tprintf \'\\0 NEXT-c \\0\' > $t/site/picture.bin'
   $'names-a-draft-in-a-link\tlane\tis a link, and names NEXT-c, which the numbering\tln -s docs/decisions/NEXT-c.md $t/site/entry'
@@ -1104,7 +1078,7 @@ gate_ledger() {
     done
     (( rewritten )) && head -n 1 "$dir/numbered/docs/decisions/0003-c.md" | grep -qx '# 0003: C' &&
       grep -qx 'superseded by \[0003\](0003-c.md)' "$dir/numbered/docs/decisions/0001-a.md" ||
-      fail ledger "tools/number-decisions numbered the control's draft, but did not rewrite its file, title, the entry it supersedes and every name of it (on one line, in the plural, wrapped, in code, in a wrapped span, and in a gate, a script, a trial and a page) as 0003"
+      fail ledger "tools/number-decisions numbered the control's draft, but did not rewrite its file, title, the entry it supersedes and every name of it (on one line, in the plural, wrapped, in code, in a wrapped span, and in a gate, a script and a page) as 0003"
     # A name of the draft in a binary file cannot be rewritten: the tool refuses to number, and changes nothing.
     cp -r "$dir/control" "$dir/binary"
     printf '\0 %s \0' "$c" > "$dir/binary/site/picture.bin"
@@ -1137,9 +1111,9 @@ gate_ledger() {
 }
 
 # The repository's own files, as find sees them (find's tests after `--`), leaving out what is not the repository's:
-# target/ (built), trials/ (the language trials, kept as they were run), .git/, and .lanes/, the factory's lane
-# worktrees, each a checkout of its own whose files are gated by its own ./check, in its lane.
-repo_find() { find . \( -path ./target -o -path ./trials -o -path ./.git -o -path ./.lanes \) -prune -o "$@"; }
+# target/ (built), .git/, and .lanes/, the factory's lane worktrees, each a checkout of its own whose files are gated
+# by its own ./check, in its lane.
+repo_find() { find . \( -path ./target -o -path ./.git -o -path ./.lanes \) -prune -o "$@"; }
 
 # The lanes' worktrees are left out, but not the folder that holds them: cargo reads a .cargo in every folder above
 # where it is run, and rustup takes the nearest toolchain file above it, so a .cargo, rust-toolchain or
@@ -1647,7 +1621,7 @@ gate_browser() {
 
 # AGENTS.md: rocketfactory is written as if public, so no file of it names a folder of this machine: no absolute path
 # into a home folder or a scratch folder. Every file the repository holds or would take in is searched (tracked, or
-# untracked and not ignored), trials/ among them; the lanes' worktrees are their own checkouts, gated in their lanes.
+# untracked and not ignored); the lanes' worktrees are their own checkouts, gated in their lanes.
 # The homes: Linux's, root's, macOS's, a Windows user's through WSL's drive mounts, and a Windows user's by drive
 # letter (either slash, and a backslash doubled as JSON or a string escapes it); then the scratch folder. Each is
 # spelled with a bracket so that this file, which holds them, does not match them.
