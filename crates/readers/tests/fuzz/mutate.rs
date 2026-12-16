@@ -478,3 +478,122 @@ pub(crate) fn timeline(data: &mut Vec<u8>, random: &mut Random) {
         _ => havoc(data, random),
     }
 }
+
+/// Words an SVG reader has to take care with: ones that begin or end what it reads, refer to what it is in, or are
+/// numbers at the ends of what a number is.
+const WORDS: &[&str] = &[
+    "<use href=\"#a\"/>",
+    "<g id=\"a\">",
+    "</g>",
+    "<g transform=\"scale(0)\">",
+    "<rect width=\"9\" height=\"9\"/>",
+    "<symbol id=\"a\" viewBox=\"0 0 1 1\">",
+    "<style>*{fill:red}",
+    "<script>",
+    "<!--",
+    "-->",
+    "<![CDATA[",
+    "]]>",
+    "<!DOCTYPE svg [",
+    "<?x ",
+    "&#x41;",
+    "&lt;",
+    "&",
+    "\"",
+    "'",
+    "{",
+    "}",
+    "/*",
+    "@media{",
+    "url(#a)",
+    "#a",
+    "%",
+    "em",
+    "mm",
+    "e",
+    "-",
+    ".",
+    ",",
+    "a5 5 0 1 1 9 9",
+    "A0 1 0 00",
+    "z",
+    "M",
+    "t",
+    "matrix(1e300 0 0 1e300 0 0)",
+    "skewX(90)",
+    "rotate(1e18)",
+    "\u{feff}",
+    "é",
+];
+const NUMBERS: &[&str] = &[
+    "0",
+    "-0",
+    "-1",
+    "1e-320",
+    "1e999",
+    "-1e308",
+    "4294967296",
+    "4294967297",
+    "1e9",
+    "0.0000001",
+    "1e",
+    ".",
+    "1e+",
+    "16777216",
+    "00000000000000000000000000000000000001",
+];
+
+/// A mutation of an SVG: a number in it made another, a word put in, an element written again and again, a value put in
+/// another's place, a name made another's, or its bytes alone.
+pub(crate) fn svg(data: &mut Vec<u8>, random: &mut Random) {
+    // Where a run of the bytes `of` begins and ends, one at random.
+    let run = |data: &[u8], random: &mut Random, of: &dyn Fn(u8) -> bool| {
+        let starts: Vec<usize> = (0..data.len()).filter(|&i| of(data[i]) && (i == 0 || !of(data[i - 1]))).collect();
+        let start = *starts.get(random.below(starts.len()))?;
+        Some((start, (start..data.len()).find(|&i| !of(data[i])).unwrap_or(data.len())))
+    };
+    let number = |b: u8| b.is_ascii_digit() || matches!(b, b'.' | b'-' | b'+');
+    match random.below(8) {
+        0 | 1 => {
+            if let Some((from, to)) = run(data, random, &number) {
+                data.splice(from..to, NUMBERS[random.below(NUMBERS.len())].bytes());
+            }
+        }
+        2 | 3 => {
+            let at = random.below(data.len() + 1);
+            data.splice(at..at, WORDS[random.below(WORDS.len())].bytes());
+        }
+        4 => {
+            // From one "<" to another: an element, or part of some.
+            if let Some((from, to)) = run(data, random, &|b| b != b'<') {
+                let from = from.saturating_sub(1);
+                let part: Vec<u8> = data[from..to].to_vec();
+                let times = 1 << random.below(8);
+                if part.len() * times < 1 << 16 {
+                    let at = if random.chance(2) {
+                        to
+                    } else {
+                        run(data, random, &|b| b != b'<').map_or(to, |(at, _)| at.saturating_sub(1))
+                    };
+                    data.splice(at..at, part.repeat(times));
+                }
+            }
+        }
+        5 => {
+            let values = [run(data, random, &|b| b != b'"'), run(data, random, &|b| b != b'"')];
+            if let [Some((from, to)), Some((other, end))] = values {
+                let other = data[other..end].to_vec();
+                data.splice(from..to, other);
+            }
+        }
+        6 => {
+            let names =
+                [run(data, random, &|b| b.is_ascii_alphabetic()), run(data, random, &|b| b.is_ascii_alphabetic())];
+            if let [Some((from, to)), Some((other, end))] = names {
+                let other = data[other..end].to_vec();
+                data.splice(from..to, other);
+            }
+        }
+        _ => havoc(data, random),
+    }
+}

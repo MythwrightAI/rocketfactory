@@ -44,3 +44,12 @@ pub(crate) const TIMELINE: &[&[u8]] = &[
 /// The timeline document's kept crashes.
 pub(crate) const TIMELINE_CRASHES: &[&[u8]] =
     &[include_bytes!("../../fuzz/crashes/timeline/a-transition-before-the-least-beside-one-that-opens.json")];
+/// SVG's seeds: written by hand as programs write them, and one the writer made.
+pub(crate) const SVG: &[&[u8]] = &[
+    include_bytes!("../../fuzz/corpus/svg/paths.svg"),
+    include_bytes!("../../fuzz/corpus/svg/shapes.svg"),
+    include_bytes!("../../fuzz/corpus/svg/styles.svg"),
+    include_bytes!("../../fuzz/corpus/svg/uses.svg"),
+];
+/// SVG's kept crashes.
+pub(crate) const SVG_CRASHES: &[&[u8]] = &[include_bytes!("../../fuzz/crashes/svg/symbol-view-box-past-a-number.svg")];

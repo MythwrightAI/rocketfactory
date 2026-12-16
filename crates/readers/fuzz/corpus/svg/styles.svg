@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1in" height="20mm" viewBox="0 0 96 76"><style type="text/css"><![CDATA[
+/* what programs write */
+.a { fill: #e44; stroke: none }
+.b, #one { stroke: currentColor; stroke-width: 2px; }
+rect.a { opacity: .8 !important }
+]]></style><g color="purple" class="b" fill="none"><rect class="a b" x="4" y="4" width="30" height="30"/><path id="one" d="M40 10L80 60" style="stroke-dasharray: 3, 2; stroke-dashoffset:1"/></g><g display="none"><rect width="9" height="9"/></g><circle r="9" visibility="hidden"/></svg>

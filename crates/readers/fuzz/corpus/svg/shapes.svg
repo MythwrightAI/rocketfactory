@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="48" viewBox="0 0 64 48" preserveAspectRatio="xMinYMax meet">
+  <title>Every basic shape &amp; a word</title>
+  <rect x="2" y="2" width="20" height="12" rx="3" ry="2" fill="#336699"/>
+  <circle cx="34" cy="9" r="6" fill="rgb(200, 40, 40)" fill-opacity=".5"/>
+  <ellipse cx="52" cy="9" rx="8" ry="20%" fill="gold" stroke="black" stroke-width=".5"/>
+  <line x1="2" y1="20" x2="62" y2="22" stroke="teal" stroke-width="2" stroke-linecap="round" stroke-dasharray="4 1 0 1"/>
+  <polyline points="2,30 10,24 18,30 26,24" fill="none" stroke="#f0f" stroke-linejoin="bevel"/>
+  <polygon points="34 24 40 34 28 34" fill="lime" stroke="navy" stroke-miterlimit="8" transform="rotate(10 34 30)"/>
+</svg>

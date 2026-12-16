@@ -688,6 +688,7 @@ dependencies = [
  "rocketfactory-formats",
  "rocketfactory-raster",
  "rocketfactory-timeline",
+ "rocketfactory-vector",
 ]
 
 [[package]]

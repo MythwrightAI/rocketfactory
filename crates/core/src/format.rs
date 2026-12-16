@@ -25,6 +25,9 @@ pub enum Format {
     /// A font: TrueType or CFF outlines in the sfnt wrapping OpenType gives them, or a collection of such faces. The
     /// packings for the web (WOFF and WOFF2) and the older Apple wrapping are not on the list.
     Font,
+    /// SVG, a text format in XML. XML has no signature of its own: it is known by how such a file begins, and its
+    /// reader refuses one whose outermost element is not SVG's.
+    Svg,
 }
 
 /// Each format's signatures: the bytes a file of it begins with. A format may have more than one.
@@ -38,11 +41,17 @@ const SIGNATURES: &[(Format, &[u8])] = &[
     (Format::Font, b"\0\x01\0\0"),
     (Format::Font, b"OTTO"),
     (Format::Font, b"ttcf"),
+    (Format::Svg, b"<svg"),
+    (Format::Svg, b"<?xml"),
+    (Format::Svg, b"<!--"),
+    (Format::Svg, b"<!DOCTYP"),
+    (Format::Svg, b"\xef\xbb\xbf<svg"),
+    (Format::Svg, b"\xef\xbb\xbf<?xml"),
 ];
 
 impl Format {
     /// Every format on the allowlist.
-    pub const ALL: &[Self] = &[Self::Png, Self::Tiff, Self::Psd, Self::Timeline, Self::Font];
+    pub const ALL: &[Self] = &[Self::Png, Self::Tiff, Self::Psd, Self::Timeline, Self::Font, Self::Svg];
 
     /// The most bytes [`identify`] needs to tell any format.
     pub const HEAD: usize = 32;
@@ -52,7 +61,7 @@ impl Format {
     #[must_use]
     pub const fn limits(self) -> Limits {
         match self {
-            Self::Png | Self::Tiff => Limits { layers: 1, ..Limits::DEFAULT },
+            Self::Png | Self::Tiff | Self::Svg => Limits { layers: 1, ..Limits::DEFAULT },
             Self::Psd => Limits::DEFAULT,
             // Of a timeline only the bytes of the file are held here; the timeline crate holds what it makes to its own.
             Self::Timeline => {
@@ -117,7 +126,10 @@ mod tests {
             b"\x89PNG",
             b"II*",
             b"8BP",
-            b"<svg xmlns",
+            b"<sv",
+            b" <svg",
+            b"<html>",
+            b"\xef\xbb\xbf",
             b"GIF89a",
             b"\0\0\0\0\0\0\0\0",
             b"{\"timeline\":1",
@@ -136,6 +148,7 @@ mod tests {
     fn single_layer_formats_hold_one_layer() {
         assert_eq!(Format::Png.limits().layers, 1);
         assert_eq!(Format::Tiff.limits().layers, 1);
+        assert_eq!(Format::Svg.limits().layers, 1);
         assert!(Format::Psd.limits().layers > 1);
     }
 }

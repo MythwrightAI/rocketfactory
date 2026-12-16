@@ -16,8 +16,11 @@ mod mutate;
 use rocketfactory_core::{Format, Limits, identify};
 use rocketfactory_formats::limits::{PngLimits, PsdLimits, TiffLimits};
 use rocketfactory_raster::Memory;
+use rocketfactory_readers::svg::{SvgLimits, read as read_drawing};
 use rocketfactory_readers::timeline::{TimelineLimits, read_within};
 use rocketfactory_readers::{Opened, ReadError, ReadOptions, read_sized};
+
+mod asked_svg;
 
 use mutate::Random;
 
@@ -39,6 +42,7 @@ fn tight() -> ReadOptions {
         stack_bytes: 64 << 20,
         png: PngLimits { pixels: 1 << 20, inflated: 16 << 20, ..PngLimits::DEFAULT },
         tiff: TiffLimits { pixels: 1 << 20, decompressed: 16 << 20, ..TiffLimits::DEFAULT },
+        svg: SvgLimits { bytes: 1 << 20, elements: 1 << 12, segments: 1 << 14, text: 1 << 22, ..SvgLimits::DEFAULT },
         psd: PsdLimits { pixels: 1 << 20, decompressed: 64 << 20, layers: 64, ..PsdLimits::DEFAULT },
         ..ReadOptions::default()
     }
@@ -111,6 +115,24 @@ fn timelines(bytes: &[u8]) -> Verdict {
         return Verdict::Broken(why);
     }
     Verdict::Read
+}
+
+/// The SVG reader's verdict on `bytes`, as a drawing: one that comes to more than its limits, that the writer cannot
+/// write, that does not read back the same or that holds what the file had no business bringing is broken. What is read
+/// is also read as a picture, by [`readers`].
+fn drawings(bytes: &[u8]) -> Verdict {
+    let (space, limits) = (tight().space, tight().svg);
+    let svg = match read_drawing(bytes, space, &limits) {
+        Ok(svg) => svg,
+        Err(error) => return sentence(&error),
+    };
+    if let Some(why) = asked_svg::asked(&svg, &limits) {
+        return Verdict::Broken(why);
+    }
+    match readers(bytes) {
+        Verdict::Broken(why) => Verdict::Broken(why),
+        _ => Verdict::Read,
+    }
 }
 
 fn sentence(error: &ReadError) -> Verdict {
@@ -250,6 +272,29 @@ fn the_timeline_reader_reads_or_refuses_every_seed_crash_and_mutation_in_its_bud
 }
 
 #[test]
+fn the_svg_reader_reads_or_refuses_every_seed_crash_and_mutation_in_its_budget() {
+    let (budget, seed) = budget(0x0053_5647);
+    let run = fuzz(corpus::SVG, corpus::SVG_CRASHES, budget, seed, mutate::svg, &drawings);
+    held("svg", &run);
+    assert_eq!(run.read + run.refused, corpus::SVG.len() + corpus::SVG_CRASHES.len() + budget);
+    eprintln!("svg: {} read, {} refused", run.read, run.refused);
+}
+
+#[test]
+fn the_fuzzer_finds_a_fault_planted_in_an_svg_within_its_budget() {
+    // Broken where a file uses one thing more than three times and is whole all the same.
+    let planted = |bytes: &[u8]| match drawings(bytes) {
+        Verdict::Read if bytes.windows(4).filter(|w| w == b"<use").count() > 12 => {
+            Verdict::Broken("the planted fault".to_owned())
+        }
+        verdict => verdict,
+    };
+    let run = fuzz(corpus::SVG, &[], BUDGET, 0x0053_5647, mutate::svg, &planted);
+    let (_, _, why) = run.broken.expect("the planted fault found within the budget");
+    assert_eq!(why, "the planted fault");
+}
+
+#[test]
 fn the_fuzzer_finds_a_fault_planted_past_a_png_headers_checksum_within_its_budget() {
     // Broken where IHDR, its checksum whole, says grey: past the check a mutation of bytes alone would stop at.
     let planted = |bytes: &[u8]| {
@@ -265,7 +310,7 @@ fn the_fuzzer_finds_a_fault_planted_past_a_png_headers_checksum_within_its_budge
 
 #[test]
 fn every_kept_seed_is_a_file_its_reader_reads() {
-    for (format, seeds) in [("png", corpus::PNG), ("tiff", corpus::TIFF), ("psd", corpus::PSD)] {
+    for (format, seeds) in [("png", corpus::PNG), ("tiff", corpus::TIFF), ("psd", corpus::PSD), ("svg", corpus::SVG)] {
         assert!(!seeds.is_empty(), "{format} has no seed");
         for (i, seed) in seeds.iter().enumerate() {
             assert_eq!(readers(seed), Verdict::Read, "{format} seed {i}");

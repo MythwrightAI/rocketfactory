@@ -1,0 +1,518 @@
+//! The values SVG's attributes hold: numbers, lengths, transforms, colours and path data, each read from the front of
+//! its text and none further than it goes.
+
+use rocketfactory_vector::{Affine, Path, PathBuilder, Point, turn};
+
+/// Text being read from its front.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Text<'a>(pub(super) &'a str);
+
+impl<'a> Text<'a> {
+    pub(super) fn skip_spaces(&mut self) {
+        self.0 = self.0.trim_start_matches([' ', '\t', '\r', '\n', '\u{c}']);
+    }
+
+    /// Passes spaces and at most one comma among them.
+    pub(super) fn skip_comma(&mut self) {
+        self.skip_spaces();
+        if let Some(rest) = self.0.strip_prefix(',') {
+            self.0 = rest;
+            self.skip_spaces();
+        }
+    }
+
+    pub(super) fn eat(&mut self, c: char) -> bool {
+        self.0.strip_prefix(c).is_some_and(|rest| {
+            self.0 = rest;
+            true
+        })
+    }
+
+    /// A number: a sign, digits with a point among them, a power of ten. `None`, and nothing passed, where there is none.
+    pub(super) fn number(&mut self) -> Option<f64> {
+        let bytes = self.0.as_bytes();
+        let digits = |mut at: usize| {
+            while bytes.get(at).is_some_and(u8::is_ascii_digit) {
+                at += 1;
+            }
+            at
+        };
+        let start = usize::from(matches!(bytes.first(), Some(b'+' | b'-')));
+        let whole = digits(start);
+        let mut end = whole;
+        if bytes.get(whole) == Some(&b'.') {
+            let part = digits(whole + 1);
+            if part > whole + 1 || whole > start {
+                end = part;
+            }
+        }
+        if end == start {
+            return None;
+        }
+        // An "e" is a power's only where digits follow: "2em" is 2 and a unit.
+        if matches!(bytes.get(end), Some(b'e' | b'E')) {
+            let sign = end + 1 + usize::from(matches!(bytes.get(end + 1), Some(b'+' | b'-')));
+            let power = digits(sign);
+            if power > sign {
+                end = power;
+            }
+        }
+        let value = self.0[..end].parse::<f64>().ok().filter(|v| v.is_finite())?;
+        self.0 = &self.0[end..];
+        Some(value)
+    }
+
+    /// Letters, as many as there are.
+    pub(super) fn word(&mut self) -> &'a str {
+        let end = self.0.find(|c: char| !c.is_ascii_alphabetic()).unwrap_or(self.0.len());
+        let (word, rest) = self.0.split_at(end);
+        self.0 = rest;
+        word
+    }
+}
+
+/// A number and nothing else.
+pub(super) fn number(text: &str) -> Option<f64> {
+    let mut text = Text(text);
+    text.skip_spaces();
+    let value = text.number()?;
+    text.skip_spaces();
+    text.0.is_empty().then_some(value)
+}
+
+/// 0 to 1, as a number or a percentage, held to that.
+pub(super) fn fraction(text: &str) -> Option<f32> {
+    let text = text.trim();
+    let value = match text.strip_suffix('%') {
+        Some(percent) => number(percent)? / 100.0,
+        None => number(text)?,
+    };
+    Some(value.clamp(0.0, 1.0) as f32)
+}
+
+/// A length in the drawing's units: in pixels or a unit of fixed size, or a percentage of `whole`. `None` for what is no
+/// length, and for one in a unit of the text's size, which no drawing of paths has.
+pub(super) fn length(text: &str, whole: f64) -> Option<f64> {
+    let mut text = Text(text);
+    text.skip_spaces();
+    let value = text.number()?;
+    if text.eat('%') {
+        text.skip_spaces();
+        return text.0.is_empty().then_some(value * whole / 100.0);
+    }
+    let unit = text.word();
+    text.skip_spaces();
+    if !text.0.is_empty() {
+        return None;
+    }
+    // CSS's units, 96 pixels an inch.
+    let size = match unit {
+        "" | "px" => 1.0,
+        "pt" => 96.0 / 72.0,
+        "pc" => 16.0,
+        "in" => 96.0,
+        "cm" => 96.0 / 2.54,
+        "mm" => 96.0 / 25.4,
+        "q" | "Q" => 96.0 / 101.6,
+        _ => return None,
+    };
+    Some(value * size)
+}
+
+/// Numbers parted by spaces and commas, `most` at most; `None` where anything else is among them.
+pub(super) fn numbers(text: &str, most: usize) -> Option<Vec<f64>> {
+    let mut text = Text(text);
+    let mut all = Vec::new();
+    text.skip_spaces();
+    while !text.0.is_empty() {
+        if all.len() == most {
+            return None;
+        }
+        all.push(text.number()?);
+        text.skip_comma();
+    }
+    Some(all)
+}
+
+/// A list of transforms, the first the outermost.
+pub(super) fn transform(text: &str) -> Option<Affine> {
+    let mut text = Text(text);
+    let mut all = Affine::IDENTITY;
+    text.skip_comma();
+    while !text.0.is_empty() {
+        let name = text.word();
+        text.skip_spaces();
+        if !text.eat('(') {
+            return None;
+        }
+        let end = text.0.find(')')?;
+        let numbers = numbers(&text.0[..end], 6)?;
+        text.0 = &text.0[end + 1..];
+        text.skip_comma();
+        let origin = Point::new(0.0, 0.0);
+        let skew = |degrees: f64| {
+            let turned = turn(degrees, origin);
+            (turned.xx != 0.0).then(|| turned.yx / turned.xx)
+        };
+        let next = match (name, numbers.as_slice()) {
+            ("matrix", &[xx, yx, xy, yy, x0, y0]) => Affine { xx, xy, yx, yy, x0, y0 },
+            ("translate", &[x]) => Affine::translate(x, 0.0),
+            ("translate", &[x, y]) => Affine::translate(x, y),
+            ("scale", &[by]) => Affine::scale(by, by, (0.0, 0.0)),
+            ("scale", &[x, y]) => Affine::scale(x, y, (0.0, 0.0)),
+            ("rotate", &[degrees]) => turn(degrees, origin),
+            ("rotate", &[degrees, x, y]) => turn(degrees, Point::new(x, y)),
+            ("skewX", &[degrees]) => Affine { xy: skew(degrees)?, ..Affine::IDENTITY },
+            ("skewY", &[degrees]) => Affine { yx: skew(degrees)?, ..Affine::IDENTITY },
+            _ => return None,
+        };
+        all = next.then(all);
+        let held = [all.xx, all.xy, all.yx, all.yy, all.x0, all.y0];
+        if held.iter().any(|v| !v.is_finite()) {
+            return None;
+        }
+    }
+    Some(all)
+}
+
+/// A colour in sRGB, each channel and the alpha 0 to 1: CSS's hexadecimal forms, `rgb()` and `rgba()` in either way of
+/// writing them, and its names.
+pub(super) fn colour(text: &str) -> Option<[f32; 4]> {
+    let text = text.trim();
+    if let Some(digits) = text.strip_prefix('#') {
+        if !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        let value = u32::from_str_radix(digits, 16).ok()?;
+        let of = |shift: u32, wide: bool| {
+            if wide { (value >> shift & 0xff) as f32 / 255.0 } else { (value >> shift & 0xf) as f32 / 15.0 }
+        };
+        return match digits.len() {
+            3 => Some([of(8, false), of(4, false), of(0, false), 1.0]),
+            4 => Some([of(12, false), of(8, false), of(4, false), of(0, false)]),
+            6 => Some([of(16, true), of(8, true), of(0, true), 1.0]),
+            8 => Some([of(24, true), of(16, true), of(8, true), of(0, true)]),
+            _ => None,
+        };
+    }
+    let lower = text.to_ascii_lowercase();
+    if let Some(inner) = lower.strip_prefix("rgba(").or_else(|| lower.strip_prefix("rgb("))
+        && let Some(inner) = inner.strip_suffix(')')
+    {
+        let parts: Vec<&str> = inner.split([' ', ',', '/', '\t']).filter(|part| !part.is_empty()).collect();
+        let channel = |part: &str| match part.strip_suffix('%') {
+            Some(percent) => Some((number(percent)? / 100.0).clamp(0.0, 1.0) as f32),
+            None => Some((number(part)? / 255.0).clamp(0.0, 1.0) as f32),
+        };
+        return match parts.as_slice() {
+            [r, g, b] => Some([channel(r)?, channel(g)?, channel(b)?, 1.0]),
+            [r, g, b, a] => Some([channel(r)?, channel(g)?, channel(b)?, fraction(a)?]),
+            _ => None,
+        };
+    }
+    if lower == "transparent" {
+        return Some([0.0; 4]);
+    }
+    let &(_, value) = NAMES.iter().find(|(name, _)| *name == lower)?;
+    Some([16, 8, 0, 32].map(|shift| if shift == 32 { 1.0 } else { (value >> shift & 0xff) as f32 / 255.0 }))
+}
+
+/// Path data drawn as far as it can be read, as SVG has it, and whether that was all of it. `spare` is how many
+/// segments may still be made; `None` where they run out.
+pub(super) fn data(text: &str, spare: &mut u64) -> Option<(Path, bool)> {
+    let mut drawing = Drawn { path: Path::build(), at: Point::new(0.0, 0.0), start: Point::new(0.0, 0.0), last: None };
+    let mut text = Text(text);
+    let mut command = None;
+    let mut whole = true;
+    loop {
+        text.skip_comma();
+        let Some(c) = text.0.chars().next() else { break };
+        if c.is_ascii_alphabetic() {
+            text.0 = &text.0[1..];
+            command = Some(c);
+            text.skip_spaces();
+        } else if matches!(command, None | Some('Z' | 'z')) {
+            whole = false;
+            break;
+        }
+        // An arc is up to five segments; the rest are one at most.
+        if *spare < 5 {
+            return None;
+        }
+        let Some(made) = command.and_then(|c| drawing.segment(c, &mut text)) else {
+            whole = false;
+            break;
+        };
+        *spare -= made;
+        // Points after a move's first are lines.
+        command = command.map(|c| match c {
+            'M' => 'L',
+            'm' => 'l',
+            c => c,
+        });
+    }
+    match drawing.path.finish() {
+        Ok(path) => Some((path, whole)),
+        // A point no path may have: none of it is drawn.
+        Err(_) => Some((Path::default(), false)),
+    }
+}
+
+/// The points of a polyline or a polygon (`closed`), drawn as far as they can be read, and whether that was all of them;
+/// `None` where more segments are asked than are to `spare`.
+pub(super) fn points(text: &str, closed: bool, spare: &mut u64) -> Option<(Path, bool)> {
+    let mut text = Text(text);
+    let mut path = Path::build();
+    let (mut first, mut whole) = (true, true);
+    text.skip_spaces();
+    while !text.0.is_empty() {
+        let x = text.number();
+        text.skip_comma();
+        let (Some(x), Some(y)) = (x, text.number()) else {
+            whole = false;
+            break;
+        };
+        text.skip_comma();
+        *spare = spare.checked_sub(1)?;
+        path = if first { path.move_to(x, y) } else { path.line_to(x, y) };
+        first = false;
+    }
+    if closed && !first {
+        path = path.close();
+    }
+    match path.finish() {
+        Ok(path) => Some((path, whole)),
+        Err(_) => Some((Path::default(), false)),
+    }
+}
+
+/// Path data so far: where the pen is, where its contour started, and the last control point, for the commands that
+/// carry a curve on, with whether it was a cubic's.
+struct Drawn {
+    path: PathBuilder,
+    at: Point,
+    start: Point,
+    last: Option<(Point, bool)>,
+}
+
+impl Drawn {
+    /// Draws what `command` takes from the front of `text`; returns how many segments at most, or `None` where what it
+    /// takes is not there, having drawn nothing.
+    fn segment(&mut self, command: char, text: &mut Text<'_>) -> Option<u64> {
+        let from = if command.is_ascii_lowercase() { self.at } else { Point::new(0.0, 0.0) };
+        let mut number = || {
+            let value = text.number();
+            text.skip_comma();
+            value
+        };
+        let mut point = || Some(from + Point::new(number()?, number()?));
+        // A curve carried on sets off as the last came in, if the last was of its kind.
+        let carried = |cubic: bool| match self.last {
+            Some((control, was)) if was == cubic => self.at * 2.0 - control,
+            _ => self.at,
+        };
+        let path = |this: &mut Self| std::mem::replace(&mut this.path, Path::build());
+        let (end, last) = match command.to_ascii_uppercase() {
+            'M' => {
+                let to = point()?;
+                self.path = path(self).move_to(to.x, to.y);
+                self.start = to;
+                (to, None)
+            }
+            'L' => (point()?, None),
+            'H' => (Point::new(from.x + number()?, self.at.y), None),
+            'V' => (Point::new(self.at.x, from.y + number()?), None),
+            letter @ ('C' | 'S') => {
+                let first = if letter == 'C' { point()? } else { carried(true) };
+                let (second, to) = (point()?, point()?);
+                self.path = path(self).cubic_to((first.x, first.y), (second.x, second.y), (to.x, to.y));
+                (to, Some((second, true)))
+            }
+            letter @ ('Q' | 'T') => {
+                let control = if letter == 'Q' { point()? } else { carried(false) };
+                let to = point()?;
+                self.path = path(self).quadratic_to((control.x, control.y), (to.x, to.y));
+                (to, Some((control, false)))
+            }
+            'A' => {
+                let (radii, degrees) = ((number()?, number()?), number()?);
+                let mut flag = || {
+                    let flag = if text.eat('1') { Some(true) } else { text.eat('0').then_some(false) };
+                    text.skip_comma();
+                    flag
+                };
+                let (large, clockwise) = (flag()?, flag()?);
+                let x = text.number()?;
+                text.skip_comma();
+                let y = text.number()?;
+                text.skip_comma();
+                let to = from + Point::new(x, y);
+                self.path = path(self).arc_to(radii, degrees, large, clockwise, (to.x, to.y));
+                (self.at, self.last) = (to, None);
+                return Some(5);
+            }
+            'Z' => {
+                self.path = path(self).close();
+                (self.start, None)
+            }
+            _ => return None,
+        };
+        if matches!(command.to_ascii_uppercase(), 'L' | 'H' | 'V') {
+            self.path = path(self).line_to(end.x, end.y);
+        }
+        (self.at, self.last) = (end, last);
+        Some(1)
+    }
+}
+
+/// CSS's colour names.
+const NAMES: &[(&str, u32)] = &[
+    ("aliceblue", 0xf0f8ff),
+    ("antiquewhite", 0xfaebd7),
+    ("aqua", 0x00ffff),
+    ("aquamarine", 0x7fffd4),
+    ("azure", 0xf0ffff),
+    ("beige", 0xf5f5dc),
+    ("bisque", 0xffe4c4),
+    ("black", 0x000000),
+    ("blanchedalmond", 0xffebcd),
+    ("blue", 0x0000ff),
+    ("blueviolet", 0x8a2be2),
+    ("brown", 0xa52a2a),
+    ("burlywood", 0xdeb887),
+    ("cadetblue", 0x5f9ea0),
+    ("chartreuse", 0x7fff00),
+    ("chocolate", 0xd2691e),
+    ("coral", 0xff7f50),
+    ("cornflowerblue", 0x6495ed),
+    ("cornsilk", 0xfff8dc),
+    ("crimson", 0xdc143c),
+    ("cyan", 0x00ffff),
+    ("darkblue", 0x00008b),
+    ("darkcyan", 0x008b8b),
+    ("darkgoldenrod", 0xb8860b),
+    ("darkgray", 0xa9a9a9),
+    ("darkgreen", 0x006400),
+    ("darkgrey", 0xa9a9a9),
+    ("darkkhaki", 0xbdb76b),
+    ("darkmagenta", 0x8b008b),
+    ("darkolivegreen", 0x556b2f),
+    ("darkorange", 0xff8c00),
+    ("darkorchid", 0x9932cc),
+    ("darkred", 0x8b0000),
+    ("darksalmon", 0xe9967a),
+    ("darkseagreen", 0x8fbc8f),
+    ("darkslateblue", 0x483d8b),
+    ("darkslategray", 0x2f4f4f),
+    ("darkslategrey", 0x2f4f4f),
+    ("darkturquoise", 0x00ced1),
+    ("darkviolet", 0x9400d3),
+    ("deeppink", 0xff1493),
+    ("deepskyblue", 0x00bfff),
+    ("dimgray", 0x696969),
+    ("dimgrey", 0x696969),
+    ("dodgerblue", 0x1e90ff),
+    ("firebrick", 0xb22222),
+    ("floralwhite", 0xfffaf0),
+    ("forestgreen", 0x228b22),
+    ("fuchsia", 0xff00ff),
+    ("gainsboro", 0xdcdcdc),
+    ("ghostwhite", 0xf8f8ff),
+    ("gold", 0xffd700),
+    ("goldenrod", 0xdaa520),
+    ("gray", 0x808080),
+    ("green", 0x008000),
+    ("greenyellow", 0xadff2f),
+    ("grey", 0x808080),
+    ("honeydew", 0xf0fff0),
+    ("hotpink", 0xff69b4),
+    ("indianred", 0xcd5c5c),
+    ("indigo", 0x4b0082),
+    ("ivory", 0xfffff0),
+    ("khaki", 0xf0e68c),
+    ("lavender", 0xe6e6fa),
+    ("lavenderblush", 0xfff0f5),
+    ("lawngreen", 0x7cfc00),
+    ("lemonchiffon", 0xfffacd),
+    ("lightblue", 0xadd8e6),
+    ("lightcoral", 0xf08080),
+    ("lightcyan", 0xe0ffff),
+    ("lightgoldenrodyellow", 0xfafad2),
+    ("lightgray", 0xd3d3d3),
+    ("lightgreen", 0x90ee90),
+    ("lightgrey", 0xd3d3d3),
+    ("lightpink", 0xffb6c1),
+    ("lightsalmon", 0xffa07a),
+    ("lightseagreen", 0x20b2aa),
+    ("lightskyblue", 0x87cefa),
+    ("lightslategray", 0x778899),
+    ("lightslategrey", 0x778899),
+    ("lightsteelblue", 0xb0c4de),
+    ("lightyellow", 0xffffe0),
+    ("lime", 0x00ff00),
+    ("limegreen", 0x32cd32),
+    ("linen", 0xfaf0e6),
+    ("magenta", 0xff00ff),
+    ("maroon", 0x800000),
+    ("mediumaquamarine", 0x66cdaa),
+    ("mediumblue", 0x0000cd),
+    ("mediumorchid", 0xba55d3),
+    ("mediumpurple", 0x9370db),
+    ("mediumseagreen", 0x3cb371),
+    ("mediumslateblue", 0x7b68ee),
+    ("mediumspringgreen", 0x00fa9a),
+    ("mediumturquoise", 0x48d1cc),
+    ("mediumvioletred", 0xc71585),
+    ("midnightblue", 0x191970),
+    ("mintcream", 0xf5fffa),
+    ("mistyrose", 0xffe4e1),
+    ("moccasin", 0xffe4b5),
+    ("navajowhite", 0xffdead),
+    ("navy", 0x000080),
+    ("oldlace", 0xfdf5e6),
+    ("olive", 0x808000),
+    ("olivedrab", 0x6b8e23),
+    ("orange", 0xffa500),
+    ("orangered", 0xff4500),
+    ("orchid", 0xda70d6),
+    ("palegoldenrod", 0xeee8aa),
+    ("palegreen", 0x98fb98),
+    ("paleturquoise", 0xafeeee),
+    ("palevioletred", 0xdb7093),
+    ("papayawhip", 0xffefd5),
+    ("peachpuff", 0xffdab9),
+    ("peru", 0xcd853f),
+    ("pink", 0xffc0cb),
+    ("plum", 0xdda0dd),
+    ("powderblue", 0xb0e0e6),
+    ("purple", 0x800080),
+    ("rebeccapurple", 0x663399),
+    ("red", 0xff0000),
+    ("rosybrown", 0xbc8f8f),
+    ("royalblue", 0x4169e1),
+    ("saddlebrown", 0x8b4513),
+    ("salmon", 0xfa8072),
+    ("sandybrown", 0xf4a460),
+    ("seagreen", 0x2e8b57),
+    ("seashell", 0xfff5ee),
+    ("sienna", 0xa0522d),
+    ("silver", 0xc0c0c0),
+    ("skyblue", 0x87ceeb),
+    ("slateblue", 0x6a5acd),
+    ("slategray", 0x708090),
+    ("slategrey", 0x708090),
+    ("snow", 0xfffafa),
+    ("springgreen", 0x00ff7f),
+    ("steelblue", 0x4682b4),
+    ("tan", 0xd2b48c),
+    ("teal", 0x008080),
+    ("thistle", 0xd8bfd8),
+    ("tomato", 0xff6347),
+    ("turquoise", 0x40e0d0),
+    ("violet", 0xee82ee),
+    ("wheat", 0xf5deb3),
+    ("white", 0xffffff),
+    ("whitesmoke", 0xf5f5f5),
+    ("yellow", 0xffff00),
+    ("yellowgreen", 0x9acd32),
+];

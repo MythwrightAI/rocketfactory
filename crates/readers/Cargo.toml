@@ -1,6 +1,6 @@
 [package]
 name = "rocketfactory-readers"
-description = "Formats M1's readers: PNG (8 and 16 bits, grey and colour, with or without alpha), 16-bit TIFF (strips, raw or deflated with differencing) and the layered format with 8- and 16-bit pixel layers, into a raster stack, every read bounded by what remains and by the format's limits, every refusal a sentence, and fuzzed in the gate by a fuzzer of its own (card rocketfactory-45)."
+description = "Formats M1's readers: PNG (8 and 16 bits, grey and colour, with or without alpha), 16-bit TIFF (strips, raw or deflated with differencing) and the layered format with 8- and 16-bit pixel layers, into a raster stack, and SVG into a vector drawing or its picture, every read bounded by what remains and by the format's limits, every refusal a sentence, and fuzzed in the gate by a fuzzer of its own (card rocketfactory-45)."
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -11,7 +11,7 @@ publish.workspace = true
 # and a fixed budget of mutations of them in the gate (decision 0022).
 [package.metadata.rocketfactory]
 role = "parser"
-reads = ["png", "tiff", "psd", "timeline"]
+reads = ["png", "tiff", "psd", "timeline", "svg"]
 
 [dependencies]
 rocketfactory-core = { workspace = true }
@@ -19,6 +19,7 @@ rocketfactory-colour = { workspace = true }
 rocketfactory-raster = { workspace = true }
 rocketfactory-formats = { workspace = true }
 rocketfactory-timeline = { workspace = true }
+rocketfactory-vector = { workspace = true }
 
 [lints]
 workspace = true

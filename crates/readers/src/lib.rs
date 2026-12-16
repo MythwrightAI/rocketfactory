@@ -26,6 +26,8 @@
 //! - **The layered format** ([`psd`]): RGB of 8 or 16 bits, pixel layers with their blend modes, opacity, fill,
 //!   visibility, clipping, names and masks, raw or PackBits-coded; a document of no layers is read as its composite,
 //!   opaque. A layer's block by a key not known to change nothing is refused by its name.
+//! - **SVG** ([`svg`]): groups, paths, basic shapes, `use` and styles into a vector drawing, with what was left out
+//!   named; or its picture at its own size, refused where something left out would change it (card rocketfactory-68).
 //!
 //! - **A timeline** ([`timeline`]): the document `rocketfactory-timeline` writes, whole and exact, made a timeline and
 //!   not a picture ([`timeline::read`]).
@@ -40,10 +42,12 @@ mod json;
 mod place;
 pub mod png;
 pub mod psd;
+pub mod svg;
 pub mod tiff;
 pub mod timeline;
 
 pub use error::ReadError;
+use svg::SvgLimits;
 
 use rocketfactory_colour::WorkingSpace;
 use rocketfactory_core::{Format, Limits, Rect, identify};
@@ -69,6 +73,8 @@ pub struct ReadOptions {
     pub tiff: TiffLimits,
     /// What a layered document is held to.
     pub psd: PsdLimits,
+    /// What an SVG is held to.
+    pub svg: SvgLimits,
 }
 
 impl Default for ReadOptions {
@@ -81,6 +87,7 @@ impl Default for ReadOptions {
             png: PngLimits::DEFAULT,
             tiff: TiffLimits::DEFAULT,
             psd: PsdLimits::DEFAULT,
+            svg: SvgLimits::DEFAULT,
         }
     }
 }
@@ -118,6 +125,7 @@ pub fn read_sized(bytes: &[u8], options: &ReadOptions) -> Result<Opened, ReadErr
         Format::Tiff => tiff::read_sized(bytes, options),
         Format::Psd => psd::read_sized(bytes, options),
         Format::Timeline | Format::Font => Err(ReadError::NotOfKind { wanted: "a picture" }),
+        Format::Svg => svg::picture_sized(bytes, options),
     }
 }
 

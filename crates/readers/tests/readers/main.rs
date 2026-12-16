@@ -12,11 +12,15 @@
 //! about to be written will be read here, asked of the readers' own limits, to what reading it once written says.
 
 mod again;
+/// What a drawing read is asked, as the fuzzer asks it.
+#[path = "../fuzz/asked_svg.rs"]
+mod asked;
 mod built;
 mod held;
 mod loss;
 mod refused;
 mod round;
+mod svg;
 mod timeline;
 mod work;
 
