@@ -79,7 +79,7 @@ more than are kept is drawn a level coarser, never refused (decision 0024).
 The photo editor's tools are handles of the session: paint's brush, eraser and smudge, a stroke sent as its pointer
 samples with their pressure and tilt, and selection's marquee, lasso, wand, feather and invert, each an undo step.
 In the page they are moon glass's tools, keyed and in the `?` sheet, the selection's bounds drawn as its marks; a
-pen's sample shows about a frame after it came on WebGL2 and the 2D canvas, and later on software WebGPU (decision next-a-stroke-is-its-pointer-samples-and-the-tools-are-session-handles).
+pen's sample shows about a frame after it came on WebGL2 and the 2D canvas, and later on software WebGPU (decision 0028).
 
 `rocketfactory-timeline` begins timeline M1: an edit list as plain values. A track holds clips and gaps with lengths
 and no places, on a clock where the sequence's frames and samples are both whole, so nothing overlaps and nothing

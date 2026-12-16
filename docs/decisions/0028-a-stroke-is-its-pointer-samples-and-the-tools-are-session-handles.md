@@ -1,4 +1,4 @@
-# next: Paint's brushes and selection's tools are handles of the session, a stroke sent as its pointer samples
+# 0028: Paint's brushes and selection's tools are handles of the session, a stroke sent as its pointer samples
 
 ## Status
 

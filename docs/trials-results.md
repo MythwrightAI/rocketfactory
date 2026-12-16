@@ -6,7 +6,7 @@ Linux 6.6 under WSL2, glibc 2.43, g++ 15.2) and on the Windows host it runs in. 
 
 ## The photo editor's tools: a stroke's latency in the browser (2026-12-15)
 
-Decision next-a-stroke-is-its-pointer-samples-and-the-tools-are-session-handles (card rocketfactory-49) makes paint's brushes and selection's tools handles of the session. In
+Decision 0028 (card rocketfactory-49) makes paint's brushes and selection's tools handles of the session. In
 headless Chromium (`web/check.mjs`), the 8192 × 8192 test picture on this machine, with other work on it:
 a pen's stroke of each brush at 100%, and the brush again at Fit, 90 pointer events, one each animation frame, 6 pixels apart, pressure and tilt
 changing. A stroke's latency is from a pointer event's time to the animation frame that put the first frame showing
