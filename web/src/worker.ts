@@ -1,0 +1,154 @@
+// The engine's worker (host M1, decision next-a-session-served-by-a-worker-and-a-native-host): rocketfactory as WebAssembly, a document's session behind
+// wasm-bindgen's exports, so the page never waits on it. It answers commands, makes tiles of the view it was last
+// given between frames (within a budget of time, nearest the view's middle first), and hands the page a frame whenever
+// the view changed or more of it was made, one frame at a time: the next waits until the page says it drew the last.
+// A trap in the engine, in a command or between frames, ends it: the page is told, and nothing more is asked of it.
+
+import init, { Engine, manifest } from '../dist/pkg/rocketfactory_wasm.js';
+import type { FromWorker, HandleInfo, SessionState, ToWorker, ViewAsk } from './protocol.ts';
+
+/** How long the worker makes tiles before it hands over a frame, in milliseconds. */
+const BUDGET_MS = 12;
+
+const self_ = globalThis as unknown as { postMessage(message: FromWorker, transfer?: Transferable[]): void; onmessage: ((event: MessageEvent<ToWorker>) => void) | null };
+let engine: Engine | null = null;
+let view: ViewAsk | null = null;
+/** Whether the page has drawn the last frame handed over. */
+let drawn = true;
+/** Whether something changed since the last frame: a view, a command, tiles made. */
+let owed = false;
+let scheduled = false;
+/** Whether the last frame handed over said nothing was left to make. */
+let idleSaid = false;
+
+const post = (message: FromWorker, transfer: Transferable[] = []) => self_.postMessage(message, transfer);
+const stateOf = (): SessionState => JSON.parse(engine!.state()) as SessionState;
+
+/** Makes tiles for the view within the budget, then hands over a frame if the page is ready for one. */
+function work(): void {
+  scheduled = false;
+  if (!engine || !view) return;
+  const started = performance.now();
+  let made = 0;
+  let more = true;
+  while (performance.now() - started < BUDGET_MS) {
+    const n = engine.make(view.x, view.y, view.scale, view.width, view.height, 1);
+    if (n < 0) {
+      refuse(engine.said());
+      more = false;
+      break;
+    }
+    if (n === 0) {
+      more = false;
+      break;
+    }
+    made += n;
+  }
+  const makeMs = performance.now() - started;
+  if (made > 0) owed = true;
+  // The page is told once that nothing is left to make, even by a frame that made nothing.
+  if (!more && !idleSaid) owed = true;
+  if (owed && drawn) {
+    const at = performance.now();
+    const words = engine.frame(view.x, view.y, view.scale, view.width, view.height);
+    // A refused view gives no pixels: it is said on the page, and the page is not handed an empty frame.
+    if (words.length === 0 && view.width * view.height > 0) {
+      refuse(engine.said());
+      owed = false;
+      return;
+    }
+    const frameMs = performance.now() - at;
+    const stats = JSON.parse(engine.stats());
+    owed = false;
+    drawn = false;
+    idleSaid = !more;
+    post({ kind: 'frame', view, pixels: words.buffer as ArrayBuffer, stats, made, makeMs, frameMs, idle: !more }, [words.buffer as ArrayBuffer]);
+  }
+  if (more) schedule();
+}
+
+/** What was last said of a refused view, so each refusal is said once. */
+let refusedLast = '';
+
+function refuse(said: string): void {
+  if (said === refusedLast) return;
+  refusedLast = said;
+  post({ kind: 'refused', said });
+}
+
+/** Whether a check may ask for a fault, and a fault asked for between frames. */
+let faults = false;
+let faultInWork = false;
+
+/** The engine trapped: it is let go, and the page told once. */
+function die(error: unknown): void {
+  if (!engine) return;
+  engine = null;
+  view = null;
+  post({ kind: 'dead', why: `The engine stopped: ${(error as Error)?.message ?? String(error)}. Reload the page to start it again; what was not saved is lost.` });
+}
+
+function schedule(): void {
+  if (scheduled) return;
+  scheduled = true;
+  setTimeout(() => {
+    try {
+      if (faultInWork) throw new Error('a fault asked for between frames');
+      work();
+    } catch (error) {
+      die(error);
+    }
+  }, 0);
+}
+
+self_.onmessage = async (event) => {
+  const said = event.data;
+  if (said.kind === 'open') {
+    try {
+      await init({ module_or_path: said.wasm });
+      engine = new Engine(said.kept);
+      faults = said.faults;
+      const handles = (JSON.parse(manifest()) as { handle: HandleInfo[] }).handle;
+      post({ kind: 'ready', handles, state: stateOf() });
+    } catch (error) {
+      post({ kind: 'failed', why: `The engine could not start: ${(error as Error).message}` });
+    }
+    return;
+  }
+  if (!engine) return;
+  try {
+    heard(said);
+  } catch (error) {
+    die(error);
+  }
+};
+
+function heard(said: ToWorker): void {
+  if (!engine) return;
+  if (said.kind === 'fault') {
+    if (!faults) return;
+    if (said.at === 'command') throw new Error('a fault asked for in a command');
+    faultInWork = true;
+    schedule();
+  } else if (said.kind === 'command') {
+    const at = performance.now();
+    const reply = JSON.parse(engine.command(said.line)) as { ok: boolean; said: string; changed: [number, number, number, number] | null };
+    post({ kind: 'done', id: said.id, ...reply, state: stateOf(), ms: performance.now() - at });
+    owed = true;
+    schedule();
+  } else if (said.kind === 'view') {
+    view = said.view;
+    refusedLast = '';
+    if (!view) {
+      // Nothing shows frames now: none is owed, and none is waited for.
+      drawn = true;
+      owed = false;
+      return;
+    }
+    owed = true;
+    schedule();
+  } else if (said.kind === 'shown') {
+    drawn = true;
+    if (owed) schedule();
+  }
+}

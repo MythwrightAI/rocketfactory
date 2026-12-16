@@ -5,3 +5,6 @@
 *.o
 /trials/logs/
 build-*/
+/web/dist/
+/web/.serve.pid
+/web/.serve.log

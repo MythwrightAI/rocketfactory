@@ -92,7 +92,7 @@ Mythwright is the only authority (its decision 0043): it alone decides who may d
 layer, and holds nothing: no credential, no session, no key, and no rule of its own about who may do what.
 
 - **What it exposes.** Its engines read files from anywhere: pictures, documents, media and fonts. They run as a
-  library, a command line, WebAssembly in a browser's worker and, later, a native host over loopback.
+  library, a command line, WebAssembly in a browser's worker, and a native host spoken to over its own pipes.
 - **Every file is hostile.** A parser is where an attack lands, so every read is bounded by what remains, and each
   format declares its limits of memory, depth and time. A file past a limit is refused in a sentence, never half read.
 - **C and foreign codecs: isolated, for good.** A codec written in C, or reached through a foreign interface, can be
@@ -131,10 +131,10 @@ layer, and holds nothing: no credential, no session, no key, and no rule of its 
   2026-12-14 (`docs/dependencies.md`).
 - **No network.** No engine opens a connection or fetches anything. Mythwright runs its work as walled pipeline
   steps, and moonglass shows what it computes; whatever needs a factory goes through them.
-- **The native helper, when it comes.** `rocketfactory host` proves who is calling and decides nothing else. It
-  listens on a Unix socket only the person may open (mode 0600), or on Windows a named pipe whose access list names
-  only its owner. It asks a secret made as it starts on every request, handed only to its starter, never in an
-  address. It holds no authority: it computes what its starter asks.
+- **The native host.** `rocketfactory-host`, a program of its own, is spoken to over its own standard input and
+  output alone, on every system (the owner's word, 2026-12-15): nothing listens and no secret is needed, since only
+  the process that started it holds the pipes. A request is 16 KiB at most, refused before it is read; it ends when
+  its input closes. It holds no authority: it computes what its starter asks.
 - **What guards it.** `./check`, which fails on each of these:
   - `unsafe_code` is forbidden by the workspace's lints, which every crate must inherit, and `unsafe` is refused in
     source, everywhere but the explicit-vector crate `rocketfactory-simd` (none yet), whose every unsafe block must
@@ -152,7 +152,7 @@ layer, and holds nothing: no credential, no session, no key, and no rule of its 
     gate refuses
     a format told by its extension or media type anywhere, a table of signatures outside that module, and a
     dependency on a crate that guesses formats.
-  - A socket outside `rocketfactory-host` (none yet), in source or through a networking crate among the dependencies.
+  - A socket anywhere, the native host's included, in source or through a networking crate among the dependencies.
     This holds the crates' Rust sources and their dependencies, what ships. The gate's own tools are not engines: the
     browser step's runner listens on 127.0.0.1 and starts a browser (above), and is held by review.
     tokio counts as one when its `net` feature is on anywhere in the tree, or when cargo cannot say: its sockets are

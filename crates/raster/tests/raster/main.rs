@@ -17,6 +17,7 @@ mod pixels;
 mod reshaping;
 mod sample;
 mod selecting;
+mod session;
 mod spilling;
 mod stack;
 mod view;

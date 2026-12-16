@@ -21,7 +21,7 @@ FAST=0
 
 FILE_LINES=1000
 CRATE_LINES=25000
-# The one crate allowed `unsafe` (decision 0003) and the one allowed a socket (AGENTS.md, Security).
+# The one crate allowed `unsafe` (decision 0003), and the one with the role host (AGENTS.md, Security).
 SIMD_CRATE=rocketfactory-simd
 HOST_CRATE=rocketfactory-host
 # The one version of Chrome's headless shell the browser step runs the GPU tests in (decision
@@ -324,15 +324,14 @@ gate_formats() {
   planted_canary formats guess_crates mime
 }
 
-# AGENTS.md: no engine opens a connection; only rocketfactory-host listens, and only on a local socket or pipe.
+# AGENTS.md: nothing opens a connection or listens, the native host included: it speaks over its own standard input
+# and output (the owner's word, 2026-12-15).
 gate_sockets() {
-  local host_dir hits name dir role
-  host_dir=$(awk -F'\t' -v n="$HOST_CRATE" '$1 == n { print $2 }' <<< "$MEMBERS")
-  hits=$(rust_files | { if [[ -n "$host_dir" ]]; then grep -v "^$(rel "$host_dir")/"; else cat; fi; } |
+  local hits name dir role
+  hits=$(rust_files |
     xargs -r grep -nE '\bstd::net\b|std::\{[^}]*\bnet\b|\bstd::os::unix::net\b|\b(TcpStream|TcpListener|UdpSocket|UnixStream|UnixListener|UnixDatagram|NamedPipe|WebSocket|XmlHttpRequest)\b|\b(tokio|async_std|socket2|mio)::net\b|\bnamed_pipe\b|\bweb_sys::Request\b|\bfetch_with_' || true)
-  [[ -z "$hits" ]] || { printf '%s\n' "$hits"; fail sockets "a socket outside $HOST_CRATE"; }
+  [[ -z "$hits" ]] || { printf '%s\n' "$hits"; fail sockets "a socket, which nothing here opens"; }
   while IFS=$'\t' read -r name dir role; do
-    [[ "$name" == "$HOST_CRATE" ]] && continue
     hits=$(net_crates "$name") || { fail sockets "$hits"; continue; }
     [[ -z "$hits" ]] || fail sockets "$name depends on a networking crate: $hits"
   done <<< "$MEMBERS"
@@ -1324,7 +1323,18 @@ gate_clippy() {
     { (( ! ${#wasm[@]} )) || env -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS -u RUSTC_BOOTSTRAP "${CARGO[@]}" clippy "${OFFLINE[@]}" \
       --target wasm32-unknown-unknown "${wasm[@]}" --tests --no-deps -- -D warnings; } &&
     env -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS -u RUSTC_BOOTSTRAP "${CARGO[@]}" clippy "${OFFLINE[@]}" \
-      --target wasm32-unknown-unknown -p rocketfactory-gpu --test browser_canary --no-deps -- -D warnings
+      --target wasm32-unknown-unknown -p rocketfactory-gpu --test browser_canary --no-deps -- -D warnings &&
+    gate_clippy_wasm
+}
+# The worker's crate is empty but on wasm32 (its Cargo.toml), so its code is linted there, it alone (the crates it
+# uses are linted natively above).
+gate_clippy_wasm() {
+  local name dir role
+  while IFS=$'\t' read -r name dir role; do
+    [[ "$role" == wasm ]] || continue
+    env -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS -u RUSTC_BOOTSTRAP \
+      "${CARGO[@]}" clippy "${OFFLINE[@]}" --target wasm32-unknown-unknown -p "$name" --no-deps -- -D warnings || return
+  done <<< "$MEMBERS"
 }
 # The tests, native. Then each test binary's count of tests passed is held to $COUNTS (hold_counts): a library's doc
 # tests are counted as its package's target `doc`.

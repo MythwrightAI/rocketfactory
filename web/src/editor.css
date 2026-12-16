@@ -1,0 +1,28 @@
+/* rocketfactory's editor: the marks over the canvas, and the Layers and History lists. */
+.rf-canvas {
+  position: relative;
+}
+.rf-marks {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.rf-plane {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+.rf-list {
+  list-style: none;
+  margin: 0;
+  padding: 6px 0;
+  font: inherit;
+}
+.rf-list li {
+  padding: 4px 12px;
+}
+.rf-none,
+.rf-undone {
+  opacity: 0.55;
+}

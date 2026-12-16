@@ -10,9 +10,8 @@ use std::io::Write;
 /// listed in [`ENGINES`] when the engine joins the command line.
 pub type Register = fn(&mut HandleRegistry) -> Result<(), HandleError>;
 
-/// Every engine built in. None is built yet (core M1 is the first milestone), so the manifest has no handles; the
-/// first engine adds itself here.
-pub const ENGINES: &[Register] = &[];
+/// Every engine built in: the raster engine's session (host M1), the first.
+pub const ENGINES: &[Register] = &[rocketfactory_raster::session::register];
 
 /// The registry of every engine in `engines`, each checked as it registers.
 ///
@@ -134,10 +133,13 @@ mod tests {
     }
 
     #[test]
-    fn with_no_engine_built_in_the_manifest_has_no_handles() {
-        assert!(ENGINES.is_empty());
+    fn the_engines_built_in_offer_the_raster_sessions_handles() {
         let (status, out, _) = call(&["handles", "--json"], ENGINES);
-        assert_eq!((status, out.as_str()), (0, "{\n  \"manifest\": 1,\n  \"handle\": []\n}\n"));
+        assert_eq!(status, 0);
+        for id in ["raster.document.open-test-image", "raster.history.redo", "raster.history.undo", "raster.layer.add"]
+        {
+            assert!(out.contains(&format!("\"id\": \"{id}\"")), "{id} is not in {out}");
+        }
     }
 
     #[test]

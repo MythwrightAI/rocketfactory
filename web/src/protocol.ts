@@ -1,0 +1,63 @@
+// What the page and the engine's worker say to each other (host M1, decision next-a-session-served-by-a-worker-and-a-native-host): commands go in as data, each a
+// handle's id and its parameters, and frames come out as pixels. Plain objects, posted; a frame's pixels are handed
+// over (transferred), never copied twice.
+
+/** A part of the document shown: its top-left corner in the document's pixels, how many of them a frame pixel
+ *  spans, and the frame's size in its own pixels. */
+export interface ViewAsk {
+  x: number;
+  y: number;
+  scale: number;
+  width: number;
+  height: number;
+}
+
+/** What a frame showed: tiles from their own level, from a coarser one, as nothing, and tiles kept. */
+export interface FrameStats {
+  own: number;
+  stood_in: number;
+  blank: number;
+  sharp: boolean;
+  /** Levels coarser than the view's its tiles are made at, where the view's own would be more than are kept. */
+  coarser: number;
+  kept: number;
+}
+
+/** The session as the worker says it: the document's size, its layers top first, undo's and redo's steps. */
+export interface SessionState {
+  open: boolean;
+  width: number;
+  height: number;
+  layers: { id: number; name: string }[];
+  undo: string[];
+  redo: string[];
+}
+
+/** A handle of the manifest (docs/spec.md, How agents see the handles), as much of it as the page reads. */
+export interface HandleInfo {
+  id: string;
+  kind: string;
+  title: string;
+  summary: string;
+  params: { name: string; label: string; type: string; default: unknown }[];
+}
+
+export type ToWorker =
+  /** `faults`: whether a check may ask for a fault (`fault`), to see what the page does with a worker that traps. */
+  | { kind: 'open'; wasm: string; kept: number; faults: boolean }
+  | { kind: 'fault'; at: 'command' | 'work' }
+  | { kind: 'command'; id: number; line: string }
+  /** The view frames are to show; `null` once nothing shows them (the canvas closed): the worker stops. */
+  | { kind: 'view'; view: ViewAsk | null }
+  | { kind: 'shown' };
+
+export type FromWorker =
+  | { kind: 'ready'; handles: HandleInfo[]; state: SessionState }
+  | { kind: 'failed'; why: string }
+  /** The engine trapped: it is gone, and every command after is refused. */
+  | { kind: 'dead'; why: string }
+  | { kind: 'done'; id: number; ok: boolean; said: string; changed: [number, number, number, number] | null; state: SessionState; ms: number }
+  /** What the engine refused of the view (a view past its limits), said once each time it changes. */
+  | { kind: 'refused'; said: string }
+  /** A frame; `idle` once nothing is left to make for its view (it is sharp, or as sharp as what is kept allows). */
+  | { kind: 'frame'; view: ViewAsk; pixels: ArrayBuffer; stats: FrameStats; made: number; makeMs: number; frameMs: number; idle: boolean };

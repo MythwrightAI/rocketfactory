@@ -18,14 +18,18 @@ rocketfactory-colour = { path = "crates/colour" }
 rocketfactory-raster = { path = "crates/raster" }
 rocketfactory-paint = { path = "crates/paint" }
 rocketfactory-formats = { path = "crates/formats" }
+rocketfactory-host = { path = "crates/host" }
 
 # Outside crates, each admitted by the owner's word (decision 0004) and written in docs/dependencies.md with what it
 # brings into the lock. wgpu (card rocketfactory-31): its default set off, so every feature is named. `std` and
 # `wgsl` here; each platform's backend is turned on by rocketfactory-gpu for that platform alone.
 wgpu = { version = "31.0.1", default-features = false, features = ["std", "wgsl"] }
-# Two of the packages wgpu's `webgpu` backend brings, named directly by rocketfactory-gpu's browser tests alone (card
+# Two of the packages wgpu's `webgpu` backend brings, named directly by rocketfactory-gpu's browser tests (card
 # rocketfactory-32, decision 0018): at the versions the lock holds, with the features
 # wgpu builds them with, so the lock's packages and their features are unchanged.
+# wasm-bindgen is the WebAssembly worker's boundary too (rocketfactory-wasm, host M1, decision
+# next-a-session-served-by-a-worker-and-a-native-host): its macro writes the exports' unsafe attributes, so the crate
+# that uses it stays under `forbid(unsafe_code)`.
 wasm-bindgen = { version = "0.2.130", default-features = false, features = ["std"] }
 wasm-bindgen-futures = { version = "0.4.80", default-features = false, features = ["std"] }
 
