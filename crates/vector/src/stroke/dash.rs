@@ -98,7 +98,9 @@ fn start(all: &[f64], into: f64) -> (usize, f64) {
     } else {
         // Before the start by `-into`: the lengths are walked back from the end of a round.
         let (mut i, mut before) = (all.len() - 1, -into);
-        while before > all[i] && i > 0 {
+        // Just as far before the start as a length is long, the contour starts at that length's own start: a dash of none
+        // there is a dot at the start.
+        while before >= all[i] && i > 0 {
             before -= all[i];
             i -= 1;
         }

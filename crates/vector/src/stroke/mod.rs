@@ -92,7 +92,9 @@ impl Stroke {
         if self.dashes.iter().any(|&d| d < 0.0) {
             return Err(PathError::Shape { why: "a dash or a gap is never shorter than 0" });
         }
-        if !self.dashes.iter().sum::<f64>().is_finite() {
+        // As `dashed` takes them: an odd number twice over.
+        let twice = if self.dashes.len().is_multiple_of(2) { 1.0 } else { 2.0 };
+        if !(self.dashes.iter().sum::<f64>() * twice).is_finite() {
             return Err(PathError::Shape { why: "the dashes and gaps add up to more than a number holds" });
         }
         Ok(())
@@ -268,8 +270,9 @@ impl Path {
 
     /// What the path fills by `rule`, grown by `distance` on every side, or shrunk by as much where it is below 0: every
     /// point nearer the outline than that is put on, or taken off. Corners are joined by `join`, as a stroke's
-    /// are, where they point the way it is moved: its convex corners when grown, and the reflex ones when shrunk. The others
-    /// are beveled, which there is exact: what a bevel leaves out is already filled, or already empty. A part thinner than twice the distance is gone when shrunk, and a neck parts it; parts
+    /// are. A miter is made only where the corner points the way it is moved: at convex corners when grown, and reflex ones
+    /// when shrunk; the others are beveled, which there is exact, since what a bevel leaves out is already filled or empty.
+    /// A round join is round at every corner, which is exact everywhere. A part thinner than twice the distance is gone when shrunk, and a neck parts it; parts
     /// nearer each other than that meet when grown, and a narrow hole closes.
     ///
     /// It is the path and a stroke of twice the distance, united or the one taken from the other, so it is right where

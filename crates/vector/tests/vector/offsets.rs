@@ -158,3 +158,39 @@ fn a_miter_is_only_where_the_offset_moves_to() {
         near(offset(&both, -5.0, join).area(), alone, 1e-6, &format!("each alone, {join:?}"));
     }
 }
+
+#[test]
+fn a_shape_whose_sides_meet_going_back_is_shrunk_round_at_the_dip() {
+    // A heart: both sides come to its dip going straight down, a half turn, whichever side is taken to be outside it.
+    let heart = Path::build()
+        .move_to(50.0, 30.0)
+        .cubic_to((50.0, 0.0), (100.0, 0.0), (100.0, 40.0))
+        .cubic_to((100.0, 70.0), (60.0, 80.0), (50.0, 100.0))
+        .cubic_to((40.0, 80.0), (0.0, 70.0), (0.0, 40.0))
+        .cubic_to((0.0, 0.0), (50.0, 0.0), (50.0, 30.0))
+        .close()
+        .finish()
+        .expect("a heart");
+    let mut next = noise(92);
+    let mut asked = 0;
+    for degrees in [0.0, 37.0, 90.0, 213.5] {
+        for drawn in [heart.clone(), heart.reversed()] {
+            let shape = drawn.transformed(&rocketfactory_vector::turn(degrees, Point::new(50.0, 50.0))).expect("near");
+            for distance in [5.0, -5.0] {
+                let moved = offset(&shape, distance, ROUND);
+                for _ in 0..600 {
+                    let at = Point::new(next() * 130.0 - 15.0, next() * 130.0 - 15.0);
+                    let (within, off) =
+                        (shape.contains(at, FillRule::NonZero), shape.nearest(at).expect("a path").distance);
+                    if (off - 5.0).abs() < 0.1 {
+                        continue;
+                    }
+                    let kept = if distance > 0.0 { within || off < 5.0 } else { within && off > 5.0 };
+                    assert_eq!(moved.contains(at, FillRule::NonZero), kept, "turned {degrees}, by {distance}: {at:?}");
+                    asked += 1;
+                }
+            }
+        }
+    }
+    assert!(asked > 9_000, "{asked}");
+}

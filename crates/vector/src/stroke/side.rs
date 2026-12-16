@@ -60,7 +60,8 @@ pub(super) struct Sides {
     at: [Point; 2],
     /// How many more segments may be made, on either side and in the folds.
     pub(super) left: usize,
-    /// Which sides are joined as asked at the corners they are outside of: the left, the right. The other is beveled.
+    /// Which sides are mitered as asked at the corners they are outside of: the left, the right. The other is beveled
+    /// where a miter is asked; a round join is round on both, which is exact on either.
     joined: [bool; 2],
 }
 
@@ -138,7 +139,10 @@ impl Sides {
                 curves.extend([Curve::Line([start, at]), Curve::Line([at, end])]);
             } else {
                 let (u, v) = (right(from) * sign, right(to) * sign);
-                let join = if self.joined[side] { join } else { Join::Bevel };
+                let join = match join {
+                    Join::Miter { .. } if !self.joined[side] => Join::Bevel,
+                    join => join,
+                };
                 match join {
                     Join::Round if on < 0.0 => {
                         // More than a quarter turn goes by way of its middle, which for half a turn is straight on.
@@ -181,7 +185,7 @@ impl Moved<'_> {
         // At an end where the curve stands still its turning is read a little within it.
         let speed = curve.velocity(t).length();
         let hull = curve.hull();
-        let still = speed < (hull.width() + hull.height()) * 1e-6;
+        let still = speed < (hull.width() + hull.height()) * 1e-9;
         let (near, velocity) = if still {
             let near = if t < 0.5 { t + 1e-4 } else { t - 1e-4 };
             (near, curve.velocity(near))

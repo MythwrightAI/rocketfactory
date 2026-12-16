@@ -170,6 +170,9 @@ on, so what lies between it and the centres the path turns about is put back (Le
 very curves that took it off. The centres are followed by chords, which err by covering up to the tolerance more:
 lines that touch them would leave a hair of what the pen passes over bare. A moved curve is followed by cubics with its ends and its velocities, halved until they
 are within the tolerance: down to a millionth of a millionth of a curve, where one that turns about in a hair needs it.
+One band is not yet right: a handle between 3e-10 and 3e-8 of its curve's size (3e-6 to 3e-4 units on a curve 10,000
+across), where the moved curve turns about faster than the halving can follow and slower than standing still. In 1 to 4 of
+20 such curves the stroke is out there by up to three quarters of half the pen. Cusps missed by as little are right.
 What that makes is counted as it is made, the centres too, so a fine tolerance is refused in a sentence before it is held.
 An offset is the resolved path and a stroke of twice the distance, united or the one taken from the other, so a shape
 shrunk past itself parts or vanishes and never turns inside out. The join asked for is made only on the side the offset

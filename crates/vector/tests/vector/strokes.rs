@@ -589,6 +589,24 @@ fn what_one_curve_makes_is_counted_as_it_is_made() {
 }
 
 #[test]
+fn a_short_handle_on_a_large_shape_is_followed_in_few_pieces() {
+    // A handle a thousandth long: the curve turns about at its start, and is followed there by what it does, not by
+    // halving to the bottom. Before, at 4,000 across, its stroke was 120,649 segments.
+    for size in [1_000.0, 4_000.0, 10_000.0] {
+        let shape = Path::build()
+            .move_to(0.0, 0.0)
+            .cubic_to((-0.001, 0.0), (0.8 * size, 0.1 * size), (size, 0.7 * size))
+            .line_to(0.0, size)
+            .close()
+            .finish()
+            .expect("a shape");
+        let edge = shape.stroked(&round(0.1 * size), TOLERANCE).expect("a stroke");
+        let segments: usize = edge.contours().iter().map(|c| c.segments().len()).sum();
+        assert!(segments < 2_000, "{segments} segments at {size}");
+    }
+}
+
+#[test]
 fn dashes_whatever_their_size_start_where_the_offset_says() {
     let line = Path::build().move_to(0.0, 0.0).line_to(10.0, 0.0).finish().expect("a line");
     let dashed =
@@ -599,8 +617,19 @@ fn dashes_whatever_their_size_start_where_the_offset_says() {
     assert_eq!(late.bounds().map(|b| b.least.x), Some(1.0));
     let early = dashed(vec![huge, huge], 1.0).expect("a stroke");
     assert_eq!(early.bounds().map(|b| (b.least.x, b.most.x)), Some((0.0, 10.0)));
-    // Lengths that add up to more than a number holds are refused, and nothing is left waiting on them.
-    for dashes in [vec![1e308, 1e308], vec![f64::MAX, 1.0, f64::MAX]] {
+    // A dot and a dash, a whole round apart: the same, the dot at the start drawn either way.
+    let long = Path::build().move_to(0.0, 0.0).line_to(100.0, 0.0).finish().expect("a line");
+    let dotted = |dash_offset| {
+        let stroke = Stroke { dashes: vec![10.0, 5.0, 0.0, 5.0], dash_offset, ..round(2.0) };
+        long.stroked(&stroke, 1e-3).expect("a stroke")
+    };
+    let (after, before) = (dotted(15.0), dotted(-5.0));
+    assert_eq!(after.contours().len(), 10);
+    assert_eq!(after, before, "an offset and the same less a round");
+    assert!(inside(&before, Point::new(0.5, 0.0)), "the dot at the start");
+    // Lengths that add up to more than a number holds are refused, and nothing is left waiting on them; an odd number of
+    // them as they are taken, twice over.
+    for dashes in [vec![1e308, 1e308], vec![f64::MAX, 1.0, f64::MAX], vec![1e308], vec![1e308, 1.0, 1.0]] {
         let refused = dashed(dashes, -1.0).expect_err("a refusal");
         assert!(refused.to_string().contains("add up to more than a number holds"), "{refused}");
     }
