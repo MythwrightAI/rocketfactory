@@ -1,18 +1,20 @@
 //! Transitions: spans at a cut, in which what leaves and what arrives are both on.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use rocketfactory_core::time::Rate;
 
+use crate::effect::check_names;
 use crate::media::check_text;
-use crate::{Clip, Clock, Edge, Item, Items, Kind, Timeline, TimelineError, limits};
+use crate::{Clip, Clock, Edge, Item, Items, Kind, Setting, Timeline, TimelineError, limits};
 
 /// A transition at a cut.
 ///
 /// It starts so many ticks before the cut and ends so many after. The clip that leaves goes on past its end for what
 /// is after, and the one that arrives begins ahead of its start for what is before, so each source must have that
 /// much more. Where nothing is on one side, it is all on the other: a fade in from nothing, or out to it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Transition {
     /// The id of the handle that makes it, as `video.transition.dissolve`.
     pub handle: Arc<str>,
@@ -20,9 +22,23 @@ pub struct Transition {
     pub before: i64,
     /// Ticks after it.
     pub after: i64,
+    /// The handle's parameters by name; one left out is as the handle has it.
+    pub settings: BTreeMap<Arc<str>, Setting>,
 }
 
 impl Transition {
+    /// The transition `handle` makes, `before` ticks before the cut and `after` after it, as the handle has it.
+    #[must_use]
+    pub fn new(handle: &str, before: i64, after: i64) -> Self {
+        Self { handle: handle.into(), before, after, settings: BTreeMap::new() }
+    }
+
+    /// The same, each setting in its one spelling.
+    pub(crate) fn tidy(&self) -> Result<Self, TimelineError> {
+        let settings = self.settings.iter().map(|(name, it)| Ok((Arc::clone(name), it.checked()?)));
+        Ok(Self { settings: settings.collect::<Result<_, TimelineError>>()?, ..self.clone() })
+    }
+
     /// How long it is, in ticks.
     #[must_use]
     pub const fn length(&self) -> i64 {
@@ -77,6 +93,8 @@ impl Timeline {
         let Some(clip) = items.item(index).and_then(Item::clip) else { return Ok(()) };
         let Some(transition) = kept(clip, edge) else { return Ok(()) };
         check_text(&transition.handle)?;
+        check_names(transition.settings.keys(), transition.settings.len())?;
+        transition.settings.values().try_for_each(|it| it.checked().map(|_| ()))?;
         let (before, after) = (transition.before, transition.after);
         let each = kind.step(clock);
         for ticks in [before, after] {

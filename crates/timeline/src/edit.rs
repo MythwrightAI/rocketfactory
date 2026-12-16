@@ -29,8 +29,8 @@ use std::sync::Arc;
 use rocketfactory_core::RationalTime;
 
 use crate::{
-    Clip, ClipId, Clock, Kind, Marker, MarkerId, Media, MediaId, Reclocked, SequenceId, Speed, Timeline, TimelineError,
-    TrackId, Transition,
+    Clip, ClipId, Clock, Effect, EffectId, Key, Kind, Marker, MarkerId, Media, MediaId, Reclocked, SequenceId, Speed,
+    Timeline, TimelineError, TrackId, Transition,
 };
 
 /// One end of a clip.
@@ -240,6 +240,45 @@ pub enum Edit {
         /// The transition, or none.
         to: Option<Transition>,
     },
+    /// Puts an effect on a clip: at a place among the others, or last; or over the one with its id, where it has one.
+    SetEffect {
+        /// The clip.
+        clip: ClipId,
+        /// The effect.
+        effect: Effect,
+        /// Its place, the first being 0; none to leave one that is there where it is, and put a new one last.
+        place: Option<usize>,
+    },
+    /// Takes an effect off a clip.
+    RemoveEffect {
+        /// The clip.
+        clip: ClipId,
+        /// Which.
+        effect: EffectId,
+    },
+    /// Puts a key on a setting of an effect, over one at the same place. A setting that had none has this one. A key of
+    /// another kind than the setting is refused: an effect given whole ([`Edit::SetEffect`]) may change its kind.
+    SetKey {
+        /// The clip.
+        clip: ClipId,
+        /// The effect.
+        effect: EffectId,
+        /// The setting.
+        name: Arc<str>,
+        /// The key, its place in the clip's own time: the clip's head and how far into the clip it is.
+        key: Key,
+    },
+    /// Takes a key off a setting. The last one leaves the setting fixed at what it was.
+    RemoveKey {
+        /// The clip.
+        clip: ClipId,
+        /// The effect.
+        effect: EffectId,
+        /// The setting.
+        name: Arc<str>,
+        /// The key's place.
+        at: i64,
+    },
     /// Puts a marker on a sequence or a clip; over the one with its id, where it has one.
     SetMarker {
         /// What it is on.
@@ -314,6 +353,8 @@ pub struct Said {
     pub transitions: Vec<(ClipId, Edge)>,
     /// The markers put that had no id, in order.
     pub markers: Vec<MarkerId>,
+    /// The effects put that had no id, in order.
+    pub effects: Vec<EffectId>,
     /// The clips whose place in their source was put to the edge of a frame by a change of speed ([`Clip::sped`]).
     pub rounded: Vec<ClipId>,
 }

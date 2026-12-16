@@ -5,8 +5,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use rocketfactory_core::RationalTime;
 use rocketfactory_core::time::FrameRate;
 use rocketfactory_timeline::{
-    Clip, ClipId, Clock, Edge, Edit, History, Item, Items, Kind, LinkId, Marker, MarkerId, Media, MediaId, On, Refused,
-    SequenceId, Source, Timecode, Timeline, TimelineError, TrackChange, TrackId, Transition, limits,
+    Clip, ClipId, Clock, Edge, Edit, Effect, History, Item, Items, Key, Keys, Kind, Leaves, LinkId, Marker, MarkerId,
+    Media, MediaId, On, Param, Refused, SequenceId, Setting, Source, Timecode, Timeline, TimelineError, TrackChange,
+    TrackId, Transition, limits,
 };
 
 use crate::rows::Rows;
@@ -98,6 +99,11 @@ pub(crate) fn fair(edit: &Edit, why: &TimelineError, before: &Timeline) -> bool 
         let last = it.markers.iter().map(|marker| marker.at).max().unwrap_or(0);
         last.max(it.first) > limits::TICKS / 100
     });
+    let settings = || clips_in(before).flat_map(|clip| clip.effects.iter()).flat_map(|it| it.params.values());
+    let far_key = || {
+        let keys = settings().filter_map(|it| if let Param::Keyed(keys) = it { Some(keys.all()) } else { None });
+        keys.flatten().any(|key| key.at.abs() > limits::TICKS / 100)
+    };
     let trims = matches!(edit, Edit::Trim { .. } | Edit::Ripple { .. } | Edit::Roll { .. } | Edit::Slide { .. });
     match why {
         Why::NoRoom(_) => trims || matches!(edit, Edit::Remove { close: true, .. } | Edit::Extract { .. }),
@@ -117,8 +123,16 @@ pub(crate) fn fair(edit: &Edit, why: &TimelineError, before: &Timeline) -> bool 
             Edit::SetClock { .. } | Edit::Ripple { .. } | Edit::Insert { .. } => far,
             _ => false,
         },
+        // A key goes where the moment it was on goes, which a finer clock takes past the most.
+        Why::Keys("A key is too far from its clip.") => matches!(edit, Edit::SetClock { .. }) && far_key(),
         _ => false,
     }
+}
+
+/// Every clip of every sequence.
+fn clips_in(timeline: &Timeline) -> impl Iterator<Item = &Clip> {
+    let tracks = timeline.sequences().flat_map(|it| it.tracks.iter());
+    tracks.flat_map(|track| track.items.iter().filter_map(|it| it.1.clip().map(AsRef::as_ref)))
 }
 
 fn naming(edit: &Edit, id: ClipId) -> Edit {
@@ -203,7 +217,7 @@ fn random(noise: &mut Noise, world: &World) -> Edit {
         }
         _ => {
             let (before, after) = (frames(noise.within(0, 3)), frames(noise.within(0, 3)));
-            let to = Some(Transition { handle: "x".into(), before, after });
+            let to = Some(Transition::new("x", before, after));
             Edit::SetTransition { clip, edge, to: to.filter(|_| noise.below(5) > 0) }
         }
     }
@@ -390,7 +404,7 @@ fn whatever_is_let_in_passes_every_check() {
         for step in 0..60 {
             let now = world.timeline.sequence(world.id).expect("the sequence").clock;
             let sequence = [world.id, world.id, parent][noise.below(3) as usize];
-            let edit = match noise.below(8) {
+            let edit = match noise.below(10) {
                 0 => {
                     let samples = [8_000, 44_100, 48_000, 96_000][noise.below(4) as usize];
                     let clock = Clock::new(rates[noise.below(6) as usize], samples).expect("a clock");
@@ -401,6 +415,33 @@ fn whatever_is_let_in_passes_every_check() {
                     let length = noise.within(0, 30) * now.frame();
                     let marker = Marker { length, ..Marker::new(at[usize::from(noise.below(6) == 0)], "m") };
                     Edit::SetMarker { on: On::Sequence(sequence), marker }
+                }
+                3 | 4 if clips_of(&world) > 0 => {
+                    let sequence = world.timeline.sequence(world.id).expect("the sequence");
+                    let all = sequence.tracks.iter().flat_map(|track| track.items.iter().filter_map(|it| it.1.clip()));
+                    let all: Vec<_> = all.collect();
+                    let clip = all[noise.below(all.len() as u64) as usize];
+                    // Some near the most there may be, and some so near each other that another clock brings two to one tick.
+                    let far = [limits::TICKS, 40 * now.frame(), 9, 9][noise.below(4) as usize];
+                    let key = Key {
+                        at: noise.within(-far, far),
+                        value: Setting::Number(noise.within(-9, 9) as f64),
+                        leaves: [Leaves::Held, Leaves::Straight, Leaves::EASE][noise.below(3) as usize],
+                    };
+                    match clip.effects.first().filter(|_| noise.below(4) > 0) {
+                        Some(effect) => {
+                            let name = ["a", "b"][noise.below(2) as usize].into();
+                            Edit::SetKey { clip: clip.id, effect: effect.id, name, key }
+                        }
+                        None => {
+                            // Half with a second key a tick or a few after the first.
+                            let next = Key { at: key.at + 1 + noise.below(5) as i64, ..key.clone() };
+                            let two = noise.below(2) == 0 && next.at <= limits::TICKS;
+                            let keys = if two { vec![key, next] } else { vec![key] };
+                            let effect = Effect::new("x").with("a", Param::Keyed(Keys::new(&keys).expect("keys")));
+                            Edit::SetEffect { clip: clip.id, effect, place: None }
+                        }
+                    }
                 }
                 _ => {
                     world.clock = now;

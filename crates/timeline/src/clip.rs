@@ -7,7 +7,7 @@ use rocketfactory_core::time::FrameRate;
 
 use crate::clock::check_rate;
 use crate::speed::moved;
-use crate::{ClipId, Clock, LinkId, Marker, MediaId, SequenceId, Speed, TimelineError, Transition, limits};
+use crate::{ClipId, Clock, Effect, LinkId, Marker, MediaId, SequenceId, Speed, TimelineError, Transition, limits};
 
 /// What a clip shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -26,7 +26,7 @@ pub enum Source {
 /// and the length and never the source's instant**: no number of trims makes it any longer to write, and a trim put
 /// back is the clip as it was. The places of a [`Ramp`](crate::Ramp) are in that time too, and no trim moves them
 /// against the picture.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Clip {
     /// What it is known by; 0 to be given one as it is laid.
     pub id: ClipId,
@@ -52,6 +52,8 @@ pub struct Clip {
     pub closes: Option<Transition>,
     /// Its markers, in the order of their places in its own time; those outside what it shows are kept.
     pub markers: Arc<[Marker]>,
+    /// What is done to what it shows, the first first.
+    pub effects: Arc<[Effect]>,
 }
 
 impl Clip {
@@ -71,6 +73,7 @@ impl Clip {
             opens: None,
             closes: None,
             markers: Arc::default(),
+            effects: Arc::default(),
         }
     }
 
@@ -113,8 +116,8 @@ impl Clip {
         Ok(self.speed.place(self.start.reduced(), clock.hz(), self.head + into, asked))
     }
 
-    /// The clip at another speed, showing at its head the frame it showed; its zero moves to its head, and its markers
-    /// with it. Two cases are their own:
+    /// The clip at another speed, showing at its head the frame it showed; its zero moves to its head, and its
+    /// markers and its keys stay as far into it as they were. Two cases are their own:
     /// - turned about, it starts from where it ended, so it shows the same stretch the other way, its last frame first.
     ///   It is turned where it ran one way at its head and at its end, and is to begin the other way;
     /// - given a ramp where it has one, its zero stays, and the new speeds are at places in the same time.
@@ -172,7 +175,7 @@ impl Clip {
             (None, Some(exact)) => Put::By(instant.minus(exact)),
             (None, None) => Put::Fine(FINE.ticks(instant) - self.fine(clock, at)),
         };
-        Ok((from(instant), About { moment, zero: start, put }))
+        Ok((from(instant).with_keys(self.head)?, About { moment, zero: start, put }))
     }
 
     /// The clip at another speed beside one it is linked with that was changed about a moment: worked out from where it is
@@ -206,13 +209,20 @@ impl Clip {
         });
         speed.check(instant)?;
         let rounded = exact.is_none() || about.put != Put::Not;
-        Ok((self.with_zero(start, about.zero, instant, speed), rounded))
+        let clip = self.with_zero(start, about.zero, instant, speed);
+        Ok((clip.with_keys(self.head + about.zero - start)?, rounded))
     }
 
     /// Where it is in its source at `at` of its own time, in ticks of [`FINE`].
     fn fine(&self, clock: Clock, at: i64) -> i64 {
         // Running forwards it is the tick begun, whichever way it runs.
         self.speed.ended(self.start.reduced(), clock.hz(), at, FrameRate::integer(FINE.0), -1)
+    }
+
+    /// The clip with the keys of its effects `by` ticks earlier in its own time, where its zero has gone `by` later.
+    fn with_keys(self, by: i64) -> Result<Self, TimelineError> {
+        let effects = self.effects.iter().map(|it| it.moved(&mut |keys| keys.back(by))).collect::<Result<_, _>>()?;
+        Ok(Self { effects, ..self })
     }
 
     /// The clip, which starts at `start` of its sequence, with its zero at `zero` of it, where its source is at `instant`.

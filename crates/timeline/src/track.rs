@@ -43,7 +43,7 @@ impl Kind {
 }
 
 /// A track of a sequence.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Track {
     /// What it is known by.
     pub id: TrackId,
@@ -62,7 +62,7 @@ pub struct Track {
 }
 
 /// A sequence: tracks on one clock.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Sequence {
     /// What it is known by.
     pub id: SequenceId,

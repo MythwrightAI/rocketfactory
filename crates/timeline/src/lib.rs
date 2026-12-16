@@ -12,6 +12,8 @@
 //! - An [`Edit`] is a plain value, and [`Timeline::edited`] gives the timeline a list of them makes, or refuses the
 //!   whole list in a sentence. A [`History`] undoes it by keeping the timeline as it was, which shares what no edit
 //!   touched.
+//! - A clip's [`Effect`]s are handles' ids with settings, each fixed or [`Keys`] in the clip's own time. What they are at
+//!   a frame comes with the lookup ([`Layer::effects`]); none is run here.
 //! - [`Timecode`] is the label a person reads, drop-frame among them.
 //!
 //! It reads no file, decodes nothing and runs no effect. Its arithmetic cannot overflow because every number is held
@@ -24,11 +26,13 @@ mod apply;
 mod clip;
 mod clock;
 mod edit;
+mod effect;
 mod error;
 mod exact;
 mod history;
 mod ids;
 mod items;
+mod keys;
 pub mod limits;
 mod marker;
 mod media;
@@ -43,14 +47,16 @@ mod transition;
 pub use clip::{Clip, Source};
 pub use clock::Clock;
 pub use edit::{Edge, Edit, On, Refused, Said, TrackChange};
+pub use effect::{Effect, Param};
 pub use error::{Tight, TimelineError};
 pub use history::{History, Step};
-pub use ids::{ClipId, LinkId, MarkerId, MediaId, SequenceId, TrackId};
+pub use ids::{ClipId, EffectId, LinkId, MarkerId, MediaId, SequenceId, TrackId};
 pub use items::{Item, Items};
+pub use keys::{Key, Keys, Leaves, Setting};
 pub use marker::Marker;
 pub use media::{Media, Pictures, Sound};
 pub use reclock::{Moved, Reclocked};
-pub use shown::{Layer, Shows};
+pub use shown::{Layer, Set, Shows};
 pub use speed::{Ramp, Speed, SpeedKey};
 pub use timecode::{Timecode, TimecodeError};
 pub use timeline::Timeline;

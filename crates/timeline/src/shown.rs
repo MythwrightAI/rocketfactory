@@ -5,7 +5,8 @@ use std::sync::Arc;
 use rocketfactory_core::time::FrameRate;
 
 use crate::{
-    Clip, Clock, Item, Kind, Media, MediaId, Sequence, SequenceId, Source, Timeline, TimelineError, TrackId, Within,
+    Clip, Clock, Effect, Item, Kind, Media, MediaId, Sequence, SequenceId, Setting, Source, Timeline, TimelineError,
+    TrackId, Within,
 };
 
 /// One clip on screen, or heard, at the moment asked about.
@@ -23,6 +24,15 @@ pub struct Layer<'a> {
     /// The transition it is in, where it is in one. Of two layers in one, what leaves is below what arrives.
     pub within: Option<Within<'a>>,
     clock: Clock,
+}
+
+/// An effect as it is at a moment.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Set<'a> {
+    /// The effect.
+    pub effect: &'a Effect,
+    /// Its settings then, by name.
+    pub settings: Vec<(&'a str, Setting)>,
 }
 
 /// What a clip shows at a moment.
@@ -48,7 +58,16 @@ pub enum Shows<'a> {
     },
 }
 
-impl Layer<'_> {
+impl<'a> Layer<'a> {
+    /// The clip's effects that are on, the first first, each with its settings at this moment.
+    pub fn effects(&self) -> impl Iterator<Item = Set<'a>> + use<'a> {
+        let (clip, at) = (self.clip, self.clip.head + self.into);
+        clip.effects.iter().filter(|effect| effect.enabled).map(move |effect| {
+            let settings = effect.params.iter().map(|(name, param)| (name.as_ref(), param.at(at))).collect();
+            Set { effect, settings }
+        })
+    }
+
     /// The frame of the source on screen, counted at another rate than the source's own: the ticks its file keeps time
     /// in, where its frames have no one rate ([`Clip::place`]).
     ///

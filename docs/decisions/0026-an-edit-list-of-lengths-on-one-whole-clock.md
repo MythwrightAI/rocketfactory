@@ -99,13 +99,14 @@ the cuts move.
 - It gives the new timeline and a list to be said before it is taken:
   - the clips a cut of which moved, and by how long;
   - the clips on screen at the start of no new frame (one frame of 60, in 24), which are gone;
-  - the clips whose ramp has a speed at no tick of the new clock, moved by less than a tick;
-  - the clips whose ramp lost a speed, for want of a tick.
-- Speeds of a ramp that a coarser clock brings together are kept while there are ticks for them: each goes to the first
-  tick after the one before it, less than a tick from where it was. A rise over four seconds with a drop one tick later
-  so keeps both. As first built, the later of two took the place of the earlier, the rise went with it, and the picture
-  was six seconds out from there on (card rocketfactory-87). Only where there are more speeds than ticks does one take
-  the place of the one before it, and then the clip is said to have lost one.
+  - the clips whose ramp has a speed, or whose effects have a key, at no tick of the new clock, moved by less than a
+    tick;
+  - the clips whose ramp lost a speed, or whose effects lost a key, for want of a tick.
+- Speeds of a ramp, or keys of a setting, that a coarser clock brings together are kept while there are ticks for them:
+  each goes to the first tick after the one before it, less than a tick from where it was. A rise over four seconds with
+  a drop one tick later so keeps both. As first built, the later of two took the place of the earlier, the rise went
+  with it, and the picture was six seconds out from there on (card rocketfactory-87). Only where there are more of them
+  than ticks does one take the place of the one before it, and then the clip is said to have lost one.
 - A finer rate may ask a clip past its source's last frame. The clip ends there, and the list says how much earlier.
 
 **Edits: values, each whole or not at all.**
@@ -194,9 +195,22 @@ the cuts move.
 
 **Keyframes and effects** live in the clip's own time, the ticks from its zero, as a ramp's places do. So a trim or a
 split moves no key against the picture, and both halves of a split look as the one clip did. A slip leaves the keys
-where they are and moves the picture under them. A key has a value and how it leaves: held, straight, or a curve of two
-handles normalised to its segment (Argo's contract). An effect is a handle's id and its parameters, each a value or
-keys. The timeline gives the values at a frame, and never runs one.
+where they are and moves the picture under them, and at another speed each stays as far into the clip as it was.
+- **An effect is data**: a handle's id, whether it is on, and its parameters by name, each a setting or keys. The kinds
+  of setting are those a handle's parameter may have. What a clip's opacity or its place on the canvas is, is an effect
+  too, so nothing about a clip's look is a case of its own. A transition has a handle's id and settings, with no keys.
+- The timeline gives the effects that are on with their settings at a moment (`Layer::effects`), and never runs one. It
+  does not know which handles there are, so a setting no handle has is kept, and said by whoever runs it.
+- **A key has a value and how it is left**: held, straight, or along a curve of two handles normalised to its segment
+  (Argo's contract). Before the first key and after the last the nearest holds. Numbers and colours have something
+  between, and the rest hold until the next. One setting's keys are all of one kind.
+- A place along a curve is found with the four operations alone, kept between two bounds, so it is the same number to
+  the last bit on every machine. Here a float is right: it says how much, and never when or which frame.
+- **What a setting comes to is always a number.** Keys near the most a number may be, or a handle that reaches a
+  thousand times past them, would pass it on the way; what is between is then worked out in halves, and held to the
+  most. A held key gives its own value, with no arithmetic.
+- A key does not change what kind a setting is: one of another kind is refused, on a setting with no keys too.
+- A setting has one spelling: no number is written as nothing below zero, and an instant is in its lowest terms.
 
 **Written out** as its own document: JSON, exact, with one spelling for one timeline. And as an interchange in the shape
 of OpenTimelineIO's schema, which says what it could not carry. The readers of both go to `rocketfactory-readers`, held
@@ -204,7 +218,7 @@ and fuzzed as decision 0022 asks; this crate writes and reads no file.
 
 **Built so far**: the model, the clock, the lookup, speeds, nesting, timecode and another rate after the cut (card
 rocketfactory-70); the edits, links and undo (card rocketfactory-71); transitions, markers, moves and changes of speed
-(card rocketfactory-72). Keys, effects and files are later cards, held to this entry.
+(card rocketfactory-72); keys and effects (card rocketfactory-73). Files are later cards, held to this entry.
 
 **Tested** natively and in WebAssembly, against answers found another way:
 - a ramp against the sum of its speed over every tick, on 300 random ramps with turns and freezes;
@@ -232,6 +246,10 @@ Undone one after another, a hundred random steps gave back every timeline there 
 alone, and the linked ones were tried only on pairs cut at the same places. The council tried sound cut earlier than its
 picture, and found it left ten frames behind. An oracle finds only what it has been told about: a new relation between
 things is taught to it before the edits that must keep it are believed.
+
+Keys, natively and in WebAssembly: a curve against the same cubic drawn by its parameter, on 200 random ones; six values
+along two curves the same to the last bit on both; and the setting at every picture the same through each trim, split
+and change of speed.
 
 Faults were put in one at a time, for each card and at each mending. Each was found by the tests; those missed at first
 have tests written for them. Two faults of the edits the oracle found by itself:
