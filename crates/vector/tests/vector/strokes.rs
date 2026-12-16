@@ -628,8 +628,10 @@ fn dashes_whatever_their_size_start_where_the_offset_says() {
     assert_eq!(after, before, "an offset and the same less a round");
     assert!(inside(&before, Point::new(0.5, 0.0)), "the dot at the start");
     // Lengths that add up to more than a number holds are refused, and nothing is left waiting on them; an odd number of
-    // them as they are taken, twice over.
-    for dashes in [vec![1e308, 1e308], vec![f64::MAX, 1.0, f64::MAX], vec![1e308], vec![1e308, 1.0, 1.0]] {
+    // them as they are taken, twice over. The last is summed once and doubled to f64::MAX, and added one length after
+    // another, as the dashes are taken, to more than a number holds: it is the second sum that is asked.
+    let rounded = vec![8.988_465_674_311_577e307, 1.247_400_193_459_199_9e292, 9.979_201_547_673_6e291];
+    for dashes in [vec![1e308, 1e308], vec![f64::MAX, 1.0, f64::MAX], vec![1e308], vec![1e308, 1.0, 1.0], rounded] {
         let refused = dashed(dashes, -1.0).expect_err("a refusal");
         assert!(refused.to_string().contains("add up to more than a number holds"), "{refused}");
     }

@@ -170,14 +170,17 @@ on, so what lies between it and the centres the path turns about is put back (Le
 very curves that took it off. The centres are followed by chords, which err by covering up to the tolerance more:
 lines that touch them would leave a hair of what the pen passes over bare. A moved curve is followed by cubics with its ends and its velocities, halved until they
 are within the tolerance: down to a millionth of a millionth of a curve, where one that turns about in a hair needs it.
-One band is not yet right: a handle between 3e-10 and 3e-8 of its curve's size (3e-6 to 3e-4 units on a curve 10,000
-across), where the moved curve turns about faster than the halving can follow and slower than standing still. In 1 to 4 of
-20 such curves the stroke is out there by up to three quarters of half the pen. Cusps missed by as little are right.
+One band is not yet right: a handle between 1e-10 (the least measured) and 3e-8 of its curve's size (1e-6 to 3e-4 units
+on a curve 10,000 across), where the moved curve turns about faster than the halving can follow and slower than standing still. With such
+handles at both ends of a curve, up to a third of such curves are out there, by up to nearly half the pen's width
+(card rocketfactory-89). Cusps missed by as little are right.
 What that makes is counted as it is made, the centres too, so a fine tolerance is refused in a sentence before it is held.
 An offset is the resolved path and a stroke of twice the distance, united or the one taken from the other, so a shape
-shrunk past itself parts or vanishes and never turns inside out. The join asked for is made only on the side the offset
-moves to; the other side is beveled, which is exact there, since what a bevel leaves out is filled already or empty.
-Dashes that add up to more than a number holds are refused, and where a contour starts in them is found exactly.
+shrunk past itself parts or vanishes and never turns inside out. A miter is made only on the side the offset moves to,
+and the other side is beveled, which is exact there, since what a bevel leaves out is filled already or empty. A round
+join is round on both sides, which is exact everywhere: beveled, it would leave a notch where the sides meet going back.
+Dashes that add up to more than a number holds are refused, the sum asked being the very one the dashes are cut by,
+added one length after another, and where a contour starts in them is found exactly.
 
 **Round is round to the tolerance.** A circle is as many cubics as keep to the tolerance: four up to a radius of 57 at the
 default, 16 at 10,000. The same holds for rounded corners, round joins and caps. Four at any size, as editors often have

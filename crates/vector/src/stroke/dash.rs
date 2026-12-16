@@ -6,6 +6,19 @@ use crate::{Contour, Curve, PathError, Place};
 /// The most dashes one contour is cut into.
 const MOST: u64 = 1 << 20;
 
+/// The lengths of one round of `dashes`: an odd number is taken twice over, so dashes and gaps change places the second
+/// time.
+fn lengths(dashes: &[f64]) -> impl Iterator<Item = f64> + '_ {
+    let twice = if dashes.len().is_multiple_of(2) { 1 } else { 2 };
+    dashes.iter().copied().cycle().take(twice * dashes.len())
+}
+
+/// How long one round of `dashes` is, added one length after another as the dashes are taken: so a check of it holds
+/// for the very sum [`dashed`] uses, rounding and all, which doubling a sum would not.
+pub(super) fn period(dashes: &[f64]) -> f64 {
+    lengths(dashes).sum()
+}
+
 /// Gives `each` the dashes of `contour`, each a run of its own, one at a time, so that however many there are no more
 /// than two are held. On a closed contour a dash that runs over its start is one, joined as the contour is, and last.
 pub(super) fn dashed(
@@ -21,10 +34,8 @@ pub(super) fn dashed(
         return each(&Run { pieces: Vec::new(), at: contour.start(), direction: None, closed: false });
     }
     let curves: Vec<Curve> = contour.curves().collect();
-    // An odd number of lengths is taken twice over, so dashes and gaps change places the second time.
-    let twice = if stroke.dashes.len().is_multiple_of(2) { 1 } else { 2 };
-    let lengths = || stroke.dashes.iter().copied().cycle().take(twice * stroke.dashes.len());
-    let round: f64 = lengths().sum();
+    let lengths = || lengths(&stroke.dashes);
+    let round = period(&stroke.dashes);
     let asked = (length / round) * lengths().count() as f64;
     if asked > MOST as f64 {
         // A cast of an f64 to u64 saturates.

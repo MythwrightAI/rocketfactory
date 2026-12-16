@@ -92,9 +92,8 @@ impl Stroke {
         if self.dashes.iter().any(|&d| d < 0.0) {
             return Err(PathError::Shape { why: "a dash or a gap is never shorter than 0" });
         }
-        // As `dashed` takes them: an odd number twice over.
-        let twice = if self.dashes.len().is_multiple_of(2) { 1.0 } else { 2.0 };
-        if !(self.dashes.iter().sum::<f64>() * twice).is_finite() {
+        // The very sum `dashed` makes, an odd number twice over, one length after another.
+        if !dash::period(&self.dashes).is_finite() {
             return Err(PathError::Shape { why: "the dashes and gaps add up to more than a number holds" });
         }
         Ok(())
@@ -251,7 +250,8 @@ fn reversed(curves: &[Curve]) -> Vec<Curve> {
 }
 
 impl Path {
-    /// The same, with `join` at the corners of the side `joined` says, the left or the right, and the other beveled.
+    /// The same, with a miter made only on the side `joined` says, the left or the right, and beveled on the other; a
+    /// round join and a bevel are as asked on both sides.
     pub(crate) fn stroked_joined(&self, stroke: &Stroke, tolerance: f64, joined: [bool; 2]) -> Result<Self, PathError> {
         checked(tolerance)?;
         stroke.check()?;
@@ -272,8 +272,8 @@ impl Path {
     /// point nearer the outline than that is put on, or taken off. Corners are joined by `join`, as a stroke's
     /// are. A miter is made only where the corner points the way it is moved: at convex corners when grown, and reflex ones
     /// when shrunk; the others are beveled, which there is exact, since what a bevel leaves out is already filled or empty.
-    /// A round join is round at every corner, which is exact everywhere. A part thinner than twice the distance is gone when shrunk, and a neck parts it; parts
-    /// nearer each other than that meet when grown, and a narrow hole closes.
+    /// A round join is round at every corner, which is exact everywhere. A part thinner than twice the distance is gone
+    /// when shrunk, and a neck parts it; parts nearer each other than that meet when grown, and a narrow hole closes.
     ///
     /// It is the path and a stroke of twice the distance, united or the one taken from the other, so it is right where
     /// moving the outline alone would cross itself. Open contours are filled as if closed, as everywhere.
