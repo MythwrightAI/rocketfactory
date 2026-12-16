@@ -1,9 +1,11 @@
 //! How each edit is made. A timeline here is a copy its caller drops where an edit is refused, so nothing is put back.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use rocketfactory_core::RationalTime;
 
+use crate::items::Spans;
 use crate::media::check_text;
 use crate::speed::moved;
 use crate::{
@@ -23,7 +25,8 @@ impl Timeline {
             Edit::SetClock { sequence, clock } => {
                 let (timeline, reclocked) = self.with_clock(*sequence, *clock)?;
                 *self = timeline;
-                said.gone.extend(reclocked.gone);
+                said.gone.extend(reclocked.gone.iter().copied());
+                said.reclocked.push((*sequence, reclocked));
             }
             Edit::RemoveTrack { sequence, track } => {
                 let mut work = Work::on(self, *sequence, said)?;
@@ -64,13 +67,12 @@ impl Timeline {
                     let place = work.track(*track)?;
                     work.replace(place, (*from, *to), vec![Item::Gap(to.saturating_sub(*from))])?;
                 }
+                work.relink()?;
                 return work.finish();
             }
             Edit::Extract { sequence, from, to } => {
                 let mut work = Work::on(self, *sequence, said)?;
-                for place in work.in_step() {
-                    work.replace(place, (*from, *to), Vec::new())?;
-                }
+                work.extract(*from, *to)?;
                 return work.finish();
             }
             Edit::Link { clips } => return self.link(clips, said),
@@ -95,11 +97,12 @@ impl Timeline {
             }
             Edit::Ripple { clip, edge, by, alone } => {
                 let (mut work, members) = Work::to(self, *clip, *alone, said)?;
-                return work.ripple(&members, *edge, *by).and_then(|()| work.finish());
+                return work.ripple(&members, *edge, *by, *alone).and_then(|()| work.finish());
             }
             Edit::Roll { clip, edge, by, alone } => {
                 let (mut work, members) = Work::to(self, *clip, *alone, said)?;
-                return members.iter().try_for_each(|it| work.roll(it, *edge, *by)).and_then(|()| work.finish());
+                let mut each = members.iter().enumerate();
+                return each.try_for_each(|(n, it)| work.roll(it, *edge, *by, n > 0)).and_then(|()| work.finish());
             }
             Edit::Slide { clip, by, alone } => {
                 let (mut work, members) = Work::to(self, *clip, *alone, said)?;
@@ -111,14 +114,14 @@ impl Timeline {
             }
             Edit::Split { clip, at, alone } => {
                 let (mut work, members) = Work::to(self, *clip, *alone, said)?;
-                return work.split(&members, *at).and_then(|()| work.finish());
+                return work.split(&members, *clip, *at).and_then(|()| work.finish());
             }
         }
         Ok(())
     }
 
     /// Where a clip is: its sequence, its track's place in it, and its own place on that.
-    fn find(&self, id: ClipId) -> Option<(&Sequence, usize, usize)> {
+    pub(crate) fn find(&self, id: ClipId) -> Option<(&Sequence, usize, usize)> {
         self.sequences().find_map(|sequence| {
             let found = |(place, track): (usize, &Arc<Track>)| Some((sequence, place, track.items.find(id)?));
             sequence.tracks.iter().enumerate().find_map(found)
@@ -157,13 +160,24 @@ impl Member {
     }
 }
 
+/// A linked clip that was cut at a place: what is left of it before that, and after.
+struct Piece {
+    link: LinkId,
+    place: i64,
+    before: Option<ClipId>,
+    after: Option<ClipId>,
+}
+
+/// The place in each track's list of the first clip that an edit moves, or none.
+type Moves = Vec<Option<usize>>;
+
 /// One sequence being edited.
 struct Work<'a> {
     timeline: &'a mut Timeline,
     sequence: Sequence,
     said: &'a mut Said,
-    /// The later halves of clips cut in two, each with the track it is on and what the clip was linked with.
-    halves: Vec<(usize, ClipId, LinkId)>,
+    /// The linked clips that were cut, until [`Work::relink`].
+    pieces: Vec<Piece>,
     /// Whether a clip laid shows a sequence, so that the nesting is to be looked at again.
     nests: bool,
 }
@@ -171,11 +185,13 @@ struct Work<'a> {
 impl<'a> Work<'a> {
     fn on(timeline: &'a mut Timeline, id: SequenceId, said: &'a mut Said) -> Result<Self, TimelineError> {
         let sequence = timeline.sequence(id).cloned().ok_or(TimelineError::NoSuchSequence(id))?;
-        Ok(Self { timeline, sequence, said, halves: Vec::new(), nests: false })
+        Ok(Self { timeline, sequence, said, pieces: Vec::new(), nests: false })
     }
 
-    /// The sequence `clip` is in, and the clips an edit of it is made to: itself first, then, unless it is `alone`,
-    /// what is linked with it, one on each of some other tracks.
+    /// The sequence `clip` is in, and the clips an edit of it is made to: itself where it is `alone`, or all that are
+    /// linked together, one on each of some tracks. They come in an order that does not depend on which was named: the
+    /// one whose place and length stand for all first, which is the lowest with pictures, or the lowest; then the others
+    /// from the lowest track up.
     fn to(
         timeline: &'a mut Timeline,
         clip: ClipId,
@@ -192,6 +208,9 @@ impl<'a> Work<'a> {
             let others = (0..work.sequence.tracks.len()).filter(|&it| it != track);
             let linked = others.flat_map(|it| work.items(it).linked(link).map(move |index| (it, index)));
             members.extend(linked.filter_map(|(track, index)| work.member(track, index)));
+            let sound = |it: &Member| work.sequence.tracks[it.track].kind == Kind::Sound;
+            members.sort_by_key(|it| (sound(it), it.track));
+            members[1..].sort_by_key(|it| it.track);
         }
         Ok((work, members))
     }
@@ -202,22 +221,51 @@ impl<'a> Work<'a> {
         Some(Member { id: clip.id, track, index, start, clip })
     }
 
-    /// Puts the sequence back, what was cut in two linked as it was: the later halves with each other.
-    fn finish(mut self) -> Done {
-        let halves = std::mem::take(&mut self.halves);
-        let mut links: Vec<(LinkId, Option<LinkId>)> = Vec::new();
-        for &(_, _, old) in &halves {
-            if links.iter().all(|it| it.0 != old) {
-                let several = halves.iter().filter(|it| it.2 == old).count() > 1;
-                links.push((old, if several { Some(LinkId(self.timeline.id()?)) } else { None }));
-            }
-        }
-        for (_, half, old) in halves {
-            let link = links.iter().find(|it| it.0 == old).and_then(|it| it.1);
-            self.change(half, |clip| clip.link = link)?;
-        }
+    /// Puts the sequence back.
+    fn finish(self) -> Done {
         self.timeline.put(self.sequence);
         if self.nests { self.timeline.check_nesting() } else { Ok(()) }
+    }
+
+    /// Divides each group of linked clips one of which was cut, at the place of the cut: what starts before it, the
+    /// earlier halves among them, stays linked, and what starts at or after it, with the later halves, is linked anew.
+    /// One by itself is linked with nothing. It is done before anything is moved, since it goes by places.
+    fn relink(&mut self) -> Done {
+        let mut pieces = std::mem::take(&mut self.pieces);
+        while let Some(first) = pieces.first() {
+            let link = first.link;
+            let cut: Vec<Piece> = pieces.extract_if(.., |it| it.link == link).collect();
+            let place = cut.iter().map(|it| it.place).min().unwrap_or(0);
+            let (mut before, mut after): (Vec<ClipId>, Vec<ClipId>) = (Vec::new(), Vec::new());
+            for track in 0..self.sequence.tracks.len() {
+                let items = self.items(track);
+                for (start, item) in items.linked(link).filter_map(|index| items.nth(index)) {
+                    let Some(id) = item.clip().map(|it| it.id) else { continue };
+                    let earlier = cut.iter().any(|it| it.before == Some(id));
+                    let later = cut.iter().any(|it| it.after == Some(id)) || start >= place;
+                    if later && !earlier { after.push(id) } else { before.push(id) }
+                }
+            }
+            if before.is_empty() || after.is_empty() {
+                continue;
+            }
+            let anew = if after.len() > 1 { Some(LinkId(self.timeline.id()?)) } else { None };
+            after.into_iter().try_for_each(|id| self.set_link(id, anew))?;
+            if let [alone] = before[..] {
+                self.set_link(alone, None)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Changes what a clip is linked with, on a locked track too: a link is between tracks, and changes nothing on one.
+    fn set_link(&mut self, id: ClipId, link: Option<LinkId>) -> Done {
+        let Some((track, index)) = self.find(id) else { return Ok(()) };
+        let Some(member) = self.member(track, index) else { return Ok(()) };
+        let clip = Clip { link, ..Clip::clone(&member.clip) };
+        let items = self.items(track).splice(index..index + 1, vec![clip.into()])?;
+        Arc::make_mut(&mut self.sequence.tracks[track]).items = items;
+        Ok(())
     }
 
     fn track(&self, id: TrackId) -> Result<usize, TimelineError> {
@@ -300,6 +348,7 @@ impl<'a> Work<'a> {
             None => {}
         }
         let begun = put.last().and_then(Item::clip).map(|clip| clip.id);
+        let link = put.last().and_then(Item::clip).and_then(|clip| clip.link);
         put.extend(with);
         let mut last = items.len();
         let mut over = None;
@@ -312,7 +361,16 @@ impl<'a> Work<'a> {
                 if let Item::Clip(clip) = &mut rest {
                     over = Some(clip.id);
                     if begun == over {
-                        self.halve(track, Arc::make_mut(clip))?;
+                        // Another clip, though nothing on screen says so.
+                        let half = ClipId(self.timeline.id()?);
+                        Arc::make_mut(clip).id = half;
+                        self.said.clips.push(half);
+                        self.pieces.extend(link.map(|link| Piece {
+                            link,
+                            place: from,
+                            before: begun,
+                            after: Some(half),
+                        }));
                     }
                 }
                 put.push(rest);
@@ -323,16 +381,6 @@ impl<'a> Work<'a> {
             self.said.gone.extend(gone.filter(|&id| Some(id) != begun && Some(id) != over));
         }
         self.splice(track, first..last, put)
-    }
-
-    /// Makes `clip` the later half of one cut in two: another clip, to be linked with the other later halves.
-    fn halve(&mut self, track: usize, clip: &mut Clip) -> Done {
-        clip.id = ClipId(self.timeline.id()?);
-        self.said.clips.push(clip.id);
-        if let Some(link) = clip.link {
-            self.halves.push((track, clip.id, link));
-        }
-        Ok(())
     }
 
     /// Lays each clip at `at`, over what is there.
@@ -360,7 +408,7 @@ impl<'a> Work<'a> {
             }
             self.said.clips.push(id);
         }
-        Ok(())
+        self.relink()
     }
 
     fn insert(&mut self, at: i64, clips: &[(TrackId, Clip)]) -> Done {
@@ -378,12 +426,49 @@ impl<'a> Work<'a> {
         let frame = self.sequence.clock.frame();
         let pictures = tracks.iter().any(|&it| self.sequence.tracks[it].kind == Kind::Pictures);
         let open = if pictures { (length + frame - 1) / frame * frame } else { length };
-        for track in tracks {
+        if at < 0 {
+            return Err(TimelineError::NoSuchPlace);
+        }
+        for &track in &tracks {
             if at < self.items(track).length() {
-                self.replace(track, (at, at), vec![Item::Gap(open)])?;
+                self.replace(track, (at, at), Vec::new())?;
             }
         }
+        self.relink()?;
+        // On a track a clip is laid on, what comes before the place cannot move over it.
+        let mut moves = self.moves_at(at, &tracks);
+        let fixed: Vec<usize> = clips.iter().map(|(id, _)| self.track(*id)).collect::<Result<_, _>>()?;
+        self.pull(&mut moves, &tracks, &fixed, None)?;
+        self.shift(&moves, open)?;
         self.lay(at, clips)
+    }
+
+    fn extract(&mut self, from: i64, to: i64) -> Done {
+        if from < 0 || to < from {
+            return Err(TimelineError::NoSuchPlace);
+        }
+        if to > limits::TICKS {
+            return Err(TimelineError::Length);
+        }
+        let tracks = self.in_step();
+        for &track in &tracks {
+            // A clip the range takes one end of is cut as one it falls inside is: what it was linked with on the other
+            // side of the range comes nearer, and it does not.
+            for (at, ends) in [(from, true), (to, false)] {
+                let Some((_, start, item)) = self.items(track).at(at) else { continue };
+                let Some((id, link)) = item.clip().and_then(|it| Some((it.id, it.link?))) else { continue };
+                let one = if ends { start < from && start + item.length() <= to } else { start >= from && start < to };
+                if one {
+                    let (before, after) = if ends { (Some(id), None) } else { (None, Some(id)) };
+                    self.pieces.push(Piece { link, place: from, before, after });
+                }
+            }
+            self.replace(track, (from, to), vec![Item::Gap(to - from)])?;
+        }
+        self.relink()?;
+        let mut moves = self.moves_at(to, &tracks);
+        self.pull(&mut moves, &tracks, &[], None)?;
+        self.shift(&moves, from - to)
     }
 
     fn remove(&mut self, members: &[Member], close: bool) -> Done {
@@ -391,54 +476,95 @@ impl<'a> Work<'a> {
             self.splice(it.track, it.index..it.index + 1, vec![Item::Gap(it.clip.length)])?;
             self.said.gone.push(it.id);
         }
-        if close {
-            // By the clip's own length on every track, so that what was in step before it stays so after.
-            let clip = &members[0];
-            self.close(clip.end(), clip.clip.length, self.moves_with(clip.track))?;
-        }
-        Ok(())
-    }
-
-    /// The tracks that move with an edit that takes time out of `track` or puts some in: every one kept in step, or
-    /// it alone where it is not.
-    fn moves_with(&self, track: usize) -> Vec<usize> {
-        if self.sequence.tracks[track].in_step { self.in_step() } else { vec![track] }
-    }
-
-    /// Moves every clip that starts at or after `at` later by `by`, on `tracks`.
-    fn open(&mut self, at: i64, by: i64, tracks: Vec<usize>) -> Done {
-        for track in tracks {
-            if let Some((index, _)) = self.items(track).clip_from(at) {
-                self.whole(track, by)?;
-                self.splice(track, index..index, vec![Item::Gap(by)])?;
-            }
-        }
-        Ok(())
-    }
-
-    /// Moves every clip that starts at or after `at` earlier by `by`, on `tracks`; refused, naming each, where one has
-    /// less than that empty before the first of them.
-    fn close(&mut self, at: i64, by: i64, tracks: Vec<usize>) -> Done {
-        let mut tight = Vec::new();
-        if by == 0 {
+        if !close {
             return Ok(());
         }
-        for track in tracks {
-            let items = self.items(track);
-            let Some((index, _)) = items.clip_from(at) else { continue };
-            let before = index.checked_sub(1).and_then(|it| items.nth(it)).map(|(_, item)| item.clone());
-            let room = match before {
-                Some(Item::Gap(ticks)) => ticks,
-                _ => 0,
-            };
-            if room < by {
-                let in_the_way = if room > 0 { index.checked_sub(2) } else { index.checked_sub(1) };
-                let moving = items.iter().skip(index).filter_map(|(_, item)| Some(item.clip()?.id)).collect();
-                tight.push(self.tight(track, room, by, in_the_way, moving));
+        // By one length on every track, so that what was in step before it stays so after.
+        let first = &members[0];
+        let tracks = self.moved_by(members);
+        let mut moves = self.moves_at(first.end(), &tracks);
+        self.pull(&mut moves, &tracks, &[], None)?;
+        self.shift(&moves, -first.clip.length)
+    }
+
+    /// The tracks an edit of `members` that takes time out or puts some in moves: their own, and every one kept in step
+    /// where one of theirs is.
+    fn moved_by(&self, members: &[Member]) -> Vec<usize> {
+        let in_step = members.iter().any(|it| self.sequence.tracks[it.track].in_step);
+        let own = |track: usize| members.iter().any(|it| it.track == track);
+        let moved = |&it: &usize| own(it) || (in_step && self.sequence.tracks[it].in_step);
+        (0..self.sequence.tracks.len()).filter(moved).collect()
+    }
+
+    /// The first clip that starts at or after `at` on each of `tracks`.
+    fn moves_at(&self, at: i64, tracks: &[usize]) -> Moves {
+        let first = |it| if tracks.contains(&it) { self.items(it).clip_from(at).map(|it| it.0) } else { None };
+        (0..self.sequence.tracks.len()).map(first).collect()
+    }
+
+    /// Takes into `moves` what is linked with a clip that moves and stands before the first that does on its own track,
+    /// on those of `tracks` that are kept in step; with it goes all that follows it there, and what is linked with those in turn. `fixed` are
+    /// the tracks on which nothing more can, and `but` the clip an edit was asked to part from what it is
+    /// linked with.
+    fn pull(&self, moves: &mut Moves, tracks: &[usize], fixed: &[usize], but: Option<ClipId>) -> Done {
+        let in_step: Vec<usize> = self.in_step().into_iter().filter(|it| tracks.contains(it)).collect();
+        loop {
+            let len = |track: usize| self.items(track).len();
+            let moving = |track: usize| moves[track].unwrap_or(len(track))..len(track);
+            let still = |track: usize| 0..moves[track].unwrap_or(len(track));
+            // Most runs have no link that could be on both sides, and their lowest and highest say so.
+            let stays = Spans::new(in_step.iter().flat_map(|&it| self.items(it).spans(still(it))));
+            let moved: HashMap<LinkId, ClipId> = (0..moves.len())
+                .flat_map(|it| self.items(it).links(moving(it), &stays).map(|(_, id, link)| (link, id)))
+                .collect();
+            if moved.is_empty() {
+                return Ok(());
+            }
+            let near = Spans::new((0..moves.len()).flat_map(|it| self.items(it).spans(moving(it))));
+            let mut pulled = Vec::new();
+            for &track in &in_step {
+                let mut linked = self.items(track).links(still(track), &near).filter(|it| Some(it.1) != but);
+                let Some((place, clip, with)) = linked.find_map(|(at, id, link)| Some((at, id, *moved.get(&link)?)))
+                else {
+                    continue;
+                };
+                if fixed.contains(&track) {
+                    let track = self.sequence.tracks[track].id;
+                    return Err(TimelineError::HeldByLink { clip, track, with });
+                }
+                pulled.push((track, place));
+            }
+            if pulled.is_empty() {
+                return Ok(());
+            }
+            pulled.into_iter().for_each(|(track, place)| moves[track] = Some(place));
+        }
+    }
+
+    /// Moves what `moves` says by `by`, later or, below nothing, earlier. Earlier is refused, naming each track, where one
+    /// has less than that empty before the first clip to move.
+    fn shift(&mut self, moves: &Moves, by: i64) -> Done {
+        let mut tight = Vec::new();
+        for (track, index) in moves.iter().enumerate().filter_map(|(track, it)| Some((track, (*it)?))) {
+            self.whole(track, by)?;
+            if by > 0 {
+                self.splice(track, index..index, vec![Item::Gap(by)])?;
+            }
+            if by >= 0 {
                 continue;
             }
-            self.whole(track, by)?;
-            let left = if room > by { vec![Item::Gap(room - by)] } else { Vec::new() };
+            let items = self.items(track);
+            let room = match index.checked_sub(1).and_then(|it| items.nth(it)) {
+                Some((_, Item::Gap(ticks))) => *ticks,
+                _ => 0,
+            };
+            if room < -by {
+                let in_the_way = index.checked_sub(if room > 0 { 2 } else { 1 });
+                let moving = items.iter().skip(index).filter_map(|(_, item)| Some(item.clip()?.id)).collect();
+                tight.push(self.tight(track, room, -by, in_the_way, moving));
+                continue;
+            }
+            let left = if room > -by { vec![Item::Gap(room + by)] } else { Vec::new() };
             self.splice(track, index - 1..index, left)?;
         }
         if tight.is_empty() { Ok(()) } else { Err(TimelineError::NoRoom(tight)) }
@@ -506,29 +632,41 @@ impl<'a> Work<'a> {
         self.splice(it.track, from..to, put)
     }
 
-    fn ripple(&mut self, members: &[Member], edge: Edge, by: i64) -> Done {
+    fn ripple(&mut self, members: &[Member], edge: Edge, by: i64, alone: bool) -> Done {
+        members.iter().try_for_each(|it| self.whole(it.track, by))?;
+        // What went, or where what came is put in: from the clip's start, or up to its end. What starts in what went, on
+        // another track, stays.
+        let first = &members[0];
+        let (place, later) = match edge {
+            Edge::End => (first.end(), by),
+            Edge::Start => (first.start + by.max(0), -by),
+        };
+        let tracks = self.moved_by(members);
+        let own: Vec<usize> = members.iter().map(|it| it.track).collect();
+        let mut moves = self.moves_at(place.min(limits::TICKS), &tracks);
+        for it in members {
+            // Its own track moves by the clip's being longer or shorter, from the clip after it.
+            moves[it.track] = Some(it.index + 1);
+        }
+        if by != 0 {
+            let parted = if alone { Some(first.id) } else { None };
+            self.pull(&mut moves, &tracks, &own, parted)?;
+        }
         for it in members {
             let clip = self.edged(it.track, &it.clip, edge, by)?;
             self.splice(it.track, it.index..it.index + 1, vec![clip])?;
+            moves[it.track] = None;
         }
-        // What was spliced moved its own track already.
-        let clip = &members[0];
-        let mut others = self.moves_with(clip.track);
-        others.retain(|track| members.iter().all(|it| it.track != *track));
-        match edge {
-            Edge::End if by > 0 => self.open(clip.end(), by, others),
-            Edge::End => self.close(clip.end(), -by, others),
-            Edge::Start if by < 0 => self.open(clip.start, -by, others),
-            // What went is from the clip's start to `by` after it, and what is in step with that stays.
-            Edge::Start => self.close(clip.start + by, by, others),
-        }
+        self.shift(&moves, later)
     }
 
-    fn roll(&mut self, it: &Member, edge: Edge, by: i64) -> Done {
+    /// `along` where the clip is rolled with another: then one with nothing after it is trimmed, as against a gap.
+    fn roll(&mut self, it: &Member, edge: Edge, by: i64, along: bool) -> Done {
         let Some((place, Item::Clip(beside))) = self.beside(it, edge) else {
             // Against a gap the cut moves over it, or leaves more of it.
             return match self.beside(it, edge) {
                 Some(_) => self.trim(it, edge, by),
+                None if along && edge == Edge::End => self.trim(it, edge, by),
                 None => Err(TimelineError::NothingBeside(it.id)),
             };
         };
@@ -577,17 +715,15 @@ impl<'a> Work<'a> {
         self.splice(it.track, it.index..it.index + 1, vec![clip])
     }
 
-    fn split(&mut self, members: &[Member], at: i64) -> Done {
-        for (n, it) in members.iter().enumerate() {
-            if at <= it.start || at >= it.end() {
-                if n == 0 {
-                    return Err(TimelineError::NotWithin(it.id));
-                }
-                continue;
+    fn split(&mut self, members: &[Member], named: ClipId, at: i64) -> Done {
+        for it in members {
+            if at > it.start && at < it.end() {
+                self.replace(it.track, (at, at), Vec::new())?;
+            } else if it.id == named {
+                return Err(TimelineError::NotWithin(it.id));
             }
-            self.replace(it.track, (at, at), Vec::new())?;
         }
-        Ok(())
+        self.relink()
     }
 }
 

@@ -75,6 +75,16 @@ pub enum TimelineError {
     },
     /// An edit with no room for it: each track that has too little, and what would free it.
     NoRoom(Vec<Tight>),
+    /// An edit that would move a clip and not the one it is linked with, which stands where the edit moves nothing: at or
+    /// before the clip edited, or before what is put in on the same track.
+    HeldByLink {
+        /// The clip that would stay.
+        clip: ClipId,
+        /// Its track.
+        track: TrackId,
+        /// The clip it is linked with, which would move.
+        with: ClipId,
+    },
     /// A place before the start of the sequence, or a range that ends before it starts.
     NoSuchPlace,
     /// A roll or a slide at an edge where nothing is.
@@ -179,6 +189,10 @@ impl fmt::Display for TimelineError {
                 }
                 f.write_str(".")
             }
+            Self::HeldByLink { clip, track, with } => write!(
+                f,
+                "This would move the {with} and not the {clip} on the {track}, which is linked with it and cannot go along."
+            ),
             Self::NoSuchPlace => {
                 f.write_str("A place is at or after the sequence's start, and a range ends after it starts.")
             }

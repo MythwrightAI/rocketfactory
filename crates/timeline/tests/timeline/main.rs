@@ -12,6 +12,7 @@ mod editing;
 mod laws;
 mod reclocking;
 mod refusing;
+mod rows;
 mod running;
 mod showing;
 

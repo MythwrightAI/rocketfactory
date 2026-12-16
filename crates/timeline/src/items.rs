@@ -51,6 +51,8 @@ struct Body {
     /// Each item's clip's id, and what it is linked with; 0 where there is none.
     ids: Vec<ClipId>,
     links: Vec<LinkId>,
+    /// The lowest and the highest of those links, so that a run with none that is looked for is passed over.
+    span: Option<(LinkId, LinkId)>,
     /// The sequences its clips show, each once.
     nests: Vec<SequenceId>,
 }
@@ -59,10 +61,13 @@ impl Body {
     fn new(items: Vec<Item>) -> Self {
         let of = |item: &Item| item.clip().map(|clip| (clip.id, clip.link.unwrap_or_default())).unwrap_or_default();
         let (ids, links) = items.iter().map(of).unzip();
+        let links: Vec<LinkId> = links;
+        let real = || links.iter().copied().filter(|&it| it != LinkId(0));
+        let span = real().min().zip(real().max());
         let mut nests: Vec<SequenceId> = items.iter().filter_map(nested).collect();
         nests.sort_unstable();
         nests.dedup();
-        Self { length: items.iter().map(Item::length).sum(), ids, links, nests, items }
+        Self { length: items.iter().map(Item::length).sum(), ids, links, span, nests, items }
     }
 }
 
@@ -199,9 +204,35 @@ impl Items {
     /// The places in the list of the clips linked by `link`.
     pub(crate) fn linked(&self, link: LinkId) -> impl Iterator<Item = usize> + '_ {
         let places = move |run: &Run| run.before..run.before + run.body.links.len();
-        self.runs.iter().flat_map(move |run| {
+        let near = move |run: &&Run| run.body.span.is_some_and(|it| it.0 <= link && it.1 >= link);
+        self.runs.iter().filter(near).flat_map(move |run| {
             places(run).zip(&run.body.links).filter(move |(_, it)| **it == link).map(|(place, _)| place)
         })
+    }
+
+    /// The lowest and the highest link of each run that has an item at `places` and any that is linked.
+    pub(crate) fn spans(&self, places: Range<usize>) -> impl Iterator<Item = (LinkId, LinkId)> + '_ {
+        self.runs_at(places).filter_map(|run| run.body.span)
+    }
+
+    /// Each linked clip at `places` with its own place, in order, but for those of the runs whose links are all outside
+    /// what `near` says.
+    pub(crate) fn links<'a>(
+        &'a self,
+        places: Range<usize>,
+        near: &'a Spans,
+    ) -> impl Iterator<Item = (usize, ClipId, LinkId)> + 'a {
+        self.runs_at(places.clone()).filter(|run| run.body.span.is_some_and(|it| near.meets(it))).flat_map(move |run| {
+            let each = (run.before..).zip(run.body.ids.iter().zip(&run.body.links));
+            let places = places.clone();
+            each.map(|(place, (&id, &link))| (place, id, link))
+                .filter(move |it| places.contains(&it.0) && it.2 != LinkId(0))
+        })
+    }
+
+    fn runs_at(&self, places: Range<usize>) -> impl Iterator<Item = &Run> {
+        let first = self.runs.partition_point(|run| run.before + run.body.items.len() <= places.start);
+        self.runs[first..].iter().take_while(move |run| run.before < places.end)
     }
 
     /// The place in the list, and the tick it starts at, of the first clip that starts at or after `ticks`.
@@ -259,6 +290,31 @@ impl Items {
     pub fn shared_with(&self, other: &Self) -> (usize, usize) {
         let shared = |run: &&Run| other.runs.iter().any(|it| Arc::ptr_eq(&it.body, &run.body));
         (self.runs.iter().filter(shared).count(), self.runs.len())
+    }
+}
+
+/// Runs' lowest and highest links, kept so that whether one more run could share a link with any of them is a search.
+pub(crate) struct Spans {
+    /// In the order of their lowest, each with the highest of those so far.
+    each: Vec<(LinkId, LinkId)>,
+}
+
+impl Spans {
+    pub(crate) fn new(spans: impl Iterator<Item = (LinkId, LinkId)>) -> Self {
+        let mut each: Vec<(LinkId, LinkId)> = spans.collect();
+        each.sort_unstable();
+        let mut highest = LinkId(0);
+        for span in &mut each {
+            highest = highest.max(span.1);
+            span.1 = highest;
+        }
+        Self { each }
+    }
+
+    /// Whether `span` overlaps any.
+    fn meets(&self, span: (LinkId, LinkId)) -> bool {
+        let below = self.each.partition_point(|it| it.0 <= span.1);
+        below > 0 && self.each[below - 1].1 >= span.0
     }
 }
 

@@ -3,8 +3,8 @@
 use rocketfactory_core::RationalTime;
 use rocketfactory_core::time::FrameRate;
 use rocketfactory_timeline::{
-    Clip, ClipId, Clock, Edge, Edit, History, Item, Kind, Media, MediaId, Refused, Said, SequenceId, Source, Tight,
-    Timeline, TimelineError, TrackChange, TrackId,
+    Clip, ClipId, Clock, Edge, Edit, History, Item, Kind, Media, MediaId, Ramp, Refused, Said, SequenceId, Source,
+    Speed, SpeedKey, Tight, Timeline, TimelineError, TrackChange, TrackId,
 };
 
 use crate::{NTSC, Noise, clips, clock, cut, film, one, speed};
@@ -286,6 +286,256 @@ fn a_trim_is_refused_with_the_room_there_is() {
     assert!(matches!(it.refused(&[slide(-4)]).why, TimelineError::NoRoom(_)));
     it.made(&[slide(-3)]);
     assert_eq!(it.places(it.v), [(0, 10), (10, 7), (17, 13)]);
+}
+
+/// Sound cut earlier than its picture: pairs whose sound starts and ends two frames before the picture does, the first
+/// from the sequence's start. And a silent title over the first, on a track of its own.
+struct Early {
+    it: Linked,
+    ids: [[ClipId; 2]; 3],
+    titles: TrackId,
+    title: ClipId,
+}
+
+impl Early {
+    /// `gap` frames before the first picture.
+    fn new(gap: i64) -> Self {
+        let mut it = Linked::new();
+        let (clock, media) = (it.clock, it.media);
+        let tracks = vec![it.v, it.a];
+        it.made(&[Edit::Lift { sequence: it.id, from: 0, to: clock.frames(100), tracks }]);
+        let clip = |from, head, length| {
+            cut(clock, media, NTSC, from, length).trimmed(clock.frames(head), clock.frames(length))
+        };
+        let mut laid = |track, at: i64, clip| {
+            let clips = vec![(track, clip)];
+            it.made(&[Edit::Overwrite { sequence: it.id, at: clock.frames(at), clips }]).clips[0]
+        };
+        let (v, a) = (TrackId(2), TrackId(3));
+        let ids = [0, 1, 2].map(|n: i64| {
+            let (at, first) = (gap + 10 * n, 30 * n + 10);
+            // The first's sound starts with it, and ends two frames before.
+            let (early, length) = if n == 0 { (0, 8) } else { (2, 10) };
+            [laid(v, at, clip(first, 0, 10)), laid(a, at - early, clip(first, -early, length))]
+        });
+        for pair in ids {
+            it.made(&[Edit::Link { clips: pair.to_vec() }]);
+        }
+        let titles = Edit::AddTrack { sequence: it.id, kind: Kind::Pictures, name: "titles".into() };
+        let titles = it.made(&[titles]).tracks[0];
+        let clips = vec![(titles, clip(0, 0, 5))];
+        let title = it.made(&[Edit::Overwrite { sequence: it.id, at: clock.frames(gap), clips }]).clips[0];
+        Self { it, ids, titles, title }
+    }
+
+    /// How many frames after its picture each linked sound is.
+    fn apart(&self) -> Vec<i64> {
+        let zero = |track| {
+            let items = &self.it.timeline.sequence(self.it.id).and_then(|it| it.track(track)).expect("it").items;
+            let zeros = items.iter().filter_map(|(start, item)| Some((item.clip()?.link?, start - item.clip()?.head)));
+            zeros.collect::<std::collections::BTreeMap<_, _>>()
+        };
+        let (v, a) = (zero(self.it.v), zero(self.it.a));
+        v.iter().filter_map(|(link, at)| Some((a.get(link)? - at) / self.it.clock.frame())).collect()
+    }
+}
+
+/// The council's cases. A clip linked with one that moves goes with it, though it starts before the place; and where it
+/// has no room to, the edit is refused and its track named.
+#[test]
+fn sound_cut_earlier_moves_with_its_picture() {
+    let frames = |n| clock(NTSC).frames(n);
+    let tight = Early::new(0);
+    assert_eq!(tight.apart(), [0, 0, 0]);
+    assert_eq!((tight.it.places(tight.it.v)[1].0, tight.it.places(tight.it.a)[1].0), (10, 8));
+    // Closing up over the first pair would leave the second's sound where it is, ten frames out: there are eight to go.
+    let close = |of: ClipId| Edit::Remove { clip: of, close: true, alone: false };
+    for named in tight.ids[0] {
+        let refused = tight.it.refused(&[close(named)]);
+        let TimelineError::NoRoom(why) = refused.why else { panic!("{refused}") };
+        assert_eq!((why.len(), why[0].track, why[0].room, why[0].asked), (1, tight.it.a, frames(8), frames(10)));
+        assert_eq!(why[0].out_of_step, [tight.ids[1][1], tight.ids[2][1]]);
+    }
+    // With two frames before it there is the room, and all are as far apart as they were.
+    let mut room = Early::new(2);
+    room.it.made(&[close(room.ids[0][1])]);
+    assert_eq!((room.apart(), room.it.places(room.it.v)[0].0, room.it.places(room.it.a)[0].0), (vec![0, 0], 2, 0));
+    // A title longer by three, linked with nothing: at frame 5, and at frame 9, between the second's sound and picture.
+    for by in [0, 4] {
+        let mut later = Early::new(0);
+        later.it.made(&[ripple(later.title, Edge::End, frames(by))]);
+        let before = later.it.places(later.it.v);
+        later.it.made(&[ripple(later.title, Edge::End, frames(3))]);
+        assert_eq!(later.apart(), [0, 0, 0], "after {by}");
+        assert_eq!(later.it.places(later.it.v)[1].0, before[1].0 + 3);
+        assert_eq!(later.it.places(later.titles), [(0, 8 + by)]);
+    }
+}
+
+/// What is pulled along pulls in turn: each sound is linked with the picture after the next, so one clip moved moves
+/// them all; and where that comes round to what stands at or before the clip edited, the edit is refused by its name.
+#[test]
+fn what_is_pulled_pulls_in_turn() {
+    let clock = clock(NTSC);
+    let (mut timeline, id, v) = one(clock);
+    let a = timeline.add_track(id, Kind::Sound, "A1").expect("a track");
+    let media = Media::of_pictures("m", NTSC, None).with_sound(48_000, None);
+    let media = timeline.add_media(media).expect("media");
+    let row = |n: i64| (0..n).map(|it| cut(clock, media, NTSC, 100 * it, 5).into()).collect::<Vec<Item>>();
+    timeline.lay(id, v, row(8)).expect("laid");
+    timeline.lay(id, a, [Item::Gap(clock.frames(2))].into_iter().chain(row(8))).expect("laid");
+    let on = |timeline: &Timeline, track| clips(timeline, id, track).iter().map(|it| it.id).collect::<Vec<_>>();
+    let (pictures, sounds) = (on(&timeline, v), on(&timeline, a));
+    // The sound two before each picture is linked with it: 3 with 1, 4 with 2, and so on.
+    let links: Vec<Edit> = (3..8).map(|n| Edit::Link { clips: vec![pictures[n], sounds[n - 2]] }).collect();
+    let (linked, _) = timeline.edited(&links).expect("linked");
+    let starts = |timeline: &Timeline, track| -> Vec<i64> {
+        let items = &timeline.sequence(id).and_then(|it| it.track(track)).expect("it").items;
+        items.iter().filter(|it| it.1.clip().is_some()).map(|it| it.0 / clock.frame()).collect()
+    };
+    // The last picture moves; its sound, 5, starts at 27 and goes along, and so 6 and 7.
+    let longer = |clip| Edit::Ripple { clip, edge: Edge::End, by: clock.frames(1), alone: true };
+    let (last, _) = linked.edited(&[longer(pictures[6])]).expect("made");
+    assert_eq!((starts(&last, v)[7], starts(&last, a)), (36, vec![2, 7, 12, 17, 22, 28, 33, 38]));
+    // Picture 4 and after: sound 2, at 12, goes, and all after it. Sound 1 stays, its picture 3 being the one edited.
+    let (middle, _) = linked.edited(&[longer(pictures[3])]).expect("made");
+    assert_eq!(starts(&middle, v), [0, 5, 10, 15, 21, 26, 31, 36]);
+    assert_eq!(starts(&middle, a), [2, 7, 13, 18, 23, 28, 33, 38]);
+    // A third track: the clip after sound 2, at 17, is linked with one at 9 there, so that goes too, and what follows it.
+    let mut third = linked.clone();
+    let b = third.add_track(id, Kind::Sound, "A2").expect("a track");
+    third.lay(id, b, [Item::Gap(clock.frames(4))].into_iter().chain(row(8))).expect("laid");
+    let others = on(&third, b);
+    let turn = [Edit::Link { clips: vec![sounds[3], others[1]] }];
+    let (third, _) = third.edited(&turn).expect("linked");
+    let (turned, _) = third.edited(&[longer(pictures[3])]).expect("made");
+    assert_eq!(starts(&turned, a), [2, 7, 13, 18, 23, 28, 33, 38]);
+    assert_eq!(starts(&turned, b), [4, 10, 15, 20, 25, 30, 35, 40]);
+    // And a sound linked with a picture before the one edited: it would have to go, and its picture cannot.
+    let back = Edit::Link { clips: vec![pictures[1], sounds[6]] };
+    let (round, _) = linked.edited(&[back]).expect("linked");
+    let nothing = Edit::Ripple { clip: pictures[3], edge: Edge::End, by: 0, alone: true };
+    assert_eq!(round.edited(&[nothing]).expect("nothing to move, so nothing held").0, round);
+    let refused = round.edited(&[longer(pictures[3])]).expect_err("made what must be refused");
+    assert_eq!(refused.why, TimelineError::HeldByLink { clip: pictures[1], track: v, with: sounds[6] });
+    assert_eq!(
+        refused.to_string(),
+        format!(
+            "This would move the {} and not the {} on the {v}, which is linked with it and cannot go along.",
+            sounds[6], pictures[1]
+        )
+    );
+}
+
+/// A cut through one of a pair leaves the picture linked with the sound that runs under it, not with the sliver before.
+#[test]
+fn a_cut_links_the_picture_with_its_own_sound() {
+    let frames = |n| clock(NTSC).frames(n);
+    let sequence = Early::new(0).it.id;
+    let laid = |it: &Linked| vec![(it.v, cut(it.clock, it.media, NTSC, 0, 3))];
+    let new = Early::new(0).it;
+    for (edit, sliver) in [
+        (Edit::Split { clip: Early::new(0).ids[1][1], at: frames(9), alone: false }, 1),
+        (Edit::Insert { sequence, at: frames(10), clips: laid(&new) }, 2),
+        (Edit::Extract { sequence, from: frames(9), to: frames(10) }, 1),
+    ] {
+        let mut early = Early::new(0);
+        early.it.made(std::slice::from_ref(&edit));
+        assert_eq!(early.apart(), [0, 0, 0], "{edit:?}");
+        let picture = early.it.on(early.it.v).into_iter().find(|it| it.id == early.ids[1][0]).expect("the picture");
+        let sounds = early.it.on(early.it.a);
+        let under = sounds.iter().find(|it| it.link == picture.link).expect("its sound");
+        assert!(under.length >= frames(8) && under.id != early.ids[1][1], "{edit:?}: {} long", under.length);
+        let left = sounds.iter().find(|it| it.id == early.ids[1][1]).expect("the sliver");
+        assert_eq!((left.length, left.link), (frames(sliver), None), "{edit:?}");
+    }
+}
+
+/// With the pictures' track not kept in step and two others in step, an edit of the pair moves both, whichever clip it
+/// names; and a place and a length that differ are the picture's.
+#[test]
+fn an_edit_is_the_same_whichever_clip_it_names() {
+    let frames = |n| clock(NTSC).frames(n);
+    for in_step in [true, false] {
+        let mut early = Early::new(2);
+        let it = &mut early.it;
+        let effects =
+            it.made(&[Edit::AddTrack { sequence: it.id, kind: Kind::Sound, name: "effects".into() }]).tracks[0];
+        let effect = vec![(effects, cut(it.clock, it.media, NTSC, 0, 4))];
+        it.made(&[
+            Edit::Overwrite { sequence: it.id, at: frames(13), clips: effect },
+            Edit::SetTrack { sequence: it.id, track: it.v, to: TrackChange::InStep(in_step) },
+        ]);
+        // The first pair's picture ends at 12 and its sound at 10, so what starts at 11 would tell which was asked.
+        let edits = |clip| [ripple(clip, Edge::End, frames(3)), Edit::Remove { clip, close: true, alone: false }];
+        for (picture, sound) in edits(early.ids[0][0]).into_iter().zip(edits(early.ids[0][1])) {
+            let (a, _) = early.it.timeline.edited(std::slice::from_ref(&picture)).expect("made");
+            let (b, _) = early.it.timeline.edited(std::slice::from_ref(&sound)).expect("made");
+            assert_eq!(a, b, "{picture:?}");
+            let moved = Linked { timeline: a, ..early.it };
+            assert_ne!(moved.places(effects), [(13, 4)], "{picture:?}");
+            early.it = Linked { timeline: early.it.timeline.clone(), ..moved };
+        }
+    }
+    // Sound alone: the lowest track's clip stands for both.
+    let mut it = Linked::new();
+    let other = it.made(&[Edit::AddTrack { sequence: it.id, kind: Kind::Sound, name: "A2".into() }]).tracks[0];
+    let long = cut(it.clock, it.media, FILM, 0, 12);
+    let long = it.made(&[Edit::Overwrite { sequence: it.id, at: 0, clips: vec![(other, long)] }]).clips[0];
+    let short = it.on(it.a)[0].id;
+    let pictures = Edit::Lift { sequence: it.id, from: 0, to: it.clock.frames(100), tracks: vec![it.v] };
+    it.made(&[pictures, Edit::Link { clips: vec![short, long] }]);
+    let close = |clip| it.timeline.edited(&[Edit::Remove { clip, close: true, alone: false }]);
+    assert_eq!(close(short).expect("by the lower's length"), close(long).expect("the same"));
+    let closed = Linked { timeline: close(long).expect("closed").0, ..it };
+    assert_eq!(closed.places(closed.a), [(0, 10), (10, 10)], "ten frames, not twelve");
+}
+
+/// In one list a clip may be taken away, laid again and covered: what is said at the end is what is gone then and was
+/// there before, and what is there then and was not.
+#[test]
+fn what_a_list_comes_to_is_said() {
+    let it = Linked::new();
+    let clip = it.on(it.v)[0].clone();
+    let (x, at) = (clip.id, it.clock.frames(40));
+    let remove = || Edit::Remove { clip: x, close: false, alone: true };
+    let lay = |clip: &Clip| Edit::Overwrite { sequence: it.id, at, clips: vec![(it.v, clip.clone())] };
+    let other = cut(it.clock, it.media, FILM, 0, 10);
+    let said = |edits: &[Edit]| {
+        let (after, said) = it.timeline.edited(edits).expect("made");
+        let left: Vec<ClipId> = clips(&after, it.id, it.v).iter().map(|it| it.id).collect();
+        (said.gone, said.clips.len(), left.contains(&x))
+    };
+    assert_eq!(said(&[remove(), lay(&clip)]), (vec![], 0, true), "moved");
+    assert_eq!(said(&[remove(), lay(&clip), remove()]), (vec![x], 0, false));
+    assert_eq!(said(&[remove(), lay(&clip), lay(&other)]), (vec![x], 1, false), "moved and covered");
+    let (after, said) = it.timeline.edited(&[lay(&other)]).expect("laid");
+    let new = clips(&after, it.id, it.v)[3].clone();
+    let (_, passing) =
+        it.timeline.edited(&[lay(&new), Edit::Remove { clip: new.id, close: false, alone: true }]).expect("made");
+    assert_eq!((said.clips, passing), (vec![new.id], Said::default()), "laid and taken away, it was never there");
+}
+
+/// Another clock as an edit says all that it did: cuts moved, a clip gone, a ramp bent; and to a locked track too.
+#[test]
+fn another_clock_says_all_it_did() {
+    let old = clock(FrameRate::integer(60));
+    let (mut timeline, id, track) = one(old);
+    let media = timeline.add_media(Media::of_pictures("m", FILM, None)).expect("media");
+    let keys = [(0, 1000), (old.frames(3) + 1, 2000)].map(|(at, speed)| SpeedKey { at, speed, straight: true });
+    let ramp = Speed::Ramp(Ramp::new(&keys).expect("a ramp"));
+    let items =
+        [cut(old, media, FILM, 0, 11), cut(old, media, FILM, 0, 1), cut(old, media, FILM, 0, 8).with_speed(ramp)];
+    timeline.lay(id, track, items.map(Item::from)).expect("laid");
+    let was = clips(&timeline, id, track);
+    let new = Clock::new(FILM, 8_000).expect("a clock");
+    let lock = Edit::SetTrack { sequence: id, track, to: TrackChange::Locked(true) };
+    let (changed, said) = timeline.edited(&[lock, Edit::SetClock { sequence: id, clock: new }]).expect("another clock");
+    let want = timeline.with_clock(id, new).expect("the same").1;
+    assert_eq!((want.gone.as_slice(), want.bent.as_slice()), ([was[1].id].as_slice(), [was[2].id].as_slice()));
+    assert_eq!(want.moved.iter().map(|it| it.clip).collect::<Vec<_>>(), [was[0].id, was[2].id]);
+    assert_eq!((&said.gone, &said.reclocked), (&want.gone, &vec![(id, want.clone())]));
+    assert_eq!(clips(&changed, id, track).len(), 2, "a locked track is cut again with the rest");
 }
 
 /// What its source has not is refused through every edit that would reach for it, and said in frames.

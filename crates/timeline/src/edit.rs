@@ -5,16 +5,24 @@
 //!
 //! **In step.** An edit that takes time out of a sequence, or puts some in, moves every clip that starts at or after
 //! that place, by the same ticks, on every track kept in step ([`Track::in_step`](crate::Track::in_step)). A clip that
-//! started before the place stays. On a track not kept in step such an edit moves that track alone.
+//! started before the place stays, unless it is linked with one that moves: then it moves too, with all that follows it
+//! on its track, and with what is linked with those in turn. Where one of them cannot go the whole way, the edit is
+//! refused by its name. On a track not kept in step nothing is moved but by an edit of a clip on it.
 //!
-//! **Linked.** An edit that names a clip is made to each clip linked with it too, on its own track, unless `alone`.
+//! **Linked.** An edit that names a clip is made to each clip linked with it too, on its own track, unless `alone`. It is
+//! the same edit whichever of them is named. Where one place or length is needed for all, it is that of the pictures'
+//! clip: the lowest track's of several, and the lowest track's of all where there are no pictures.
+//!
+//! **Cut.** A clip cut in two divides what it was linked with: what starts before the place stays linked together, and
+//! what starts at or after it, the later half among them, is linked together anew. One left by itself is not linked.
 
+use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::Arc;
 
 use rocketfactory_core::RationalTime;
 
-use crate::{Clip, ClipId, Clock, Kind, Media, MediaId, SequenceId, Timeline, TimelineError, TrackId};
+use crate::{Clip, ClipId, Clock, Kind, Media, MediaId, Reclocked, SequenceId, Timeline, TimelineError, TrackId};
 
 /// One end of a clip.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -63,7 +71,8 @@ pub enum Edit {
         to: TrackChange,
     },
     /// Gives a sequence another clock ([`Timeline::with_clock`]). Clips that would be on screen at no frame of it are
-    /// let go.
+    /// let go. What it did to each clip is said ([`Said::reclocked`]). Tracks that are locked are cut again with the
+    /// others: a sequence has one clock, and one left on the old would no longer be at the moments it was.
     SetClock {
         /// The sequence.
         sequence: SequenceId,
@@ -230,6 +239,8 @@ pub struct Said {
     pub clips: Vec<ClipId>,
     /// The clips that are in the timeline no longer.
     pub gone: Vec<ClipId>,
+    /// What another clock did to a sequence, for each edit that gave one, in order.
+    pub reclocked: Vec<(SequenceId, Reclocked)>,
 }
 
 /// Which of a list of edits was refused, and why. None of the list was made.
@@ -262,10 +273,18 @@ impl Timeline {
         for (edit, it) in edits.iter().enumerate() {
             timeline.apply(it, &mut said).map_err(|why| Refused { edit, why })?;
         }
-        // What one edit of the list laid and a later one took away was never there to whoever asked.
-        let passing: Vec<ClipId> = said.clips.iter().copied().filter(|id| said.gone.contains(id)).collect();
-        for list in [&mut said.clips, &mut said.gone] {
-            list.retain(|id| !passing.contains(id));
+        // An id in one of the two lists alone is what it says. One in both was laid and taken away in some order, and what
+        // it comes to is asked of the timeline before and after; so a list that did neither pays for no search.
+        let both: BTreeSet<ClipId> = said.clips.iter().copied().filter(|id| said.gone.contains(id)).collect();
+        for id in both {
+            let (was, is) = (self.find(id).is_some(), timeline.find(id).is_some());
+            said.clips.retain(|it| *it != id);
+            said.gone.retain(|it| *it != id);
+            match (was, is) {
+                (true, false) => said.gone.push(id),
+                (false, true) => said.clips.push(id),
+                _ => {}
+            }
         }
         Ok((timeline, said))
     }
