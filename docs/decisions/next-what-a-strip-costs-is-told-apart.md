@@ -86,8 +86,13 @@ on the machine at a load of 16 to 27; medians, the cold frame aside:
 | frames sharp of the 120 of the pan | 76 | 89 |
 | frames over 16.7 ms | 5.5 of 687 | 6.5 of 555 |
 
-Frames over their budget were no fewer: one round in six after the fix had 31, and one before it 16. Not measured on
-hardware; the card's own runs are the place to see what a submission costs there.
+Frames over their budget were no fewer: one round in six after the fix had 31, and one before it 16. The fifth round
+after the fix was the worst: 18 frames over, one of 44.2 ms, and the last view sharp after 1,064 ms, where the rounds
+before the fix took 96 to 429. The load had risen to 27 by its end, so it may be the machine's. Hardware was not measured
+before and after; what the card does now is below.
+
+The crowd's runs and these rounds were taken at 8b8f221's rule for tiles begun together, and not again since that rule
+changed. What the change costs is in the council's model, below: one submission more a frame.
 
 **Faults put back**: charging a strip's whole cost to its rows takes the table of cases from 12 frames to 256, and it
 fails; raster 6's, a child found made and not held, fails the still view's test, which counts the pieces made once it
@@ -109,10 +114,24 @@ strip of several tiles may take more than twice what was left, nor a frame after
 budget. The worst was 1.6 times what was left, and a frame of 16.0 ms within 12. As first written, 2.96 times, and
 31 ms.
 
-**On the RTX 4070 Ti**: to be run on this commit's program, once each through Vulkan and Direct3D 12, and its figures
-put here before this lands. A clean run there does not show that the batch is safe: a tile takes that card about 0.4
-ms, where the model finds no fault in any of the rules. It shows that decision 0013's frames still hold. The table of
-cases is what holds the batch.
+**On the RTX 4070 Ti**, 2026-12-15, `frames --adapter fastest --budget` built from 608db70, the code this decision
+lands with: one run through Vulkan (driver 610.88) and one through Direct3D 12 (32.0.16.1088), with nobody at the
+machine. 8192 × 8192, 20 layers and 3 adjustments, a view of 1920 × 1080, within 16.7 ms less drawing and 2 ms.
+
+| Phase | Frames | Over 16.7 ms | Vulkan: p50, p95, worst; sharp | Direct3D 12: p50, p95, worst; sharp |
+|---|---|---|---|---|
+| cold | 1 | 0 | 9.8 ms; 0 | 9.8 ms; 0 |
+| pan at 100% | 120 | 0 | 0.3, 5.3, 14.2 ms; 119 | 0.3, 6.2, 14.8 ms; 119 |
+| zoom out | 35 | 0 | 14.3, 14.6, 14.7 ms; 21 | 14.2, 14.6, 14.9 ms; 17 |
+| pan zoomed out | 60 | 0 | 0.3, 0.4, 14.6 ms; 58 | 0.4, 14.3, 14.5 ms; 55 |
+| zoom in | 35 | 0 | 0.3, 0.4, 0.4 ms; 35 | 0.4, 0.5, 0.7 ms; 35 |
+
+- No frame went past 16.7 ms in any phase, so decision 0013's frames still hold.
+- Zooming out fills its whole budget and falls behind what is shown: the longest the view was not sharp was 217 ms
+  through Vulkan and 259 ms through Direct3D 12, with up to 24 and 28 tiles blank meanwhile. That is card
+  rocketfactory-47's.
+- It does not show that the batch is safe: a tile takes that card about 0.4 ms, where the model finds no fault in any
+  of the rules. The table of cases is what holds the batch. Nor does it say how a browser draws on that card.
 
 **The RTX command.** In WSL, from the repository, cross-built for Windows with cargo-zigbuild from `RF_ZIGBUILD`, as
 decision 0021's was. The program draws into buffers and opens no window.
