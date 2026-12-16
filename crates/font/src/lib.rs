@@ -1,5 +1,5 @@
 //! Fonts, read whole and checked before any query (card rocketfactory-92, text M1; decision draft
-//! next-fonts-are-read-and-shaped-by-our-own-code).
+//! 0030).
 //!
 //! A font file is hostile input. So, as every reader here:
 //!

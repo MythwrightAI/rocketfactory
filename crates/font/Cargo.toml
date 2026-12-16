@@ -1,6 +1,6 @@
 [package]
 name = "rocketfactory-font"
-description = "Text M1's font reader (card rocketfactory-92, decision draft next-fonts-are-read-and-shaped-by-our-own-code): a TrueType or CFF font, or a collection of them, read whole and checked before any query, every table bounded by its bytes, every count held to them, the work counted and what is kept charged, every refusal a sentence by where it comes from, and fuzzed in the gate by a fuzzer of its own."
+description = "Text M1's font reader (card rocketfactory-92, decision draft 0030): a TrueType or CFF font, or a collection of them, read whole and checked before any query, every table bounded by its bytes, every count held to them, the work counted and what is kept charged, every refusal a sentence by where it comes from, and fuzzed in the gate by a fuzzer of its own."
 edition.workspace = true
 version.workspace = true
 license.workspace = true

@@ -15,7 +15,7 @@ Vector M1 has begun with `rocketfactory-vector`, its paths in f64; its whole des
 docs/decisions/0027-vector-paths-in-f64-and-booleans-by-snap-rounding.md.
 Text M1 has begun with `rocketfactory-font`, a parser of our own that reads a font whole before any query, fuzzed by
 the gate; the design of text M1, its three crates and the council's conditions, is the decision draft
-next-fonts-are-read-and-shaped-by-our-own-code.
+0030.
 
 ## The workspace and its gate
 
