@@ -9,6 +9,9 @@
 //!   splitting ([`Curve::between`]) do not flatten; what they give is as near as f64 rounds.
 //! - **Lines within a tolerance.** [`Path::flatten`] gives polylines no further from the curves than asked, and reads a
 //!   curve the same from either end, point for point, so two shapes sharing an edge share its lines.
+//! - **Filled into raster's tiles.** [`fill`] lays shapes into a pixel layer in order, [`fill_mask`] makes a path a
+//!   layer's mask, each pixel by the exact area the path covers in it under its [`FillRule`], crossings and shared edges
+//!   as they are (vector 2, card rocketfactory-63).
 //! - **Length.** [`Contour::measure`] gives a contour's length and the place at any distance along it.
 //!
 //! Pure Rust, no `unsafe`, and the same numbers on every machine, natively and in WebAssembly: only what IEEE 754
@@ -17,8 +20,10 @@
 
 mod bounds;
 mod contour;
+mod coverage;
 mod curve;
 mod error;
+mod fill;
 mod flatten;
 mod measure;
 mod nearest;
@@ -32,7 +37,8 @@ mod winding;
 pub use bounds::Bounds;
 pub use contour::{Contour, Segment};
 pub use curve::Curve;
-pub use error::PathError;
+pub use error::{FillError, PathError};
+pub use fill::{Fill, coverage, fill, fill_mask};
 pub use flatten::{DEFAULT_TOLERANCE, MOST_LINES, Polyline};
 pub use measure::{Measured, Place};
 pub use nearest::Nearest;

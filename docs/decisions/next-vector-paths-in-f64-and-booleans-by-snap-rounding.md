@@ -44,8 +44,14 @@ at every height of it. Where that is one number and one edge passes through the 
 quick. Elsewhere (an edge that ends part way down, a crossing, a shared edge, a path wound twice) the pixel is cut into
 slabs at every height where something changes, and each is measured under the rule. A sum of signed areas is not enough
 even where no edge crosses another: a shape that ends at 10.4 above one that starts at 10.6, drawn the other way, sums
-to nothing in the row they share. Raster's lasso sums signed areas and
-clamps, and its tests say where that is wrong: lobes that cancel, edges counted twice.
+to nothing in the row they share. Raster's lasso sums signed areas and clamps, and its tests say where that is wrong:
+lobes that cancel, edges counted twice.
+
+Measured (`cargo run --release
+--offline --locked -p rocketfactory-vector --example page`, the middle of seven runs on 8 threads of the development
+machine, at a load of 25): a page of 10,000 shapes in 91 ms at 2,048 pixels square and 1.0 s at 8,192, where storing 67
+million pixels on one thread is most of it; what a 1,920 by 1,080 window sees of the larger in 28 ms, since what is off
+the canvas given is not made; one shape in under a millisecond, and one circle across the larger page in 0.1 s.
 
 **The boolean.** Four steps, the first three on whole numbers:
 

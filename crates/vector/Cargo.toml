@@ -1,6 +1,6 @@
 [package]
 name = "rocketfactory-vector"
-description = "Vector 1: paths of lines, quadratics and cubics in f64, checked as they are built; their bounds, area, inside, flattening within a tolerance, arc length, nearest point and transforms, the same numbers natively and in WebAssembly."
+description = "Vector 1 and 2: paths of lines, quadratics and cubics in f64, checked as they are built; their bounds, area, inside, flattening within a tolerance, arc length, nearest point and transforms; filled anti-aliased into raster's layers and masks, each pixel by the exact area covered; the same numbers natively and in WebAssembly."
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -13,7 +13,14 @@ role = "engine"
 
 [dependencies]
 rocketfactory-core = { workspace = true }
+rocketfactory-colour = { workspace = true }
 rocketfactory-raster = { workspace = true }
 
 [lints]
 workspace = true
+
+# What filling costs (card rocketfactory-63), run with `cargo run --release --example page`. Built as a test as well, so
+# that cargo test builds it with libtest and runs it as a binary of no tests, natively and in WebAssembly.
+[[example]]
+name = "page"
+test = true
