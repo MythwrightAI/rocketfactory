@@ -29,6 +29,11 @@ pub enum PathError {
         /// What was wrong with it, as a person says it.
         why: &'static str,
     },
+    /// A curve would take more pieces to measure than one may.
+    TooManyPieces {
+        /// The most.
+        most: u32,
+    },
     /// The path would flatten to more lines than one may.
     TooManyLines {
         /// How many it would take.
@@ -53,6 +58,11 @@ impl fmt::Display for PathError {
                 write!(f, "A tolerance is a finite number above 0, in the path's units, and {value} was given.")
             }
             Self::Shape { why } => write!(f, "The shape was not made: {why}."),
+            Self::TooManyPieces { most } => write!(
+                f,
+                "The path was not measured: one of its curves would take more than {most} pieces to measure this finely. Give \
+                 a larger tolerance."
+            ),
             Self::TooManyLines { asked, most } => write!(
                 f,
                 "The path would take {asked} lines to follow within this tolerance, and at most {most} are made: give a \

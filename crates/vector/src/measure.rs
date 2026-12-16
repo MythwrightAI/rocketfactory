@@ -3,6 +3,10 @@
 //! A curve's length is the integral of its speed, by Gauss and Legendre's rule of 8 points over the whole and over each
 //! half. Where the two differ by more than the share of the tolerance, each half is measured the same way: a smooth
 //! curve takes one or two steps, and one with a cusp is cut only around it.
+//!
+//! The work is bounded twice. No stretch is measured finer than f64 tells a length of the curve's size apart
+//! ([`FINEST`]): below that the halves never agree, however often they are halved. And a curve is cut into no more than
+//! [`MOST_PIECES`] pieces, past which its length is refused.
 
 use crate::flatten::checked;
 use crate::{Contour, Curve, PathError, Point};
@@ -17,6 +21,12 @@ const RULE: [(f64, f64); 4] = [
 
 /// How many times a stretch is halved at most: past it what is left is far below a rounding of the whole.
 const DEEPEST: u32 = 40;
+
+/// The finest a length is measured, in lengths of the curve's control points joined: some forty roundings of it.
+const FINEST: f64 = 1e-14;
+
+/// The most pieces one curve is cut into: those tried, one nearly a cusp among them, take some thirty at the finest.
+const MOST_PIECES: u32 = 1 << 12;
 
 /// A contour with its length worked out, to ask for places along it.
 #[derive(Clone, Debug)]
@@ -43,23 +53,27 @@ pub struct Place {
 }
 
 impl Contour {
-    /// The contour measured: its length within `tolerance`, the line that closes it counted where it is closed.
+    /// The contour measured, the line that closes it counted where it is closed: its length within `tolerance`, or
+    /// within 1e-14 of its curves' sizes where that is more, which is as fine as f64 tells them.
     ///
     /// # Errors
     ///
-    /// [`PathError::Tolerance`] for one that is not a finite number above 0.
+    /// [`PathError::Tolerance`] for one that is not a finite number above 0, and [`PathError::TooManyPieces`] for a curve
+    /// that takes more than 4,096 pieces to measure so finely.
     pub fn measure(&self, tolerance: f64) -> Result<Measured, PathError> {
         let tolerance = checked(tolerance)?;
         let curves: Vec<Curve> = self.curves().collect();
         let share = tolerance / curves.len().max(1) as f64;
         let mut length = 0.0;
-        let ends = curves
-            .iter()
-            .map(|curve| {
-                length += curve.length(0.0, 1.0, share);
-                length
-            })
-            .collect();
+        let mut ends = Vec::with_capacity(curves.len());
+        for curve in &curves {
+            let mut pieces = MOST_PIECES;
+            length += curve.length(0.0, 1.0, share, &mut pieces);
+            if pieces == 0 {
+                return Err(PathError::TooManyPieces { most: MOST_PIECES });
+            }
+            ends.push(length);
+        }
         Ok(Measured { curves, ends, start: self.start(), share })
     }
 }
@@ -72,12 +86,15 @@ impl Measured {
     }
 
     /// The place `distance` along the contour from its start, held to its ends: less than 0 is its start, more than
-    /// its length its end.
+    /// its length its end. It is found within the tolerance the contour was measured with, or as near as that many
+    /// pieces tell.
     #[must_use]
     pub fn at(&self, distance: f64) -> Place {
         // The first curve that reaches as far; one of no length is passed over. A distance that is no number is 0.
         let distance = if distance > 0.0 { distance.min(self.length()) } else { 0.0 };
-        let segment = self.ends.partition_point(|&end| end <= distance).min(self.curves.len().saturating_sub(1));
+        let next = self.ends.partition_point(|&end| end <= distance);
+        // At the end itself it is the curve that came there, not one of no length after it, which has no direction.
+        let segment = if next < self.ends.len() { next } else { self.ends.partition_point(|&end| end < distance) };
         let Some(curve) = self.curves.get(segment) else {
             return Place { segment: 0, t: 0.0, point: self.start, direction: None };
         };
@@ -88,22 +105,30 @@ impl Measured {
 }
 
 impl Curve {
-    /// The length of its part from `t0` to `t1`, within `tolerance`.
-    pub(crate) fn length(&self, t0: f64, t1: f64, tolerance: f64) -> f64 {
+    /// The length of its part from `t0` to `t1`, within `tolerance` or [`FINEST`] of its size, cut into as many `pieces`
+    /// as are to spare: where none are left after it, it is the length as near as they told.
+    pub(crate) fn length(&self, t0: f64, t1: f64, tolerance: f64, pieces: &mut u32) -> f64 {
         match self {
             Self::Line([a, b]) => a.distance(*b) * (t1 - t0),
-            _ => self.halved(t0, t1, self.rule(t0, t1), tolerance, 0),
+            _ => self.halved(t0, t1, self.rule(t0, t1), tolerance.max(self.finest()), 0, pieces),
         }
     }
 
-    fn halved(&self, t0: f64, t1: f64, whole: f64, tolerance: f64, deep: u32) -> f64 {
+    /// As fine as its length is told.
+    fn finest(&self) -> f64 {
+        self.points().windows(2).map(|pair| pair[0].distance(pair[1])).sum::<f64>() * FINEST
+    }
+
+    fn halved(&self, t0: f64, t1: f64, whole: f64, tolerance: f64, deep: u32, pieces: &mut u32) -> f64 {
+        *pieces = pieces.saturating_sub(1);
         let middle = 0.5 * (t0 + t1);
         let (a, b) = (self.rule(t0, middle), self.rule(middle, t1));
         let off = (a + b - whole).abs();
-        if off <= tolerance || off <= whole * 1e-15 || deep == DEEPEST {
+        if off <= tolerance || deep == DEEPEST || *pieces == 0 {
             return a + b;
         }
-        self.halved(t0, middle, a, tolerance / 2.0, deep + 1) + self.halved(middle, t1, b, tolerance / 2.0, deep + 1)
+        let half = tolerance / 2.0;
+        self.halved(t0, middle, a, half, deep + 1, pieces) + self.halved(middle, t1, b, half, deep + 1, pieces)
     }
 
     /// The speed summed by the rule over `t0` to `t1`.
@@ -132,7 +157,7 @@ impl Curve {
         let (mut low, mut high, mut run) = (0.0, 1.0, 0.0);
         let mut t = distance / length;
         for _ in 0..60 {
-            let here = run + self.length(low, t, tolerance / 4.0);
+            let here = run + self.length(low, t, tolerance / 4.0, &mut { MOST_PIECES });
             let off = here - distance;
             if off.abs() <= tolerance / 4.0 {
                 break;
@@ -150,5 +175,23 @@ impl Curve {
             t = next;
         }
         t
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_length_stops_at_the_pieces_it_may_take() {
+        let p = Point::new;
+        // Nearly a cusp. It takes 27 pieces: given fewer it stops, saying that none are left, and is near all the same.
+        let curve = Curve::Cubic([p(0.0, 0.0), p(103.0, 100.0), p(-7.0, 99.0), p(100.0, 0.3)]);
+        let length = |mut pieces: u32| (curve.length(0.0, 1.0, 1e-300, &mut pieces), pieces);
+        let (whole, left) = length(MOST_PIECES);
+        assert!((10..100).contains(&(MOST_PIECES - left)), "{} pieces", MOST_PIECES - left);
+        let (cut, left) = length(10);
+        assert_eq!(left, 0);
+        assert!((cut - whole).abs() < 1.0, "{cut} for {whole}");
     }
 }

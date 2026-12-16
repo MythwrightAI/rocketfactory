@@ -93,3 +93,37 @@ fn a_distance_past_the_ends_is_the_end() {
     assert_eq!((measured.length(), measured.at(1.0).point), (0.0, Point::new(2.0, 2.0)));
     assert_eq!(measured.at(0.0).direction, None);
 }
+
+#[test]
+fn a_tolerance_finer_than_f64_tells_is_met_as_near_as_it_does() {
+    // A cusp, and curves at random, asked for what no arithmetic here can give: each ends, and is as right as a tolerance
+    // it can meet. The first did not end in five seconds, nor one of these in ten.
+    let p = Point::new;
+    let cusp = Curve::Cubic([p(0.0, 0.0), p(100.0, 100.0), p(0.0, 100.0), p(100.0, 0.0)]);
+    for curve in std::iter::once(cusp).chain(every_curve(33, 600)) {
+        let path = alone(curve);
+        let contour = &path.contours()[0];
+        let length = contour.measure(1e-9).expect("a measure").length();
+        for tolerance in [1e-16, 1e-17, 1e-300] {
+            let measured = contour.measure(tolerance).expect("a measure");
+            near(measured.length(), length, 1e-9, &format!("{curve:?} to {tolerance}"));
+            let half = measured.at(length / 2.0);
+            let run = alone(curve.between(0.0, half.t)).contours()[0].measure(1e-9).expect("a measure").length();
+            near(run, length / 2.0, 1e-8, &format!("the place half way along {curve:?}"));
+        }
+    }
+    // Ten thousand segments share one tolerance, each a ten thousandth of it.
+    let path = tangles(8, 1, 10_000);
+    assert!(path.contours()[0].measure(1e-12).is_ok());
+    let said = PathError::TooManyPieces { most: 4_096 }.to_string();
+    assert!(said.contains("4096 pieces") && said.ends_with('.'), "{said}");
+}
+
+#[test]
+fn the_end_has_the_direction_of_what_came_to_it() {
+    // A last segment of no length, as many files have, is no way to run.
+    let path = Path::build().move_to(0.0, 0.0).line_to(3.0, 0.0).line_to(3.0, 0.0).line_to(3.0, 0.0).finish();
+    let measured = path.expect("a path").contours()[0].measure(1e-6).expect("a measure");
+    let end = measured.at(3.0);
+    assert_eq!((end.segment, end.t, end.direction), (0, 1.0, Some(Point::new(1.0, 0.0))));
+}

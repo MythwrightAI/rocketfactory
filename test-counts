@@ -23,8 +23,8 @@ native rocketfactory-raster doc               0
 native rocketfactory-paint  lib               0
 native rocketfactory-paint  test:paint       36
 native rocketfactory-paint  doc               0
-native rocketfactory-vector lib               0
-native rocketfactory-vector test:vector      36
+native rocketfactory-vector lib               2
+native rocketfactory-vector test:vector      39
 native rocketfactory-vector doc               0
 native rocketfactory-formats lib              0
 native rocketfactory-formats test:formats    30
@@ -57,8 +57,8 @@ wasm   rocketfactory-raster example:spill     0
 wasm   rocketfactory-raster example:history   0
 wasm   rocketfactory-paint  lib               0
 wasm   rocketfactory-paint  test:paint       36
-wasm   rocketfactory-vector lib               0
-wasm   rocketfactory-vector test:vector      36
+wasm   rocketfactory-vector lib               2
+wasm   rocketfactory-vector test:vector      39
 wasm   rocketfactory-formats lib              0
 wasm   rocketfactory-formats test:formats    30
 wasm   rocketfactory-formats example:write    0

@@ -39,9 +39,12 @@ So no operation asks again, and none can meet a number it cannot hold. A path is
   comparing and rounding. A sine or a cube root is the system library's own, and differs between systems, so the few
   needed are written here from those.
 
-**The fill.** Each pixel takes the exact area the path covers in it under its rule. Where at most one edge crosses
-each height of a pixel, that is the signed area of its edges, and quick. Elsewhere (a crossing, a shared edge, a path
-wound twice) the pixel is cut into slabs and each is measured under the rule. Raster's lasso sums signed areas and
+**The fill.** Each pixel takes the exact area the path covers in it under its rule. The winding left of a pixel is known
+at every height of it. Where that is one number and one edge passes through the pixel, the area is one product, and
+quick. Elsewhere (an edge that ends part way down, a crossing, a shared edge, a path wound twice) the pixel is cut into
+slabs at every height where something changes, and each is measured under the rule. A sum of signed areas is not enough
+even where no edge crosses another: a shape that ends at 10.4 above one that starts at 10.6, drawn the other way, sums
+to nothing in the row they share. Raster's lasso sums signed areas and
 clamps, and its tests say where that is wrong: lobes that cancel, edges counted twice.
 
 **The boolean.** Four steps, the first three on whole numbers:
@@ -63,26 +66,45 @@ clamps, and its tests say where that is wrong: lobes that cancel, edges counted 
 
 **The grid's step and width.** The step is the power of two at or below 1/256 of the tolerance: 2^-14 at the default.
 Grid numbers are held to 2^40, so at that step a drawing may reach 2^26 (67 million) units from the grid's origin,
-which is the middle of the two paths' bounds. A drawing that reaches further gets the step doubled until it fits, never
-a number that wraps: at the furthest a path may reach, 2^32, the step is 2^-7. The answer says the step it was made at.
+the middle of the two paths' bounds rounded to a whole number of steps. So the spots of the grid are the same points of
+the plane whatever the two paths are: a chain of booleans does not drift, and whole numbers are always on it. A drawing that reaches further gets the step doubled until it fits, never
+a number that wraps: at the furthest a path may reach, 2^32, the step is 2^-8. The answer says the step it was made at.
 Differences of grid numbers take 41 bits and their products 83, so no product is made in 64 bits: each sign is taken in
 f64 where the rounding cannot have changed it, and in i128 elsewhere. Rounding a crossing takes 126 bits, in i128.
 
-**The law of the answer, and what is done where it fails.** Step 4 is where a right answer could be spoiled: two curves
-whose lines only meet may cross once they are curves again, and a refined crossing may leave its neighbours' order. So
-the answer is held to a law, checked on every answer and not only in tests: **no two of its edges cross but at their
-ends, read at a quarter of the tolerance.** Where two do, both are kept as the lines the solver had, their ends back on
-the grid, and the answer is checked again. Each round turns at least one curve to lines, and the lines alone are the
-solver's own answer, whose edges meet only at their ends; so it ends, and ends right. The answer says how many curves
-it kept as lines.
+**One point for each corner.** Step 4 could spoil a right answer, so it keeps to one rule: each corner of the solved
+answer has one point, chosen once, and every piece that ends there takes it.
+
+- Where two curves that end there cross nearby, it is that crossing, found on the curves.
+- Where only their lines crossed and the curves do not (two nearly equal circles, cut differently), or where several
+  corners fell into one grid square and no crossing is found, it is the grid's point.
+- A piece keeps its curve's shape but for its ends, which are moved to its corners: by less than the tolerance and a step.
+
+**The law of the answer, and what is done where it fails.** Every answer is held to a law, and not only in tests. Read at
+a quarter of the tolerance:
+
+- no two of its pieces cross but at corners they share;
+- no two lie along one another;
+- no piece runs its curve the other way than its lines did: its ends have not changed places.
+
+Where a piece breaks it, the pieces concerned are kept as the lines the solver had and their corners go back to the
+grid's points. A corner that moves moves for every piece that ends there, so no gap opens, and the answer is asked
+again. The lines alone are the solver's own answer, which keeps the law, and each asking turns at least one more curve
+to lines; so it ends, and ends right. To bound the work, after four askings a contour that fails is all made lines, and
+after eight everything is: it is asked ten times at most, and every asking counts towards the limit on comparisons. The
+answer says how many curves it kept as lines.
 
 **Limits, declared.** 10,000 edges may cross 50 million times, so a cap in proportion to the square is none. A boolean
 is given limits, with defaults: the lines both paths flatten to, the crossings found, and the pairs of edges looked at.
 The first two bound its memory, the third its work. Each is counted as it goes, and passing one refuses the whole in a
 sentence.
 
-What it promises: the answer is the exact boolean of two paths each within the tolerance of the one given. Parts
-thinner than a few grid steps may vanish.
+**What it promises.** The lines are solved exactly: they are the boolean of two paths, each within the tolerance and a
+grid step of the one given. The curves put back follow them within as much again, and keep the law. Parts thinner than a
+few grid steps may vanish. One thing is not promised: where two curves run within the tolerance of each other and do not
+cross, which of them is the outer is decided on their lines, and the curves may have it the other way. Where the step
+would be coarser than the tolerance (a fine tolerance on a drawing that reaches far), it is the step that says how near
+the answer is, and the answer says the step.
 
 **Kurbo, or our own.** Our own, for now. The case is below, since the spec said otherwise; admitting it later stays
 the owner's word (decision 0004), and the path type does not stand in its way.

@@ -61,3 +61,37 @@ fn a_point_where_three_places_fall_together_finds_it() {
     let found = super::alone(rocketfactory_vector::Curve::Quadratic([a, b, c])).nearest(Point::new(0.0, 0.5));
     assert_eq!(found.map(|n| (n.t, n.distance)), Some((0.5, 0.5)));
 }
+
+#[test]
+fn a_place_that_falls_at_the_end_of_a_stretch_is_not_lost() {
+    // The same three places as one, at a t that f64 does not hold: the polynomial comes to exactly 0 where a stretch of
+    // it ends. Its ends alone were compared, and gave 5.2498.
+    let y = |x: f64| 0.1 * x * x;
+    let parabola = |from: f64, to: f64| {
+        let middle = 0.5 * (from + to);
+        let control = Point::new(middle, y(from) + 0.2 * from * (middle - from));
+        super::alone(rocketfactory_vector::Curve::Quadratic([
+            Point::new(from, y(from)),
+            control,
+            Point::new(to, y(to)),
+        ]))
+    };
+    let found = parabola(-4.0, 7.0).nearest(Point::new(0.0, 5.0)).expect("a path");
+    near(found.distance, 5.0, 1e-12, "its foot is nearest the centre of its bend");
+    for from in 1..60 {
+        for to in 1..34 {
+            let (from, to) = (-0.25 * f64::from(from), 0.5 * f64::from(to));
+            let found = parabola(from, to).nearest(Point::new(0.0, 5.0)).expect("a path");
+            near(found.distance, 5.0, 1e-12, &format!("from {from} to {to}"));
+        }
+    }
+    // And turned and moved about, where the zero is met by rounding alone.
+    let mut next = noise(43);
+    for case in 0..3_000 {
+        let (from, to) = (-9.0 * next() - 0.1, 9.0 * next() + 0.1);
+        let place = rocketfactory_vector::turn(360.0 * next(), Point::new(50.0 * next(), 50.0 * next()));
+        let (x, y) = place.apply((0.0, 5.0));
+        let found = parabola(from, to).transformed(&place).expect("near").nearest(Point::new(x, y)).expect("a path");
+        near(found.distance, 5.0, 1e-9, &format!("case {case}"));
+    }
+}

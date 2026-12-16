@@ -41,7 +41,7 @@ once, from a copy under `target/`, never in `~/argo-src`, is the first task of M
 |---|---|---|---|---|---|---|
 | argo-raster | 17,119 (13,211) | 220 | Sparse copy-on-write 256² tiles; linear straight-alpha f32 RGBA; 17 blend modes; brush with pressure curves, taper, spacing carried across segments; ~14 adjustment fields (levels, curves, HSL, balance, vibrance, shadows and highlights, gradient map…); blur, motion, radial, sharpen, grain, denoise, lens, resample; a lazy field tree asked by region and scale | CPU per-pixel loops; f32 only (16 bytes a pixel, 1 GiB per 8k² layer); no mip levels, no swap; no tilt, rotation or smudge | Tile keys and copy-on-write, blend maths as the CPU oracle, brush spacing, pressure-curve validation, the named tolerances (`EXACT`, `F16`, `GPU`) | Storage per format (u8, u16, f16, f32), mip pyramid, GPU tile cache, every op as a WGSL pass plus its CPU oracle |
 | argo-colour | 3,531 (1,466) | 15 | ICC over lcms2: validated profiles, typed transforms, intents, Lab, ΔE2000, gamut alarm, import policy, fail-closed error codes | lcms2 is C, awkward in WASM; no OCIO or ACES; no GPU display LUT | Its three rules (linear working space, alpha never a channel, stable error codes) and its fixtures | A pure-Rust CMM for WASM (moxcms 0.8.1 is in the cargo cache), the display transform as a 3D LUT on the GPU |
-| argo-vector | 7,487 (6,882) | 76 | f32 cubic paths, scenes, a signed-area CPU filler (font-rs's method), fixed-width strokes, SVG in through usvg, an EPS reader, patterns, tracing | No booleans, joins, dashes or variable width; no GPU renderer; f32 curves | The filler as a reference, SVG import, EPS reader | Curves on kurbo (f64, offsets, stroke expansion; 0.13.1 cached), booleans, a GPU renderer |
+| argo-vector | 7,487 (6,882) | 76 | f32 cubic paths, scenes, a signed-area CPU filler (font-rs's method), fixed-width strokes, SVG in through usvg, an EPS reader, patterns, tracing | No booleans, joins, dashes or variable width; no GPU renderer; f32 curves | The filler as a reference, SVG import, EPS reader | Curves of our own in f64 (offsets, stroke expansion), booleans, a GPU renderer |
 | argo-text | 9,258 (6,214) | 86 | Shaping through cosmic-text 0.19 (harfrust, bidi, UAX #14), cluster-atomic font fallback, vertical layout, text on a path, outlines to vector | No paragraph composer, hyphenation, area text threading or feature UI | Nearly all of it | Layout for area text and threads; Knuth-Plass |
 | argo-media | 10,822 (9,705) | 161 | A decoder trait and registry, a WAV reader by hand, FFmpeg as a probed child process, frames addressed by instant (correct for variable rate), a timeline (1,066), encode (741), raw development (rawler, optional) | No in-process or hardware decode, no system codecs, no proxies, no frame cache | The boundary, the probe, instant addressing, the argv-asserting tests | Backends for WebCodecs, Media Foundation, AVFoundation, VA-API |
 | argo-audio | 3,665 | 55 | Audio as fields asked by time range and rate; trims, ratios, nesting | No mixer, meters, DSP or output | The request shape and timing | Mixer, loudness, output |
@@ -90,7 +90,7 @@ has the `image-editor` and `video-editor` templates (4,124 lines, 2D canvas, pla
 
 | Capability | Argo has | moonglass has | Missing | Size | Crate |
 |---|---|---|---|---|---|
-| Béziers | f32 cubics, anchors | Selection handles | f64 curves, arc length, nearest point, offsets (kurbo) | S | vector |
+| Béziers | f32 cubics, anchors | Selection handles | f64 curves of our own, arc length, nearest point, offsets | S | vector |
 | Booleans | none | none | Robust union, intersect, subtract, exclude on thousands of segments | M | vector |
 | Strokes | Fixed width | none | Joins, caps, dashes, variable width, outline stroke | M | vector |
 | Rendering | CPU filler | none | A GPU renderer (Vello's approach) with a CPU fallback | L | vector |
@@ -197,7 +197,7 @@ Licence decides whether code can come or only ideas. Code is taken only under MI
 | libmypaint | Brush inputs and settings as a table, a well-tested dab model | ISC **(uncertain)** | Code possible |
 | Skia | PathOps booleans, GPU path rendering, a strict pixel test suite | BSD-3 | Code possible, with notice |
 | Vello (Linebender) | 2D rendering in GPU compute (prefix sums, binning, sparse strips); a CPU and hybrid version for weaker rungs **(uncertain maturity)** | Apache-2.0 or MIT | Code, per card |
-| kurbo | Curves in f64, arc length, offsets, stroke expansion; Levien and Uguray, *GPU-friendly stroke expansion* (HPG 2024) | Apache-2.0 or MIT | Code (cached) |
+| kurbo | Curves in f64, arc length, offsets, stroke expansion; Levien and Uguray, *GPU-friendly stroke expansion* (HPG 2024) | Apache-2.0 or MIT | Ideas: vector's curves are our own (its decision says why) |
 | HarfBuzz, rustybuzz, harfrust, fontations, parley | Shaping, font reading, rich layout | MIT; Apache-2.0 or MIT | harfrust and skrifa cached; HarfBuzz as ideas |
 | Knuth and Plass (1981), Liang's hyphenation | The paragraph composer professional layout tools offer | Papers; pattern files vary **(uncertain)** | Ideas, patterns per card |
 | Little CMS; moxcms | ICC transforms, intents, black point compensation | MIT; Apache or BSD **(uncertain)** | Code |
@@ -226,7 +226,7 @@ Sizes are lines of Rust, against the Argo lines each ports. Time is not estimate
 | paint M1 | A brush with pressure and tilt from `PointerEvent`, spacing, dynamics curves, flow, eraser, smudge; GPU dabs within one frame of input | ~2.5k of 3,208 | ~5k | ~7.5k |
 | selection M1 | A mask channel: marquee, lasso, wand, feather, grow, invert, transform | ~0.5k | ~3.5k | ~4k |
 | host M1 | The WASM worker, the surface adapter for moonglass, the native host over loopback | 0 | ~5k (2k of it TypeScript) | ~5k |
-| vector M1 | kurbo paths; strokes with joins, caps and dashes; booleans on 10k-segment paths; Argo's filler into tiles; SVG in and out | ~3k of 7,487 | ~9k | ~12k |
+| vector M1 | paths in f64, the curves our own; strokes with joins, caps and dashes; booleans on 10k-segment paths; Argo's filler into tiles; SVG in and out | ~3k of 7,487 | ~9k | ~12k |
 | text M1 | Shaping, fallback, bidi, vertical, point and area text, features and variable axes, outlines to vector | ~6k of 9,258 | ~3k | ~9k |
 | formats M1 | PSD read with 16-bit layers into the stack, PSD write of pixel layers, PNG and TIFF; vector PDF write follows as M2 | ~3.5k of 3,803 (PSD) | ~4.5k | ~8k |
 | media M1 | Argo's boundary; WebCodecs and Media Foundation backends; our own MP4 demuxer; 4K H.264 at 30 fps with frame-exact seek | ~5k of 10,822 | ~8k | ~13k |
