@@ -1,0 +1,370 @@
+//! Random edits against an oracle that knows no list of items (`rows`), linked clips and all; and undo.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use rocketfactory_core::time::FrameRate;
+use rocketfactory_timeline::{
+    Clip, ClipId, Clock, Edge, Edit, History, Item, Items, Kind, LinkId, Media, MediaId, SequenceId, Timeline,
+    TimelineError, TrackChange, TrackId, limits,
+};
+
+use crate::rows::Rows;
+use crate::{NTSC, Noise, clock, cut, speed};
+
+/// A sequence of three tracks of pictures and two of sound, all kept in step or the last of each not.
+struct World {
+    timeline: Timeline,
+    clock: Clock,
+    id: SequenceId,
+    tracks: Vec<TrackId>,
+    media: MediaId,
+}
+
+fn world(noise: &mut Noise, clips: usize) -> World {
+    let last = noise.below(2) == 0;
+    let in_step = [true, true, last, true, last];
+    let clock = clock(NTSC);
+    let mut timeline = Timeline::new();
+    let media = Media::of_pictures("m", NTSC, None).with_sound(48_000, None);
+    let media = timeline.add_media(media).expect("media");
+    let id = timeline.add_sequence("s", clock).expect("a sequence");
+    let kinds = [Kind::Pictures, Kind::Pictures, Kind::Pictures, Kind::Sound, Kind::Sound];
+    let tracks: Vec<_> = kinds.iter().map(|&kind| timeline.add_track(id, kind, "t").expect("a track")).collect();
+    for (&track, in_step) in tracks.iter().zip(in_step) {
+        let edit = Edit::SetTrack { sequence: id, track, to: TrackChange::InStep(in_step) };
+        timeline = timeline.edited(&[edit]).expect("set").0;
+        let items = (0..clips).map(|_| {
+            let length = noise.within(1, 12);
+            if noise.below(3) == 0 { Item::Gap(clock.frames(length)) } else { clip(noise, clock, media, length).into() }
+        });
+        timeline.lay(id, track, items.collect::<Vec<_>>()).expect("laid");
+    }
+    let mut world = World { timeline, clock, id, tracks, media };
+    for _ in 0..clips {
+        world.link(noise);
+    }
+    world
+}
+
+impl World {
+    /// Links clips of two or three tracks that stand near each other, so that some start together, and more start before
+    /// or after the others, as sound is cut earlier or later than its picture.
+    fn link(&mut self, noise: &mut Noise) {
+        let sequence = self.timeline.sequence(self.id).expect("the sequence");
+        let near = noise.within(0, sequence.length());
+        let first = noise.below(5) as usize;
+        let on = |track: usize| Some(sequence.tracks[track].items.at(near)?.2.clip()?.id);
+        let clips: Vec<ClipId> = (0..=1 + noise.below(2) as usize).filter_map(|n| on((first + 2 * n) % 5)).collect();
+        self.timeline = self.timeline.edited(&[Edit::Link { clips }]).expect("linked").0;
+    }
+
+    /// Each linked clip on a track kept in step, with its link and the tick its own zero is at.
+    fn zeros(&self, timeline: &Timeline) -> BTreeMap<ClipId, (LinkId, i64)> {
+        let sequence = timeline.sequence(self.id).expect("the sequence");
+        let tracks = sequence.tracks.iter().filter(|track| track.in_step);
+        let zero = |(start, item): (i64, &Item)| {
+            let clip = item.clip()?;
+            Some((clip.id, (clip.link?, start - clip.head)))
+        };
+        tracks.flat_map(|track| track.items.iter().filter_map(zero)).collect()
+    }
+}
+
+/// The clip an edit names and whether it is alone, where it names one, and the same edit naming another.
+fn named(edit: &Edit) -> Option<(ClipId, bool)> {
+    match edit {
+        Edit::Ripple { clip, alone, .. }
+        | Edit::Trim { clip, alone, .. }
+        | Edit::Roll { clip, alone, .. }
+        | Edit::Slide { clip, alone, .. }
+        | Edit::Slip { clip, alone, .. }
+        | Edit::Split { clip, alone, .. }
+        | Edit::Remove { clip, alone, .. } => Some((*clip, *alone)),
+        _ => None,
+    }
+}
+
+fn naming(edit: &Edit, id: ClipId) -> Edit {
+    let mut edit = edit.clone();
+    match &mut edit {
+        Edit::Ripple { clip, .. }
+        | Edit::Trim { clip, .. }
+        | Edit::Roll { clip, .. }
+        | Edit::Slide { clip, .. }
+        | Edit::Slip { clip, .. }
+        | Edit::Split { clip, .. }
+        | Edit::Remove { clip, .. } => *clip = id,
+        _ => {}
+    }
+    edit
+}
+
+/// A clip that runs through its source at its own rate, a third of them backwards.
+fn clip(noise: &mut Noise, clock: Clock, media: MediaId, length: i64) -> Clip {
+    let way = if noise.below(3) == 0 { -1 } else { 1 };
+    cut(clock, media, NTSC, noise.within(1_000, 9_000), length)
+        .with_speed(speed(way, 1))
+        .trimmed(clock.frames(noise.within(-9, 9)), clock.frames(length))
+}
+
+/// An edit of any kind that cuts, of a clip or a place taken at random.
+fn random(noise: &mut Noise, world: &World) -> Edit {
+    let sequence = world.timeline.sequence(world.id).expect("the sequence");
+    let all: Vec<(i64, ClipId, i64)> = sequence
+        .tracks
+        .iter()
+        .flat_map(|it| it.items.iter().filter_map(|(start, item)| Some((start, item.clip()?.id, item.length()))))
+        .collect();
+    let (start, clip, length) = all[noise.below(all.len() as u64) as usize];
+    let frames = |n| world.clock.frames(n);
+    let last = sequence.frames();
+    let by = frames(noise.within(-4, 4));
+    let edge = if noise.below(2) == 0 { Edge::Start } else { Edge::End };
+    let from = noise.within(0, last + 3);
+    let (from, to) = (frames(from), frames(from + noise.within(1, 9)));
+    let laid = |noise: &mut Noise| {
+        let first = noise.below(5) as usize;
+        let count = if noise.below(3) == 0 { 2 } else { 1 };
+        (0..count)
+            .map(|n| {
+                let length = noise.within(1, 9);
+                (world.tracks[(first + n) % 5], self::clip(noise, world.clock, world.media, length))
+            })
+            .collect::<Vec<_>>()
+    };
+    let (id, alone) = (world.id, noise.below(4) == 0);
+    match noise.below(12) {
+        0 | 1 => Edit::Ripple { clip, edge, by, alone },
+        2 => Edit::Trim { clip, edge, by, alone },
+        3 => Edit::Roll { clip, edge, by, alone },
+        4 => Edit::Slide { clip, by, alone },
+        5 => Edit::Slip { clip, by: NTSC.frame_time(noise.within(-9, 9)), alone },
+        6 => Edit::Split { clip, at: start + frames(noise.within(0, length / frames(1))), alone },
+        7 => Edit::Remove { clip, close: noise.below(2) == 0, alone },
+        8 => Edit::Lift { sequence: id, from, to, tracks: vec![world.tracks[noise.below(5) as usize]] },
+        9 => Edit::Extract { sequence: id, from, to },
+        10 => Edit::Insert { sequence: id, at: from, clips: laid(noise) },
+        _ => Edit::Overwrite { sequence: id, at: from, clips: laid(noise) },
+    }
+}
+
+/// Everything a timeline must be, whatever was done to it.
+fn whole(world: &World, timeline: &Timeline) {
+    let sequence = timeline.sequence(world.id).expect("the sequence");
+    let mut ids = std::collections::BTreeSet::new();
+    let mut again = world.timeline.clone();
+    for track in &sequence.tracks {
+        let items: Vec<Item> = track.items.iter().map(|(_, item)| item.clone()).collect();
+        let gaps = items.windows(2).any(|pair| pair[0].clip().is_none() && pair[1].clip().is_none());
+        assert!(!gaps && items.last().is_none_or(|item| item.clip().is_some()), "a list that is not tidy");
+        assert_eq!(Items::new(items.clone()).expect("a list"), track.items);
+        assert_eq!((items.len(), items.iter().map(Item::length).sum()), (track.items.len(), track.items.length()));
+        assert!(items.iter().filter_map(Item::clip).all(|clip| ids.insert(clip.id)), "an id given twice");
+        // Every clip is one that could be laid: checked again, each by itself.
+        let bare = items.into_iter().map(|item| match item {
+            Item::Clip(clip) => Clip { id: ClipId(0), link: None, ..Clip::clone(&clip) }.into(),
+            gap => gap,
+        });
+        again.lay(world.id, track.id, bare.collect::<Vec<_>>()).expect("laid again");
+    }
+}
+
+/// Every edit does to the rows what the oracle says, links and all, and is refused for want of room where that says
+/// there is none. An edit of linked clips is the same whichever of them it names. And clips linked before it and after
+/// are as far from each other as they were, but those one of which it was asked to edit alone.
+#[test]
+fn each_edit_does_what_its_words_say() {
+    let mut noise = Noise(101);
+    let mut done: BTreeMap<String, [usize; 3]> = BTreeMap::new();
+    let (mut apart, mut pulled) = (0, 0);
+    for round in 0..24 {
+        let mut world = world(&mut noise, [3, 12, 60][round % 3]);
+        for step in 0..150 {
+            if noise.below(6) == 0 {
+                world.link(&mut noise);
+            }
+            let edit = random(&mut noise, &world);
+            let at = format!("round {round}, step {step}: {edit:?}");
+            let before = Rows::of_timeline(&world.timeline, world.id);
+            let edited = world.timeline.edited(std::slice::from_ref(&edit));
+            let name = format!("{edit:?}").split([' ', '{']).next().expect("a name").to_owned();
+            let count = done.entry(name).or_default();
+
+            let linked = named(&edit).filter(|it| !it.1).map(|it| it.0);
+            let zeros = world.zeros(&world.timeline);
+            let sequence = world.timeline.sequence(world.id).expect("the sequence");
+            let clips = || sequence.tracks.iter().flat_map(|track| track.items.iter().filter_map(|(_, it)| it.clip()));
+            let link = named(&edit).and_then(|it| clips().find(|clip| clip.id == it.0)?.link);
+            for other in clips().filter(|clip| linked.is_some() && link.is_some() && clip.link == link) {
+                let same = world.timeline.edited(&[naming(&edit, other.id)]);
+                // A split is refused where the clip named is not at the place, though another linked with it is.
+                let within = !matches!(edit, Edit::Split { .. }) || (edited.is_ok() && same.is_ok());
+                if within {
+                    assert_eq!(same, edited, "{at}: named by {}", other.id);
+                    count[2] += usize::from(Some(other.id) != linked);
+                }
+            }
+
+            let (after, said) = match edited {
+                Ok(it) => it,
+                Err(refused) => {
+                    count[1] += 1;
+                    match refused.why {
+                        TimelineError::NoRoom(_) | TimelineError::HeldByLink { .. } => {
+                            assert_eq!(before.made(&edit, world.clock), None, "{at}");
+                        }
+                        TimelineError::TooShort { .. }
+                        | TimelineError::NothingBeside(_)
+                        | TimelineError::NotWithin(_) => {}
+                        why => panic!("{at}: {why}"),
+                    }
+                    continue;
+                }
+            };
+            count[0] += 1;
+            let Some(want) = before.made(&edit, world.clock) else { panic!("{at} was let in") };
+            let rows = Rows::of_timeline(&after, world.id);
+            if let Err(why) = rows.same(&want) {
+                panic!("{at}: {why}");
+            }
+
+            let ids =
+                |rows: &Rows| rows.rows.iter().flatten().flatten().map(|it| ClipId(it.0)).collect::<BTreeSet<_>>();
+            let (had, has) = (ids(&before), ids(&rows));
+            assert!(sorted(&said.gone).iter().eq(had.difference(&has)), "{at}");
+            assert!(sorted(&said.clips).iter().eq(has.difference(&had)), "{at}");
+
+            let now = world.zeros(&after);
+            for (a, (link, zero)) in &zeros {
+                for (b, (_, other)) in zeros.iter().filter(|it| it.1.0 == *link && it.0 > a) {
+                    let (Some(x), Some(y)) = (now.get(a), now.get(b)) else { continue };
+                    let alone = named(&edit).is_some_and(|it| it.1 && (it.0 == *a || it.0 == *b));
+                    if x.0 == y.0 && !alone {
+                        assert_eq!(x.1 - y.1, zero - other, "{at}: {a} and {b} are out of step");
+                        apart += usize::from(zero != other);
+                        pulled += usize::from(x.1 != *zero);
+                    }
+                }
+            }
+            whole(&world, &after);
+            world.timeline = after;
+            if world.timeline.sequence(world.id).expect("it").length() == 0 {
+                break;
+            }
+        }
+    }
+    for (name, [made, refused, others]) in done {
+        assert!(made > 40, "{name} was made {made} times, refused {refused} and named by another {others}");
+    }
+    assert!(apart > 1_000 && pulled > 1_000, "{apart} and {pulled}");
+}
+
+/// A list is kept in runs of 128, and is tidy across where one ends: a clip taken away beside a gap that is in the
+/// next run or the last leaves one gap, at every place about two such ends.
+#[test]
+fn a_list_is_tidy_where_its_runs_meet() {
+    let clock = clock(NTSC);
+    for shift in 0..2 {
+        let (mut timeline, id, track) = crate::one(clock);
+        let media = timeline.add_media(Media::of_pictures("m", NTSC, None)).expect("media");
+        let frames = clock.frames(2);
+        let item = |n| if n % 2 == shift { cut(clock, media, NTSC, 9, 2).into() } else { Item::Gap(frames) };
+        timeline.lay(id, track, (0..301).map(item).collect::<Vec<_>>()).expect("laid");
+        let items = timeline.sequence(id).and_then(|it| it.track(track)).expect("it").items.clone();
+        for (index, (start, item)) in items.iter().enumerate().filter(|(n, _)| (120..136).contains(&(n % 128))) {
+            let Some(clip) = item.clip().map(|it| it.id) else { continue };
+            for edit in [
+                Edit::Remove { clip, close: false, alone: true },
+                Edit::Remove { clip, close: true, alone: true },
+                Edit::Trim { clip, edge: Edge::Start, by: clock.frames(1), alone: true },
+                Edit::Trim { clip, edge: Edge::End, by: clock.frames(1), alone: true },
+                Edit::Extract { sequence: id, from: start - frames, to: start + clock.frames(1) },
+            ] {
+                let after = timeline.edited(std::slice::from_ref(&edit)).expect("made").0;
+                let items = &after.sequence(id).and_then(|it| it.track(track)).expect("it").items;
+                let walked: Vec<Item> = items.iter().map(|(_, item)| item.clone()).collect();
+                assert_eq!(Items::new(walked.clone()).expect("a list"), *items);
+                let gaps =
+                    walked.windows(2).filter(|pair| pair[0].clip().is_none() && pair[1].clip().is_none()).count();
+                assert_eq!(gaps, 0, "item {index}: {edit:?}");
+            }
+        }
+    }
+}
+
+fn sorted(ids: &[ClipId]) -> Vec<ClipId> {
+    let mut ids = ids.to_vec();
+    ids.sort_unstable();
+    ids
+}
+
+/// Undone one after the other, a hundred random steps give back every timeline there was, and redone every one again.
+#[test]
+fn undo_gives_back_what_was() {
+    let mut noise = Noise(103);
+    for _ in 0..10 {
+        let mut world = world(&mut noise, 20);
+        let mut history = History::new(world.timeline.clone());
+        let mut states = vec![(String::new(), world.timeline.clone())];
+        for n in 0..100 {
+            let edits: Vec<Edit> = (0..=noise.below(2)).map(|_| random(&mut noise, &world)).collect();
+            let before = history.now().clone();
+            if history.edit(&format!("step {n}"), &edits).is_ok() {
+                states.push((format!("step {n}"), history.now().clone()));
+            } else {
+                assert_eq!(history.now(), &before, "a refusal changed the timeline");
+            }
+            world.timeline = history.now().clone();
+            if world.timeline.sequence(world.id).expect("it").length() == 0 {
+                break;
+            }
+        }
+        assert!(states.len() > 20);
+        for pair in states.windows(2).rev() {
+            assert_eq!(history.now(), &pair[1].1);
+            assert_eq!(history.undo(), Some(pair[1].0.as_str()));
+            assert_eq!(history.now(), &pair[0].1);
+        }
+        assert_eq!(history.undo(), None);
+        for state in &states[1..] {
+            assert_eq!(history.redo(), Some(state.0.as_str()));
+            assert_eq!(history.now(), &state.1);
+        }
+        assert_eq!(history.redo(), None);
+    }
+}
+
+/// In a track of 10,000 clips an edit writes a run or two and shares the rest, so undo costs little to keep.
+#[test]
+fn an_edit_shares_what_it_did_not_touch() {
+    let clock = clock(FrameRate::integer(24));
+    let (mut timeline, id, track) = crate::one(clock);
+    let media = timeline.add_media(Media::of_pictures("m", NTSC, None)).expect("media");
+    let clips: Vec<Item> = (0..10_000).map(|n| cut(clock, media, NTSC, n, 5).into()).collect();
+    timeline.lay(id, track, clips).expect("laid");
+    let items = |timeline: &Timeline| timeline.sequence(id).and_then(|it| it.track(track)).expect("it").items.clone();
+    let before = items(&timeline);
+    for index in [0, 1, 127, 128, 5_000, 9_999] {
+        let clip = before.iter().nth(index).and_then(|(_, item)| Some(item.clip()?.id)).expect("a clip");
+        let edit = Edit::Ripple { clip, edge: Edge::End, by: clock.frames(3), alone: true };
+        let after = items(&timeline.edited(&[edit]).expect("made").0);
+        let (shared, of) = after.shared_with(&before);
+        assert!(of - shared <= 3 && of > 70, "clip {index}: {shared} of {of} runs shared");
+        assert_eq!(after.length(), before.length() + clock.frames(3));
+    }
+    // And a thousand edits in one place do not leave a thousand runs.
+    let mut now = timeline;
+    for n in 0..1_000 {
+        let at = clock.frames(2_503 + 7 * n);
+        let laid = vec![(track, cut(clock, media, NTSC, 5, 1))];
+        now = now.edited(&[Edit::Insert { sequence: id, at, clips: laid }]).expect("inserted").0;
+    }
+    let after = items(&now);
+    assert!(after.len() > 11_500 && after.len() <= limits::ITEMS);
+    assert!(
+        after.shared_with(&after).1 < after.len() / 40,
+        "{} runs of {} items",
+        after.shared_with(&after).1,
+        after.len()
+    );
+}

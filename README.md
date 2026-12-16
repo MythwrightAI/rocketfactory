@@ -80,7 +80,8 @@ more than are kept is drawn a level coarser, never refused (decision 0024).
 `rocketfactory-timeline` begins timeline M1: an edit list as plain values. A track holds clips and gaps with lengths
 and no places, on a clock where the sequence's frames and samples are both whole, so nothing overlaps and nothing
 drifts. Which frame of which source is on screen is worked out exactly, at mixed rates, backwards, frozen, ramped and
-through nested sequences (decision next-an-edit-list-of-lengths-on-one-whole-clock).
+through nested sequences. Every edit is a plain value, made whole or refused in a sentence that says the way out, and
+undo keeps the timeline as it was (decision next-an-edit-list-of-lengths-on-one-whole-clock).
 
 Ideas are taken from the owner's earlier project Argo (read only, as contracts, without its history).
 

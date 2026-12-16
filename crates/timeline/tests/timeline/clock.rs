@@ -57,6 +57,20 @@ fn a_moment_on_a_clock_is_an_exact_instant_and_back() {
 }
 
 #[test]
+fn a_cut_in_sound_may_go_to_the_nearest_sample() {
+    let clock = Clock::new(NTSC, 48_000).expect("a clock");
+    let near = [(-3, -5), (-2, 0), (0, 0), (2, 0), (3, 5), (5, 5), (8_008, 8_010), (8_007, 8_005)];
+    for (ticks, sample) in near {
+        assert_eq!(clock.nearest_sample(ticks), sample, "{ticks}");
+    }
+    // Where a sample is an even number of ticks, half way goes to the later.
+    let even = Clock::new(FrameRate::integer(120), 8).expect("a clock");
+    assert_eq!((even.sample(), even.nearest_sample(7), even.nearest_sample(8)), (15, 0, 15));
+    let half = Clock::new(FrameRate::integer(16), 8).expect("a clock");
+    assert_eq!((half.sample(), half.nearest_sample(1), half.nearest_sample(-1)), (2, 2, 0));
+}
+
+#[test]
 fn rates_past_their_limits_have_no_clock() {
     assert_eq!(Clock::new(FrameRate::integer(limits::RATE + 1), 48_000), Err(TimelineError::Rate));
     assert_eq!(Clock::new(FrameRate::new(1, limits::RATE_DENOMINATOR + 1), 48_000), Err(TimelineError::Rate));

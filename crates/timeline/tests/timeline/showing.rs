@@ -217,3 +217,30 @@ fn places_are_on_the_sequences_own_clock() {
     assert_eq!(sequence.clock.time(sequence.length()), RationalTime::new(1, 1));
     assert_eq!(sequence.label(24), "00:00:01:00");
 }
+
+/// Sound at the sequence's own rate, begun at each tick of a sample and cut at each: what is heard is the source's
+/// samples one after another, none lost and none twice, and a cut through it changes none. So a cut between two samples
+/// makes no click of its own.
+#[test]
+fn sound_is_whole_samples_wherever_it_is_cut() {
+    let clock = clock(NTSC);
+    let (mut timeline, id, _) = one(clock);
+    let track = timeline.add_track(id, Kind::Sound, "A1").expect("a track");
+    let media = timeline.add_media(Media::of_sound("m", 48_000, Some(10_000))).expect("media");
+    let heard = |timeline: &Timeline| -> Vec<i64> {
+        (0..420).filter_map(|n| Some(frames(timeline.heard(id, n).expect("heard").first()?)[0])).collect()
+    };
+    for begins in 1..=10 {
+        let whole = Clip::new(Source::Media(media), RationalTime::new(100, 48_000), 2_000);
+        timeline.lay(id, track, [Item::Gap(begins), whole.clone().into()]).expect("laid");
+        let samples = heard(&timeline);
+        assert_eq!(samples, (100..500).collect::<Vec<_>>(), "begun at {begins}");
+        for at in 1..=10 {
+            let halves = [whole.clone().trimmed(0, 990 + at), whole.clone().trimmed(990 + at, 1_010 - at)];
+            timeline
+                .lay(id, track, [Item::Gap(begins), halves[0].clone().into(), halves[1].clone().into()])
+                .expect("cut");
+            assert_eq!(heard(&timeline), samples, "begun at {begins}, cut at {at}");
+        }
+    }
+}

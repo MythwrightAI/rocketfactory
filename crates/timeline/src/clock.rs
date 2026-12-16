@@ -80,6 +80,15 @@ impl Clock {
         ticks.div_euclid(self.frame())
     }
 
+    /// The start of the sample nearest `ticks`, the later of two as near: where a cut in sound alone may go, to fall on
+    /// a whole sample ([`Edit::Trim`](crate::Edit::Trim) or a roll by the difference).
+    #[must_use]
+    pub const fn nearest_sample(&self, ticks: i64) -> i64 {
+        let each = self.sample();
+        let into = ticks.rem_euclid(each);
+        if into * 2 < each { ticks - into } else { ticks.saturating_add(each - into) }
+    }
+
     /// `ticks` as an exact instant.
     #[must_use]
     pub const fn time(&self, ticks: i64) -> RationalTime {

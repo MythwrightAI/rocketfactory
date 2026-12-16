@@ -3,11 +3,16 @@
 //! `clock` holds frames and samples to whole ticks, and timecode to a count kept by hand; `running` holds a clip's
 //! place in its source to a sum over every tick, backwards, frozen and ramped, and the arithmetic to its limits;
 //! `showing` holds the lookup to a walk of every item, rates that do not divide, trims and nesting three deep;
-//! `refusing` each refusal to its sentence; `reclocking` a sequence given another rate to what it showed before.
+//! `refusing` each refusal to its sentence; `reclocking` a sequence given another rate to what it showed before;
+//! `laws` every edit to an oracle of rows of frames, on random lists of them, and undo to what was; `editing` linked
+//! clips, cuts at rates that do not divide, and what a refusal offers.
 
 mod clock;
+mod editing;
+mod laws;
 mod reclocking;
 mod refusing;
+mod rows;
 mod running;
 mod showing;
 
