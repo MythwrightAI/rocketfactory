@@ -15,6 +15,7 @@ mod mutate;
 use rocketfactory_core::Limits;
 use rocketfactory_formats::limits::{PngLimits, PsdLimits, TiffLimits};
 use rocketfactory_raster::Memory;
+use rocketfactory_readers::otio;
 use rocketfactory_readers::timeline::{TimelineLimits, read_within};
 use rocketfactory_readers::{ReadError, ReadOptions, read};
 
@@ -89,6 +90,39 @@ fn timelines(bytes: &[u8]) -> Verdict {
         return Verdict::Broken(why);
     }
     Verdict::Read
+}
+
+/// The verdict on a file in OpenTimelineIO's shape. One that is read says in sentences what it did not read, is written
+/// in the shape again and read again, unless what it would be written as is too much, and answers whatever it is asked.
+fn interchanges(bytes: &[u8]) -> Verdict {
+    let limits = TimelineLimits { bytes: 1 << 20, kept: 4 << 20 };
+    let (timeline, id, unread) = match otio::read_within(bytes, &limits) {
+        Ok(it) => it,
+        Err(error) => return sentence(&error),
+    };
+    if let Some(it) = unread.iter().find(|it| !it.to_string().ends_with('.')) {
+        return Verdict::Broken(format!("what was not read is said in no sentence: {it}"));
+    }
+    // Written with heads other than 0, as a timeline edited after it is read has.
+    let seed = bytes.iter().fold(bytes.len() as u64, |seed, &b| seed.wrapping_mul(31).wrapping_add(b.into()));
+    let edited = asked::trimmed(&timeline, seed);
+    if let Ok((text, lost)) = edited.to_otio(id) {
+        match otio::read_within(text.as_bytes(), &TimelineLimits { bytes: 64 << 20, kept: 64 << 20 }) {
+            // Where nothing was said to be lost either way, it shows and plays what it did, and is labelled so.
+            Ok((back, again, said)) if lost.is_empty() && said.is_empty() => {
+                asked::PLAYED.with(|it| it.set(it.get() + 1));
+                if let Some(why) = asked::played(&edited, id, &back, again) {
+                    return Verdict::Broken(format!("written and read again, it differs with nothing said: {why}"));
+                }
+            }
+            Ok(_) | Err(ReadError::Refused(_)) => {}
+            Err(error) => return Verdict::Broken(format!("what is written of it is not read: {error}")),
+        }
+    }
+    match asked::asked(&timeline, seed) {
+        Some(why) => Verdict::Broken(why),
+        None => Verdict::Read,
+    }
 }
 
 fn sentence(error: &ReadError) -> Verdict {
@@ -228,6 +262,17 @@ fn the_timeline_reader_reads_or_refuses_every_seed_crash_and_mutation_in_its_bud
 }
 
 #[test]
+fn the_interchange_reader_reads_or_refuses_every_seed_crash_and_mutation_in_its_budget() {
+    let (budget, seed) = budget(0x6f74_696f);
+    let run = fuzz(corpus::OTIO, corpus::OTIO_CRASHES, budget, seed, mutate::timeline, &interchanges);
+    held("otio", &run);
+    assert_eq!(run.read + run.refused, corpus::OTIO.len() + corpus::OTIO_CRASHES.len() + budget);
+    assert!(run.read > budget / 20, "only {} were read, so what comes after reading was hardly tried", run.read);
+    let played = asked::PLAYED.with(std::cell::Cell::get);
+    eprintln!("otio: {} read, {} refused; {played} written, read again and played the same", run.read, run.refused);
+}
+
+#[test]
 fn the_fuzzer_finds_a_fault_planted_past_a_png_headers_checksum_within_its_budget() {
     // Broken where IHDR, its checksum whole, says grey: past the check a mutation of bytes alone would stop at.
     let planted = |bytes: &[u8]| {
@@ -251,5 +296,8 @@ fn every_kept_seed_is_a_file_its_reader_reads() {
     }
     for (i, seed) in corpus::TIMELINE.iter().enumerate() {
         assert_eq!(timelines(seed), Verdict::Read, "timeline seed {i}");
+    }
+    for (i, seed) in corpus::OTIO.iter().enumerate() {
+        assert_eq!(interchanges(seed), Verdict::Read, "otio seed {i}");
     }
 }

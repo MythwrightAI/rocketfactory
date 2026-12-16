@@ -44,3 +44,18 @@ pub(crate) const TIMELINE: &[&[u8]] = &[
 /// The timeline document's kept crashes.
 pub(crate) const TIMELINE_CRASHES: &[&[u8]] =
     &[include_bytes!("../../fuzz/crashes/timeline/a-transition-before-the-least-beside-one-that-opens.json")];
+/// The seeds of a timeline in OpenTimelineIO's shape: two the timeline crate wrote, and one as another tool writes one.
+pub(crate) const OTIO: &[&[u8]] = &[
+    include_bytes!("../../fuzz/corpus/otio/another-tool.otio"),
+    include_bytes!("../../fuzz/corpus/otio/carried.otio"),
+    include_bytes!("../../fuzz/corpus/otio/everything.otio"),
+];
+/// The kept crashes of a timeline in OpenTimelineIO's shape.
+pub(crate) const OTIO_CRASHES: &[&[u8]] = &[
+    include_bytes!("../../fuzz/crashes/otio/written-again-with-a-media-of-no-length.otio"),
+    include_bytes!("../../fuzz/crashes/otio/a-start-of-two-to-the-61-at-a-rate-of-two-to-the-minus-62.otio"),
+    include_bytes!("../../fuzz/crashes/otio/a-length-of-two-to-the-56-at-a-rate-of-two-to-the-minus-55.otio"),
+    include_bytes!("../../fuzz/crashes/otio/a-media-of-two-to-the-61-at-a-rate-of-two-to-the-minus-62.otio"),
+    include_bytes!("../../fuzz/crashes/otio/a-first-frame-of-minus-two-to-the-60-at-three-a-second.otio"),
+    include_bytes!("../../fuzz/crashes/otio/a-start-written-at-its-own-rate-past-two-to-the-36.otio"),
+];

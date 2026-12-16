@@ -294,6 +294,81 @@ impl<'a> Json<'a> {
         self.digits().map(|it| it.parse().unwrap_or(f32::INFINITY))
     }
 
+    /// Whether a null is here, taken where it is.
+    pub(crate) fn null(&mut self) -> bool {
+        let null = self.word() == "null";
+        if null {
+            self.at += 4;
+        }
+        null
+    }
+
+    /// Passes over a value nothing here reads, however deep, keeping nothing of it but which brackets are open, each
+    /// charged as it is. What it costs is its bytes. It is held to JSON's form, as the rest is: every bracket closed by
+    /// its own, every text and number whole.
+    pub(crate) fn skip(&mut self) -> Result<(), ReadError> {
+        let mut open: Vec<u8> = Vec::new();
+        // Whether a value has just ended, after which only a comma, a colon or an end may come.
+        let mut ended = false;
+        loop {
+            let Some(byte) = self.next() else { return self.wrong("a value should be") };
+            match byte {
+                b'{' | b'[' if !ended => {
+                    self.keeps::<u8>(0)?;
+                    open.push(if byte == b'{' { b'}' } else { b']' });
+                    self.at += 1;
+                    continue;
+                }
+                b'}' | b']' if open.last() == Some(&byte) => {
+                    open.pop();
+                    self.at += 1;
+                    ended = true;
+                }
+                b',' | b':' if ended && !open.is_empty() => {
+                    self.at += 1;
+                    ended = false;
+                    continue;
+                }
+                b'"' if !ended => {
+                    self.pass_text()?;
+                    ended = true;
+                }
+                _ if !ended => {
+                    let word = self.word();
+                    if !matches!(word, "true" | "false" | "null") {
+                        self.digits()?;
+                    } else {
+                        self.at += word.len();
+                    }
+                    ended = true;
+                }
+                _ => return self.wrong("a comma or an end is missing"),
+            }
+            if open.is_empty() {
+                return Ok(());
+            }
+        }
+    }
+
+    /// Passes over a text, as [`Json::string`] reads one, keeping none of it.
+    fn pass_text(&mut self) -> Result<(), ReadError> {
+        self.take(b'"', "a text should begin")?;
+        loop {
+            let rest = &self.text.as_bytes()[self.at..];
+            self.at += rest.iter().take_while(|&&b| b != b'"' && b != b'\\' && b >= b' ').count();
+            match self.text.as_bytes().get(self.at) {
+                Some(b'"') => {
+                    self.at += 1;
+                    return Ok(());
+                }
+                Some(b'\\') => {
+                    self.escaped()?;
+                }
+                _ => return self.wrong("a text has a character that must be escaped"),
+            }
+        }
+    }
+
     /// That nothing but space is left.
     pub(crate) fn end(&mut self) -> Result<(), ReadError> {
         if self.next().is_some() { self.wrong("there is more after its end") } else { Ok(()) }

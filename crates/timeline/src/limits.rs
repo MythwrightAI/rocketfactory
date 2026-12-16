@@ -54,3 +54,6 @@ pub const ID: u64 = 1 << 52;
 pub const LAYERS: u64 = 4_096;
 /// Bytes of a name or of where a medium is, at most.
 pub const TEXT: usize = 4_096;
+/// The most bytes a sequence may be written out as in OpenTimelineIO's shape, each sequence it shows once for every clip
+/// that shows it: as many as the reader of that shape takes.
+pub const WRITTEN: u64 = 256 << 20;

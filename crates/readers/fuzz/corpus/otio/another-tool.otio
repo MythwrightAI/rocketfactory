@@ -1,0 +1,147 @@
+{
+    "OTIO_SCHEMA": "Timeline.1",
+    "metadata": {
+        "other tool": {"version": [1, 2, {"deep": "a \"quoted\" é text"}], "on": true, "none": null, "n": -1.5e-3}
+    },
+    "name": "from elsewhere",
+    "global_start_time": {"OTIO_SCHEMA": "RationalTime.1", "rate": 23.976, "value": 86400.0},
+    "tracks": {
+        "OTIO_SCHEMA": "Stack.1",
+        "metadata": {},
+        "name": "tracks",
+        "source_range": null,
+        "effects": [],
+        "markers": [
+            {"OTIO_SCHEMA": "Marker.2", "metadata": {}, "name": "look", "color": "RED", "comment": "",
+             "marked_range": {"OTIO_SCHEMA": "TimeRange.1",
+                 "start_time": {"OTIO_SCHEMA": "RationalTime.1", "rate": 23.976, "value": 10.0},
+                 "duration": {"OTIO_SCHEMA": "RationalTime.1", "rate": 23.976, "value": 0.0}}}
+        ],
+        "enabled": true,
+        "children": [
+            {
+                "OTIO_SCHEMA": "Track.1",
+                "metadata": {"other tool": {"colour": "blue"}},
+                "name": "V1",
+                "kind": "Video",
+                "source_range": null,
+                "effects": [],
+                "markers": [],
+                "enabled": true,
+                "children": [
+                    {
+                        "OTIO_SCHEMA": "Clip.1",
+                        "metadata": {},
+                        "name": "a shot",
+                        "source_range": {"OTIO_SCHEMA": "TimeRange.1",
+                            "start_time": {"OTIO_SCHEMA": "RationalTime.1", "rate": 23.976, "value": 86412.0},
+                            "duration": {"OTIO_SCHEMA": "RationalTime.1", "rate": 23.976, "value": 48.0}},
+                        "effects": [],
+                        "markers": [],
+                        "enabled": true,
+                        "media_reference": {
+                            "OTIO_SCHEMA": "ExternalReference.1",
+                            "metadata": {},
+                            "name": "shot",
+                            "available_range": {"OTIO_SCHEMA": "TimeRange.1",
+                                "start_time": {"OTIO_SCHEMA": "RationalTime.1", "rate": 23.976, "value": 86400.0},
+                                "duration": {"OTIO_SCHEMA": "RationalTime.1", "rate": 23.976, "value": 2000.0}},
+                            "target_url": "shots/one.mov"
+                        }
+                    },
+                    {
+                        "OTIO_SCHEMA": "Transition.1",
+                        "metadata": {},
+                        "name": "",
+                        "transition_type": "SMPTE_Dissolve",
+                        "in_offset": {"OTIO_SCHEMA": "RationalTime.1", "rate": 23.976, "value": 6.0},
+                        "out_offset": {"OTIO_SCHEMA": "RationalTime.1", "rate": 23.976, "value": 6.0}
+                    },
+                    {
+                        "OTIO_SCHEMA": "Clip.2",
+                        "metadata": {},
+                        "name": "twice as fast",
+                        "source_range": {"OTIO_SCHEMA": "TimeRange.1",
+                            "start_time": {"OTIO_SCHEMA": "RationalTime.1", "rate": 23.976, "value": 86500.0},
+                            "duration": {"OTIO_SCHEMA": "RationalTime.1", "rate": 23.976, "value": 24.0}},
+                        "effects": [{"OTIO_SCHEMA": "LinearTimeWarp.1", "metadata": {}, "name": "", "effect_name": "LinearTimeWarp", "time_scalar": 2.0}],
+                        "markers": [],
+                        "enabled": true,
+                        "media_references": {
+                            "DEFAULT_MEDIA": {
+                                "OTIO_SCHEMA": "ExternalReference.1",
+                                "metadata": {},
+                                "name": "shot",
+                                "available_range": {"OTIO_SCHEMA": "TimeRange.1",
+                                    "start_time": {"OTIO_SCHEMA": "RationalTime.1", "rate": 23.976, "value": 86400.0},
+                                    "duration": {"OTIO_SCHEMA": "RationalTime.1", "rate": 23.976, "value": 2000.0}},
+                                "target_url": "shots/one.mov"
+                            }
+                        },
+                        "active_media_reference_key": "DEFAULT_MEDIA"
+                    },
+                    {
+                        "OTIO_SCHEMA": "Clip.2",
+                        "metadata": {},
+                        "name": "held",
+                        "source_range": {"OTIO_SCHEMA": "TimeRange.1",
+                            "start_time": {"OTIO_SCHEMA": "RationalTime.1", "rate": 23.976, "value": 86600.0},
+                            "duration": {"OTIO_SCHEMA": "RationalTime.1", "rate": 23.976, "value": 12.0}},
+                        "effects": [
+                            {"OTIO_SCHEMA": "FreezeFrame.1", "metadata": {}, "name": "", "effect_name": "FreezeFrame", "time_scalar": 0.0},
+                            {"OTIO_SCHEMA": "Effect.1", "metadata": {"strength": 3}, "name": "", "effect_name": "Blur"}
+                        ],
+                        "markers": [],
+                        "enabled": true,
+                        "media_references": {
+                            "DEFAULT_MEDIA": {"OTIO_SCHEMA": "ExternalReference.1", "metadata": {}, "name": "shot",
+                                "available_range": null, "target_url": "shots/one.mov"}
+                        },
+                        "active_media_reference_key": "DEFAULT_MEDIA"
+                    },
+                    {
+                        "OTIO_SCHEMA": "Clip.2",
+                        "metadata": {},
+                        "name": "the same shot, its reference counted from another frame",
+                        "source_range": {"OTIO_SCHEMA": "TimeRange.1",
+                            "start_time": {"OTIO_SCHEMA": "RationalTime.1", "rate": 23.976, "value": 1012.0},
+                            "duration": {"OTIO_SCHEMA": "RationalTime.1", "rate": 23.976, "value": 6.0}},
+                        "effects": [],
+                        "markers": [],
+                        "enabled": true,
+                        "media_references": {
+                            "DEFAULT_MEDIA": {"OTIO_SCHEMA": "ExternalReference.1", "metadata": {}, "name": "shot",
+                                "available_range": {"OTIO_SCHEMA": "TimeRange.1",
+                                    "start_time": {"OTIO_SCHEMA": "RationalTime.1", "rate": 23.976, "value": 1000.0},
+                                    "duration": {"OTIO_SCHEMA": "RationalTime.1", "rate": 23.976, "value": 2000.0}},
+                                "target_url": "shots/one.mov"}
+                        },
+                        "active_media_reference_key": "DEFAULT_MEDIA"
+                    },
+                    {
+                        "OTIO_SCHEMA": "Clip.2",
+                        "metadata": {},
+                        "name": "a generated thing",
+                        "source_range": {"OTIO_SCHEMA": "TimeRange.1",
+                            "start_time": {"OTIO_SCHEMA": "RationalTime.1", "rate": 23.976, "value": 0.0},
+                            "duration": {"OTIO_SCHEMA": "RationalTime.1", "rate": 23.976, "value": 10.0}},
+                        "effects": [],
+                        "markers": [],
+                        "enabled": true,
+                        "media_references": {
+                            "DEFAULT_MEDIA": {"OTIO_SCHEMA": "GeneratorReference.1", "metadata": {}, "name": "bars",
+                                "generator_kind": "SMPTEBars", "parameters": {}, "available_range": null}
+                        },
+                        "active_media_reference_key": "DEFAULT_MEDIA"
+                    },
+                    {
+                        "OTIO_SCHEMA": "Foo.1",
+                        "source_range": {"OTIO_SCHEMA": "TimeRange.1",
+                            "start_time": {"OTIO_SCHEMA": "RationalTime.1", "rate": 23.976, "value": 0.0},
+                            "duration": {"OTIO_SCHEMA": "RationalTime.1", "rate": 23.976, "value": 36.0}}
+                    }
+                ]
+            }
+        ]
+    }
+}

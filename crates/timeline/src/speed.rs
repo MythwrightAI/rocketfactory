@@ -225,8 +225,23 @@ impl Speed {
         self.frame(start, hz, at, asked, if way < 0 { Side::At } else { Side::Before })
     }
 
+    /// The frame at `asked` nearest to the source instant at `at`, a half rounded up: the frame `place` finds at twice
+    /// the rate, forwards, halved, since ⌊(⌊2x⌋ + 1) / 2⌋ = ⌊x + ½⌋ for any x. Twice a rate within [`limits::RATE`] is
+    /// within [`limits::ASKED`], so nothing overflows, and the frame is kept in 128 bits until it is halved.
+    pub(crate) fn nearest(&self, start: RationalTime, hz: i64, at: i64, asked: FrameRate) -> i128 {
+        let twice = (2 * i128::from(asked.num()), i128::from(asked.den()));
+        (self.wide(start, hz, at, twice, Side::At) + 1).div_euclid(2)
+    }
+
     fn frame(&self, start: RationalTime, hz: i64, at: i64, asked: FrameRate, side: Side) -> i64 {
-        let (frames, over) = (i128::from(asked.num()), i128::from(asked.den()));
+        let frame = self.wide(start, hz, at, (i128::from(asked.num()), i128::from(asked.den())), side);
+        // Only a clock of a few ticks a second can run so long that a frame's number passes 64 bits, and then the
+        // frame is past any a source has, whichever it is said to be.
+        i64::try_from(frame).unwrap_or(if frame < 0 { i64::MIN } else { i64::MAX })
+    }
+
+    /// The frame, as [`Speed::frame`], at `frames / over` a second, before it is held to 64 bits.
+    fn wide(&self, start: RationalTime, hz: i64, at: i64, (frames, over): (i128, i128), side: Side) -> i128 {
         let (first, per) = (i128::from(start.value()), i128::from(start.rate()));
         let (hz, ticks) = (i128::from(hz), i128::from(at));
         let (whole, exact) = match self {
@@ -241,10 +256,7 @@ impl Speed {
                 before.plus(Split::new(frames * part, over * twice * 1000 * hz))
             }
         };
-        let frame = if exact && side == Side::Before { whole - 1 } else { whole };
-        // Only a clock of a few ticks a second can run so long that a frame's number passes 64 bits, and then the
-        // frame is past any a source has, whichever it is said to be.
-        i64::try_from(frame).unwrap_or(if frame < 0 { i64::MIN } else { i64::MAX })
+        if exact && side == Side::Before { whole - 1 } else { whole }
     }
 
     /// Which way it runs just after `at`: 1, -1, or 0 where it stands still.
@@ -257,15 +269,20 @@ impl Speed {
 
     /// The source instant at `at`, exactly, or `None` where no source instant within the limits is it.
     pub(crate) fn instant(&self, start: RationalTime, hz: i64, at: i64) -> Option<RationalTime> {
-        let run = match self {
+        let run = self.run(hz, at)?;
+        moved(start, run.0, run.1)
+    }
+
+    /// How far into its source it has run by `at`, in seconds, as a fraction: its top and its bottom.
+    pub(crate) fn run(&self, hz: i64, at: i64) -> Option<(i128, i128)> {
+        Some(match self {
             Self::Constant(rate) => (i128::from(at) * i128::from(rate.num()), i128::from(hz) * i128::from(rate.den())),
             Self::Ramp(ramp) => {
                 let (reached, part, twice) = ramp.run(at);
                 // Over one denominator: `2000 × hz × half of twice`, `twice` being even.
                 (reached.checked_mul(twice / 2)?.checked_add(part)?, 1000 * i128::from(hz) * twice)
             }
-        };
-        moved(start, run.0, run.1)
+        })
     }
 
     /// The first and the last frame, counted at `asked`, of those shown every `step` ticks over `from..to`.
@@ -296,7 +313,7 @@ impl Speed {
 }
 
 /// `value / rate` in lowest terms, for a positive `rate`.
-fn lowest(value: i128, rate: i128) -> (i128, i128) {
+pub(crate) fn lowest(value: i128, rate: i128) -> (i128, i128) {
     let (mut a, mut b) = (value.unsigned_abs(), rate.unsigned_abs());
     while b != 0 {
         (a, b) = (b, a % b);

@@ -90,7 +90,8 @@ and no places, on a clock where the sequence's frames and samples are both whole
 drifts. Which frame of which source is on screen is worked out exactly, at mixed rates, backwards, frozen, ramped and
 through nested sequences. Every edit is a plain value, made whole or refused in a sentence that says the way out, and
 undo keeps the timeline as it was. It is written as a document of its own, exact, one spelling for one timeline, and read
-back through the readers (decision 0026).
+back through the readers; and in the shape of OpenTimelineIO's schema for other tools, what that shape cannot hold
+said as it is written and what was not read said as it is read (decision 0026).
 
 `rocketfactory-vector` begins vector M1: paths of lines, quadratics and cubics in f64, checked as they are built, with
 their bounds, area, windings, nearest point, length and lines within a tolerance, the same numbers on every machine;

@@ -246,12 +246,49 @@ timeline crate reads none, and takes the parts (`Timeline::from_parts`).
   rocketfactory-88). Two runs of a million inputs, from two seeds, found nothing more: 97,000 read, and of their
   edits 1.2 million made and 2.4 million refused.
 
-**An interchange** in the shape of OpenTimelineIO's schema comes next, which says what it could not carry.
+**An interchange** in the shape of OpenTimelineIO's schema, for other tools (`Timeline::to_otio`, and
+`rocketfactory_readers::otio::read`).
+- Written: tracks, clips, gaps, transitions, markers, nested sequences and constant speeds, each time exactly. A place
+  on whole frames is written at the frame rate, any other at the clock's own ticks, and a source instant at the
+  media's rate where that holds it whole, else, the first frame and all, exactly at its own rate in lowest terms where
+  that is a rate a source instant may have, else at the nearest frame. The rates written as floats are listed again,
+  as fractions, in the timeline's metadata; each reference says beside it its rate, its first frame and which media it
+  is, and each nested sequence its labels: its first frame, labels a second and drop-frame.
+- What the shape cannot hold is listed as it is written (`Uncarried`): a ramp, effects' settings and keys, links, a
+  locked track or one out of step, a transition's settings, a clip's markers where it does not run at its source's own
+  speed, a sequence shown twice (written once for each), a start or a clip's marker no float holds, and a head no
+  instant within the limits holds, each written at the nearest frame, a half rounded up. A head's nearest frame is the
+  frame the clip shows at twice the rate, halved, so no sum of fractions can overflow on the way. A head whose nearest
+  frame, as rounded, is past the 2^22 seconds of its source a reader takes, or a frame past 64 bits, is refused
+  (`Unwritable`), never written as another; so every head written is a frame a float holds exactly. Writing stops once
+  it passes 256 MiB, what the reader takes, and is refused.
+- Read: a float rate is taken back to the exact one by that list, else to a whole number, to so many thousand over
+  1001, or to a fraction of a denominator up to 2^16 that the float is to within four steps of its last digit. Any
+  number at all is within a millionth of a millionth of some such fraction, so nothing looser tells one that was a
+  fraction from one that was not. A rate none of these holds is refused. A speed is taken back the same way. Every
+  number after is an exact fraction, each step checked, so no file can make one wrap.
+- Media are joined within a kind: references to one place and name are one media where they say the same rate, first
+  and length, or the same media by the number the writer gave it. Else they are media of their own, and sound joins
+  the first of them whose sound is not said. A reference that says no range takes its first from its metadata, or
+  from one of its rate. A clip or a stack whose range is null shows the whole of its media or its tracks.
+- What is not read is passed over and said (`Unread`): things of schemas not read here, with a gap where they had a
+  length, other tools' metadata, a clip that shows nothing read and a transition into it, a transition that closes no
+  clip just before it, a track's, a gap's or the stack's own range, effects and markers, a clip's references beside the
+  one it shows and an active key it lacks, sound counted in frames, a time put to the nearest tick. A transition's type
+  decides a dissolve, and a dissolve's own name is said; a time warp or a freeze switched off is left out and said, and
+  so is the stack of the whole switched off, which is read as on. Everything kept is charged as the document's own
+  reader charges it, what is said too, and the parts are held to every check once.
+- Tested: a sequence of all the shape carries, written and read, shows the same at every frame and plays the same at
+  every hundredth sample, and is written again in the same bytes; a file as another tool writes one is read with its
+  rates exact; and the gate's fuzzer reads mutated files, writes each one read again, reads that, and asks it what
+  the document's fuzzer asks. Its clips' heads are trimmed before it is written, and where nothing was said to be lost
+  either way, it plays what it played, its nested sequences labelled as they were. What the fuzzer cannot see, since
+  it is lost in the first read, is compared with what the file said, case by case (`tests/readers/carried.rs`).
 
 **Built so far**: the model, the clock, the lookup, speeds, nesting, timecode and another rate after the cut (card
 rocketfactory-70); the edits, links and undo (card rocketfactory-71); transitions, markers, moves and changes of speed
-(card rocketfactory-72); keys and effects (card rocketfactory-73); the document and its reader (card rocketfactory-74).
-The interchange is a later card, held to this entry.
+(card rocketfactory-72); keys and effects (card rocketfactory-73); the document and its reader (card rocketfactory-74);
+the interchange (card rocketfactory-75).
 
 **Tested** natively and in WebAssembly, against answers found another way:
 - a ramp against the sum of its speed over every tick, on 300 random ramps with turns and freezes;

@@ -18,6 +18,8 @@
 //!
 //! - [`Timeline::to_json`] is the whole as a document, exact and spelled one way, and [`Timeline::from_parts`] makes one
 //!   again, held to every check.
+//! - [`Timeline::to_otio`] is a sequence in the shape of OpenTimelineIO's schema, for other tools, with a list of what
+//!   that shape cannot carry ([`Uncarried`]).
 //!
 //! It reads no file, decodes nothing and runs no effect. Its arithmetic cannot overflow because every number is held
 //! to [`limits`] as it comes in, and what passes one is refused in a sentence ([`TimelineError`]).
@@ -34,6 +36,7 @@ mod error;
 mod exact;
 mod history;
 mod ids;
+mod interchange;
 mod items;
 mod keys;
 pub mod limits;
@@ -55,6 +58,7 @@ pub use effect::{Effect, Param};
 pub use error::{Tight, TimelineError};
 pub use history::{History, Step};
 pub use ids::{ClipId, EffectId, LinkId, MarkerId, MediaId, SequenceId, TrackId};
+pub use interchange::{DISSOLVE, Uncarried};
 pub use items::{BLOCK, Item, Items};
 pub use keys::{Key, Keys, Leaves, Setting};
 pub use marker::Marker;

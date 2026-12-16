@@ -6,7 +6,7 @@ use rocketfactory_core::RationalTime;
 use rocketfactory_core::time::{FrameRate, Rate};
 use rocketfactory_timeline::{
     Clip, ClipId, Clock, Edge, Edit, Effect, Key, Keys, Kind, Layer, Leaves, Marker, On, Param, Ramp, Sequence,
-    Setting, Shows, Source, Speed, SpeedKey, Timeline, TrackId, Transition, limits,
+    SequenceId, Setting, Shows, Source, Speed, SpeedKey, Timeline, TrackId, Transition, limits,
 };
 
 use crate::mutate::Random;
@@ -17,6 +17,9 @@ thread_local! {
     /// The edits made and refused so far on this thread, kinds of edit among them, so that a run says how much of what it
     /// tried got past the first checks.
     pub(crate) static MADE: Cell<[usize; 2]> = const { Cell::new([0, 0]) };
+    /// The timelines read, written in OpenTimelineIO's shape with nothing lost and read again with nothing passed over,
+    /// whose playing was compared.
+    pub(crate) static PLAYED: Cell<usize> = const { Cell::new(0) };
 }
 
 fn count(made: bool) {
@@ -39,6 +42,45 @@ pub(crate) fn asked(timeline: &Timeline, seed: u64) -> Option<String> {
     }
     let mut random = Random::new(seed);
     (0..EDITS).find_map(|_| edited(timeline, &mut random))
+}
+
+/// Where what `back` shows and plays differs from what `was` did, at frames and samples spread over its length, by the
+/// names and frames of what is shown and never by ids.
+pub(crate) fn played(was: &Timeline, id: SequenceId, back: &Timeline, again: SequenceId) -> Option<String> {
+    fn told(it: &Layer<'_>) -> String {
+        let within =
+            it.within.map(|it| format!(" {}/{} {}", it.done.num(), it.done.den(), it.leaves)).unwrap_or_default();
+        let shows = match &it.shows {
+            Shows::Media { media, frame, .. } => format!("{} {}:{frame}", media.target, media.name),
+            // A nested sequence's labels too, which its playing does not show.
+            Shows::Sequence { sequence, frame, layers } => format!(
+                "{}:{frame} {} {:?}[{}]",
+                sequence.name,
+                sequence.first,
+                sequence.timecode,
+                layers.iter().map(told).collect::<Vec<_>>().join(",")
+            ),
+        };
+        format!("{}{} {} {}", it.clip.name, within, it.clip.enabled, shows)
+    }
+    let (Some(one), Some(two)) = (was.sequence(id), back.sequence(again)) else { return Some("no sequence".into()) };
+    if (one.frames(), one.first, one.clock, one.timecode) != (two.frames(), two.first, two.clock, two.timecode) {
+        return Some(format!("{:?} is now {:?}", (one.frames(), one.first), (two.frames(), two.first)));
+    }
+    let samples = one.length() / one.clock.sample().max(1);
+    for (most, kind) in [(one.frames(), Kind::Pictures), (samples, Kind::Sound)] {
+        let step = (most / 32).max(1);
+        for n in (0..most).step_by(usize::try_from(step).unwrap_or(1)).chain([most - 1]) {
+            let [a, b] = [(was, id), (back, again)].map(|(it, id)| {
+                let layers = if kind == Kind::Pictures { it.shown(id, n) } else { it.heard(id, n) };
+                layers.map(|it| it.iter().map(told).collect::<Vec<_>>()).map_err(|it| it.to_string())
+            });
+            if a != b {
+                return Some(format!("at {n} of {kind:?}, {b:?} where it was {a:?}"));
+            }
+        }
+    }
+    None
 }
 
 fn shown(timeline: &Timeline, sequence: &Sequence) -> Option<String> {
@@ -192,4 +234,31 @@ fn of_clip(
             Edit::Overwrite { sequence, at: other, clips: vec![(track, new)] }
         }
     }
+}
+
+/// The timeline with clips trimmed at their start, by a frame or a few, as `seed` says, so that what is written has
+/// heads other than 0: each trim that is refused is left out.
+pub(crate) fn trimmed(timeline: &Timeline, seed: u64) -> Timeline {
+    let mut random = Random::new(seed);
+    let mut trimmed = timeline.clone();
+    let clips: Vec<(ClipId, i64)> = timeline
+        .sequences()
+        .flat_map(|sequence| {
+            let frame = sequence.clock.frame();
+            sequence.tracks.iter().flat_map(move |track| {
+                track.items.iter().filter_map(move |(_, item)| item.clip().map(|clip| (clip.id, frame)))
+            })
+        })
+        .take(64)
+        .collect();
+    for (clip, frame) in clips {
+        if random.chance(2) {
+            continue;
+        }
+        let by = frame * (1 + random.below(3) as i64);
+        if let Ok((next, _)) = trimmed.edited(&[Edit::Trim { clip, edge: Edge::Start, by, alone: true }]) {
+            trimmed = next;
+        }
+    }
+    trimmed
 }
