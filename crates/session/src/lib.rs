@@ -14,6 +14,7 @@
 //!   drawn, standing in, until its replacement is made, so an edit never shows a hole.
 
 mod handles;
+mod layers;
 mod outline;
 mod picture;
 mod tools;
@@ -149,7 +150,8 @@ impl Session {
         self.tiles.len()
     }
 
-    /// The session as JSON, for a host's panels: the document's size, its layers top first, the layer strokes paint,
+    /// The session as JSON, for a host's panels: the document's size, its layers top first (each its id, name, kind,
+    /// blend mode, opacity, whether it shows and has a mask, and an adjustment layer's parameters), the chosen layer,
     /// whether a selection stands (`selected`) and the bounds of what of the document it selects (`selection`, `null`
     /// where none of it), whether a stroke is being drawn, and what undo and redo would do.
     #[must_use]
@@ -172,13 +174,7 @@ impl Session {
             return r#"{"open":false,"width":0,"height":0,"layers":[],"active":null,"selected":false,"selection":null,"stroking":false,"undo":[],"redo":[]}"#
                 .to_owned();
         };
-        let layers = document
-            .stack()
-            .entries()
-            .iter()
-            .rev()
-            .map(|entry| format!("{{\"id\":{},\"name\":{}}}", entry.id().0, quote(entry.name())))
-            .collect();
+        let layers = document.stack().entries().iter().rev().map(|entry| layers::entry_json(entry, &quote)).collect();
         let undo = document.undo_labels().map(quote).collect();
         let redo = document.redo_labels().map(quote).collect();
         let active = self.active_layer().map_or_else(|| "null".to_owned(), |id| id.0.to_string());
@@ -255,6 +251,16 @@ impl Session {
                     self.changed(redone.dirty, &said)
                 })
             }
+            handles::LAYER_BLEND
+            | handles::LAYER_OPACITY
+            | handles::LAYER_VISIBLE
+            | handles::LAYER_REMOVE
+            | handles::LAYER_MOVE
+            | handles::MASK
+            | handles::MASK_REMOVE
+            | handles::LEVELS
+            | handles::CURVES
+            | handles::HUE_SATURATION => self.layered(id, &params),
             _ => self.tool(id, &params),
         }
     }
@@ -566,9 +572,13 @@ impl<'h> Params<'h> {
                     .filter(|v| step < 1.0 || step.fract() != 0.0 || (v / step).fract() == 0.0)
                     .map(Value::Scalar),
                 ParamKind::Bool { .. } => text.parse::<bool>().ok().map(Value::Bool),
-                ParamKind::Text { .. } if text.len() > rocketfactory_core::handle::MOST_TEXT => {
+                ParamKind::Text { .. } | ParamKind::Curve { .. }
+                    if text.len() > rocketfactory_core::handle::MOST_TEXT =>
+                {
                     let most = rocketfactory_core::handle::MOST_TEXT;
-                    let what = if name == "points" {
+                    let what = if matches!(param.kind, ParamKind::Curve { .. }) {
+                        "a curve holds at most 16 points"
+                    } else if name == "points" {
                         "draw it with fewer turns, or in parts, adding each with Shift"
                     } else {
                         "give a shorter one"
@@ -580,6 +590,7 @@ impl<'h> Params<'h> {
                 }
                 ParamKind::Text { .. } | ParamKind::Choice { .. } => Some(Value::Text(text.into())),
                 ParamKind::Colour { .. } => picture::colour(text).map(Value::Colour),
+                ParamKind::Curve { .. } => Some(Value::Curve(layers::parse_curve(id, name, text)?)),
                 _ => None,
             };
             match value {
@@ -608,6 +619,11 @@ impl<'h> Params<'h> {
             Value::Text(text) => text,
             _ => "",
         }
+    }
+
+    /// A curve parameter's points, as raster's curves hold them.
+    pub(crate) fn curve(&self, name: &str) -> Vec<(f32, f32)> {
+        layers::curve_points(self.at(name))
     }
 
     pub(crate) fn colour(&self, name: &str) -> rocketfactory_core::Rgba {

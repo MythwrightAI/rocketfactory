@@ -43,12 +43,13 @@ impl Stroking {
 }
 
 impl Session {
-    /// The layer strokes paint on: the one last added, else the top pixel layer.
+    /// The chosen layer, which strokes paint on and the layer commands change: the one last chosen or added, of any
+    /// kind, else the top pixel layer.
     #[must_use]
     pub fn active_layer(&self) -> Option<LayerId> {
         let stack = self.document.as_ref()?.stack();
         if let Some(id) = self.active
-            && stack.layer(id).is_some()
+            && stack.entry(id).is_some()
         {
             return Some(id);
         }
@@ -132,8 +133,12 @@ impl Session {
             let stack =
                 self.document.as_ref().ok_or_else(|| "No document is open: open one first.".to_owned())?.stack();
             let chosen = LayerId(params.scalar("layer") as u64);
-            let layer = stack.layer(chosen).ok_or_else(|| format!("There is no pixel layer {}.", chosen.0))?;
-            let said = format!("Strokes paint {}.", layer.name());
+            let entry = stack.entry(chosen).ok_or_else(|| format!("There is no layer {}.", chosen.0))?;
+            let said = if entry.as_layer().is_some() {
+                format!("Strokes paint {}.", entry.name())
+            } else {
+                format!("Chose {}.", entry.name())
+            };
             self.active = Some(chosen);
             return Ok(Reply { said, changed: Rect::EMPTY, selection: false });
         }
@@ -226,6 +231,14 @@ impl Session {
             .ok_or_else(|| format!("{id:?} is not a brush: a stroke is of {BRUSH}, {ERASER} or {SMUDGE}."))?;
         let params = Params::parse(handle, words)?;
         let layer = self.active_layer().ok_or_else(|| "There is no pixel layer to paint on.".to_owned())?;
+        if let Some(entry) = self.document.as_ref().and_then(|d| d.stack().entry(layer))
+            && entry.as_layer().is_none()
+        {
+            return Err(format!(
+                "{} is no pixel layer, so a stroke has nothing to paint: choose a pixel layer first.",
+                entry.name()
+            ));
+        }
         if self.selection_bounds().is_none() && self.document.as_ref().is_some_and(|d| !d.selection().is_none()) {
             return Err("Nothing in the picture is selected, so a stroke would change nothing: let the selection go (Ctrl+D) or select inside the picture.".to_owned());
         }
