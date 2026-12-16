@@ -5,10 +5,13 @@
 //! not ten thousand writes; and a shape's lines are made once, whatever it reaches. The tiles are the stack's own, so a
 //! tile written whole is never read back from a spill to be overwritten.
 //!
+//! What is held at once is counted before it is held, all of it against one limit, the bytes the stack allows: the lines,
+//! which of them reach which rows, which shapes reach which tiles, the tiles in hand, and what cutting their lines at
+//! every pixel takes. Where a tile's shapes are too many for it to be made beside others it is made alone, its rows a few
+//! at a time; so what is refused is only what could not be made at all, on any number of threads.
+//!
 //! Colours are laid as raster's layers are: the Normal blend mode, in the stack's linear working space, on premultiplied
 //! values, each pixel's alpha scaled by how much of it the path covers (`coverage` says how exactly).
-
-use std::collections::BTreeMap;
 
 use rocketfactory_colour::Premultiplied;
 use rocketfactory_core::{Limits, Rect, Refusal, Rgba, parallel};
@@ -53,40 +56,33 @@ pub fn fill(stack: &mut Stack, layer: LayerId, canvas: Rect, fills: &[Fill<'_>])
             return Err(FillError::Colour);
         }
     }
-    let limits = stack.limits();
-    let outlines = outlines(fills, canvas, limits)?;
-    let bounds = outlines.iter().map(|outline| outline.as_ref().map_or(Rect::EMPTY, Outline::bounds));
-    let page = Page::new(bounds, stack.tile_size(), limits)?;
-    let region = page.region;
+    let mut budget = Budget::new(stack.limits());
+    let paths: Vec<&Path> = fills.iter().map(|fill| fill.path).collect();
+    let outlines = outlines(&paths, canvas, stack.limits(), &mut budget)?;
+    let page = Page::new(&outlines, stack.tile_size(), &mut budget)?;
 
     let mut drawn = stack.clone();
-    for batch in page.batches(limits, size_of::<Rgba>() + size_of::<Premultiplied>())? {
-        let before = &*stack;
-        let tiles = parallel::map(batch, parallel::workers(), |(rect, over)| {
-            let mut tile = Tile::read(before, layer, *rect)?;
-            let (mut room, mut runs) = (Room::default(), Vec::new());
-            for &i in over {
-                let (Some(outline), Some(fill)) = (&outlines[i as usize], fills.get(i as usize)) else { continue };
-                runs.clear();
-                outline.cover(fill.rule, *rect, &mut room, |y, x0, x1, cover| runs.push((y, x0, x1, cover as f32)));
-                tile.lay(*rect, &runs, fill.colour);
-            }
-            Ok::<_, StackError>(tile.changed())
-        });
-        for ((rect, _), tile) in batch.iter().zip(tiles) {
-            match tile.map_err(FillError::layer)? {
-                Changed::No => {}
-                Changed::Whole(pixel) => {
-                    drawn.fill_region(layer, *rect, pixel).map_err(FillError::layer)?;
-                }
-                Changed::Pixels(pixels) => {
-                    drawn.write(layer, *rect, &pixels).map_err(FillError::layer)?;
-                }
+    let before = &*stack;
+    let make = |rect: Rect, over: &[u32], bytes: u64| {
+        let mut tile = Tile::read(before, layer, rect).map_err(Short::Refused)?;
+        let mut room = Room::default();
+        for &i in over {
+            if let (Some(outline), Some(fill)) = (&outlines[i as usize], fills.get(i as usize)) {
+                tile.lay(rect, fill.colour, |each| outline.cover(fill.rule, rect, bytes, &mut room, each))?;
             }
         }
-    }
+        Ok(tile.changed())
+    };
+    page.make(&budget, size_of::<Rgba>() + size_of::<Premultiplied>(), make, |rect, changed| {
+        match changed {
+            Changed::No => {}
+            Changed::Whole(pixel) => drop(drawn.fill_region(layer, rect, pixel)?),
+            Changed::Pixels(pixels) => drop(drawn.write(layer, rect, &pixels)?),
+        }
+        Ok(())
+    })?;
     *stack = drawn;
-    Ok(region)
+    Ok(page.region)
 }
 
 /// Sets entry `entry`'s mask over `canvas` to how much of each pixel `path` covers by `rule`: a vector mask. Returns the
@@ -106,16 +102,12 @@ pub fn fill_mask(
     let mut drawn = stack.clone();
     // All of it hidden, which takes no pixels; then the tiles the path reaches.
     drawn.fill_mask(entry, canvas, 0.0).map_err(FillError::layer)?;
-    let limits = stack.limits();
-    let fill = Fill { path, rule, colour: Rgba::BLACK };
-    if let Some(outline) = outlines(&[fill], canvas, limits)?.into_iter().flatten().next() {
-        let page = Page::new(std::iter::once(outline.bounds()), stack.tile_size(), limits)?;
-        for batch in page.batches(limits, size_of::<f32>())? {
-            let tiles = parallel::map(batch, parallel::workers(), |(rect, _)| covered(&outline, rule, *rect));
-            for ((rect, _), values) in batch.iter().zip(tiles) {
-                drawn.write_mask(entry, *rect, &values).map_err(FillError::layer)?;
-            }
-        }
+    let mut budget = Budget::new(stack.limits());
+    let outlines = outlines(&[path], canvas, stack.limits(), &mut budget)?;
+    if let Some(outline) = outlines.iter().flatten().next() {
+        let page = Page::new(&outlines, stack.tile_size(), &mut budget)?;
+        let make = |rect: Rect, _: &[u32], bytes: u64| covered(outline, rule, rect, bytes).map_err(Short::Row);
+        page.make(&budget, size_of::<f32>(), make, |rect, values| drawn.write_mask(entry, rect, &values).map(drop))?;
     }
     *stack = drawn;
     Ok(canvas)
@@ -126,45 +118,88 @@ pub fn fill_mask(
 /// # Errors
 ///
 /// [`FillError::Path`] for a path that takes too many lines, and [`FillError::PastLimit`] for a region past
-/// [`Limits::DEFAULT`]'s pixels.
+/// [`Limits::DEFAULT`]'s pixels or one that would hold more than its bytes.
 pub fn coverage(path: &Path, rule: FillRule, rect: Rect) -> Result<Vec<f32>, FillError> {
-    Limits::DEFAULT.pixels(u64::from(rect.width()), u64::from(rect.height())).map_err(FillError::PastLimit)?;
-    let outline = Outline::new(path, TOLERANCE, rect).map_err(FillError::Path)?;
-    Ok(outline.map_or_else(|| vec![0.0; rect.area() as usize], |outline| covered(&outline, rule, rect)))
+    let limits = Limits::DEFAULT;
+    limits.pixels(u64::from(rect.width()), u64::from(rect.height())).map_err(FillError::PastLimit)?;
+    let mut budget = Budget::new(limits);
+    budget.take(rect.area() * size_of::<f32>() as u64)?;
+    match outlines(&[path], rect, limits, &mut budget)?.into_iter().flatten().next() {
+        None => Ok(vec![0.0; rect.area() as usize]),
+        Some(outline) => covered(&outline, rule, rect, budget.left()).map_err(|row| budget.refused(row)),
+    }
 }
 
-fn covered(outline: &Outline, rule: FillRule, rect: Rect) -> Vec<f32> {
+/// The cover of `rect`, its cells within `bytes` at once; or the bytes a single row of it takes, where that is more.
+fn covered(outline: &Outline, rule: FillRule, rect: Rect, bytes: u64) -> Result<Vec<f32>, u64> {
     let mut values = vec![0.0f32; rect.area() as usize];
     let width = rect.width() as usize;
-    outline.cover(rule, rect, &mut Room::default(), |y, x0, x1, cover| {
-        let row = (y - rect.y0) as usize * width;
-        values[row + (x0 - rect.x0) as usize..row + (x1 - rect.x0) as usize].fill(cover as f32);
-    });
-    values
+    outline.cover(rule, rect, bytes, &mut Room::default(), |y, x0, x1, cover| {
+        let row = y.abs_diff(rect.y0) as usize * width;
+        values[row + x0.abs_diff(rect.x0) as usize..row + x1.abs_diff(rect.x0) as usize].fill(cover as f32);
+    })?;
+    Ok(values)
 }
 
-/// Bytes a line of a path takes while it is filled: its ends and winding, and its place in each band it reaches.
-const LINE_BYTES: u64 = 48;
+/// The bytes a fill may hold at once, less those it holds for as long as it lasts.
+#[derive(Clone, Copy, Debug)]
+struct Budget {
+    taken: u64,
+    limit: u64,
+}
 
-/// Each fill's lines, those that reach `canvas`; what they take together held to the bytes `limits` allow before any is
-/// made.
-fn outlines(fills: &[Fill<'_>], canvas: Rect, limits: Limits) -> Result<Vec<Option<Outline>>, FillError> {
+impl Budget {
+    const fn new(limits: Limits) -> Self {
+        Self { taken: 0, limit: limits.decompressed_bytes }
+    }
+
+    const fn left(&self) -> u64 {
+        self.limit - self.taken
+    }
+
+    /// Takes `bytes` more, or refuses before they are held.
+    fn take(&mut self, bytes: u64) -> Result<(), FillError> {
+        if bytes > self.left() {
+            return Err(self.refused(bytes));
+        }
+        self.taken += bytes;
+        Ok(())
+    }
+
+    /// That `bytes` more are more than there is.
+    const fn refused(&self, bytes: u64) -> FillError {
+        let asked = Some(self.taken.saturating_add(bytes));
+        FillError::PastLimit(Refusal::PastLimit { what: "bytes held at once", asked, limit: self.limit })
+    }
+}
+
+/// Each path's lines, those that reach `canvas`, and which of its rows each reaches: the region they fill held to the
+/// pixels `limits` allow before a line is made, and the lines and their places to `budget` before each is.
+fn outlines(
+    paths: &[&Path],
+    canvas: Rect,
+    limits: Limits,
+    budget: &mut Budget,
+) -> Result<Vec<Option<Outline>>, FillError> {
+    let bounds = paths.iter().filter_map(|path| path.bounds());
+    let region = bounds.map(|bounds| bounds.pixels().intersect(canvas)).fold(Rect::EMPTY, Rect::union);
+    limits.pixels(u64::from(region.width()), u64::from(region.height())).map_err(FillError::PastLimit)?;
+
     let mut lines = 0u64;
-    for fill in fills {
-        lines = lines.saturating_add(fill.path.lines(TOLERANCE).map_err(FillError::Path)?);
+    for path in paths {
+        lines = lines.saturating_add(path.lines(TOLERANCE).map_err(FillError::Path)?);
     }
-    held(lines.saturating_mul(LINE_BYTES), limits)?;
-    let made = parallel::map(fills, parallel::workers(), |fill| Outline::new(fill.path, TOLERANCE, canvas));
-    made.into_iter().collect::<Result<_, _>>().map_err(FillError::Path)
-}
-
-/// That `bytes` may be held at once.
-fn held(bytes: u64, limits: Limits) -> Result<(), FillError> {
-    let limit = limits.decompressed_bytes;
-    if bytes <= limit {
-        return Ok(());
-    }
-    Err(FillError::PastLimit(Refusal::PastLimit { what: "bytes held at once", asked: Some(bytes), limit }))
+    budget.take((paths.len() * size_of::<Option<Outline>>()) as u64)?;
+    budget.take(lines.saturating_mul(Outline::LINE_BYTES))?;
+    let mut made = parallel::map(paths, parallel::workers(), |path| Outline::new(path, TOLERANCE, canvas));
+    let index = made.iter().flatten().map(Outline::index_bytes).fold(0, u64::saturating_add);
+    budget.take(index)?;
+    parallel::each_mut(&mut made, parallel::workers(), |_, outline| {
+        if let Some(outline) = outline {
+            outline.index();
+        }
+    });
+    Ok(made)
 }
 
 /// A tile being drawn on: one pixel while every pixel of it is the same, as tiles no shape's edge crosses are from
@@ -195,28 +230,46 @@ impl Tile {
         Ok(Self::Whole { was, is: was.into() })
     }
 
-    /// Lays `colour` over the tile, `rect`, as much as each of `runs` covers: its row, from where to where, and how much.
-    fn lay(&mut self, rect: Rect, runs: &[(i32, i32, i32, f32)], colour: Rgba) {
-        if runs.is_empty() {
-            return;
-        }
+    /// Lays `colour` over the tile, `rect`, as much as the runs `cover` gives cover: each its row, from where to where, and
+    /// how much, from the top. The tile stays one pixel for as long as every row is covered whole and alike.
+    fn lay<E>(
+        &mut self,
+        rect: Rect,
+        colour: Rgba,
+        cover: impl FnOnce(&mut dyn FnMut(i32, i32, i32, f64)) -> Result<(), E>,
+    ) -> Result<(), E> {
+        let (width, height) = (rect.width() as usize, rect.height() as usize);
+        let over = |pixels: &mut [Premultiplied], cover: f32| {
+            pixels.iter_mut().for_each(|pixel| *pixel = BlendMode::Normal.over(*pixel, colour, cover));
+        };
+        // While the tile is one pixel: how many rows, from the first, are covered whole, and by how much.
+        let (mut rows, mut alike) = (0, 0.0);
+        cover(&mut |y, x0, x1, cover| {
+            let (row, cover) = (y.abs_diff(rect.y0) as usize, cover as f32);
+            if let Self::Whole { is, .. } = self {
+                if (x0, x1) == (rect.x0, rect.x1) && row == rows && (rows == 0 || cover == alike) {
+                    (rows, alike) = (rows + 1, cover);
+                    return;
+                }
+                let mut pixels = vec![*is; width * height];
+                over(&mut pixels[..rows * width], alike);
+                *self = Self::Pixels(pixels);
+            }
+            if let Self::Pixels(is) = self {
+                let row = row * width;
+                over(&mut is[row + x0.abs_diff(rect.x0) as usize..row + x1.abs_diff(rect.x0) as usize], cover);
+            }
+        })?;
         if let Self::Whole { is, .. } = self {
-            let alike = runs[0].3;
-            let whole = |&(_, x0, x1, cover): &(i32, i32, i32, f32)| x0 == rect.x0 && x1 == rect.x1 && cover == alike;
-            if runs.len() == rect.height() as usize && runs.iter().all(whole) {
+            if rows == height {
                 *is = BlendMode::Normal.over(*is, colour, alike);
-                return;
-            }
-            *self = Self::Pixels(vec![*is; rect.area() as usize]);
-        }
-        let Self::Pixels(is) = self else { return };
-        let width = rect.width() as usize;
-        for &(y, x0, x1, cover) in runs {
-            let row = (y - rect.y0) as usize * width;
-            for pixel in &mut is[row + (x0 - rect.x0) as usize..row + (x1 - rect.x0) as usize] {
-                *pixel = BlendMode::Normal.over(*pixel, colour, cover);
+            } else if rows > 0 {
+                let mut pixels = vec![*is; width * height];
+                over(&mut pixels[..rows * width], alike);
+                *self = Self::Pixels(pixels);
             }
         }
+        Ok(())
     }
 
     /// What is to be written. A pixel nothing was laid on comes back to its own words: a half float times a half float is
@@ -230,43 +283,124 @@ impl Tile {
     }
 }
 
-/// A tile to fill, held to the region, and which shapes reach it, in order.
-type Place = (Rect, Vec<u32>);
+/// Why a tile was not made.
+enum Short {
+    /// A single row of it takes these bytes of cells, more than it was given.
+    Row(u64),
+    /// The stack refused it.
+    Refused(StackError),
+}
 
-/// The tiles some shapes reach.
+impl From<u64> for Short {
+    fn from(row: u64) -> Self {
+        Self::Row(row)
+    }
+}
+
+/// The tiles some shapes reach, row by row over `region`, and which shapes reach each, in order: those of `shapes` from
+/// `starts[i]` to `starts[i + 1]` for tile `i`.
 struct Page {
     region: Rect,
-    side: u64,
-    tiles: Vec<Place>,
+    size: TileSize,
+    /// The first column and row of tiles, and how many columns.
+    first: (i32, i32),
+    columns: usize,
+    starts: Vec<usize>,
+    shapes: Vec<u32>,
 }
 
 impl Page {
-    /// The tiles of `size` that `bounds`, a shape's each, reach; refused past the pixels and bytes `limits` allow.
-    fn new(bounds: impl Iterator<Item = Rect> + Clone, size: TileSize, limits: Limits) -> Result<Self, FillError> {
+    fn new(outlines: &[Option<Outline>], size: TileSize, budget: &mut Budget) -> Result<Self, FillError> {
         let side = size.side() as i32;
-        let columns = |b: Rect| b.x0.div_euclid(side)..=(b.x1 - 1).div_euclid(side);
-        let rows = |b: Rect| b.y0.div_euclid(side)..=(b.y1 - 1).div_euclid(side);
-        let region = bounds.clone().fold(Rect::EMPTY, Rect::union);
-        limits.pixels(u64::from(region.width()), u64::from(region.height())).map_err(FillError::PastLimit)?;
+        let bounds = || (0u32..).zip(outlines).filter_map(|(i, outline)| Some((i, outline.as_ref()?.bounds())));
+        let region = bounds().map(|(_, b)| b).fold(Rect::EMPTY, Rect::union);
+        let tile = |v: i32| v.div_euclid(side);
+        let first = (tile(region.x0), tile(region.y0));
+        let past = |least: i32, most: i32| (tile(most - 1).abs_diff(tile(least)) + 1) as usize;
+        let (columns, rows) =
+            if region.is_empty() { (0, 0) } else { (past(region.x0, region.x1), past(region.y0, region.y1)) };
         // Each shape is named once in each tile it reaches.
-        let count = |b: Rect| if b.is_empty() { 0 } else { (columns(b).count() * rows(b).count()) as u64 };
-        held(bounds.clone().map(count).fold(0, u64::saturating_add).saturating_mul(8), limits)?;
-        let mut tiles: BTreeMap<(i32, i32), Vec<u32>> = BTreeMap::new();
-        for (i, b) in bounds.enumerate().filter(|(_, b)| !b.is_empty()) {
-            for ty in rows(b) {
-                columns(b).for_each(|tx| tiles.entry((ty, tx)).or_default().push(i as u32));
+        let reached = |b: Rect| (past(b.x0, b.x1) * past(b.y0, b.y1)) as u64;
+        let named: u64 = bounds().map(|(_, b)| reached(b)).fold(0, u64::saturating_add);
+        let places = (columns as u64 * rows as u64 + 1) * 2 * size_of::<usize>() as u64;
+        budget.take(places.saturating_add(named.saturating_mul(size_of::<u32>() as u64)))?;
+
+        let mut starts = vec![0usize; columns * rows + 1];
+        let each = |b: Rect| {
+            let columns_of = move || tile(b.x0).abs_diff(first.0) as usize..=tile(b.x1 - 1).abs_diff(first.0) as usize;
+            let rows_of = tile(b.y0).abs_diff(first.1) as usize..=tile(b.y1 - 1).abs_diff(first.1) as usize;
+            rows_of.flat_map(move |row| columns_of().map(move |column| row * columns + column))
+        };
+        bounds().for_each(|(_, b)| each(b).for_each(|at| starts[at + 1] += 1));
+        for i in 1..starts.len() {
+            starts[i] += starts[i - 1];
+        }
+        let mut next = starts.clone();
+        let mut shapes = vec![0u32; named as usize];
+        for (i, b) in bounds() {
+            for at in each(b) {
+                shapes[next[at]] = i;
+                next[at] += 1;
             }
         }
-        let whole = |tx: i32, ty: i32| Rect::at((tx * side, ty * side), size.side(), size.side());
-        let tiles = tiles.into_iter().map(|((ty, tx), over)| (whole(tx, ty).intersect(region), over)).collect();
-        Ok(Self { region, side: u64::from(size.side()), tiles })
+        Ok(Self { region, size, first, columns, starts, shapes })
     }
 
-    /// The tiles in batches made at once, `bytes` a pixel, within the bytes `limits` allow: one tile at least.
-    fn batches(&self, limits: Limits, bytes: usize) -> Result<std::slice::Chunks<'_, Place>, FillError> {
-        let tile = self.side * self.side * bytes as u64;
-        held(tile, limits)?;
-        let most = (limits.decompressed_bytes / tile).min(4 * parallel::workers() as u64);
-        Ok(self.tiles.chunks(most.max(1) as usize))
+    /// The part of tile `i` within the region, and the shapes that reach it.
+    fn tile(&self, i: usize) -> (Rect, &[u32]) {
+        let side = i64::from(self.size.side());
+        let at = |first: i32, i: usize| ((i64::from(first) + i as i64) * side) as i32;
+        let corner = (at(self.first.0, i % self.columns), at(self.first.1, i / self.columns));
+        let whole = Rect::at(corner, self.size.side(), self.size.side());
+        (whole.intersect(self.region), &self.shapes[self.starts[i]..self.starts[i + 1]])
+    }
+
+    /// Has `make` make every tile a shape reaches, on every thread, and gives each to `put` in order. A tile takes
+    /// `pixel` bytes a pixel while it is made and until it is put, and its cells the bytes `make` is given; what is held
+    /// together is within `budget`. One that takes more is made again alone, with all there is, and refused only then.
+    fn make<T: Send>(
+        &self,
+        budget: &Budget,
+        pixel: usize,
+        make: impl Fn(Rect, &[u32], u64) -> Result<T, Short> + Sync,
+        mut put: impl FnMut(Rect, T) -> Result<(), StackError>,
+    ) -> Result<(), FillError> {
+        let tile = self.size.pixels() as u64 * pixel as u64;
+        let left = budget.left();
+        let reached: Vec<usize> = (0..self.starts.len() - 1).filter(|&i| self.starts[i] < self.starts[i + 1]).collect();
+        if reached.is_empty() {
+            return Ok(());
+        }
+        if tile > left {
+            return Err(budget.refused(tile));
+        }
+        // Half of what is left for tiles, enough of them that no thread waits, and the rest for the cells of those being
+        // made. How many threads there are decides how many are tried together and never what is refused.
+        let workers = parallel::workers() as u64;
+        let together = (left / 2 / tile).clamp(1, 4 * workers);
+        let cells = (left - together * tile) / together.min(workers);
+        for batch in reached.chunks(together as usize) {
+            let made = parallel::map(batch, workers as usize, |&i| {
+                let (rect, shapes) = self.tile(i);
+                make(rect, shapes, cells)
+            });
+            let mut alone = Vec::new();
+            for (&i, made) in batch.iter().zip(made) {
+                match made {
+                    Ok(made) => put(self.tile(i).0, made).map_err(FillError::layer)?,
+                    Err(Short::Row(_)) => alone.push(i),
+                    Err(Short::Refused(error)) => return Err(FillError::layer(error)),
+                }
+            }
+            for i in alone {
+                let (rect, shapes) = self.tile(i);
+                match make(rect, shapes, left - tile) {
+                    Ok(made) => put(rect, made).map_err(FillError::layer)?,
+                    Err(Short::Row(row)) => return Err(budget.refused(tile + row)),
+                    Err(Short::Refused(error)) => return Err(FillError::layer(error)),
+                }
+            }
+        }
+        Ok(())
     }
 }

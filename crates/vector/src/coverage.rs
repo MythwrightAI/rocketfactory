@@ -16,11 +16,15 @@
 //!
 //! Every number asked of a line (where it is at a height, at what height it passes a pixel's edge) is worked out from
 //! the line's own ends, never from the pixel before. So a tile gives the same bits whether it is filled alone or with
-//! its neighbours.
+//! its neighbours, and a few rows at a time or all at once.
+//!
+//! That last is what bounds its memory. A line leaves a cell in every pixel it passes through, so a few lines across a
+//! tile take far more than themselves. The cells of some rows are counted before any is made, and no more rows are cut at
+//! once than keep within the bytes given; only a single row that cannot is refused.
 
 use rocketfactory_core::Rect;
 
-use crate::{FillRule, Path, PathError, Point};
+use crate::{FillRule, Path, Point};
 
 /// The most lines in one pixel whose crossings are sought. Past it the pixel is measured on [`LEVELS`] level lines:
 /// that many lines within one pixel are a shape no eye can tell, and their crossings grow as the square.
@@ -41,6 +45,26 @@ struct Edge {
 }
 
 impl Edge {
+    /// The rows of `window` it passes through.
+    fn rows(&self, window: Rect) -> std::ops::Range<i32> {
+        let top = self.y0.max(f64::from(window.y0));
+        let bottom = self.y1.min(f64::from(window.y1));
+        if top < bottom { (top.floor() as i32)..(bottom.ceil() as i32) } else { 0..0 }
+    }
+
+    /// The most cells it has in `window`: one for each row it passes through, and one more for each column's edge it
+    /// passes on the way.
+    fn reach(&self, window: Rect) -> u64 {
+        let rows = self.rows(window);
+        if rows.is_empty() {
+            return 0;
+        }
+        let (a, b) = (self.x_at(f64::from(window.y0)), self.x_at(f64::from(window.y1)));
+        let column = |x: f64| x.clamp(f64::from(window.x0), f64::from(window.x1)).floor();
+        // What it has left of the window is one cell a row, and counted as the row's own.
+        u64::from(rows.end.abs_diff(rows.start)) * 2 + (column(a.max(b)) - column(a.min(b))) as u64
+    }
+
     /// Its x at height `y`, which it spans: the same for the same `y` whoever asks.
     fn x_at(&self, y: f64) -> f64 {
         if y <= self.y0 {
@@ -63,75 +87,118 @@ fn between(a: f64, b: f64, t: f64) -> f64 {
 pub(crate) struct Outline {
     edges: Vec<Edge>,
     bounds: Rect,
-    /// For each band of rows the path reaches, from `first_band`, which edges reach it: `edges_of[starts[i]..starts[i + 1]]`.
-    first_band: i32,
-    starts: Vec<u32>,
+    /// The bands of rows it reaches, the first and the last.
+    bands: (i32, i32),
+    /// Which edges reach each of its bands: those of `edges_of` from `starts[i]` to `starts[i + 1]`. Empty until
+    /// [`Outline::index`], and for an outline in one band, whose edges all reach it.
+    starts: Vec<usize>,
     edges_of: Vec<u32>,
 }
 
 /// How many rows a band is: as many as a tile of the usual size.
 const BAND: i32 = 256;
 
+/// The band row `y` is in.
+const fn band(y: i32) -> i32 {
+    y.div_euclid(BAND)
+}
+
 impl Outline {
+    /// Bytes each line of a path takes as an edge.
+    pub(crate) const LINE_BYTES: u64 = size_of::<Edge>() as u64;
+
     /// The lines of `path` within `tolerance` of it, those that reach `within` in height; `None` where it fills
-    /// nothing there.
-    pub(crate) fn new(path: &Path, tolerance: f64, within: Rect) -> Result<Option<Self>, PathError> {
-        path.lines(tolerance)?;
+    /// nothing there. The caller has counted them ([`Path::lines`]).
+    pub(crate) fn new(path: &Path, tolerance: f64, within: Rect) -> Option<Self> {
         // A path wholly off what is drawn, a shape off the view, costs no more than finding that out.
-        let hulls = path.contours().iter().flat_map(crate::Contour::outline).map(|curve| curve.hull());
-        if hulls.reduce(crate::Bounds::union).is_none_or(|hull| hull.pixels().intersect(within).is_empty()) {
-            return Ok(None);
+        let outlines = || path.contours().iter().flat_map(crate::Contour::outline);
+        let hull = outlines().map(|curve| curve.hull()).reduce(crate::Bounds::union)?;
+        if hull.pixels().intersect(within).is_empty() {
+            return None;
         }
         let (top, bottom) = (f64::from(within.y0), f64::from(within.y1));
-        let mut edges = Vec::new();
-        for contour in path.contours() {
-            for curve in contour.outline() {
+        let reached = || {
+            outlines().filter(|curve| {
                 let hull = curve.hull();
-                if hull.most.y <= top || hull.least.y >= bottom {
-                    continue;
-                }
-                let mut from = curve.start();
-                curve.walk(curve.pieces(tolerance), |_, to| {
-                    edges.extend(edge(from, to).filter(|e| e.y0 < bottom && e.y1 > top));
-                    from = to;
-                });
-            }
+                hull.most.y > top && hull.least.y < bottom
+            })
+        };
+        let mut edges = Vec::new();
+        edges.reserve_exact(reached().map(|curve| curve.pieces(tolerance) as usize).sum());
+        for curve in reached() {
+            let mut from = curve.start();
+            curve.walk(curve.pieces(tolerance), |_, to| {
+                edges.extend(edge(from, to).filter(|e| e.y0 < bottom && e.y1 > top));
+                from = to;
+            });
         }
         let mut reach: Option<crate::Bounds> = None;
         for e in &edges {
             let (a, b) = (Point::new(e.x0, e.y0), Point::new(e.x1, e.y1));
             reach = Some(reach.unwrap_or(crate::Bounds::of(a)).with(a).with(b));
         }
-        let Some(reach) = reach else { return Ok(None) };
-        let bounds = reach.pixels().intersect(within);
+        let bounds = reach?.pixels().intersect(within);
         if bounds.is_empty() {
-            return Ok(None);
+            return None;
         }
-        Ok(Some(Self::banded(edges, bounds)))
+        Some(Self {
+            edges,
+            bounds,
+            bands: (band(bounds.y0), band(bounds.y1 - 1)),
+            starts: Vec::new(),
+            edges_of: Vec::new(),
+        })
     }
 
-    /// The edges with the bands each reaches.
-    fn banded(edges: Vec<Edge>, bounds: Rect) -> Self {
-        let first_band = bounds.y0.div_euclid(BAND);
-        let last_band = (bounds.y1 - 1).div_euclid(BAND);
-        let band_of = |y: f64| ((y / f64::from(BAND)).floor() as i32).clamp(first_band, last_band) - first_band;
-        let reach = |e: &Edge| band_of(e.y0)..=band_of(e.y1);
-        let mut starts = vec![0u32; (last_band - first_band) as usize + 2];
-        for e in &edges {
-            reach(e).for_each(|band| starts[band as usize + 1] += 1);
+    /// The bands an edge reaches, counted from the outline's first.
+    fn bands_of(&self, e: &Edge) -> std::ops::RangeInclusive<usize> {
+        let (first, last) = self.bands;
+        // A cast of an f64 to i32 saturates.
+        let band_of = |y: f64| ((y / f64::from(BAND)).floor() as i32).clamp(first, last).abs_diff(first) as usize;
+        band_of(e.y0)..=band_of(e.y1)
+    }
+
+    /// Bytes [`Outline::index`] takes: a place for each band, twice while they are counted, and for each edge one in each
+    /// band it reaches. A canvas far taller than wide has many, whatever the lines are.
+    pub(crate) fn index_bytes(&self) -> u64 {
+        let bands = u64::from(self.bands.1.abs_diff(self.bands.0)) + 1;
+        if bands == 1 {
+            return 0;
+        }
+        let reached: u64 = self.edges.iter().map(|e| self.bands_of(e)).map(|b| (b.end() - b.start() + 1) as u64).sum();
+        (bands + 1) * 2 * size_of::<usize>() as u64 + reached * size_of::<u32>() as u64
+    }
+
+    /// Finds which edges reach each band, so a window asks none but its own.
+    pub(crate) fn index(&mut self) {
+        let bands = self.bands.1.abs_diff(self.bands.0) as usize + 1;
+        if bands == 1 {
+            return;
+        }
+        let mut starts = vec![0usize; bands + 1];
+        for e in &self.edges {
+            self.bands_of(e).for_each(|band| starts[band + 1] += 1);
         }
         for i in 1..starts.len() {
             starts[i] += starts[i - 1];
         }
         let mut next = starts.clone();
-        let mut edges_of = vec![0u32; starts.last().map_or(0, |&n| n as usize)];
-        for (i, e) in edges.iter().enumerate() {
-            for band in reach(e) {
-                edges_of[next[band as usize] as usize] = i as u32;
-                next[band as usize] += 1;
+        let mut edges_of = vec![0u32; starts[bands]];
+        for (i, e) in (0..).zip(&self.edges) {
+            for band in self.bands_of(e) {
+                edges_of[next[band]] = i;
+                next[band] += 1;
             }
         }
-        Self { edges, bounds, first_band, starts, edges_of }
+        (self.starts, self.edges_of) = (starts, edges_of);
+    }
+
+    /// The edges that reach band `band`, with their numbers.
+    fn reaching(&self, band: i32) -> impl Iterator<Item = (u32, &Edge)> + Clone {
+        let i = band.abs_diff(self.bands.0) as usize;
+        let some = self.starts.get(i + 1).map(|&end| &self.edges_of[self.starts[i]..end]);
+        let all = if some.is_none() { self.edges.len() as u32 } else { 0 };
+        (0..all).chain(some.unwrap_or_default().iter().copied()).map(|e| (e, &self.edges[e as usize]))
     }
 
     /// The pixels it may cover: none outside are.
@@ -141,43 +208,99 @@ impl Outline {
 
     /// Gives `each` the cover of every pixel of `window` the path covers by `rule`, as runs along a row (`y`, from `x0`
     /// to before `x1`) covered alike, more than 0 and at most 1, from the top and the left.
+    ///
+    /// Its cells take `bytes` at most at once, counted before they are made: where a band's would take more, fewer of its
+    /// rows are cut at a time, which gives the same runs to the bit.
+    ///
+    /// # Errors
+    ///
+    /// The bytes a single row would take, where that is more than `bytes`; what was given to `each` before is part of the
+    /// answer alone.
     pub(crate) fn cover(
         &self,
         rule: FillRule,
         window: Rect,
+        bytes: u64,
         room: &mut Room,
         mut each: impl FnMut(i32, i32, i32, f64),
-    ) {
+    ) -> Result<(), u64> {
         let window = window.intersect(self.bounds);
         if window.is_empty() {
-            return;
+            return Ok(());
         }
-        room.cells.clear();
-        let (from, to) = (window.y0.div_euclid(BAND), (window.y1 - 1).div_euclid(BAND));
-        for band in from..=to {
-            let rows = Rect::new(window.x0, window.y0.max(band * BAND), window.x1, window.y1.min((band + 1) * BAND));
-            let i = (band - self.first_band) as usize;
-            for &e in &self.edges_of[self.starts[i] as usize..self.starts[i + 1] as usize] {
-                cut(&self.edges[e as usize], e, rows, &mut room.cells);
+        for band in band(window.y0)..=band(window.y1 - 1) {
+            // The last band's end may be past the last row there is.
+            let (top, bottom) = (i64::from(band) * i64::from(BAND), (i64::from(band) + 1) * i64::from(BAND));
+            let rows = Rect::new(
+                window.x0,
+                window.y0.max(i32::try_from(top).unwrap_or(window.y0)),
+                window.x1,
+                window.y1.min(i32::try_from(bottom).unwrap_or(window.y1)),
+            );
+            // A line that only climbs or falls passes into a new pixel at each row's edge and each column's.
+            let most: u64 = self.reaching(band).map(|(_, e)| e.reach(rows)).sum();
+            if taken(most, most) <= bytes {
+                self.rows(rule, rows, band, most, room, &mut each);
+                continue;
             }
+            let mut needs = [0u64; BAND as usize];
+            for (_, e) in self.reaching(band) {
+                for y in e.rows(rows) {
+                    let row = Rect::new(rows.x0, y, rows.x1, y + 1);
+                    needs[y.abs_diff(rows.y0) as usize] += e.reach(row);
+                }
+            }
+            let (mut top, mut sum, mut largest) = (rows.y0, 0, 0);
+            for y in rows.y0..rows.y1 {
+                let need = needs[y.abs_diff(rows.y0) as usize];
+                if taken(need, need) > bytes {
+                    return Err(taken(need, need));
+                }
+                if taken(sum + need, need.max(largest)) > bytes {
+                    self.rows(rule, Rect::new(rows.x0, top, rows.x1, y), band, sum, room, &mut each);
+                    (top, sum, largest) = (y, 0, 0);
+                }
+                (sum, largest) = (sum + need, need.max(largest));
+            }
+            self.rows(rule, Rect { y0: top, ..rows }, band, sum, room, &mut each);
         }
+        Ok(())
+    }
+
+    /// The cover of some rows of band `band`, whose cells are `most` at most.
+    fn rows(
+        &self,
+        rule: FillRule,
+        window: Rect,
+        band: i32,
+        most: u64,
+        room: &mut Room,
+        each: &mut impl FnMut(i32, i32, i32, f64),
+    ) {
+        let Room { cells, left, pixel } = room;
+        emptied(cells, most as usize);
+        for (number, e) in self.reaching(band) {
+            cut(e, number, window, cells);
+        }
+        debug_assert!(cells.len() as u64 <= most, "{} cells, counted as {most}", cells.len());
         // By row, by column, and then by edge, so a pixel's cells are taken in the same order however it is asked for.
-        room.cells.sort_unstable_by_key(|cell| (cell.y, cell.x, cell.edge));
-        let Room { cells, pixel } = room;
+        cells.sort_unstable_by_key(|cell| (cell.y, cell.x, cell.edge));
+        // A cell's column is counted from the one before the window, which a window at the first column there is has not.
+        let column_of = |x: u32| window.x0.wrapping_add_unsigned(x.wrapping_sub(1));
         for row in cells.chunk_by(|a, b| a.y == b.y) {
-            let y = row[0].y;
-            let mut left = Left::default();
+            let y = window.y0.saturating_add_unsigned(row[0].y);
+            left.start(row.len());
             let mut x = window.x0;
             for here in row.chunk_by(|a, b| a.x == b.x) {
-                let column = here[0].x;
-                if column > x {
-                    let cover = left.cover(rule);
-                    if cover > 0.0 {
-                        each(y, x, column, cover);
+                if here[0].x > 0 {
+                    let column = column_of(here[0].x);
+                    if column > x {
+                        let cover = left.cover(rule);
+                        if cover > 0.0 {
+                            each(y, x, column, cover);
+                        }
                     }
-                }
-                if column >= window.x0 {
-                    let cover = pixel.cover(rule, &left, here);
+                    let cover = pixel.cover(rule, left, here);
                     if cover > 0.0 {
                         each(y, column, column + 1, cover);
                     }
@@ -190,6 +313,22 @@ impl Outline {
                 each(y, x, window.x1, cover);
             }
         }
+    }
+}
+
+/// Bytes `cells` take, `largest` of them in one row: themselves, and what measuring the fullest row works in (its steps,
+/// heights and places across), with a little for any pixel.
+const fn taken(cells: u64, largest: u64) -> u64 {
+    cells.saturating_mul(size_of::<Cell>() as u64).saturating_add(largest.saturating_mul(96)).saturating_add(4_096)
+}
+
+/// `list` empty, with room for `count`: the room it had is let go first where it has to grow, so the two are never held
+/// together.
+fn emptied<T>(list: &mut Vec<T>, count: usize) {
+    list.clear();
+    if list.capacity() < count {
+        *list = Vec::new();
+        list.reserve_exact(count);
     }
 }
 
@@ -207,8 +346,10 @@ fn edge(a: Point, b: Point) -> Option<Edge> {
 /// The part of an edge within one pixel, in the pixel's own measure: from `(x0, y0)` down to `(x1, y1)`, each 0 to 1.
 #[derive(Clone, Copy, Debug)]
 struct Cell {
-    y: i32,
-    x: i32,
+    /// Its row, from the window's first.
+    y: u32,
+    /// Its column, from the one before the window's first: 0 for what is left of the window.
+    x: u32,
     edge: u32,
     winding: i32,
     x0: f64,
@@ -221,19 +362,15 @@ struct Cell {
 #[derive(Debug, Default)]
 pub(crate) struct Room {
     cells: Vec<Cell>,
+    left: Left,
     pixel: Pixel,
 }
 
 /// Cuts an edge into the cells it has in `window`. What it has left of the window is one cell of the column before it,
 /// since only its heights matter there; what it has to the right is left out.
 fn cut(edge: &Edge, number: u32, window: Rect, cells: &mut Vec<Cell>) {
-    let top = edge.y0.max(f64::from(window.y0));
-    let bottom = edge.y1.min(f64::from(window.y1));
-    if top >= bottom {
-        return;
-    }
     let (left, right) = (f64::from(window.x0), f64::from(window.x1));
-    for y in (top.floor() as i32)..(bottom.ceil() as i32) {
+    for y in edge.rows(window) {
         let row = f64::from(y);
         let (ya, yb) = (edge.y0.max(row), edge.y1.min(row + 1.0));
         if ya >= yb {
@@ -247,9 +384,9 @@ fn cut(edge: &Edge, number: u32, window: Rect, cells: &mut Vec<Cell>) {
         let (u, v) = (ya - row, yb - row);
         // The height at which it passes the pixels' edge at `x`.
         let height = |x: f64| between(u, v, (x - xa) / (xb - xa));
-        let mut cell = |x: i32, x0: f64, y0: f64, x1: f64, y1: f64| {
+        let mut cell = |x: u32, x0: f64, y0: f64, x1: f64, y1: f64| {
             if y0 < y1 {
-                cells.push(Cell { y, x, edge: number, winding: edge.winding, x0, y0, x1, y1 });
+                cells.push(Cell { y: y.abs_diff(window.y0), x, edge: number, winding: edge.winding, x0, y0, x1, y1 });
             }
         };
         let falls_right = xb > xa;
@@ -261,14 +398,14 @@ fn cut(edge: &Edge, number: u32, window: Rect, cells: &mut Vec<Cell>) {
                 Some(h) if falls_right => (u, h),
                 Some(h) => (h, v),
             };
-            cell(window.x0 - 1, 0.0, y0, 0.0, y1);
+            cell(0, 0.0, y0, 0.0, y1);
             if at.is_none() {
                 continue;
             }
         }
         let first = near.max(left).floor() as i32;
         // A line that stops on a pixel's edge has nothing in the pixel past it, unless it runs along that edge.
-        let last = ((far.min(right).ceil() as i32) - 1).max(first);
+        let last = (far.min(right).ceil() as i32).saturating_sub(1).max(first);
         for x in first..=last.min(window.x1 - 1) {
             let (edge_near, edge_far) = (f64::from(x), f64::from(x) + 1.0);
             // Where it comes into the pixel's column and where it leaves it, from the left.
@@ -283,10 +420,11 @@ fn cut(edge: &Edge, number: u32, window: Rect, cells: &mut Vec<Cell>) {
                 (far - edge_near, if falls_right { v } else { u })
             };
             let (a, b) = if falls_right { (into, out) } else { (out, into) };
+            let column = x.abs_diff(window.x0) + 1;
             if xa == xb {
-                cell(x, xa - edge_near, u, xa - edge_near, v);
+                cell(column, xa - edge_near, u, xa - edge_near, v);
             } else {
-                cell(x, a.0, a.1, b.0, b.1);
+                cell(column, a.0, a.1, b.0, b.1);
             }
         }
     }
@@ -300,6 +438,12 @@ struct Left {
 }
 
 impl Left {
+    /// Nothing passed yet, with room for what a row of `cells` may leave: where each starts and ends.
+    fn start(&mut self, cells: usize) {
+        self.base = 0;
+        emptied(&mut self.steps, 2 * cells);
+    }
+
     /// Takes in a cell the row has now passed.
     fn pass(&mut self, cell: &Cell) {
         if cell.y0 <= 0.0 {
@@ -357,11 +501,14 @@ impl Pixel {
             let after = filled(left.base + cell.winding);
             return (before + height * (1.0 - middle) * (after - before)).clamp(0.0, 1.0);
         }
-        let heights = &mut self.heights;
-        heights.clear();
+        let Self { heights, across } = self;
+        emptied(across, cells.len());
         if cells.len() > MANY {
+            emptied(heights, LEVELS as usize + 1);
             heights.extend((0..=LEVELS).map(|i| f64::from(i) / f64::from(LEVELS)));
         } else {
+            // The pixel's own, each step's, each cell's two, and one for each pair that may cross.
+            emptied(heights, 2 + left.steps.len() + 2 * cells.len() + cells.len() * cells.len() / 2);
             heights.extend([0.0, 1.0]);
             heights.extend(left.steps.iter().map(|&(y, _)| y));
             for (i, a) in cells.iter().enumerate() {
@@ -371,22 +518,26 @@ impl Pixel {
             heights.sort_unstable_by(f64::total_cmp);
             heights.dedup();
         }
+        // The heights go down and the steps with them, so each step is taken once and not again for every height.
+        let (mut steps, mut beside) = (left.steps.iter().peekable(), left.base);
         let mut sum = 0.0;
         for pair in heights.windows(2) {
             let height = pair[1] - pair[0];
             let y = 0.5 * (pair[0] + pair[1]);
             // Between two heights a line is straight, so where it is half way is where it is on the whole.
-            self.across.clear();
-            self.across.extend(
+            across.clear();
+            across.extend(
                 cells.iter().filter(|cell| cell.y0 < y && y < cell.y1).map(|cell| {
                     (between(cell.x0, cell.x1, (y - cell.y0) / (cell.y1 - cell.y0)), cell.edge, cell.winding)
                 }),
             );
-            self.across.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-            let steps = left.steps.iter().take_while(|&&(at, _)| at < y);
-            let mut winding = left.base + steps.map(|&(_, by)| by).sum::<i32>();
+            across.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            while let Some(&(_, by)) = steps.next_if(|&&(at, _)| at < y) {
+                beside += by;
+            }
+            let mut winding = beside;
             let (mut from, mut width) = (0.0, 0.0);
-            for &(x, _, by) in &self.across {
+            for &(x, _, by) in across.iter() {
                 width += (x - from) * filled(winding);
                 winding += by;
                 from = x;

@@ -47,11 +47,18 @@ even where no edge crosses another: a shape that ends at 10.4 above one that sta
 to nothing in the row they share. Raster's lasso sums signed areas and clamps, and its tests say where that is wrong:
 lobes that cancel, edges counted twice.
 
-Measured (`cargo run --release
---offline --locked -p rocketfactory-vector --example page`, the middle of seven runs on 8 threads of the development
-machine, at a load of 25): a page of 10,000 shapes in 91 ms at 2,048 pixels square and 1.0 s at 8,192, where storing 67
-million pixels on one thread is most of it; what a 1,920 by 1,080 window sees of the larger in 28 ms, since what is off
-the canvas given is not made; one shape in under a millisecond, and one circle across the larger page in 0.1 s.
+**What a fill holds is counted first.** A line leaves a cell of 48 bytes in every pixel it passes through, so a few lines
+across a tile take far more than themselves. All that is held at once is counted before it is held, against one limit,
+the bytes the stack allows: the lines, which of them reach which rows, which shapes reach which tiles, the tiles in hand
+and their cells. Where the cells are too many, fewer rows are cut at a time, and then the tile is made alone; both give
+the same words. Only a single row that could not be held alone is refused, whatever the number of threads. Measured: a
+fill of 4,000 lines across a tile held to 8 MiB took 7 at the most, where uncounted it took 50.
+
+**Measured** (`cargo run --release --offline --locked -p rocketfactory-vector --example page`, the middle of seven runs on
+8 threads of the development machine, at a load of 15 to 22): a page of 10,000 shapes in 80 ms at 2,048 pixels square and
+1.1 s at 8,192, where storing 67 million pixels on one thread is most of it; what a 1,920 by 1,080 window sees of the
+larger in 32 ms, since what is off the canvas given is not made; one shape in under a millisecond, and one circle across
+the larger page in 0.1 s.
 
 **The boolean.** Four steps, the first three on whole numbers:
 

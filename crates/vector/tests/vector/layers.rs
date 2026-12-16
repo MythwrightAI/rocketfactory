@@ -1,7 +1,7 @@
 //! Shapes filled into a layer and a mask: laid in order, within the canvas, whole or not at all.
 
 use rocketfactory_colour::WorkingSpace;
-use rocketfactory_core::{Limits, Rect, Rgba};
+use rocketfactory_core::{Limits, Rect, Refusal, Rgba};
 use rocketfactory_raster::{Document, Format, LayerId, MaskDepth, Stack, TileSize};
 use rocketfactory_vector::{Fill, FillError, FillRule, Path, PathError, Point, coverage, fill, fill_mask};
 
@@ -170,5 +170,147 @@ fn what_cannot_be_drawn_is_refused_and_changes_nothing() {
     assert_eq!(fill(&mut encoded, words, CANVAS, &[solid(&circle, RED)]), Err(FillError::EncodedWords));
     for error in [FillError::EncodedWords, FillError::Colour, FillError::Path(PathError::NoStart)] {
         assert!(error.to_string().ends_with('.'), "{error}");
+    }
+}
+
+/// `lines` lines across a tile and back, each from a side to the other and `deep` down, over one another.
+fn zigzag(lines: u32, deep: f64) -> Path {
+    let mut drawn = Path::build().move_to(0.0, 0.0);
+    for i in 0..lines {
+        let across = if i % 2 == 0 { 256.0 } else { 0.0 };
+        drawn = drawn.line_to(across, deep * f64::from(i % 97) / 97.0 + 0.001 * f64::from(i % 7));
+    }
+    drawn.close().finish().expect("a zigzag")
+}
+
+#[test]
+fn a_dense_path_is_filled_a_few_rows_at_a_time_within_its_bytes() {
+    // 3,000 lines of 40 bytes leave 40 MB of cells in a tile. Held to 4 MiB, of which the tile itself takes half, it is
+    // filled all the same, and to the bit as with room to spare.
+    let dense = zigzag(3_000, 255.0);
+    let canvas = Rect::new(0, 0, 256, 256);
+    let filled = |bytes: u64| {
+        let (stack, layer) = page(256);
+        let mut stack = stack.with_limits(Limits { decompressed_bytes: bytes, ..Limits::DEFAULT });
+        let fill = Fill { path: &dense, rule: FillRule::EvenOdd, colour: RED };
+        fill_in(&mut stack, layer, canvas, fill).map(|_| stack.read(layer, canvas).expect("pixels"))
+    };
+    let roomy = filled(1 << 30).expect("a fill");
+    assert_eq!(filled(4 << 20).expect("a fill"), roomy);
+}
+
+fn fill_in(stack: &mut Stack, layer: LayerId, canvas: Rect, one: Fill<'_>) -> Result<Rect, FillError> {
+    fill(stack, layer, canvas, &[one])
+}
+
+#[test]
+fn a_tile_too_full_to_be_made_beside_others_is_made_alone() {
+    // A row of one tile takes 18 MB of cells: more than its part of 64 MiB where several threads each make a tile, and
+    // well within all of it.
+    let level = zigzag(500, 0.9);
+    let canvas = Rect::new(0, 0, 1024, 1024);
+    let ground = Path::rectangle(0.5, 0.5, 1_023.0, 1_023.0).expect("a rectangle");
+    let filled = |bytes: u64| {
+        let (stack, layer) = page(256);
+        let mut stack = stack.with_limits(Limits { decompressed_bytes: bytes, ..Limits::DEFAULT });
+        fill(&mut stack, layer, canvas, &[solid(&ground, BLUE), solid(&level, RED)]).expect("a fill");
+        stack.read(layer, Rect::new(0, 0, 512, 512)).expect("pixels")
+    };
+    assert_eq!(filled(64 << 20), filled(1 << 30));
+}
+
+#[test]
+fn a_shape_over_the_first_rows_of_a_tile_alone_covers_those() {
+    let (mut stack, layer) = page(64);
+    let band = Path::rectangle(0.0, 0.0, 200.0, 10.0).expect("a band");
+    // And another below, so the tiles go on past the band.
+    let block = Path::rectangle(150.0, 100.0, 9.0, 9.0).expect("a block");
+    fill(&mut stack, layer, CANVAS, &[solid(&band, RED), solid(&block, RED)]).expect("a fill");
+    let at = |x, y| stack.layer(layer).expect("the layer").pixels().get(x, y).a;
+    assert_eq!((at(5, 9), at(5, 10), at(70, 9), at(70, 63)), (1.0, 0.0, 1.0, 0.0));
+}
+
+#[test]
+fn a_row_that_cannot_be_held_is_refused_and_changes_nothing() {
+    // The same lines all within one row: no cutting of rows makes them fewer.
+    let level = zigzag(3_000, 0.9);
+    let canvas = Rect::new(0, 0, 256, 256);
+    let (stack, layer) = page(256);
+    let mut held = stack.clone().with_limits(Limits { decompressed_bytes: 4 << 20, ..Limits::DEFAULT });
+    let before = held.clone();
+    let refused = fill_in(&mut held, layer, canvas, solid(&level, RED));
+    assert!(matches!(refused, Err(FillError::PastLimit(_))), "{refused:?}");
+    assert!(refused.is_err_and(|why| why.to_string().contains("bytes held at once")));
+    assert_eq!(held, before);
+    held.add_mask(layer, MaskDepth::U8, true).expect("a mask");
+    let refused = fill_mask(&mut held, layer, canvas, &level, FillRule::NonZero);
+    assert!(matches!(refused, Err(FillError::PastLimit(_))), "{refused:?}");
+    // With room for it, it is no different from any other.
+    let mut roomy = stack;
+    assert_eq!(fill_in(&mut roomy, layer, canvas, solid(&level, RED)), Ok(Rect::new(0, 0, 256, 1)));
+}
+
+/// How many bytes a refused fill of `path` into tiles of `side`, held to `bytes`, says it asked for.
+fn asked(path: &Path, side: u32, canvas: Rect, bytes: u64) -> u64 {
+    let (stack, layer) = page(side);
+    let mut stack = stack.with_limits(Limits { decompressed_bytes: bytes, ..Limits::DEFAULT });
+    match fill_in(&mut stack, layer, canvas, solid(path, RED)) {
+        Err(FillError::PastLimit(Refusal::PastLimit { what: "bytes held at once", asked: Some(asked), .. })) => asked,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_tall_canvas_counts_the_rows_its_lines_reach() {
+    // 400 lines from top to bottom of a canvas a pixel wide and two million tall: 16 KB of lines, and a place for each in
+    // every 256 rows, which is 13 MB. With a tile of 32 MiB in hand that is more than 45 MB, and the tile alone is not.
+    let tall = 1 << 21;
+    let bars: Path = (0..200)
+        .flat_map(|i| {
+            let x = f64::from(i) / 200.0;
+            Path::rectangle(x, 0.0, 0.004, f64::from(tall)).expect("a bar").contours().to_vec()
+        })
+        .collect();
+    assert!(asked(&bars, 1024, Rect::new(0, 0, 1, tall), 20 << 20) > 45_000_000);
+}
+
+#[test]
+fn lines_that_reach_nothing_drawn_are_counted_too() {
+    // 12,000 lines below the canvas, 480 KB, and one block on it: a tile of 128 KiB beside them is past 512 KiB.
+    let far: Path = (0..3_000)
+        .flat_map(|i| Path::rectangle(f64::from(i), 900.0, 0.5, 9.0).expect("a tooth").contours().to_vec())
+        .chain(Path::rectangle(1.0, 1.0, 20.0, 20.0).expect("a block").contours().to_vec())
+        .collect();
+    assert!(asked(&far, 64, Rect::new(0, 0, 64, 64), 512 << 10) > 600_000);
+}
+
+#[test]
+fn the_region_is_held_to_its_pixels_before_a_line_is_made() {
+    // A path of too many lines on a region of too many pixels: the region is what is said, since it was asked first.
+    let wild = Path::build().move_to(0.0, 0.0).cubic_to((4e9, 4e9), (-4e9, 4e9), (0.0, 1.0)).finish().expect("a path");
+    let wild: Path = (0..40).flat_map(|_| wild.contours().to_vec()).collect();
+    let (mut stack, layer) = page(256);
+    let refused = fill(&mut stack, layer, Rect::new(0, 0, 100_000, 100_000), &[solid(&wild, RED)]);
+    assert!(refused.as_ref().is_err_and(|why| why.to_string().contains("pixels")), "{refused:?}");
+}
+
+#[test]
+fn it_holds_at_the_ends_of_the_canvas() {
+    // The first and the last pixel there are, in each direction, each in a window that ends there.
+    let everywhere = Path::rectangle(-4e9, -4e9, 8e9, 8e9).expect("a rectangle");
+    let (least, most) = (i32::MIN, i32::MAX);
+    for x in [(least, least + 3), (-1, 2), (most - 3, most)] {
+        for y in [(least, least + 3), (-1, 2), (most - 3, most)] {
+            let window = Rect::new(x.0, y.0, x.1, y.1);
+            assert_eq!(coverage(&everywhere, FillRule::NonZero, window), Ok(vec![1.0; 9]), "{window:?}");
+            // A slanted side through it: by any window the same area, whatever is left of it.
+            let (a, b) = (f64::from(x.0), f64::from(y.0));
+            let half = Path::build().move_to(a, b).line_to(a + 3.0, b).line_to(a, b + 3.0).close().finish();
+            let cover = coverage(&half.expect("a triangle"), FillRule::NonZero, window).expect("a cover");
+            assert_eq!(cover, [1.0, 1.0, 0.5, 1.0, 0.5, 0.0, 0.5, 0.0, 0.0], "{window:?}");
+            let (mut stack, layer) = page(64);
+            assert_eq!(fill(&mut stack, layer, window, &[solid(&everywhere, RED)]), Ok(window));
+            assert_eq!(stack.read(layer, window), Ok(vec![RED; 9]), "{window:?}");
+        }
     }
 }
