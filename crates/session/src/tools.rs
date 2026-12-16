@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use rocketfactory_core::Rect;
 use rocketfactory_paint::{Brush, Painting, Response, Sample, Stroke, Tool};
-use rocketfactory_raster::view::{VIEW_TILE, remake_region};
+use rocketfactory_raster::view::{VIEW_TILE, remake_region_in};
 use rocketfactory_raster::{Affine, Combine, Entry, LayerId, Sample as WandSample, Shape, Stack, Wand};
 
 use crate::handles::{
@@ -316,11 +316,12 @@ impl Session {
 
     /// Makes again, in place, the part of every kept tile a stroke's samples reached, from the stack as it shows now:
     /// no tile is let go or made whole again, and none waits for the finer tiles under it (raster's
-    /// `remake_region`, to the word what a full make gives). A tile already stale stays so.
+    /// `remake_region_in`, cut to the canvas, to the word what a full make gives). A tile already stale stays so.
     fn remade(&mut self, region: Rect) {
         if region.is_empty() {
             return;
         }
+        let canvas = self.canvas();
         let Some(stroking) = self.stroke.as_ref() else { return };
         let live = &stroking.live;
         for (key, kept) in &mut self.tiles {
@@ -328,7 +329,7 @@ impl Session {
                 continue;
             }
             let words = Arc::make_mut(&mut kept.words);
-            let Ok(block) = remake_region(live, *key, words, region) else {
+            let Ok(block) = remake_region_in(live, *key, words, region, canvas) else {
                 // Past the stack's limits for one composite: the tile is made again whole, a piece at a time.
                 kept.stale = true;
                 continue;

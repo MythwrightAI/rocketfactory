@@ -20,7 +20,7 @@ native rocketfactory-audio  lib               0
 native rocketfactory-audio  test:audio       80
 native rocketfactory-audio  doc               2
 native rocketfactory-raster lib               0
-native rocketfactory-raster test:raster     101
+native rocketfactory-raster test:raster     103
 native rocketfactory-raster example:memory    0
 native rocketfactory-raster example:selection 0
 native rocketfactory-raster example:spill     0
@@ -48,7 +48,7 @@ native rocketfactory-readers test:fuzz        6
 native rocketfactory-readers test:readers    48
 native rocketfactory-readers doc              0
 native rocketfactory-session lib              0
-native rocketfactory-session test:session    31
+native rocketfactory-session test:session    37
 native rocketfactory-session doc              0
 native rocketfactory-gpu    test:list         3
 native rocketfactory-gpu    test:viewer      24
@@ -72,7 +72,7 @@ wasm   rocketfactory-font   test:fuzz         4
 wasm   rocketfactory-audio  lib               0
 wasm   rocketfactory-audio  test:audio       80
 wasm   rocketfactory-raster lib               0
-wasm   rocketfactory-raster test:raster      99
+wasm   rocketfactory-raster test:raster      101
 wasm   rocketfactory-raster example:memory    0
 wasm   rocketfactory-raster example:selection 0
 wasm   rocketfactory-raster example:spill     0
@@ -94,7 +94,7 @@ wasm   rocketfactory-readers lib              11
 wasm   rocketfactory-readers test:fuzz        6
 wasm   rocketfactory-readers test:readers    48
 wasm   rocketfactory-session lib              0
-wasm   rocketfactory-session test:session    31
+wasm   rocketfactory-session test:session    37
 # The gpu crate's examples hold no test, link nothing of the browser's, and run under node.
 wasm   rocketfactory-gpu    example:frames    0
 wasm   rocketfactory-gpu    example:strokes   0

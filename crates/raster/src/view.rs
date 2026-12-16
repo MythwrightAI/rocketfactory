@@ -20,7 +20,7 @@ use rocketfactory_core::Rect;
 
 use rocketfactory_core::Refusal;
 
-use crate::{Entry, Stack, StackError, composite};
+use crate::{Entry, Stack, StackError, composite, plan};
 
 /// A view tile's side, in pixels of its level.
 pub const VIEW_TILE: u32 = 256;
@@ -215,11 +215,25 @@ pub fn quantize(c: Premultiplied) -> [u16; 4] {
 ///
 /// As [`composite`].
 pub fn composite_tile(stack: &Stack, key: TileKey) -> Result<TileWords, StackError> {
-    let rect = key.rect();
-    let pixels = composite(stack, rect)?;
-    let (ox, oy) = key.origin();
+    composite_tile_in(stack, key, key.rect())
+}
+
+/// [`composite_tile`] within `canvas`: every pixel outside it transparent, whatever a layer holds there. A document's
+/// layer may hang over its canvas's edge; cut here, at level 0, before any coarser tile averages it in, nothing past
+/// the edge reaches a tile at any level (card rocketfactory-91).
+///
+/// # Errors
+///
+/// As [`composite`].
+pub fn composite_tile_in(stack: &Stack, key: TileKey, canvas: Rect) -> Result<TileWords, StackError> {
+    let rect = key.rect().intersect(canvas);
     let side = VIEW_TILE as usize;
     let mut out = vec![[0u16; 4]; side * side];
+    if rect.is_empty() {
+        return Ok(out);
+    }
+    let pixels = composite(stack, rect)?;
+    let (ox, oy) = key.origin();
     let (left, top) = ((i64::from(rect.x0) - ox) as usize, (i64::from(rect.y0) - oy) as usize);
     let width = rect.width() as usize;
     for (i, pixel) in pixels.into_iter().enumerate() {
@@ -258,6 +272,27 @@ pub fn downsample(children: [Option<&TileWords>; 4]) -> TileWords {
 ///
 /// As [`composite`], for the block.
 pub fn remake_region(stack: &Stack, key: TileKey, tile: &mut TileWords, region: Rect) -> Result<Rect, StackError> {
+    remake_region_in(stack, key, tile, region, key.rect())
+}
+
+/// [`remake_region`] within `canvas`: the block's pixels outside it are made transparent at level 0, before it is
+/// halved, so the tile is to the word what [`composite_tile_in`] and [`downsample`] make of the same canvas.
+///
+/// The whole block is held to the stack's limits as [`composite`] holds it, before anything is allocated, whatever
+/// part of it the canvas holds: what [`remake_region`] refuses, this refuses, at no cost, and its caller makes the tile
+/// again a piece at a time. Only the part inside the canvas is composited, and before the block is allocated, so the
+/// two are never held at their peaks together.
+///
+/// # Errors
+///
+/// As [`composite`], for the block.
+pub fn remake_region_in(
+    stack: &Stack,
+    key: TileKey,
+    tile: &mut TileWords,
+    region: Rect,
+    canvas: Rect,
+) -> Result<Rect, StackError> {
     let unit = 1i64 << key.level;
     let side = i64::from(VIEW_TILE);
     let (ox, oy) = key.origin();
@@ -277,7 +312,28 @@ pub fn remake_region(stack: &Stack, key: TileKey, tile: &mut TileWords, region: 
         (oy + py1 * unit) as i32,
     );
     let mut width = block.width() as usize;
-    let mut words: Vec<[u16; 4]> = composite(stack, block)?.into_iter().map(quantize).collect();
+    let inside = block.intersect(canvas);
+    let mut words: Vec<[u16; 4]> = if inside == block {
+        composite(stack, block)?.into_iter().map(quantize).collect()
+    } else {
+        // The block as a whole is what the limits are asked of, as if it were composited whole: a block past them is
+        // refused here, before its scratch or the inside's buffers are allocated.
+        plan(stack, block)?;
+        // Only what is inside the canvas is composited; the rest of the block is transparent.
+        let made = if inside.is_empty() { Vec::new() } else { composite(stack, inside)? };
+        // Within the limits just held, so its pixels fit a `usize` wherever the crate is built.
+        let mut words = vec![[0u16; 4]; block.area() as usize];
+        // Where the canvas misses the block, the block is transparent, and nothing places what was composited: an
+        // empty `inside` may stand anywhere, and its offsets from a block at the edge of `i32` would overflow.
+        if !inside.is_empty() {
+            let (left, top) = ((inside.x0 - block.x0) as usize, (inside.y0 - block.y0) as usize);
+            let across = inside.width() as usize;
+            for (i, pixel) in made.into_iter().enumerate() {
+                words[(top + i / across) * width + left + i % across] = quantize(pixel);
+            }
+        }
+        words
+    };
     // Halved level by level, each pixel the mean of the 2 × 2 block under it as `downsample` takes it.
     for _ in 0..key.level {
         let (w, h) = (width / 2, words.len() / width / 2);

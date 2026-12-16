@@ -5,6 +5,7 @@ use rocketfactory_core::{HandleRegistry, Rect};
 use rocketfactory_raster::view::{View, render};
 use rocketfactory_session::{HANDLES, Session, display_word, register};
 
+mod adopted;
 mod drawn;
 mod layers;
 mod tools;
