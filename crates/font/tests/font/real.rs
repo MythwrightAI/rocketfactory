@@ -27,8 +27,10 @@ const FACTS: [Facts; 5] = [
     (17, 1000, 17_936, (1160, -288, 0), '\u{3042}'),
 ];
 
-const READ: [&[u8; 4]; 11] =
-    [b"head", b"maxp", b"hhea", b"hmtx", b"vhea", b"vmtx", b"VORG", b"OS/2", b"post", b"name", b"cmap"];
+const READ: [&[u8; 4]; 14] = [
+    b"head", b"maxp", b"hhea", b"hmtx", b"vhea", b"vmtx", b"VORG", b"OS/2", b"post", b"name", b"cmap", b"loca",
+    b"glyf", b"CFF ",
+];
 
 #[test]
 fn the_five_real_fonts_read_what_was_read_of_them_apart_and_say_their_figures() {
@@ -95,5 +97,126 @@ fn the_cff_font_has_vertical_metrics_and_origins_and_the_others_their_layout_tab
         let layout =
             font.unread().iter().filter(|unread| matches!(unread, Unread::Table { kind: Kind::Layout, .. })).count();
         assert!(layout >= 3 || name == "Tuffy", "{name}: GDEF, GSUB and GPOS are said as not read yet");
+    }
+}
+
+/// Every glyph of `font` drawn, a line each in the words the outside reader's dump uses (`M`, `L`, `Q`, `C`, and `Z`
+/// closing each contour), in units.
+pub(crate) fn drawn(font: &Font) -> String {
+    let mut out = String::new();
+    for glyph in 0..font.glyph_count() {
+        let mut pen = super::glyphs::Drawing::default();
+        font.outline(glyph, &mut pen).expect("drawn");
+        out += &format!("{glyph}:");
+        for word in &pen.0 {
+            out.push(' ');
+            out += word;
+        }
+        out.push('\n');
+    }
+    out
+}
+
+#[test]
+fn every_glyph_of_the_five_real_fonts_is_drawn() {
+    let limits = FontLimits::DEFAULT;
+    for (name, bytes) in FONTS {
+        let font = Font::read(&Source::new(Arc::from(bytes), &limits).expect("read"), 0, &limits).expect("read");
+        let drawn = drawn(&font);
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(folder) = std::env::var_os("RF_DRAWN") {
+            std::fs::write(std::path::Path::new(&folder).join(format!("{name}.txt")), &drawn).expect("written");
+        }
+        assert_eq!(drawn.lines().count(), usize::from(font.glyph_count()), "{name}");
+    }
+}
+
+/// Each real font's drawing hashed, and every point of it made 37.5 units to an em in `f64` and hashed bit for bit: the
+/// same on every target, so native and WebAssembly draw the same outlines to the same numbers.
+const PINNED: [(&str, &str); 5] = [
+    (
+        "sha256:349bb95695397480a5e07cd1faa322e018763cb2db4e30242bb45acb9f6ab7cd",
+        "sha256:bc47fe58b81d2940bdcaeba05b87a9a5bdd8c63f0413ae39015e3686d7ca4026",
+    ),
+    (
+        "sha256:3f38fad0594f715d3833d5c9cf2e31248666b91a51b8e94da12e6cad1067d04f",
+        "sha256:572ed0d0c71f55f306d0627b96696a96f52f43960bedcd24091c74e84101a848",
+    ),
+    (
+        "sha256:29a68c55b2b4642f0c545b160f2db205cda0aa7176531b153292e0be78584db8",
+        "sha256:b6c19675a769f4ce54a856a50ab0b2d195fc41958a34e2f35de6b3a98b95d2be",
+    ),
+    (
+        "sha256:a09f905f183183926db2800a36f2e11f7b98f79857cc45c6c704fb8152cbe300",
+        "sha256:f1331022202d5be26022e4c8f1fa34effda7ee83a65423f85ef34edbc250dc8e",
+    ),
+    (
+        "sha256:638cdf6ebb4f13b3aedc704f1b55eaa4b2b63e7dc1a719c9c62b3eebd89046cb",
+        "sha256:5ed2dd51bb232082f7f0a02143549190a4c4813da92eb9e894c59545e2ab4aea",
+    ),
+];
+
+/// A pen that hashes each point made `size` units to an em, its bits as `f64`.
+struct Scaled {
+    hasher: rocketfactory_core::ContentHasher,
+    units: u16,
+}
+
+impl Scaled {
+    fn points(&mut self, word: &str, points: &[rocketfactory_font::Point]) {
+        self.hasher.str(word);
+        for point in points {
+            for value in [point.x, point.y] {
+                self.hasher.u64(value.scaled(37.5, self.units).to_bits());
+            }
+        }
+    }
+}
+
+impl rocketfactory_font::Pen for Scaled {
+    fn move_to(&mut self, to: rocketfactory_font::Point) {
+        self.points("M", &[to]);
+    }
+
+    fn line_to(&mut self, to: rocketfactory_font::Point) {
+        self.points("L", &[to]);
+    }
+
+    fn quad_to(&mut self, control: rocketfactory_font::Point, to: rocketfactory_font::Point) {
+        self.points("Q", &[control, to]);
+    }
+
+    fn cubic_to(
+        &mut self,
+        first: rocketfactory_font::Point,
+        second: rocketfactory_font::Point,
+        to: rocketfactory_font::Point,
+    ) {
+        self.points("C", &[first, second, to]);
+    }
+
+    fn close(&mut self) {
+        self.points("Z", &[]);
+    }
+}
+
+#[test]
+fn every_real_glyph_draws_the_same_bits_natively_and_in_webassembly() {
+    let limits = FontLimits::DEFAULT;
+    let mut said = Vec::new();
+    for (name, bytes) in FONTS {
+        let font = Font::read(&Source::new(Arc::from(bytes), &limits).expect("read"), 0, &limits).expect("read");
+        let drawing = rocketfactory_core::ContentHash::of(drawn(&font).as_bytes()).to_string();
+        let mut pen = Scaled { hasher: rocketfactory_core::ContentHasher::new(), units: font.metrics().units_per_em };
+        for glyph in 0..font.glyph_count() {
+            font.outline(glyph, &mut pen).expect("drawn");
+        }
+        said.push((name, drawing, pen.hasher.finish().to_string()));
+    }
+    for (name, drawing, scaled) in &said {
+        eprintln!("(\"{drawing}\", \"{scaled}\"), // {name}");
+    }
+    for ((name, drawing, scaled), (pinned_drawing, pinned_scaled)) in said.iter().zip(PINNED) {
+        assert_eq!((drawing.as_str(), scaled.as_str()), (pinned_drawing, pinned_scaled), "{name}");
     }
 }

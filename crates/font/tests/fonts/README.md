@@ -23,3 +23,10 @@ by their places in the format), and for the three Noto fonts it agrees with thei
 | Noto Sans Arabic | 142,140 | 13 | 1,000 | 1,399 | 1,374, -738, 0 | 1,399 | yes: 1,374, -738, 0 | 2.0 |
 | Noto Sans Devanagari | 184,228 | 13 | 1,000 | 845 | 896, -408, 0 | 843 | yes: 896, -408, 0 | 2.0 |
 | Noto Sans JP | 4,533,028 | 17 | 1,000 | 17,936 | 1,160, -288, 0 | 17,936 | no | 3.0 |
+
+Every glyph of the five was also drawn apart from this crate, by another open-source reader, unscaled and unhinted, and
+compared with what `Font::outline` draws, after dropping lines of no length and the line back to a contour's start that
+a close implies. All 24,302 glyphs agree to within that reader's rounding to whole units: 20,113 exactly, 4,187 within
+half a unit and 2 within one, where it rounds a point halfway between two off the curve, or a scaled component's
+points, and this crate keeps them in 16.16. A test pins a hash of what is drawn, natively and in WebAssembly, so a
+change to any glyph is seen.

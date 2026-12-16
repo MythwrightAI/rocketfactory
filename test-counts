@@ -13,7 +13,7 @@ native rocketfactory-core   doc               0
 native rocketfactory-colour lib              42
 native rocketfactory-colour test:colour      37
 native rocketfactory-colour doc               0
-native rocketfactory-font   test:font        43
+native rocketfactory-font   test:font        73
 native rocketfactory-font   test:fuzz         4
 native rocketfactory-font   doc               0
 native rocketfactory-audio  lib               0
@@ -67,7 +67,7 @@ wasm   rocketfactory-core   lib              99
 wasm   rocketfactory-core   test:time_map     8
 wasm   rocketfactory-colour lib              42
 wasm   rocketfactory-colour test:colour      37
-wasm   rocketfactory-font   test:font        43
+wasm   rocketfactory-font   test:font        73
 wasm   rocketfactory-font   test:fuzz         4
 wasm   rocketfactory-audio  lib               0
 wasm   rocketfactory-audio  test:audio       48

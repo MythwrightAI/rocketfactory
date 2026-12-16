@@ -5,19 +5,24 @@ use std::sync::Arc;
 
 use rocketfactory_core::ContentHash;
 
+use crate::cff::{self, Cff};
 use crate::cmap::{self, Cmap, CmapUsed};
 use crate::cursor::Cursor;
 use crate::directory::{self, CFF, TRUETYPE, TableRecord};
 use crate::error::{FontError, Where, invalid, within};
+use crate::glyf::{self, Glyf};
 use crate::kept::{Kept, Steps};
 use crate::names::{self, KEPT, Names};
+use crate::pen::Pen;
 use crate::tables::{self, Advances, Metrics, Origins};
 use crate::unread::{Kind, Unread};
 use crate::{FontLimits, Source, Tag};
 
 /// The tables this read reads.
-const READ: [&[u8; 4]; 11] =
-    [b"head", b"maxp", b"hhea", b"hmtx", b"vhea", b"vmtx", b"VORG", b"OS/2", b"post", b"name", b"cmap"];
+const READ: [&[u8; 4]; 14] = [
+    b"head", b"maxp", b"hhea", b"hmtx", b"vhea", b"vmtx", b"VORG", b"OS/2", b"post", b"name", b"cmap", b"loca",
+    b"glyf", b"CFF ",
+];
 
 /// A face's identity: the hash of its file's bytes and its place in the file. Two faces of one collection are two
 /// faces; the same bytes read twice are the same face.
@@ -38,6 +43,16 @@ pub enum Outlines {
     Cff,
     /// CFF2's, in `CFF2`.
     Cff2,
+}
+
+/// What drawing a face's glyphs needs.
+#[derive(Clone, Debug)]
+enum Drawn {
+    TrueType(Glyf),
+    Cff(Cff),
+    /// CFF2's outlines, which a later part of this reader reads: until then its glyphs draw nothing, and the font says
+    /// so.
+    Not,
 }
 
 /// Which way an advance runs.
@@ -63,6 +78,7 @@ pub struct Font {
     metrics: Metrics,
     names: Names,
     cmap: Cmap,
+    drawn: Drawn,
     unread: Box<[Unread]>,
     kept: u64,
     peak: u64,
@@ -131,6 +147,19 @@ impl Font {
             None => (Names::default(), [false; 6]),
         };
         let cmap = cmap::read(need(b"cmap")?, glyphs, &mut kept, &mut steps)?;
+        let (drawn, passed) = match outlines {
+            Outlines::TrueType => {
+                let (loca, glyf) = (need(b"loca")?, need(b"glyf")?);
+                let (drawn, passed) = glyf::read(loca, glyf, head.long, glyphs, limits, &mut kept, &mut steps)?;
+                (Drawn::TrueType(drawn), Passed { hints: passed.instructions, grid: passed.grid })
+            }
+            Outlines::Cff => {
+                let at = need(b"CFF ")?;
+                let (drawn, hints) = cff::read(at, glyphs, head.units_per_em, limits, &mut kept, &mut steps)?;
+                (Drawn::Cff(drawn), Passed { hints, grid: false })
+            }
+            Outlines::Cff2 => (Drawn::Not, Passed::default()),
+        };
 
         let typo = os2.filter(|os2| os2.use_typo).map(|os2| os2.typo);
         let (ascender, descender, line_gap) = typo.unwrap_or((hhea.ascender, hhea.descender, hhea.line_gap));
@@ -149,7 +178,7 @@ impl Font {
         };
 
         let glyph_names = post.is_some_and(|post| post.2);
-        let unread = unread(&records, glyph_names, left_out, source.signed(), &mut kept)?;
+        let unread = unread(&records, glyph_names, left_out, source.signed(), passed, &mut kept)?;
         Ok(Self {
             bytes: Arc::clone(bytes),
             id: FaceId { source: source.hash(), face },
@@ -162,6 +191,7 @@ impl Font {
             metrics,
             names,
             cmap,
+            drawn,
             unread,
             kept: kept.now(),
             peak: kept.peak(),
@@ -281,6 +311,22 @@ impl Font {
             .ok_or(FontError::Truncated { place, what: "a part the read checked" })
     }
 
+    /// Draws `glyph`'s outline through `pen`, in its font units, y up. A glyph with no outline, as a space, draws nothing;
+    /// so does every glyph of a face whose outlines are CFF2's, which [`Font::unread`] says are not read yet.
+    ///
+    /// # Errors
+    ///
+    /// [`FontError::NoSuchGlyph`] for a glyph past its count; any other would be a fault of this crate, said as a
+    /// sentence.
+    pub fn outline(&self, glyph: u16, pen: &mut impl Pen) -> Result<(), FontError> {
+        self.has(glyph)?;
+        match &self.drawn {
+            Drawn::TrueType(glyf) => glyf.draw(&self.bytes, glyph, pen),
+            Drawn::Cff(cff) => cff.draw(&self.bytes, glyph, pen),
+            Drawn::Not => Ok(()),
+        }
+    }
+
     /// Where `glyph`'s vertical origin is, in units per em up from the baseline, where the font says it in `VORG`.
     ///
     /// # Errors
@@ -312,6 +358,13 @@ impl Font {
         }
         Ok(Some(origins.default))
     }
+}
+
+/// What the outlines hold that is passed over: hints, and a component's rounding to the grid.
+#[derive(Clone, Copy, Debug, Default)]
+struct Passed {
+    hints: bool,
+    grid: bool,
 }
 
 /// Which outlines a face of `version` with these tables has, or why it has none that can be read.
@@ -348,11 +401,18 @@ fn unread(
     glyph_names: bool,
     left_out: [bool; 6],
     signed: bool,
+    passed: Passed,
     kept: &mut Kept,
 ) -> Result<Box<[Unread]>, FontError> {
     let tables = records.iter().filter(|record| !READ.contains(&&record.tag.0));
     let names = KEPT.iter().zip(left_out).filter(|(_, out)| *out).map(|(id, _)| Unread::Name { id: *id });
-    let count = tables.clone().count() + 1 + usize::from(glyph_names) + names.clone().count() + usize::from(signed);
+    let count = tables.clone().count()
+        + 1
+        + usize::from(glyph_names)
+        + names.clone().count()
+        + usize::from(signed)
+        + usize::from(passed.hints)
+        + usize::from(passed.grid);
     kept.things::<Unread>(count)?;
     let mut out = Vec::with_capacity(count);
     out.extend(tables.map(|record| Unread::Table { tag: record.tag, kind: Kind::of(record.tag) }));
@@ -363,6 +423,12 @@ fn unread(
     out.extend(names);
     if signed {
         out.push(Unread::Signature);
+    }
+    if passed.hints {
+        out.push(Unread::Hints);
+    }
+    if passed.grid {
+        out.push(Unread::GridRounding);
     }
     Ok(out.into_boxed_slice())
 }

@@ -18,6 +18,8 @@ pub enum Where {
     Directory,
     /// One table, by its tag.
     Table(Tag),
+    /// One glyph of a table of outlines, by the table's tag and the glyph.
+    Glyph(Tag, u16),
 }
 
 impl fmt::Display for Where {
@@ -27,6 +29,7 @@ impl fmt::Display for Where {
             Self::Collection => f.write_str("its collection's header"),
             Self::Directory => f.write_str("its directory of tables"),
             Self::Table(tag) => write!(f, "its \"{tag}\" table"),
+            Self::Glyph(tag, glyph) => write!(f, "glyph {glyph} of its \"{tag}\" table"),
         }
     }
 }
@@ -88,6 +91,21 @@ pub enum FontError {
         place: Where,
         /// The steps it was allowed.
         limit: u64,
+    },
+    /// A glyph made of components is among its own components, found within the depth components may nest to: a loop
+    /// longer than that depth is refused as too deep (`Depth`) before the walk comes back round to it.
+    Cycle {
+        /// The glyph, in its table.
+        place: Where,
+    },
+    /// A glyph's components, or a charstring's subroutines, are nested deeper than the format here allows.
+    Depth {
+        /// The glyph, in its table.
+        place: Where,
+        /// What is nested: "components" or "subroutines".
+        what: &'static str,
+        /// The most levels allowed.
+        limit: u32,
     },
     /// What the read keeps beside the file would be more bytes than [`FontLimits::kept`](crate::FontLimits::kept).
     Kept {
@@ -152,6 +170,12 @@ impl fmt::Display for FontError {
                 "The font was not read: what is kept of it would come to more bytes than can be counted, and at most \
                  {limit} are allowed."
             ),
+            Self::Cycle { place } => {
+                write!(f, "The font was not read: {place} is made of components among which it is itself.")
+            }
+            Self::Depth { place, what, limit } => {
+                write!(f, "The font was not read: {place} nests its {what} more than {limit} deep, the most allowed.")
+            }
             Self::NoSuchFace { face, faces } => {
                 write!(f, "The file has no face {face}: it has {faces}, counted from 0.")
             }

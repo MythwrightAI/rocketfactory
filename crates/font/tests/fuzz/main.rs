@@ -13,7 +13,7 @@ mod mutate;
 
 use std::sync::Arc;
 
-use rocketfactory_font::{Axis, Font, FontError, FontLimits, Source};
+use rocketfactory_font::{Axis, Font, FontError, FontLimits, MOST_UNITS, Pen, Point, Source};
 
 use mutate::Random;
 
@@ -49,6 +49,52 @@ fn sentence(error: &FontError) -> Verdict {
     }
 }
 
+/// A pen that holds what it is given to the pen's rules: a contour begun before anything is drawn in it and closed
+/// before the next, and every point within [`MOST_UNITS`].
+#[derive(Default)]
+struct Held {
+    open: bool,
+    broken: Option<String>,
+}
+
+impl Held {
+    fn saw(&mut self, drawing: bool, points: &[Point]) {
+        if drawing != self.open {
+            self.broken.get_or_insert_with(|| {
+                format!("a pen given a {} out of turn", if drawing { "segment" } else { "move" })
+            });
+        }
+        let most = MOST_UNITS << 16;
+        if points.iter().any(|point| point.x.0.abs() > most || point.y.0.abs() > most) {
+            self.broken.get_or_insert_with(|| format!("a point past 2^24 units: {points:?}"));
+        }
+    }
+}
+
+impl Pen for Held {
+    fn move_to(&mut self, to: Point) {
+        self.saw(false, &[to]);
+        self.open = true;
+    }
+
+    fn line_to(&mut self, to: Point) {
+        self.saw(true, &[to]);
+    }
+
+    fn quad_to(&mut self, control: Point, to: Point) {
+        self.saw(true, &[control, to]);
+    }
+
+    fn cubic_to(&mut self, first: Point, second: Point, to: Point) {
+        self.saw(true, &[first, second, to]);
+    }
+
+    fn close(&mut self) {
+        self.saw(true, &[]);
+        self.open = false;
+    }
+}
+
 /// What is wrong with what a read `font` answers, if anything: every query is asked, and each must answer.
 fn asked(font: &Font, seed: u64) -> Option<String> {
     let glyphs = font.glyph_count();
@@ -79,6 +125,16 @@ fn asked(font: &Font, seed: u64) -> Option<String> {
         ];
         if let Some(Err(error)) = answers.into_iter().find(Result::is_err) {
             return Some(format!("a read font did not answer for glyph {glyph}: {error}"));
+        }
+        let mut pen = Held::default();
+        if let Err(error) = font.outline(glyph, &mut pen) {
+            return Some(format!("a read font did not draw glyph {glyph}: {error}"));
+        }
+        if pen.open {
+            pen.broken.get_or_insert_with(|| "a contour left open".to_owned());
+        }
+        if let Some(why) = pen.broken {
+            return Some(format!("glyph {glyph}: {why}"));
         }
     }
     for said in font.unread().iter().map(ToString::to_string) {

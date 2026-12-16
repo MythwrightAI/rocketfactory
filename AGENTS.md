@@ -13,9 +13,9 @@ the gate's own fuzzer (decision 0022). Timeline M1 has begun with `rocketfactory
 one whole clock (decision 0026).
 Vector M1 has begun with `rocketfactory-vector`, its paths in f64; its whole design, booleans and all, is in
 docs/decisions/0027-vector-paths-in-f64-and-booleans-by-snap-rounding.md.
-Text M1 has begun with `rocketfactory-font`, a parser of our own that reads a font whole before any query, fuzzed by
-the gate; the design of text M1, its three crates and the council's conditions, is the decision draft
-0030.
+Text M1 has begun with `rocketfactory-font`, a parser of our own that reads a font whole before any query, its
+TrueType and CFF outlines drawn at read, fuzzed by the gate; the design of text M1, its three crates and the council's
+conditions, is decision 0030.
 Audio M1 has begun with `rocketfactory-audio`, its blocks, its own arithmetic and loudness after BS.1770-4; its
 whole design, the mixer of a later crate among it, is in
 docs/decisions/0031-audio-mixed-flat-from-a-stateless-mixer-measured-in-bins.md.

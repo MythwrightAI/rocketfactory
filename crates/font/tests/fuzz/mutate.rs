@@ -92,8 +92,10 @@ fn records(bytes: &[u8]) -> Vec<(usize, usize, usize)> {
     out
 }
 
-const TAGS: [&[u8; 4]; 12] =
-    [b"head", b"maxp", b"hhea", b"hmtx", b"vhea", b"vmtx", b"VORG", b"OS/2", b"post", b"name", b"cmap", b"glyf"];
+const TAGS: [&[u8; 4]; 14] = [
+    b"head", b"maxp", b"hhea", b"hmtx", b"vhea", b"vmtx", b"VORG", b"OS/2", b"post", b"name", b"cmap", b"glyf",
+    b"loca", b"CFF ",
+];
 
 /// One mutation of a font.
 pub(crate) fn font(bytes: &mut Vec<u8>, random: &mut Random) {
@@ -149,6 +151,27 @@ pub(crate) fn font(bytes: &mut Vec<u8>, random: &mut Random) {
                 let held = get(bytes, at, n).unwrap_or(0);
                 let remaining = place.saturating_add(length).saturating_sub(at) as u64;
                 put(bytes, at, n, interesting(random, n, held, remaining));
+            }
+        }
+        // A byte of the outlines set to a value a reader gets wrong, anywhere in them: a glyph's counts and flags, a
+        // component's glyph and arguments, a charstring's operators and operands, a subroutine's number.
+        8 if random.below(2) == 0 && !records.is_empty() => {
+            let outlines: Vec<_> = records
+                .iter()
+                .filter(|(record, ..)| {
+                    bytes
+                        .get(*record..record.saturating_add(4))
+                        .is_some_and(|tag| [b"glyf", b"loca", b"CFF "].iter().any(|it| tag == *it))
+                })
+                .copied()
+                .collect();
+            let chosen = if outlines.is_empty() { &records } else { &outlines };
+            let (_, place, length) = chosen[random.below(chosen.len())];
+            if length >= 1 {
+                let at = place.saturating_add(random.below(length));
+                let held = get(bytes, at, 1).unwrap_or(0);
+                let remaining = place.saturating_add(length).saturating_sub(at) as u64;
+                put(bytes, at, 1, interesting(random, 1, held, remaining));
             }
         }
         // A byte flipped.

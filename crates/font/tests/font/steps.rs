@@ -9,8 +9,13 @@ use rocketfactory_font::{Font, FontError, FontLimits, HASHED_A_STEP, Source, Tag
 use super::write::{self, END, Segment, Table, by_delta, cmap, cmap4, cmap14, font, plain, with};
 use super::{read, read_with};
 
-/// The plain face's steps: eight records, two names' records and their 24 bytes, one subtable and its two segments.
-const PLAIN: u64 = 8 + 2 + 24 + 1 + 2;
+/// The plain face's steps for its outlines, read last: the nine places of `loca`, the empty glyph, and seven boxes of a
+/// contour and four points, each a step for itself, its contour and each point.
+const OUTLINES: u64 = 9 + 1 + 7 * (1 + 1 + 4);
+
+/// The plain face's steps: eight records, two names' records and their 24 bytes, one subtable and its two segments, and
+/// its outlines.
+const PLAIN: u64 = 8 + 2 + 24 + 1 + 2 + OUTLINES;
 
 #[test]
 fn a_plain_faces_read_takes_a_step_for_each_thing_it_walks() {
@@ -41,9 +46,10 @@ fn format_4_walks_each_character_of_the_glyph_array_once_and_at_most_65536() {
     let all = Segment { start: 0, end: 0xFFFE, delta: 0, glyphs: Some(vec![1; 0xFFFF]) };
     let bytes = font(&with(plain(), cmap(&[(3, 1, cmap4(&[all, END]))])));
     assert_eq!(read(&bytes).expect("read").steps(), PLAIN + 0xFFFF);
-    let limits = FontLimits { steps_floor: PLAIN + 0xFFFE, steps: PLAIN + 0xFFFE, ..FontLimits::DEFAULT };
+    let most = PLAIN - OUTLINES + 0xFFFE;
+    let limits = FontLimits { steps_floor: most, steps: most, ..FontLimits::DEFAULT };
     let error = read_with(&bytes, &FontLimits { steps_a_byte: 0, ..limits }).unwrap_err();
-    assert_eq!(error, FontError::Work { place: Where::Table(Tag(*b"cmap")), limit: PLAIN + 0xFFFE });
+    assert_eq!(error, FontError::Work { place: Where::Table(Tag(*b"cmap")), limit: most });
 }
 
 #[test]
@@ -94,9 +100,11 @@ fn a_reads_budget_is_so_many_steps_a_byte_between_its_floor_and_its_cap() {
     assert_eq!(limits.budget(0), 1 << 20, "a small font is never held to fewer than the floor");
     assert_eq!(limits.budget(1 << 14), 1 << 20);
     assert_eq!(limits.budget((1 << 14) + 1), 64 * ((1 << 14) + 1));
-    assert_eq!(limits.budget(1 << 21), 1 << 27);
-    assert_eq!(limits.budget(limits.bytes), 1 << 27, "a font at the file limit is held to the cap");
-    assert_eq!(limits.budget(u64::MAX), 1 << 27);
+    assert_eq!(limits.budget(1 << 20), 1 << 26);
+    assert_eq!(limits.budget((1 << 20) + 1), 1 << 26);
+    assert_eq!(limits.budget((1 << 20) - 1), (1 << 26) - 64);
+    assert_eq!(limits.budget(limits.bytes), 1 << 26, "a font at the file limit is held to the cap");
+    assert_eq!(limits.budget(u64::MAX), 1 << 26);
 }
 
 #[test]
@@ -105,7 +113,9 @@ fn a_read_past_its_steps_is_refused_where_they_ran_out() {
     let held = |steps: u64| FontLimits { steps_a_byte: 0, steps_floor: steps, steps, ..FontLimits::DEFAULT };
     assert!(read_with(&bytes, &held(PLAIN)).is_ok());
     let error = read_with(&bytes, &held(PLAIN - 1)).unwrap_err();
-    assert_eq!(error, FontError::Work { place: Where::Table(Tag(*b"cmap")), limit: PLAIN - 1 });
+    assert_eq!(error, FontError::Work { place: Where::Table(Tag(*b"glyf")), limit: PLAIN - 1 });
+    let error = read_with(&bytes, &held(PLAIN - OUTLINES - 1)).unwrap_err();
+    assert_eq!(error, FontError::Work { place: Where::Table(Tag(*b"cmap")), limit: PLAIN - OUTLINES - 1 });
     // The face's read is held to its own steps, the file's hashing to the source's.
     let source = Source::new(Arc::from(bytes.as_slice()), &FontLimits::DEFAULT).expect("read");
     let error = Font::read(&source, 0, &held(9)).unwrap_err();

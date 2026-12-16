@@ -84,7 +84,7 @@ fonts on the system: the host hands their bytes over.
 | `cmap` format 4: a segment by delta is refused unless its first glyph, `(start + delta) mod 65,536`, plus its length less one, in wider arithmetic, is below the glyph count; a segment by the glyph array has every nonzero entry plus its delta checked; a seed for each | 1 |
 | The file's identity is hashed a step for each 64 bytes, once for a file however many of its faces are read, and the read's budget has a floor for small fonts | 1 |
 | Composites and subroutines checked as a graph at read: a cycle refused by name, depth at most 8 (`maxComponentDepth` not trusted), subroutines at most 10 deep, each glyph's steps, points and bound found once and held to 65,536 steps, the worst case counted over every coordinate (every `gvar` tuple and region, those zero at the default too); seeds of a cycle, a chain one past the depth and a chain just past the steps that says which refusal it got | 2 |
-| `FontMatrix`: the default only when the top DICT and the FD both lack one; 1 over units per em accepted at the digits written (0.000488281 for 2,048) | 2 |
+| `FontMatrix`: the default only when the top DICT and the FD both lack one, and only at 1,000 units; no skew or shift in either; each axis of the product within one part in 1,000 of 1 over units per em (0.000488 and 0.000488281 for 2,048), the design's "at the digits written" dropped at the second commit's review | 2 |
 | A component placed by matching points has its own bound, the parent's plus the child's | 2 |
 | `ROUND_XY_TO_GRID` is ignored, and said so: it is for the pixel grid when hinting, and rounding to whole units would make accents jump as an axis moves | 2 |
 | CFF2's `vsindex` (in the Private DICT and the charstring) below the store's data count; `MVAR`'s outer and inner indices within its store; `HVAR` and `VVAR` with no map use the glyph as the inner index of data set 0, and a glyph past its end is refused; `0xFFFF`/`0xFFFF` a zero delta in maps and `MVAR` as in device tables | 3 |
@@ -96,6 +96,42 @@ fonts on the system: the host hands their bytes over.
 
 The limits in the designs' brackets stand until the real fonts' figures set each, in the ballot of the commit that
 brings what it holds. The composite depth is 8, the subroutine depth 10, and contexts nest at most 64 deep.
+
+**The outlines, read by the second commit.** `loca` and `glyf`, and `CFF ` named or CID-keyed, are read whole, and every
+glyph is drawn at read through a pen that keeps nothing, so drawing a glyph of a read font meets nothing unchecked. Each
+of the council's conditions for it is shown by a test and a planted fault in that commit's ballot:
+
+- **Composites and subroutines as a graph.** A glyph among its own components is refused by name (`Cycle`), and
+  components nest at most 8 deep (`COMPONENT_DEPTH`), whichever way the read comes to them; `maxp`'s figure is not
+  read. Each glyph's steps, points and farthest point are found once, kept 32 bytes a glyph while the read lasts, and
+  a glyph past its 65,536 steps is refused for its steps. Subroutines nest at most 10 deep (`SUBROUTINE_DEPTH`).
+- **The worst case over every coordinate** is the default's until variations are read; the third commit counts every
+  `gvar` tuple and region.
+- **`FontMatrix`**: the default only where the top DICT and the Font DICT both lack one, and then only at 1,000 units;
+  where both give one, their product. Each given matrix must have no skew and no shift. Each axis of the scale must be
+  within one part in 1,000 of 1 over the units per em, however many digits it is written with: `|m u − 10^E| ≤
+  ⌊10^E / 1000⌋` in whole numbers, for a mantissa `m` of `E` digits after the point. A number with more digits than are
+  kept is refused before the comparison, and so is an exponent below −36, which keeps `10^E` in `i128`.
+- **A `seac`'s glyphs** are found by their names in the `charset`; where it gives one name to several glyphs, the lowest
+  is taken, as a reader that walks the `charset` from glyph 0 finds it.
+- **A DICT's work is its bytes.** Each operator and operand is a step, and a real number a step more for each byte it
+  reads, so a long run of zeros is paid for. A Private DICT that many Font DICTs name is walked again for each, and
+  paid for each time: a font whose Font DICTs together walk past its budget is refused at the `CFF ` table.
+- **A glyph of no contours that ends with its box**, without a count of instructions, is read as empty, as other
+  readers read it, rather than refusing the font.
+- **A component placed by matching points** reaches no farther than the glyph so far plus twice the component, its
+  offset being at most the sum of the two.
+- **`ROUND_XY_TO_GRID` is not done**, and the font says so (`Unread::GridRounding`), as it says its hints are not used.
+
+**The limits the outlines set**, from the five real fonts read whole and from a read at each limit, natively and in
+WebAssembly (the second commit's ballot holds the table):
+
+| Limit | Set to | What set it |
+|---|---|---|
+| A read's steps | 64 a byte, at least 2^20 and at most 2^26 (the design's 2^27, halved) | The real fonts take at most 0.9 a byte and 4.1 million in all (Noto Sans JP). A read of simple glyphs at 2^27 took 1.7 s in WebAssembly, too near the 2 s of `Limits::cpu`. At 2^26 the costliest shape measured, charstrings drawing `0 hlineto`, takes about 1 s there, about half of it |
+| A glyph's steps | 65,536 | A glyph at it draws in 2.5 ms natively |
+| A point's reach | 2^24 units | Every value stays under 2^40 in 16.16 |
+| What is kept | 32 MiB, as before | A read keeps at most 2 MiB more while it reads, for 65,535 glyphs made of components, and 256 KiB for a font with `seac` |
 
 ## Alternatives that lost
 
