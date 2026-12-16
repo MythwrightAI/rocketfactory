@@ -18,7 +18,7 @@ the gate; the design of text M1, its three crates and the council's conditions, 
 0030.
 Audio M1 has begun with `rocketfactory-audio`, its blocks, its own arithmetic and loudness after BS.1770-4; its
 whole design, the mixer of a later crate among it, is in
-docs/decisions/next-audio-mixed-flat-from-a-stateless-mixer-measured-in-bins.md.
+docs/decisions/0031-audio-mixed-flat-from-a-stateless-mixer-measured-in-bins.md.
 
 ## The workspace and its gate
 

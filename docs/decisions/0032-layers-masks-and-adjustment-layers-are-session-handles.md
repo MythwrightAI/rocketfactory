@@ -1,4 +1,4 @@
-# next: Layers, masks and adjustment layers are session handles, each a step, the chosen layer their default
+# 0032: Layers, masks and adjustment layers are session handles, each a step, the chosen layer their default
 
 ## Status
 

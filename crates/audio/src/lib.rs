@@ -3,7 +3,7 @@
 //!
 //! Audio M1 (docs/spec.md, Pieces and sizes), in two crates. This one stands in the third layer and knows nothing of a
 //! timeline; the mixer of a timeline's sequence stands above the timeline, in its own crate. Its whole design is in
-//! the decision this lane drafts, `docs/decisions/next-audio-mixed-flat-from-a-stateless-mixer-measured-in-bins.md`.
+//! the decision this lane drafts, `docs/decisions/0031-audio-mixed-flat-from-a-stateless-mixer-measured-in-bins.md`.
 //!
 //! - [`Block`]: samples of a few channels at one rate, the shape of Argo's `Samples`, held planar.
 //! - [`math`]: `sin(πx)`, `2^x`, `log2` and the rest from the four operations alone, so that every figure here is the
