@@ -12,12 +12,16 @@
 //! - **Filled into raster's tiles.** [`fill`] lays shapes into a pixel layer in order, [`fill_mask`] makes a path a
 //!   layer's mask, each pixel by the exact area the path covers in it under its [`FillRule`], crossings and shared edges
 //!   as they are (vector 2, card rocketfactory-63).
+//! - **Booleans.** [`combine`] unites two paths, intersects them, takes one from the other or keeps what only one
+//!   fills, and [`Path::resolved`] makes one path contours that cross nowhere: solved exactly on a grid of whole numbers,
+//!   and answered in the paths' own curves (vector 3, card rocketfactory-64).
 //! - **Length.** [`Contour::measure`] gives a contour's length and the place at any distance along it.
 //!
 //! Pure Rust, no `unsafe`, and the same numbers on every machine, natively and in WebAssembly: only what IEEE 754
 //! fixes to the bit is used (the four operations, square root, comparing and rounding), never the system's sine or cube
 //! root. A tool that turns a path takes its [`Affine`] from [`turn`], which keeps to that too.
 
+mod boolean;
 mod bounds;
 mod contour;
 mod coverage;
@@ -34,6 +38,7 @@ mod shapes;
 mod trig;
 mod winding;
 
+pub use boolean::{BooleanError, BooleanLimits, Combined, Operation, Precision, combine};
 pub use bounds::Bounds;
 pub use contour::{Contour, Segment};
 pub use curve::Curve;

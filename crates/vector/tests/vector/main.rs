@@ -1,5 +1,6 @@
 //! The vector crate's tests, one binary, which ./check runs natively and as WebAssembly.
 //!
+//! `booleans` holds them to the paths' own windings at thousands of points, to laws of areas and to cases by hand;
 //! `building` holds a path to what it was drawn with and every refusal to its sentence; `curves` holds evaluating,
 //! splitting, bounds and area to dense sampling and to each other; `flattening` holds polylines to their tolerance and
 //! to the same points from either end; `measuring` holds lengths to circles, parabolas and long sums, and places to the
@@ -8,6 +9,7 @@
 //! laid into a layer and a mask to its arithmetic by hand; `shapes` holds the shapes to their areas; `everywhere` pins the numbers themselves, so a
 //! machine that computes others fails.
 
+mod booleans;
 mod building;
 mod curves;
 mod everywhere;

@@ -64,9 +64,10 @@ the larger page in 0.1 s.
 
 **The boolean.** Four steps, the first three on whole numbers:
 
-1. **The grid.** Both paths are flattened within the tolerance and put on a grid of points. Curves that run along each
-   other for part of their length (a shape cut from another and joined again) are first split where they part, so they
-   share lines.
+1. **The grid.** Both paths are flattened within the tolerance and put on a grid of points. A curve that passes
+   within four grid steps of another's end is first split there, at that end, and stretches that then run along each
+   other are made one, so what two shapes share (one cut from the other, or both read from a file of four decimals) they
+   share to the bit.
 2. **Snap rounding** (Greene and Yao 1986; Hobby 1999; Guibas and Marimont 1998). Every crossing is found exactly and
    rounded to its grid point; then each edge is rerouted through every such point and corner whose grid square it
    passes. The published result is what makes it right: after it, edges meet only at their ends, and none has moved
@@ -110,16 +111,41 @@ after eight everything is: it is asked ten times at most, and every asking count
 answer says how many curves it kept as lines.
 
 **Limits, declared.** 10,000 edges may cross 50 million times, so a cap in proportion to the square is none. A boolean
-is given limits, with defaults: the lines both paths flatten to, the crossings found, and the pairs of edges looked at.
-The first two bound its memory, the third its work. Each is counted as it goes, and passing one refuses the whole in a
-sentence.
+is given limits, with defaults: the lines both paths flatten to (2^20), the crossings found (2^20) and the pairs of
+edges compared (2^30). The first two bound its memory, the third its work.
+
+- Everything that may grow past the paths' own size is counted before it is kept: the lines, before anything is made of
+  the paths and again where they are split at one another's ends; those splits; the crossings; the pieces edges are cut
+  into; and the lines the answer is read as for its law, four times the first limit at most.
+- Every thread counts against the one limit, not each against its own. Passing one refuses the whole in a sentence.
+- Measured by an allocator that counts: at the limit of crossings alone 0.6 GB was held at the most and 3 s taken, at that
+  of lines alone 0.4 GB and 4 s, and at both at once 1.0 GB and 7 s. What is refused holds little: 64 million crossings
+  36 MiB, and a hundred million splits 53.
 
 **What it promises.** The lines are solved exactly: they are the boolean of two paths, each within the tolerance and a
 grid step of the one given. The curves put back follow them within as much again, and keep the law. Parts thinner than a
-few grid steps may vanish. One thing is not promised: where two curves run within the tolerance of each other and do not
+few grid steps may vanish: a contour no wider than two, as lines or once back on its curves, is let go. One thing is not promised: where two curves run within the tolerance of each other and do not
 cross, which of them is the outer is decided on their lines, and the curves may have it the other way. Where the step
 would be coarser than the tolerance (a fine tolerance on a drawing that reaches far), it is the step that says how near
 the answer is, and the answer says the step.
+
+**Measured** (`cargo run --release --offline --locked -p rocketfactory-vector --example boolean`, the middle of five runs
+on 8 threads of the development machine, at a load of 6):
+
+| | Time |
+|---|---|
+| two shapes of 50 cubics, 300 units across, united | 3.0 ms |
+| the same of 500 cubics | 10 ms |
+| two rings of 10,000 cubics crossing 5,000 times, each operation | 0.71 to 1.17 s |
+| the same of 10,000 lines | 32 to 41 ms |
+| 10,000 overlapping shapes made one | 0.36 s |
+| 10,000 squares each within the last, by the even-odd rule | 0.29 s |
+
+The time goes with the lines: the 20,000 cubics flatten to 679,000 at the default tolerance, and 20,000 lines are 20,000.
+Of one union of the cubics about a seventh was spent on what the two share, under half on flattening and rounding, a
+tenth on the windings, an eighth on going back to the curves, and a sixth on the answer's law. The law found curves to
+keep as lines in the cut and the exclusion alone, 6 and 12 of 15,000 and 30,000: pairs whose curves cross once more than
+their lines do, within the tolerance of a sharp corner.
 
 **Kurbo, or our own.** Our own, for now. The case is below, since the spec said otherwise; admitting it later stays
 the owner's word (decision 0004), and the path type does not stand in its way.

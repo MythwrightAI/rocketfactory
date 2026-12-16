@@ -55,6 +55,20 @@ impl Path {
     }
 }
 
+impl Curve {
+    /// Where on the curve is nearest `to`, and the point there.
+    pub(crate) fn nearest(&self, to: Point) -> (f64, Point) {
+        let mut best = (0.0, self.start());
+        for &t in square_on(self, to).as_slice().iter().chain(&[1.0]) {
+            let point = self.at(t);
+            if point.distance(to) < best.1.distance(to) {
+                best = (t, point);
+            }
+        }
+        best
+    }
+}
+
 /// Where the line from `to` stands square on the curve, the way its distance changes from shrinking to growing or back.
 fn square_on(curve: &Curve, to: Point) -> crate::roots::Roots {
     // The curve less `to`, as a polynomial in t.
