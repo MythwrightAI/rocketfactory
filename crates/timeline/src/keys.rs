@@ -57,6 +57,20 @@ impl Setting {
         })
     }
 
+    /// Whether it is already in its one spelling, which [`Setting::checked`] would give back unchanged, worked out without
+    /// making anything.
+    pub(crate) fn spelled(&self) -> bool {
+        let number = |value: f64| value.is_finite() && value.to_bits() == (value + 0.0).to_bits();
+        match self {
+            Self::Number(value) => number(*value),
+            Self::Colour(it) => it.to_array().iter().all(|&it| number(it.into())),
+            Self::Text(text) => check_text(text).is_ok(),
+            Self::Time(time) => *time == time.reduced(),
+            Self::Curve(curve) => curve.points().iter().all(|&(x, y)| number(x) && number(y)),
+            Self::Flag(_) => true,
+        }
+    }
+
     pub(crate) fn alike(&self, other: &Self) -> bool {
         std::mem::discriminant(self) == std::mem::discriminant(other)
     }

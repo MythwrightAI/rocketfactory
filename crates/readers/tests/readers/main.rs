@@ -6,12 +6,13 @@
 //! broken on purpose refused for its own reason, in a sentence; and the limits held before anything is allocated.
 //! `loss` holds that what would change the picture is never passed over: files `built` by hand, each with one thing the
 //! readers do not read, refused by its name. `work` holds the work a file can ask for to the file's size, counted and
-//! not timed.
+//! not timed. `timeline` holds a timeline's document to its bytes, its lines and the timeline's own checks.
 
 mod built;
 mod loss;
 mod refused;
 mod round;
+mod timeline;
 mod work;
 
 use std::io::Cursor;

@@ -212,13 +212,46 @@ where they are and moves the picture under them, and at another speed each stays
 - A key does not change what kind a setting is: one of another kind is refused, on a setting with no keys too.
 - A setting has one spelling: no number is written as nothing below zero, and an instant is in its lowest terms.
 
-**Written out** as its own document: JSON, exact, with one spelling for one timeline. And as an interchange in the shape
-of OpenTimelineIO's schema, which says what it could not carry. The readers of both go to `rocketfactory-readers`, held
-and fuzzed as decision 0022 asks; this crate writes and reads no file.
+**Written out** as its own document (`Timeline::to_json`): JSON, exact, with one spelling for one timeline. So an undo
+gives the same bytes, and an edit changes the lines of what it edited, since each item, track and medium has its own.
+- Ticks and counts are whole numbers, rates and instants are fractions in lowest terms (`"30000/1001"`), and a float is
+  as short as reads back to the same bits. What is as usual is left out: no effects, a speed of one, a track that is on.
+- It begins `{"rocketfactory-timeline":1`, by which it is known as any format is (`identify`), with no name or
+  extension asked. The number is the version, and a version nothing here knows is refused.
+- The next id to be given is in it, so a timeline read back gives the ids the first would have.
+
+**Read back** by `rocketfactory-readers` (`timeline::read`), which alone reads files, fuzzed as decision 0022 asks. The
+timeline crate reads none, and takes the parts (`Timeline::from_parts`).
+- **Nothing in a file is passed over.** A key not known is refused with its line, and not kept or dropped: dropped, it
+  would be gone when the timeline is saved, with no word.
+- What is read is held to `Timeline::check` whole, so no file says what no edit could have made. It may be spelled
+  another way (spaces, order, gaps in two), and is written again in the one.
+- **What a file can make the reader do is charged before it is done.** No tree is made of the text. Each list is held to
+  the most there may be in it as it is read. Everything kept is charged against 256 MiB before it is kept: each thing's
+  size and its text, each list's room as it grows, a node of each map as it is opened, a track's own blocks (itself, its
+  name, the list of its runs) and each run of 128 items as it is started, each text or list a file leaves out and is
+  kept as an empty one, and each copy the timeline makes in being built. Each block is charged too what the allocator
+  may round it up to, through the one way a block is charged. A map's node and that rounding belong to the standard
+  library, which does not publish their sizes, so their charges are estimates, made high.
+- A setting is put in its one spelling as it is read, in place. `Timeline::from_parts` makes again only a track one of
+  whose settings is spelled otherwise, so what a reader gives it is never held twice.
+- **Measured** on files just within the charge, thirty-two shapes, each the most of its kind that is read: the cost table
+  `74-cost-tracks.md` on card rocketfactory-74, with its probe. No read held more beside its file than was counted,
+  natively or in wasm32; the figures are there. Before nodes, tracks and runs were charged, a file of 126 MiB of
+  one-setting effects held 2,383 MiB, and one of 78 MiB of empty tracks 499 MiB.
+- **Fuzzed as it is used.** A timeline read is written and read again the same. Then each sequence is asked what it
+  shows and plays at frames from the least a number may be to the most. Every setting there must be a number, and
+  every place given at the coarsest and finest rates asked. Then some forty edits by numbers at their extremes are
+  each a whole timeline or refused in a sentence. On its first run this found an edit that overflowed (card
+  rocketfactory-88). Two runs of a million inputs, from two seeds, found nothing more: 97,000 read, and of their
+  edits 1.2 million made and 2.4 million refused.
+
+**An interchange** in the shape of OpenTimelineIO's schema comes next, which says what it could not carry.
 
 **Built so far**: the model, the clock, the lookup, speeds, nesting, timecode and another rate after the cut (card
 rocketfactory-70); the edits, links and undo (card rocketfactory-71); transitions, markers, moves and changes of speed
-(card rocketfactory-72); keys and effects (card rocketfactory-73). Files are later cards, held to this entry.
+(card rocketfactory-72); keys and effects (card rocketfactory-73); the document and its reader (card rocketfactory-74).
+The interchange is a later card, held to this entry.
 
 **Tested** natively and in WebAssembly, against answers found another way:
 - a ramp against the sum of its speed over every tick, on 300 random ramps with turns and freezes;

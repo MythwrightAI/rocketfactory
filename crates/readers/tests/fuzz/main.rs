@@ -8,12 +8,14 @@
 //! where, so it can be kept as a test in `fuzz/crashes/<format>/`. In WebAssembly a panic stops the binary, which
 //! fails the gate; the same input is found natively by the same seed. A planted fault shows the fuzzer can find one.
 
+mod asked;
 mod corpus;
 mod mutate;
 
 use rocketfactory_core::Limits;
 use rocketfactory_formats::limits::{PngLimits, PsdLimits, TiffLimits};
 use rocketfactory_raster::Memory;
+use rocketfactory_readers::timeline::{TimelineLimits, read_within};
 use rocketfactory_readers::{ReadError, ReadOptions, read};
 
 use mutate::Random;
@@ -67,6 +69,28 @@ fn readers(bytes: &[u8]) -> Verdict {
     }
 }
 
+/// The verdict on a timeline's document. One that is read is written and read again the same, and answers whatever it is
+/// asked ([`asked`]).
+fn timelines(bytes: &[u8]) -> Verdict {
+    let limits = TimelineLimits { bytes: 1 << 20, kept: 4 << 20 };
+    let timeline = match read_within(bytes, &limits) {
+        Ok(timeline) => timeline,
+        Err(error) => return sentence(&error),
+    };
+    let text = timeline.to_json();
+    match read_within(text.as_bytes(), &limits) {
+        Ok(again) if again == timeline && again.to_json() == text => {}
+        Ok(_) => return Verdict::Broken("written and read again it is another".to_owned()),
+        Err(error) => return Verdict::Broken(format!("what is written of it is not read: {error}")),
+    }
+    // What it is asked is as random as it is, and the same on every run.
+    let seed = bytes.iter().fold(bytes.len() as u64, |seed, &b| seed.wrapping_mul(31).wrapping_add(b.into()));
+    if let Some(why) = asked::asked(&timeline, seed) {
+        return Verdict::Broken(why);
+    }
+    Verdict::Read
+}
+
 fn sentence(error: &ReadError) -> Verdict {
     let said = error.to_string();
     if said.ends_with('.') && said.chars().next().is_some_and(char::is_uppercase) && !said.contains('\n') {
@@ -80,6 +104,10 @@ fn sentence(error: &ReadError) -> Verdict {
 fn tried(reader: &dyn Fn(&[u8]) -> Verdict, input: &[u8]) -> Verdict {
     #[cfg(not(target_arch = "wasm32"))]
     {
+        // A run by hand may let a panic through, to see where it is (`RF_FUZZ_LOUD`).
+        if std::env::var_os("RF_FUZZ_LOUD").is_some() {
+            return reader(input);
+        }
         let hook = std::panic::take_hook();
         std::panic::set_hook(Box::new(|_| {}));
         let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| reader(input)));
@@ -188,6 +216,18 @@ fn the_layered_reader_reads_or_refuses_every_seed_crash_and_mutation_in_its_budg
 }
 
 #[test]
+fn the_timeline_reader_reads_or_refuses_every_seed_crash_and_mutation_in_its_budget() {
+    let (budget, seed) = budget(0x7469_6d65);
+    let run = fuzz(corpus::TIMELINE, corpus::TIMELINE_CRASHES, budget, seed, mutate::timeline, &timelines);
+    held("timeline", &run);
+    assert_eq!(run.read + run.refused, corpus::TIMELINE.len() + corpus::TIMELINE_CRASHES.len() + budget);
+    assert!(run.read > budget / 20, "only {} were read, so what comes after reading was hardly tried", run.read);
+    let [made, refused] = asked::MADE.with(std::cell::Cell::get);
+    eprintln!("timeline: {} read, {} refused; of their edits {made} made and {refused} refused", run.read, run.refused);
+    assert!(made > budget, "only {made} edits were made, so what an edit does with a file's numbers was hardly tried");
+}
+
+#[test]
 fn the_fuzzer_finds_a_fault_planted_past_a_png_headers_checksum_within_its_budget() {
     // Broken where IHDR, its checksum whole, says grey: past the check a mutation of bytes alone would stop at.
     let planted = |bytes: &[u8]| {
@@ -208,5 +248,8 @@ fn every_kept_seed_is_a_file_its_reader_reads() {
         for (i, seed) in seeds.iter().enumerate() {
             assert_eq!(readers(seed), Verdict::Read, "{format} seed {i}");
         }
+    }
+    for (i, seed) in corpus::TIMELINE.iter().enumerate() {
+        assert_eq!(timelines(seed), Verdict::Read, "timeline seed {i}");
     }
 }

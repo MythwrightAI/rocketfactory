@@ -16,6 +16,9 @@
 //!   a frame comes with the lookup ([`Layer::effects`]); none is run here.
 //! - [`Timecode`] is the label a person reads, drop-frame among them.
 //!
+//! - [`Timeline::to_json`] is the whole as a document, exact and spelled one way, and [`Timeline::from_parts`] makes one
+//!   again, held to every check.
+//!
 //! It reads no file, decodes nothing and runs no effect. Its arithmetic cannot overflow because every number is held
 //! to [`limits`] as it comes in, and what passes one is refused in a sentence ([`TimelineError`]).
 //!
@@ -43,6 +46,7 @@ mod timecode;
 mod timeline;
 mod track;
 mod transition;
+mod written;
 
 pub use clip::{Clip, Source};
 pub use clock::Clock;
@@ -51,7 +55,7 @@ pub use effect::{Effect, Param};
 pub use error::{Tight, TimelineError};
 pub use history::{History, Step};
 pub use ids::{ClipId, EffectId, LinkId, MarkerId, MediaId, SequenceId, TrackId};
-pub use items::{Item, Items};
+pub use items::{BLOCK, Item, Items};
 pub use keys::{Key, Keys, Leaves, Setting};
 pub use marker::Marker;
 pub use media::{Media, Pictures, Sound};
@@ -62,3 +66,4 @@ pub use timecode::{Timecode, TimecodeError};
 pub use timeline::Timeline;
 pub use track::{Kind, Sequence, Track};
 pub use transition::{Transition, Within};
+pub use written::Parts;

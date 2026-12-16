@@ -33,10 +33,21 @@ impl Transition {
         Self { handle: handle.into(), before, after, settings: BTreeMap::new() }
     }
 
-    /// The same, each setting in its one spelling.
-    pub(crate) fn tidy(&self) -> Result<Self, TimelineError> {
-        let settings = self.settings.iter().map(|(name, it)| Ok((Arc::clone(name), it.checked()?)));
-        Ok(Self { settings: settings.collect::<Result<_, TimelineError>>()?, ..self.clone() })
+    /// The same, each setting in its one spelling, made in place: nothing is copied.
+    ///
+    /// # Errors
+    ///
+    /// What is wrong with a setting.
+    pub fn tidy(mut self) -> Result<Self, TimelineError> {
+        for setting in self.settings.values_mut() {
+            *setting = setting.checked()?;
+        }
+        Ok(self)
+    }
+
+    /// Whether each setting is in its one spelling already.
+    pub(crate) fn spelled(&self) -> bool {
+        self.settings.values().all(Setting::spelled)
     }
 
     /// How long it is, in ticks.
@@ -146,9 +157,10 @@ impl Timeline {
     /// How much more of its source a clip could show past an edge, up to `most` ticks, in whole frames for pictures.
     fn source_beside(&self, (clock, kind): (Clock, Kind), clip: &Clip, edge: Edge, most: i64) -> i64 {
         let each = kind.step(clock);
+        // Of the clip only where it runs to is asked again at each length, whatever else is on it.
         let has = |more: i64| {
             let head = if edge == Edge::Start { clip.head - more } else { clip.head };
-            self.check_clip(clock, kind, &clip.clone().trimmed(head, clip.length + more)).is_ok()
+            self.check_run(clock, kind, clip, (head, clip.length + more)).is_ok()
         };
         if has(most) {
             return most;

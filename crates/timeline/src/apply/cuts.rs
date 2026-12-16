@@ -320,7 +320,7 @@ impl Work<'_> {
             _ => (it.id, edge),
         };
         self.asked = Some((keeper, edge));
-        let to = to.map(Transition::tidy).transpose()?;
+        let to = to.cloned().map(Transition::tidy).transpose()?;
         self.change(keeper, |clip| match edge {
             Edge::Start => clip.opens = to,
             Edge::End => clip.closes = to,

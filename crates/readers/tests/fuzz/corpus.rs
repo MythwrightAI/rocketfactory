@@ -1,5 +1,5 @@
 //! The kept seeds and crashes, each listed by name: `./check` holds every file under `fuzz/corpus/` and
-//! `fuzz/crashes/` to its line here, so none is kept and left out of the run. The seeds are files the writers made, and two
+//! `fuzz/crashes/` to its line here, so none is kept and left out of the run. The seeds are files the writers made (a timeline's, the timeline crate), and two
 //! layered documents of no layers built by hand, which no writer here makes, each a file its reader reads; a crash, once found, is kept here and read or refused on every run after.
 
 /// PNG's seeds.
@@ -36,3 +36,11 @@ pub(crate) const PSD_CRASHES: &[&[u8]] = &[
     include_bytes!("../../fuzz/crashes/psd/layer-no-wider-than-nothing-and-as-tall-as-the-plane.psd"),
     include_bytes!("../../fuzz/crashes/psd/mask-edges-the-whole-plane.psd"),
 ];
+/// The timeline document's seeds.
+pub(crate) const TIMELINE: &[&[u8]] = &[
+    include_bytes!("../../fuzz/corpus/timeline/everything.json"),
+    include_bytes!("../../fuzz/corpus/timeline/three-clips.json"),
+];
+/// The timeline document's kept crashes.
+pub(crate) const TIMELINE_CRASHES: &[&[u8]] =
+    &[include_bytes!("../../fuzz/crashes/timeline/a-transition-before-the-least-beside-one-that-opens.json")];

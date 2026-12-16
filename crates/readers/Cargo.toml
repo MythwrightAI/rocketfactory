@@ -11,13 +11,14 @@ publish.workspace = true
 # and a fixed budget of mutations of them in the gate (decision 0022).
 [package.metadata.rocketfactory]
 role = "parser"
-reads = ["png", "tiff", "psd"]
+reads = ["png", "tiff", "psd", "timeline"]
 
 [dependencies]
 rocketfactory-core = { workspace = true }
 rocketfactory-colour = { workspace = true }
 rocketfactory-raster = { workspace = true }
 rocketfactory-formats = { workspace = true }
+rocketfactory-timeline = { workspace = true }
 
 [lints]
 workspace = true

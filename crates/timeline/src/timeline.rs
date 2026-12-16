@@ -8,7 +8,7 @@ use rocketfactory_core::time::FrameRate;
 use crate::media::check_text;
 use crate::{
     Clip, ClipId, Clock, Edge, Effect, EffectId, Item, Items, Kind, LinkId, MarkerId, Media, MediaId, Sequence,
-    SequenceId, Source, Timecode, TimelineError, Track, TrackId, effect, limits, marker,
+    SequenceId, Source, Timecode, TimelineError, Track, TrackId, Transition, effect, limits, marker,
 };
 
 /// A timeline, as a plain value.
@@ -33,6 +33,19 @@ impl Timeline {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub(crate) fn of(
+        media: BTreeMap<MediaId, Media>,
+        sequences: BTreeMap<SequenceId, Arc<Sequence>>,
+        next: u64,
+    ) -> Self {
+        Self { media: Arc::new(media), sequences, next }
+    }
+
+    /// The next id that would be given.
+    pub(crate) const fn next(&self) -> u64 {
+        self.next
     }
 
     /// The media known by `id`.
@@ -98,10 +111,14 @@ impl Timeline {
     ///
     /// # Errors
     ///
-    /// [`TimelineError::NoSuchSequence`], or [`TimelineError::Length`] for a first frame past [`limits::TICKS`].
+    /// [`TimelineError::NoSuchSequence`], [`TimelineError::Length`] for a first frame past [`limits::TICKS`], or
+    /// [`TimelineError::Rate`] for more labels a second than [`limits::RATE`].
     pub fn set_timecode(&mut self, id: SequenceId, timecode: Timecode, first: i64) -> Result<(), TimelineError> {
         if first.saturating_abs() > limits::TICKS {
             return Err(TimelineError::Length);
+        }
+        if timecode.second() > limits::RATE {
+            return Err(TimelineError::Rate);
         }
         let sequence = self.sequence_mut(id)?;
         (sequence.timecode, sequence.first) = (timecode, first);
@@ -202,18 +219,27 @@ impl Timeline {
             given(id.0)?;
             media.check()?;
         }
-        let mut clips = BTreeSet::new();
+        if !(1..=limits::ID).contains(&self.next) {
+            return Err(TimelineError::TooMany { what: "ids given", limit: limits::ID });
+        }
+        let (mut clips, mut tracks) = (BTreeSet::new(), BTreeSet::new());
         for sequence in self.sequences() {
             given(sequence.id.0)?;
             check_text(&sequence.name)?;
             if sequence.first.saturating_abs() > limits::TICKS {
                 return Err(TimelineError::Length);
             }
+            if sequence.timecode.second() > limits::RATE {
+                return Err(TimelineError::Rate);
+            }
             marker::check(&sequence.markers, true)?;
             sequence.markers.iter().try_for_each(|it| given(it.id.0))?;
             room(sequence.tracks.len(), limits::TRACKS + 1, "tracks in a sequence")?;
             for track in &sequence.tracks {
                 given(track.id.0)?;
+                if !tracks.insert(track.id) {
+                    return Err(TimelineError::IdTwice);
+                }
                 check_text(&track.name)?;
                 self.check_track(sequence, track, &mut clips, &given)?;
             }
@@ -281,8 +307,8 @@ impl Timeline {
             }
             clip.effects = effects.into();
         }
-        for turn in [&mut clip.opens, &mut clip.closes].into_iter().flatten() {
-            *turn = turn.tidy()?;
+        for turn in [&mut clip.opens, &mut clip.closes] {
+            *turn = turn.take().map(Transition::tidy).transpose()?;
         }
         Ok(())
     }
@@ -318,9 +344,20 @@ impl Timeline {
         marker::check(&clip.markers, false)?;
         effect::check(&clip.effects)?;
         effect::own_ids(&clip.effects)?;
-        whole(kind, clock, clip.length)?;
-        let end = clip.head.checked_add(clip.length).ok_or(TimelineError::Length)?;
-        if clip.head.saturating_abs() > limits::TICKS || end > limits::TICKS {
+        self.check_run(clock, kind, clip, (clip.head, clip.length))
+    }
+
+    /// Holds what a clip would show from `head` of its own time for `length` to what its source has.
+    pub(crate) fn check_run(
+        &self,
+        clock: Clock,
+        kind: Kind,
+        clip: &Clip,
+        (head, length): (i64, i64),
+    ) -> Result<(), TimelineError> {
+        whole(kind, clock, length)?;
+        let end = head.checked_add(length).ok_or(TimelineError::Length)?;
+        if head.saturating_abs() > limits::TICKS || end > limits::TICKS {
             return Err(TimelineError::Length);
         }
         clip.speed.check(clip.start)?;
@@ -332,7 +369,7 @@ impl Timeline {
         };
         let (rate, count) = self.counted(kind, id)?;
         let Some(has) = count else { return Ok(()) };
-        let shown = (clip.head, end);
+        let shown = (head, end);
         let (first, last) = clip.speed.reach(clip.start.reduced(), clock.hz(), shown, kind.step(clock), rate);
         if first < 0 || last >= has {
             let what = if kind == Kind::Pictures { "frames" } else { "samples" };

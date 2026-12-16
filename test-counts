@@ -37,9 +37,9 @@ native rocketfactory-formats lib              0
 native rocketfactory-formats test:formats    30
 native rocketfactory-formats example:write    0
 native rocketfactory-formats doc              0
-native rocketfactory-readers lib              0
-native rocketfactory-readers test:fuzz        5
-native rocketfactory-readers test:readers    26
+native rocketfactory-readers lib              10
+native rocketfactory-readers test:fuzz        6
+native rocketfactory-readers test:readers    41
 native rocketfactory-readers doc              0
 native rocketfactory-session lib              0
 native rocketfactory-session test:session    18
@@ -80,9 +80,9 @@ wasm   rocketfactory-vector example:stroke    0
 wasm   rocketfactory-formats lib              0
 wasm   rocketfactory-formats test:formats    30
 wasm   rocketfactory-formats example:write    0
-wasm   rocketfactory-readers lib              0
-wasm   rocketfactory-readers test:fuzz        5
-wasm   rocketfactory-readers test:readers    26
+wasm   rocketfactory-readers lib              10
+wasm   rocketfactory-readers test:fuzz        6
+wasm   rocketfactory-readers test:readers    41
 wasm   rocketfactory-session lib              0
 wasm   rocketfactory-session test:session    18
 # The gpu crate's examples hold no test, link nothing of the browser's, and run under node.

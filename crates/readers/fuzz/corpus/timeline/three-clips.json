@@ -1,0 +1,9 @@
+{"rocketfactory-timeline":1,"next":9,
+"media":[
+{"id":1,"name":"m","pictures":{"rate":"24/1","count":100}}],
+"sequences":[
+{"id":2,"name":"s","rate":"24/1","samples":48000,"labels":24,"tracks":[
+{"id":3,"kind":"pictures","items":[
+{"id":4,"media":1,"start":"0/1","length":20000},
+{"gap":4000},
+{"id":5,"media":1,"start":"5/12","length":2000}]}]}]}

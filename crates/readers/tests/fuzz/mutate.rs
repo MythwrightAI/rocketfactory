@@ -400,3 +400,81 @@ pub(crate) fn psd(data: &mut Vec<u8>, random: &mut Random) {
         _ => havoc(data, random),
     }
 }
+
+/// Where a piece of a text begins and where it ends.
+type Piece = (usize, usize);
+
+/// The numbers of a text, those within its quotes too, and its things between braces, each with what is inside them.
+fn pieces(data: &[u8]) -> (Vec<Piece>, Vec<Piece>) {
+    let (mut numbers, mut things, mut open) = (Vec::new(), Vec::new(), Vec::new());
+    let mut at = 0;
+    while at < data.len() {
+        let long = data[at..].iter().take_while(|b| b.is_ascii_digit() || matches!(b, b'-' | b'.')).count();
+        match data[at] {
+            _ if long > 0 => {
+                numbers.push((at, at + long));
+                at += long;
+                continue;
+            }
+            b'{' => open.push(at),
+            b'}' => things.extend(open.pop().map(|from| (from, at + 1))),
+            _ => {}
+        }
+        at += 1;
+    }
+    (numbers, things)
+}
+
+/// A mutation of a timeline's document that leaves it JSON, mostly: a number in the place of another, a thing said
+/// twice, left out, or put where another was.
+pub(crate) fn timeline(data: &mut Vec<u8>, random: &mut Random) {
+    let (numbers, things) = pieces(data);
+    let any = |random: &mut Random, of: &[Piece]| of.get(random.below(of.len())).copied();
+    match random.below(8) {
+        0..=3 => {
+            let Some((from, to)) = any(random, &numbers) else { return };
+            let held: i64 = std::str::from_utf8(&data[from..to]).ok().and_then(|it| it.parse().ok()).unwrap_or(1);
+            let other = any(random, &numbers).map(|(from, to)| data[from..to].to_vec()).unwrap_or_default();
+            let near =
+                [held.wrapping_add(1), held.wrapping_sub(1), held.wrapping_neg(), held.wrapping_mul(2), held / 2];
+            // The most a clock, a track, a source's rate, an id and a whole number may be, and one past each.
+            let most = [20, 24, 25, 36, 41, 52, 62, 63].map(|bits| (1_u64 << bits) as i64);
+            let new = match random.below(6) {
+                0 => near[random.below(near.len())].to_string(),
+                1 => most[random.below(most.len())].wrapping_sub(random.below(3) as i64 - 1).to_string(),
+                2 => random.below(4).to_string(),
+                3 => held.wrapping_add(random.below(4_001) as i64 - 2_000).to_string(),
+                4 => ["1e308", "-1e-320", "1e999", "0.1", "-0.0", "1001", "30000"][random.below(7)].to_owned(),
+                _ => {
+                    data.splice(from..to, other);
+                    return;
+                }
+            };
+            data.splice(from..to, new.into_bytes());
+        }
+        // Once more, after itself.
+        4 => {
+            let Some((from, to)) = any(random, &things).filter(|(from, to)| to - from < 4_096) else { return };
+            let again = [b",", &data[from..to]].concat();
+            data.splice(to..to, again);
+        }
+        // Left out, with the comma after it or before.
+        5 => {
+            let Some((mut from, mut to)) = any(random, &things) else { return };
+            if data.get(to) == Some(&b',') {
+                to += 1;
+            } else if from > 0 && data[from - 1] == b',' {
+                from -= 1;
+            }
+            data.drain(from..to);
+        }
+        6 => {
+            let (Some(one), Some((from, to))) = (any(random, &things), any(random, &things)) else { return };
+            let other = data[one.0..one.1].to_vec();
+            if other.len() < 4_096 {
+                data.splice(from..to, other);
+            }
+        }
+        _ => havoc(data, random),
+    }
+}

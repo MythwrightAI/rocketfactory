@@ -5,6 +5,7 @@ use std::fmt;
 use rocketfactory_core::Refusal;
 use rocketfactory_formats::limits::Refused;
 use rocketfactory_raster::StackError;
+use rocketfactory_timeline::TimelineError;
 
 /// Why a file was not read. Its [`Display`](fmt::Display) is one sentence, for a person.
 #[derive(Clone, Debug, PartialEq)]
@@ -36,8 +37,24 @@ pub enum ReadError {
         /// Its name, as the file gives it.
         name: [u8; 4],
     },
+    /// The file is of another kind than was asked for, though one read here.
+    NotOfKind {
+        /// What was asked for.
+        wanted: &'static str,
+    },
+    /// A text breaks a rule of its format.
+    Text {
+        /// The format.
+        format: &'static str,
+        /// The line it is on, from 1.
+        line: u64,
+        /// What is wrong, as the end of a sentence.
+        what: &'static str,
+    },
     /// The stack refused what the file asked of it.
     Stack(StackError),
+    /// What the file says is no timeline there may be.
+    Timeline(TimelineError),
 }
 
 impl fmt::Display for ReadError {
@@ -54,6 +71,11 @@ impl fmt::Display for ReadError {
                 "The file was not read: it has a {what} named \"{}\", which {format} allows but nothing here reads yet.",
                 name.escape_ascii()
             ),
+            Self::NotOfKind { wanted } => write!(f, "The file was not read: it is not {wanted}."),
+            Self::Text { format, line, what } => {
+                write!(f, "The file was not read: in {format}, on line {line}, {what}.")
+            }
+            Self::Timeline(error) => write!(f, "The file was not read: {error}"),
             Self::Stack(error) => write!(f, "The file was not read: {error}"),
         }
     }

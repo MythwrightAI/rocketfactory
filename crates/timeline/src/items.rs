@@ -108,7 +108,22 @@ impl PartialEq for Items {
     }
 }
 
+/// What the allocator may round a block up to beyond what was asked, at most, made high: its own header and the rest of
+/// the step of sizes it hands out. A block is charged this beside its bytes.
+pub const BLOCK: usize = 4 * size_of::<usize>();
+
 impl Items {
+    /// The bytes a list of `len` items holds beside each item's own and its id and link: the shared list of its runs,
+    /// and for each started run of 128 its place in that list, its body, and the four lists its body keeps, each block
+    /// with what the allocator rounds it up to. Made high, for whoever charges what is kept before it is made.
+    #[must_use]
+    pub const fn cost(len: usize) -> usize {
+        let runs = len.div_ceil(RUN);
+        let list = 2 * size_of::<usize>() + BLOCK;
+        let run = size_of::<Run>() + 2 * size_of::<usize>() + size_of::<Body>() + 5 * BLOCK;
+        list + runs * run
+    }
+
     /// `items` in order, gaps beside each other made one, and one at the end left out.
     ///
     /// # Errors

@@ -27,16 +27,21 @@
 //!   visibility, clipping, names and masks, raw or PackBits-coded; a document of no layers is read as its composite,
 //!   opaque. A layer's block by a key not known to change nothing is refused by its name.
 //!
+//! - **A timeline** ([`timeline`]): the document `rocketfactory-timeline` writes, whole and exact, made a timeline and
+//!   not a picture ([`timeline::read`]).
+//!
 //! The deflate streams are inflated here ([`inflate`]), held to the bytes their headers say they hold.
 
 mod bytes;
 mod decode;
 mod error;
 pub mod inflate;
+mod json;
 mod place;
 pub mod png;
 pub mod psd;
 pub mod tiff;
+pub mod timeline;
 
 pub use error::ReadError;
 
@@ -90,5 +95,6 @@ pub fn read(bytes: &[u8], options: &ReadOptions) -> Result<Stack, ReadError> {
         Format::Png => png::read(bytes, options),
         Format::Tiff => tiff::read(bytes, options),
         Format::Psd => psd::read(bytes, options),
+        Format::Timeline => Err(ReadError::NotOfKind { wanted: "a picture" }),
     }
 }

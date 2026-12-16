@@ -129,6 +129,8 @@ pub enum TimelineError {
     Unalike(ClipId),
     /// A clip stretched to or from a freeze or a ramp, which has no one length for a stretch of its source.
     NoOneLength(ClipId),
+    /// Two media, two sequences or two tracks with one id.
+    IdTwice,
     /// Two markers of one thing with one id.
     MarkerTwice,
     /// Markers that are not in the order of their places, which every way to put one keeps.
@@ -282,6 +284,7 @@ impl fmt::Display for TimelineError {
                     "The {id} can be made to fit a speed only from one constant speed to another, and not a freeze."
                 )
             }
+            Self::IdTwice => f.write_str("Two media, two sequences or two tracks have the same id."),
             Self::MarkerTwice => f.write_str("Two markers of one thing have the same id."),
             Self::Disorder => f.write_str("The markers of something are not in the order of their places."),
             Self::NoSuchEffect(id) => write!(f, "The clip has no {id}."),

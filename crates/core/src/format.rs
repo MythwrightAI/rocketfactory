@@ -20,18 +20,25 @@ pub enum Format {
     /// The layered image document format whose signature is `8BPS`. Its large-document variant has the same
     /// signature, so it is known as this format and held to the same limits until a parser tells them apart.
     Psd,
+    /// A timeline's own document, as the timeline crate writes it: JSON whose first key is the same in every one.
+    Timeline,
 }
 
 /// Each format's signatures: the bytes a file of it begins with. A format may have more than one.
-const SIGNATURES: &[(Format, &[u8])] =
-    &[(Format::Png, b"\x89PNG\r\n\x1a\n"), (Format::Tiff, b"II*\0"), (Format::Tiff, b"MM\0*"), (Format::Psd, b"8BPS")];
+const SIGNATURES: &[(Format, &[u8])] = &[
+    (Format::Png, b"\x89PNG\r\n\x1a\n"),
+    (Format::Tiff, b"II*\0"),
+    (Format::Tiff, b"MM\0*"),
+    (Format::Psd, b"8BPS"),
+    (Format::Timeline, b"{\"rocketfactory-timeline\":"),
+];
 
 impl Format {
     /// Every format on the allowlist.
-    pub const ALL: &[Self] = &[Self::Png, Self::Tiff, Self::Psd];
+    pub const ALL: &[Self] = &[Self::Png, Self::Tiff, Self::Psd, Self::Timeline];
 
     /// The most bytes [`identify`] needs to tell any format.
-    pub const HEAD: usize = 8;
+    pub const HEAD: usize = 32;
 
     /// The limits a file of this format is held to. Each format declares its own; they start from the defaults and
     /// grow only where the format needs it.
@@ -40,6 +47,10 @@ impl Format {
         match self {
             Self::Png | Self::Tiff => Limits { layers: 1, ..Limits::DEFAULT },
             Self::Psd => Limits::DEFAULT,
+            // Of a timeline only the bytes of the file are held here; the timeline crate holds what it makes to its own.
+            Self::Timeline => {
+                Limits { pixels: 0, layers: 0, frames: 0, tiles: 0, decompressed_bytes: 1 << 28, ..Limits::DEFAULT }
+            }
         }
     }
 }
@@ -89,7 +100,17 @@ mod tests {
 
     #[test]
     fn anything_else_is_refused() {
-        for head in [&b""[..], b"\x89PNG", b"II*", b"8BP", b"<svg xmlns", b"GIF89a", b"\0\0\0\0\0\0\0\0"] {
+        for head in [
+            &b""[..],
+            b"\x89PNG",
+            b"II*",
+            b"8BP",
+            b"<svg xmlns",
+            b"GIF89a",
+            b"\0\0\0\0\0\0\0\0",
+            b"{\"timeline\":1",
+            b" {\"rocketfactory-timeline\":",
+        ] {
             assert_eq!(identify(head), Err(Refusal::NotAllowed), "{head:?}");
         }
     }

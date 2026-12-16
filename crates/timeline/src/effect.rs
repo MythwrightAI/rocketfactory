@@ -68,14 +68,26 @@ impl Effect {
         })
     }
 
-    /// The same, each setting in its one spelling.
-    pub(crate) fn tidy(mut self) -> Result<Self, TimelineError> {
+    /// The same, each setting in its one spelling, made in place: nothing is copied.
+    ///
+    /// # Errors
+    ///
+    /// What is wrong with a setting.
+    pub fn tidy(mut self) -> Result<Self, TimelineError> {
         for param in self.params.values_mut() {
             if let Param::Fixed(setting) = param {
                 *setting = setting.checked()?;
             }
         }
         Ok(self)
+    }
+
+    /// Whether each setting is in its one spelling already. Keys always are, being checked as they are made.
+    pub(crate) fn spelled(&self) -> bool {
+        self.params.values().all(|param| match param {
+            Param::Fixed(setting) => setting.spelled(),
+            Param::Keyed(_) => true,
+        })
     }
 
     /// With the keys of each setting sent through `to`.

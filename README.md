@@ -65,7 +65,7 @@ and clipping. Its deflate and checksums are its own, and each writer streams to 
 0020). `rocketfactory-readers` reads them back, and the
 same formats from outside: PNG, 16-bit TIFF and the layered format with 16-bit layers into a stack, every read bounded
 and every refusal a sentence, fuzzed in the gate by a fuzzer of its own (decision
-0022).
+0022). It reads a timeline's own document too (decision 0026).
 
 Host M1 puts the engines where people use them. A document's session (`rocketfactory-session`) answers
 commands as data, each a handle of the manifest, and draws frames from kept tiles. In a browser it runs as WebAssembly
@@ -85,7 +85,8 @@ pen's sample shows about a frame after it came on WebGL2 and the 2D canvas, and 
 and no places, on a clock where the sequence's frames and samples are both whole, so nothing overlaps and nothing
 drifts. Which frame of which source is on screen is worked out exactly, at mixed rates, backwards, frozen, ramped and
 through nested sequences. Every edit is a plain value, made whole or refused in a sentence that says the way out, and
-undo keeps the timeline as it was (decision 0026).
+undo keeps the timeline as it was. It is written as a document of its own, exact, one spelling for one timeline, and read
+back through the readers (decision 0026).
 
 `rocketfactory-vector` begins vector M1: paths of lines, quadratics and cubics in f64, checked as they are built, with
 their bounds, area, windings, nearest point, length and lines within a tolerance, the same numbers on every machine;
