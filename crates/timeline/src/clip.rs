@@ -6,7 +6,7 @@ use rocketfactory_core::RationalTime;
 use rocketfactory_core::time::FrameRate;
 
 use crate::clock::check_rate;
-use crate::{ClipId, Clock, LinkId, MediaId, SequenceId, Speed, TimelineError, limits};
+use crate::{ClipId, Clock, LinkId, Marker, MediaId, SequenceId, Speed, TimelineError, Transition, limits};
 
 /// What a clip shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -45,6 +45,12 @@ pub struct Clip {
     pub enabled: bool,
     /// What it is linked with: every clip of its sequence that carries the same.
     pub link: Option<LinkId>,
+    /// The transition at its start: from the clip before it, or from nothing.
+    pub opens: Option<Transition>,
+    /// The transition at its end, out to nothing. One into the clip after it is that clip's.
+    pub closes: Option<Transition>,
+    /// Its markers, in the order of their places in its own time; those outside what it shows are kept.
+    pub markers: Arc<[Marker]>,
 }
 
 impl Clip {
@@ -61,6 +67,9 @@ impl Clip {
             speed: Speed::default(),
             enabled: true,
             link: None,
+            opens: None,
+            closes: None,
+            markers: Arc::default(),
         }
     }
 
@@ -103,33 +112,45 @@ impl Clip {
         Ok(self.speed.place(self.start.reduced(), clock.hz(), self.head + into, asked))
     }
 
-    /// The clip at another speed, its zero moved to its head, where the source's instant is kept.
+    /// The clip at another speed, showing at its head the frame it showed; its zero moves to its head, and its markers
+    /// with it. Two cases are their own:
+    /// - turned about, it starts from where it ended, so it shows the same stretch the other way, its last frame first.
+    ///   It is turned where it ran one way at its head and at its end, and is to begin the other way;
+    /// - given a ramp where it has one, its zero stays, and the new speeds are at places in the same time.
     ///
-    /// So the head shows the frame it showed, with one exception: a clip that was moving there and still moves, turned
-    /// about on a boundary between two frames, keeps the instant. Turned from forwards to backwards it then shows the
-    /// frame that ends there, not the one that begins there, and turned the other way the one that begins there.
+    /// The source's instant there becomes the clip's start. Written exactly it divides by the sequence's rate and the
+    /// old speed's denominator, so speeds in tenths of a percent keep it within [`limits::SOURCE_RATE`] however often
+    /// they change. Where it would pass that, or come out of a ramp at a fraction past it, it is put to the start of the
+    /// frame of the source that is to be shown, counted at `own`, the source's own rate, or to that frame's end where it
+    /// is then run backwards. Where the clip stood still there, or stands still from there, it is put there too if the
+    /// instant would show another frame: which side of a boundary a freeze shows is by how it was come to, and the
+    /// instant does not say. The second value is true where it was put, so it can be said.
     ///
-    /// Written exactly the instant divides by the sequence's rate and the old speed's denominator, so speeds in tenths
-    /// of a percent keep it within [`limits::SOURCE_RATE`] however often they change. Where it would pass that, or come
-    /// out of a ramp at a fraction past it, it is put to the start of the frame of the source that the head shows,
-    /// counted at `own`, the source's own rate, or to that frame's end where it is then run backwards. Where
-    /// the clip stood still at its head, or stands still from there, it is put there too if the instant would show
-    /// another frame: which side of a boundary a freeze shows is by how it was come to, and the instant does not say. The frame at the head is then the
-    /// same in every case, and the second value is true, so it can be said.
+    /// One frame may be another for it: a ramp that turns about within the clip and is at a boundary at its head keeps
+    /// the instant, and shows the frame on the side it is now to run to.
     ///
     /// # Errors
     ///
     /// What [`Clip::place`] refuses, and [`TimelineError::Speed`] for a speed past its limits.
     pub fn sped(&self, clock: Clock, speed: Speed, own: FrameRate) -> Result<(Self, bool), TimelineError> {
         check_rate(own)?;
-        let shown = self.place(clock, 0, own)?;
-        let exact = self.speed.instant(self.start.reduced(), clock.hz(), self.head);
         speed.check(self.start)?;
-        let from = |start| Self { start, head: 0, speed: speed.clone(), ..self.clone() };
-        // Which side of a boundary is shown is for the speed to say, a ramp's that begins at nothing among them, so it
-        // is asked and not worked out again here.
+        if matches!((&self.speed, &speed), (Speed::Ramp(_), Speed::Ramp(_))) {
+            return Ok((Self { speed, ..self.clone() }, false));
+        }
+        let (first, last) = (self.speed.way(self.head), self.speed.way(self.head + self.length - 1));
+        let turned = first == last && first * speed.way(0) < 0;
+        let (start, at) = (self.start.reduced(), self.head + if turned { self.length } else { 0 });
+        let shown = self.place(clock, 0, own)?;
+        let shown = if turned { self.speed.ended(start, clock.hz(), at, own, first) } else { shown };
+        let exact = self.speed.instant(start, clock.hz(), at);
+        let markers: Arc<[Marker]> =
+            self.markers.iter().map(|it| Marker { at: it.at - self.head, ..it.clone() }).collect();
+        let from = |start| Self { start, head: 0, speed: speed.clone(), markers: Arc::clone(&markers), ..self.clone() };
+        // Which side of a boundary is shown is for the speed to say, so it is asked and not worked out again here.
         let shows = |start: &RationalTime| from(*start).place(clock, 0, own) == Ok(shown);
-        let kept = exact.filter(|exact| !(self.speed.holds(self.head) || speed.holds(0)) || shows(exact));
+        let still = first == 0 || speed.way(0) == 0;
+        let kept = exact.filter(|exact| !still || shows(exact));
         let edges = [shown, shown.saturating_add(1)].map(|frame| own.frame_time(frame).reduced());
         let start = kept.or_else(|| edges.into_iter().find(shows)).unwrap_or(edges[0]);
         speed.check(start)?;

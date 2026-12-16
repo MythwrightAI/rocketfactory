@@ -7,6 +7,7 @@ use rocketfactory_timeline::{
     Speed, SpeedKey, Tight, Timeline, TimelineError, TrackChange, TrackId,
 };
 
+use crate::rows::Rows;
 use crate::{NTSC, Noise, clips, clock, cut, film, one, speed};
 
 const FILM: FrameRate = FrameRate::integer(24);
@@ -425,6 +426,64 @@ fn what_is_pulled_pulls_in_turn() {
             sounds[6], pictures[1]
         )
     );
+}
+
+/// Links that cross for a long way, each sound linked with a picture three before it or three after, so what is pulled
+/// along goes back a step at a time to the first: as the oracle has it, which looks at every clip each time.
+#[test]
+fn links_that_cross_are_followed_to_the_end() {
+    let clock = clock(NTSC);
+    let (mut timeline, id, v) = one(clock);
+    let [a, t] = ["A1", "titles"].map(|name| timeline.add_track(id, Kind::Sound, name).expect("a track"));
+    let media = Media::of_pictures("m", NTSC, None).with_sound(48_000, None);
+    let media = timeline.add_media(media).expect("media");
+    let row = |n: i64| (0..n).map(|it| cut(clock, media, NTSC, 100 * it, 5).into()).collect::<Vec<Item>>();
+    timeline.lay(id, v, row(90)).expect("laid");
+    timeline.lay(id, a, [Item::Gap(clock.frames(2))].into_iter().chain(row(90))).expect("laid");
+    timeline.lay(id, t, [cut(clock, media, NTSC, 0, 400).into()]).expect("laid");
+    let on = |track| clips(&timeline, id, track).iter().map(|it| it.id).collect::<Vec<_>>();
+    let (pictures, sounds, title) = (on(v), on(a), on(t)[0]);
+    let links: Vec<Edit> = (3..84)
+        .map(|n| if n % 2 == 0 { (n, n + 3) } else { (n, n - 3) })
+        .map(|(v, a)| Edit::Link { clips: vec![pictures[v], sounds[a]] })
+        .collect();
+    let (linked, _) = timeline.edited(&links).expect("linked");
+    for by in [1, 7] {
+        let edit = Edit::Ripple { clip: title, edge: Edge::End, by: clock.frames(by), alone: true };
+        let (moved, _) = linked.edited(std::slice::from_ref(&edit)).expect("made");
+        let want = Rows::of_timeline(&linked, id).made(&edit, clock).expect("made");
+        Rows::of_timeline(&moved, id).same(&want).expect("as the oracle has it");
+        let items = &moved.sequence(id).and_then(|it| it.track(v)).expect("it").items;
+        let first = items.iter().position(|(_, item)| item.clip().is_none());
+        assert_eq!(first, Some(4), "pulled to the fourth, from the eightieth");
+    }
+}
+
+/// A cut through a picture whose sound is on a locked track links the two anew, and changes nothing else there.
+#[test]
+fn a_cut_may_link_a_locked_clip_anew() {
+    let mut it = Linked::new();
+    it.made(&[Edit::SetTrack { sequence: it.id, track: it.a, to: TrackChange::Locked(true) }]);
+    let (picture, sound) = (it.on(it.v)[1].clone(), it.on(it.a));
+    it.made(&[Edit::Split { clip: picture.id, at: it.clock.frames(13), alone: true }]);
+    // The sound starts before the cut, so it stays with the first half, and the later is linked with nothing.
+    assert_eq!((it.on(it.v)[1].link, it.on(it.v)[2].link, it.on(it.a)), (picture.link, None, sound.clone()));
+    // Laid over all but the end of the first half, the picture is cut again before where a later sound would start.
+    let late = it.timeline.edited(&[
+        Edit::SetTrack { sequence: it.id, track: it.a, to: TrackChange::Locked(false) },
+        Edit::Trim { clip: sound[1].id, edge: Edge::Start, by: it.clock.frames(2), alone: true },
+        Edit::SetTrack { sequence: it.id, track: it.a, to: TrackChange::Locked(true) },
+    ]);
+    it.timeline = late.expect("made").0;
+    let before = it.on(it.a);
+    let half = it.made(&[Edit::Split { clip: picture.id, at: it.clock.frames(11), alone: true }]).clips[0];
+    let after = it.on(it.a);
+    let later = it.on(it.v).into_iter().find(|it| it.id == half).expect("the later half");
+    assert!(after[1].link.is_some() && after[1].link != before[1].link && after[1].link == later.link);
+    let bare = |clips: &[Clip]| clips.iter().map(|it| Clip { link: None, ..it.clone() }).collect::<Vec<_>>();
+    assert_eq!(bare(&after), bare(&before), "its link alone is changed");
+    let by_hand = it.refused(&[Edit::Link { clips: vec![after[1].id] }]);
+    assert_eq!(by_hand.why, TimelineError::Locked(it.a));
 }
 
 /// A cut through one of a pair leaves the picture linked with the sound that runs under it, not with the sliver before.

@@ -120,16 +120,21 @@ impl Ramp {
         (self.reached[i], into * (twice * from + (to - from) * into), twice)
     }
 
-    fn side(&self, at: i64) -> Side {
+    /// Which way it runs just after `at`: 1, -1, or 0 where it stands still.
+    fn way(&self, at: i64) -> i64 {
         let i = self.segment(at);
         let (from, to, ticks) =
             if at < 0 { (self.keys[0].speed.into(), self.keys[0].speed.into(), 1) } else { self.ends(i) };
         let now = from * i128::from(ticks) + (to - from) * i128::from(at.max(0) - self.keys[i].at);
         // At a turn the speed is nothing for that moment alone, and what comes after it decides.
-        match (if now == 0 { to - from } else { now }).signum() {
+        (if now == 0 { to - from } else { now }).signum() as i64
+    }
+
+    fn side(&self, at: i64) -> Side {
+        match self.way(at) {
             1 => Side::At,
             -1 => Side::Before,
-            _ => self.still(i),
+            _ => self.still(self.segment(at)),
         }
     }
 
@@ -206,19 +211,34 @@ impl Speed {
     /// Nothing overflows: with every number at its limit ([`limits`]), the constant case's numerator is below 2^127
     /// and the ramp's two parts below 2^121.
     pub(crate) fn place(&self, start: RationalTime, hz: i64, at: i64, asked: FrameRate) -> i64 {
+        let side = match self {
+            Self::Constant(rate) if rate.is_reverse() => Side::Before,
+            Self::Constant(_) => Side::At,
+            Self::Ramp(ramp) => ramp.side(at),
+        };
+        self.frame(start, hz, at, asked, side)
+    }
+
+    /// The same for the source instants just before the clip has run `at` ticks, running `way`: the last frame of what it
+    /// has run through.
+    pub(crate) fn ended(&self, start: RationalTime, hz: i64, at: i64, asked: FrameRate, way: i64) -> i64 {
+        self.frame(start, hz, at, asked, if way < 0 { Side::At } else { Side::Before })
+    }
+
+    fn frame(&self, start: RationalTime, hz: i64, at: i64, asked: FrameRate, side: Side) -> i64 {
         let (frames, over) = (i128::from(asked.num()), i128::from(asked.den()));
         let (first, per) = (i128::from(start.value()), i128::from(start.rate()));
         let (hz, ticks) = (i128::from(hz), i128::from(at));
-        let ((whole, exact), side) = match self {
+        let (whole, exact) = match self {
             Self::Constant(rate) => {
                 let (num, den) = (i128::from(rate.num()), i128::from(rate.den()));
                 let place = Split::new(frames * (first * hz * den + ticks * num * per), over * per * hz * den);
-                (place.plus(Split::new(0, 1)), if rate.is_reverse() { Side::Before } else { Side::At })
+                place.plus(Split::new(0, 1))
             }
             Self::Ramp(ramp) => {
                 let (reached, part, twice) = ramp.run(at);
                 let before = Split::new(frames * (first * 2000 * hz + reached * per), over * per * 2000 * hz);
-                (before.plus(Split::new(frames * part, over * twice * 1000 * hz)), ramp.side(at))
+                before.plus(Split::new(frames * part, over * twice * 1000 * hz))
             }
         };
         let frame = if exact && side == Side::Before { whole - 1 } else { whole };
@@ -227,13 +247,11 @@ impl Speed {
         i64::try_from(frame).unwrap_or(if frame < 0 { i64::MIN } else { i64::MAX })
     }
 
-    /// Whether the clip stands still at `at` and after it: a freeze, or a ramp at a hold on nothing, the one before its
-    /// first key among them.
-    pub(crate) fn holds(&self, at: i64) -> bool {
+    /// Which way it runs just after `at`: 1, -1, or 0 where it stands still.
+    pub(crate) fn way(&self, at: i64) -> i64 {
         match self {
-            Self::Constant(rate) => rate.is_freeze(),
-            Self::Ramp(ramp) if at < 0 => ramp.keys[0].speed == 0,
-            Self::Ramp(ramp) => matches!(ramp.ends(ramp.segment(at)), (0, 0, _)),
+            Self::Constant(rate) => rate.num().signum(),
+            Self::Ramp(ramp) => ramp.way(at),
         }
     }
 

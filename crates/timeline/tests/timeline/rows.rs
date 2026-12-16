@@ -351,6 +351,49 @@ impl Rows {
                 }
                 it.divide(cut, at);
             }
+            // A transition changes no slot, only how two clips are shown about a cut.
+            Edit::SetTransition { .. } => {}
+            Edit::Move { clip, to, by, alone } => {
+                let (members, by) = (self.members(clip.0, *alone), frames(*by, clock));
+                let lifted: Vec<_> = members.iter().map(|&it| (it, self.find(it))).collect();
+                if lifted.iter().any(|it| it.0 != clip.0 && to.as_ref().is_some_and(|to| track(to) == it.1.0)) {
+                    return None;
+                }
+                for &(tag, (track, start, end)) in &lifted {
+                    it.rows[track][start..end].fill(None);
+                    it.links.extend(self.links.get(&tag).map(|&link| (tag, link)));
+                }
+                // Each cuts what it lands on; a group cut by two of them is parted at the first place, each earlier half
+                // before it and each later one after.
+                let mut cut: BTreeMap<u64, (usize, Vec<Tag>, Vec<Tag>)> = BTreeMap::new();
+                for (tag, (from, start, end)) in lifted {
+                    let onto = to.as_ref().filter(|_| tag == clip.0).map_or(from, track);
+                    let at = usize::try_from(start as i64 + by).ok()?;
+                    let row = &mut it.rows[onto];
+                    row.resize(row.len().max(at + end - start), None);
+                    let links = it.links.clone();
+                    let here = it.empty(onto, at, at + end - start, false);
+                    // What is still to be laid is in no row, and is not to lose its link for that.
+                    it.links.extend(links.into_iter().filter(|link| members.contains(&link.0)));
+                    for link in here {
+                        let (place, earlier, later) = cut.entry(link).or_insert((at, Vec::new(), Vec::new()));
+                        let half = |n: usize| it.rows[onto][n].expect("a half").0;
+                        *place = at.min(*place);
+                        earlier.push(half(at - 1));
+                        later.push(half(at + end - start));
+                    }
+                    let slots: Vec<_> = self.rows[from][start..end].to_vec();
+                    it.rows[onto].splice(at..at + slots.len(), slots);
+                }
+                for (link, (place, earlier, later)) in cut {
+                    let group = it.clips().into_iter().filter(|clip| it.links.get(&clip.0) == Some(&link));
+                    let after = group.filter(|clip| !earlier.contains(&clip.0));
+                    let after = after.filter(|clip| later.contains(&clip.0) || clip.2 >= place);
+                    let after: Vec<_> = after.map(|clip| (clip.0, it.next)).collect();
+                    it.links.extend(after);
+                    it.next += 1;
+                }
+            }
             Edit::Lift { from, to, tracks, .. } => {
                 let (from, to) = (place(*from), place(*to));
                 let cut = tracks.iter().flat_map(|id| it.empty(track(id), from, to, false)).collect();

@@ -3,6 +3,7 @@
 //! They are kept in runs of at most [`RUN`], each behind one pointer with its length summed, so a list is copied by
 //! copying its runs' pointers, and what is at a tick is found by a search of the sums and a walk along one run.
 
+use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -55,6 +56,8 @@ struct Body {
     span: Option<(LinkId, LinkId)>,
     /// The sequences its clips show, each once.
     nests: Vec<SequenceId>,
+    /// Whether a clip of it keeps a transition.
+    turns: bool,
 }
 
 impl Body {
@@ -67,7 +70,8 @@ impl Body {
         let mut nests: Vec<SequenceId> = items.iter().filter_map(nested).collect();
         nests.sort_unstable();
         nests.dedup();
-        Self { length: items.iter().map(Item::length).sum(), ids, links, span, nests, items }
+        let turns = items.iter().filter_map(Item::clip).any(|it| it.opens.is_some() || it.closes.is_some());
+        Self { length: items.iter().map(Item::length).sum(), ids, links, span, nests, turns, items }
     }
 }
 
@@ -188,6 +192,17 @@ impl Items {
         self.runs.iter().flat_map(|run| run.body.nests.iter().copied())
     }
 
+    /// Whether any clip keeps a transition.
+    pub(crate) fn turns(&self) -> bool {
+        self.runs.iter().any(|run| run.body.turns)
+    }
+
+    /// The item at place `index` of the list.
+    pub(crate) fn item(&self, index: usize) -> Option<&Item> {
+        let run = &self.runs[self.runs.partition_point(|run| run.before <= index).checked_sub(1)?];
+        run.body.items.get(index - run.before)
+    }
+
     /// The item at place `index` of the list, and the tick it starts at.
     pub(crate) fn nth(&self, index: usize) -> Option<(i64, &Item)> {
         let run = &self.runs[self.runs.partition_point(|run| run.before <= index).checked_sub(1)?];
@@ -285,6 +300,36 @@ impl Items {
         Self::of(shared(&self.runs[..first]).into_iter().chain(made).chain(shared(&self.runs[last..])))
     }
 
+    /// The places of this list's runs that `other` has not, and of one item on either side of each, in order. Nothing is
+    /// different at any other place, nor beside it.
+    pub(crate) fn unshared(&self, other: &Self) -> Vec<Range<usize>> {
+        let there: HashSet<*const Body> = other.runs.iter().map(|run| Arc::as_ptr(&run.body)).collect();
+        let mut places: Vec<Range<usize>> = Vec::new();
+        for run in self.runs.iter().filter(|run| !there.contains(&Arc::as_ptr(&run.body))) {
+            let end = (run.before + run.body.items.len() + 1).min(self.count);
+            match places.last_mut() {
+                Some(last) if last.end >= run.before => last.end = end,
+                _ => places.push(run.before.saturating_sub(1)..end),
+            }
+        }
+        // A run taken out with nothing in its place: the two that meet now did not.
+        let met = |pair: &[Run]| [Arc::as_ptr(&pair[0].body), Arc::as_ptr(&pair[1].body)];
+        let before: HashSet<_> = other.runs.windows(2).map(met).collect();
+        for pair in self.runs.windows(2).filter(|pair| !before.contains(&met(pair))) {
+            places.push(pair[1].before.saturating_sub(1)..pair[1].before + 1);
+        }
+        let ends =
+            |runs: &[Run]| (runs.first().map(|it| Arc::as_ptr(&it.body)), runs.last().map(|it| Arc::as_ptr(&it.body)));
+        let (mine, theirs) = (ends(&self.runs), ends(&other.runs));
+        if mine.0 != theirs.0 && self.count > 0 {
+            places.push(0..1);
+        }
+        if mine.1 != theirs.1 && self.count > 0 {
+            places.push(self.count - 1..self.count);
+        }
+        places
+    }
+
     /// How many of this list's runs are shared with `other`, of how many.
     #[must_use]
     pub fn shared_with(&self, other: &Self) -> (usize, usize) {
@@ -309,6 +354,11 @@ impl Spans {
             span.1 = highest;
         }
         Self { each }
+    }
+
+    /// What any span at all meets.
+    pub(crate) fn every() -> Self {
+        Self { each: vec![(LinkId(0), LinkId(u64::MAX))] }
     }
 
     /// Whether `span` overlaps any.

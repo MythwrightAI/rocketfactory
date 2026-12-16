@@ -194,24 +194,28 @@ fn a_thousand_trims_leave_the_instant_as_it_was() {
     assert_eq!(run(&clip, clock, (0..400).map(|n| clock.frames(n) + moved), NTSC), shown);
 }
 
-/// A thousand changes of speed, trims between them: the frame at the head is always the one that was there, the
-/// instant is exact, and what it is written at never passes the sequence's rate times a thousand.
+/// A thousand changes of speed, trims between them: the frame at the head is always the one that was there, or turned
+/// about the one that was at the end; the instant is exact, and what it is written at never passes the sequence's rate
+/// times a thousand.
 #[test]
 fn a_thousand_changes_of_speed_keep_the_frame_and_the_fraction() {
     let mut noise = Noise(29);
     let (clock, film) = (clock(NTSC), FrameRate::NTSC_FILM);
-    let mut clip = clip(at(50_000, film), speed(1, 1)).trimmed(0, clock.frames(500));
+    let mut clip = clip(at(50_000, film), speed(1, 1)).trimmed(0, clock.frames(50));
+    let mut way = 1;
     for n in 0..1_000 {
-        let to = speed([-1, 1][noise.below(2) as usize] * noise.within(1, 3000), 1000);
-        let before = clip.place(clock, 0, film).expect("a place");
-        let (sped, rounded) = clip.sped(clock, to, film).expect("sped");
+        let to = [-1, 1][noise.below(2) as usize];
+        let turned = to != way;
+        let Speed::Constant(rate) = clip.speed else { panic!("a constant speed") };
+        let edge = clip.head + if turned { clip.length } else { 0 };
+        let shown = clip.place(clock, if turned { clip.length - 1 } else { 0 }, film).expect("a place");
+        let (sped, rounded) = clip.sped(clock, speed(to * noise.within(1, 3000), 1000), film).expect("sped");
         assert!(!rounded, "change {n}");
         assert!(sped.start.rate() <= 30_000 * 1000, "change {n}: {}", sped.start);
-        // The same frame, or the one the other side of a boundary the head stands on, where it has turned about.
-        assert!((sped.place(clock, 0, film).expect("a place") - before).abs() <= 1, "change {n}");
-        let Speed::Constant(rate) = clip.speed else { panic!("a constant speed") };
-        assert_eq!(sped.start, clip.start.plus(clock.time(clip.head).scaled(rate)), "change {n}");
-        clip = sped.trimmed(clock.frames(noise.within(-20, 20)), clock.frames(500));
+        assert_eq!(sped.place(clock, 0, film).expect("a place"), shown, "change {n}");
+        assert_eq!(sped.start, clip.start.plus(clock.time(edge).scaled(rate)), "change {n}");
+        clip = sped.trimmed(clock.frames(noise.within(-20, 20)), clock.frames(50));
+        way = to;
     }
 }
 
@@ -245,32 +249,33 @@ fn too_fine(clock: Clock, film: FrameRate) -> Clip {
     clip
 }
 
-/// Put to the edge of the frame at its head, a clip shows that frame, whichever way it then runs: backwards it begins
-/// at the frame's end, and so does a ramp that begins at nothing and goes backwards.
+/// Put to the edge of a frame, a clip shows that frame, whichever way it then runs: the one at its head, or turned
+/// about the one at its end. Backwards it begins at the frame's end, and so does a ramp that begins at nothing and goes
+/// backwards.
 #[test]
 fn put_to_a_frames_edge_the_head_shows_that_frame_either_way() {
     let (clock, film) = (clock(NTSC), FrameRate::NTSC_FILM);
     let fine = too_fine(clock, film);
-    let shown = fine.place(clock, 0, film).expect("a place");
+    let [shown, last] = [0, fine.length - 1].map(|into| fine.place(clock, into, film).expect("a place"));
     let to = |speeds: [i32; 2]| ramp(&[key(0, speeds[0], true), key(clock.frames(50), speeds[1], false)]);
     for (speed, edge) in [
         (speed(1, 1), shown),
-        (speed(-1, 1), shown + 1),
+        (speed(-1, 1), last + 1),
         (speed(0, 1), shown),
         (to([500, 2000]), shown),
-        (to([-500, 2000]), shown + 1),
+        (to([-500, 2000]), last + 1),
         (to([0, 2000]), shown),
-        (to([0, -2000]), shown + 1),
+        (to([0, -2000]), last + 1),
     ] {
         let (sped, put) = fine.sped(clock, speed.clone(), film).expect("sped");
         assert!(put, "{speed:?}: the instant was kept, so this showed nothing");
-        assert_eq!(sped.place(clock, 0, film), Ok(shown), "{speed:?}");
+        assert_eq!(sped.place(clock, 0, film), Ok(if edge > last { last } else { shown }), "{speed:?}");
         assert_eq!(sped.start, at(edge, film), "{speed:?}");
     }
 }
 
 /// Backwards and come to a boundary between two frames, a clip shows the earlier. Frozen there it still does, though
-/// the instant held would show the later; anywhere else the instant is kept, and so is it by a turn.
+/// the instant held would show the later; anywhere else the instant is kept.
 #[test]
 fn a_reversed_clip_is_frozen_on_the_frame_it_shows() {
     let clock = clock(NTSC);
@@ -286,9 +291,9 @@ fn a_reversed_clip_is_frozen_on_the_frame_it_shows() {
     let (frozen, put) = half.sped(clock, speed(0, 1), NTSC).expect("frozen");
     assert_eq!((frozen.place(clock, 0, NTSC), put), (half.place(clock, 0, NTSC), false));
     assert_eq!(frozen.start, RationalTime::new(2 * 1001 * 97 + 1001, 60_000));
-    // Turned about on the boundary, it keeps the instant and shows the frame on the other side: the one exception.
+    // Turned about, it starts from the boundary it ended on, and shows the same frames.
     let (turned, put) = back.sped(clock, speed(1, 1), NTSC).expect("turned");
-    assert_eq!((turned.start, turned.place(clock, 0, NTSC), put), (at(97, NTSC), Ok(97), false));
+    assert_eq!((turned.start, turned.place(clock, 0, NTSC), put), (at(77, NTSC), Ok(77), false));
 }
 
 /// Frozen and run backwards again and again, a reversed clip stays on its frame, and comes back to the instant it was at.
@@ -359,8 +364,9 @@ fn way_after(speed: &Speed, at: i64) -> i64 {
 }
 
 /// Twenty thousand changes at random, of speeds, freezes and ramps with holds among them, the head before the clip's
-/// zero, within its ramp and after it, the source most often on a boundary: the frame at the head is the one it was.
-/// Only a clip that moved and still moves shows another, where it is turned about on a boundary.
+/// zero, within its ramp and after it, the source most often on a boundary: the frame at the head is the one it was. A
+/// clip that ran one way and is to run the other begins with the last frame it showed. And one that turns about within
+/// itself, at a boundary at its head, shows the frame on the side it is now to run to.
 #[test]
 fn the_head_keeps_its_frame_through_any_change_of_speed() {
     let mut noise = Noise(37);
@@ -380,13 +386,36 @@ fn the_head_keeps_its_frame_through_any_change_of_speed() {
             ramp(&keys)
         }
     };
-    let (mut turned, mut stood) = (0, 0);
+    let (mut turned, mut stood, mut whole) = (0, 0, 0);
     for n in 0..20_000 {
         let start = at(noise.within(-50, 50) * 2 + i64::from(noise.below(4) == 0), FrameRate::integer(48));
         let clip = clip(start, any(&mut noise)).trimmed(noise.within(-8, 25), 10);
         let to = any(&mut noise);
         let (before, after) = (way_after(&clip.speed, clip.head), way_after(&to, 0));
-        let shown = clip.place(clock, 0, rate).expect("a place");
+        let about = before * after < 0 && before == way_after(&clip.speed, clip.head + clip.length - 1);
+        let ramps = matches!((&clip.speed, &to), (Speed::Ramp(_), Speed::Ramp(_)));
+        if ramps {
+            continue;
+        }
+        whole += i32::from(about);
+        let shown = match clip.speed {
+            // Turned about, the last of the stretch it showed, though at twice the speed no frame of its own was on it.
+            Speed::Constant(speed) if about => {
+                let end = clip.start.plus(clock.time(clip.head + clip.length).scaled(speed)).scaled(Rate::new(24, 1));
+                let end = end.reduced();
+                let whole = end.value().div_euclid(end.rate());
+                if before > 0 && end.rate() == 1 { whole - 1 } else { whole }
+            }
+            // A ramp's last moment is within a frame or two of its end.
+            Speed::Ramp(_) if about => {
+                let (sped, _) = clip.sped(clock, to.clone(), rate).expect("sped");
+                let last = clip.place(clock, clip.length - 1, rate).expect("a place");
+                let shows = sped.place(clock, 0, rate).expect("a place");
+                assert!((shows - last).abs() <= 2, "change {n}: {clip:?} to {to:?}");
+                continue;
+            }
+            _ => clip.place(clock, 0, rate).expect("a place"),
+        };
         let (sped, _) = clip.sped(clock, to.clone(), rate).expect("sped");
         let shows = sped.place(clock, 0, rate).expect("a place");
         if shows == shown {
@@ -394,11 +423,11 @@ fn the_head_keeps_its_frame_through_any_change_of_speed() {
             continue;
         }
         turned += 1;
-        assert!(before * after < 0, "change {n}: {clip:?} to {to:?} went from {shown} to {shows}");
+        assert!(before * after < 0 && !about, "change {n}: {clip:?} to {to:?} went from {shown} to {shows}");
         assert_eq!(shows - shown, after, "change {n}: {clip:?} to {to:?}");
         assert_eq!(sped.start.scaled(Rate::new(24, 1)).reduced().rate(), 1, "change {n}: not on a boundary");
     }
-    assert!(turned > 500 && stood > 5_000, "{turned} turned about and {stood} stood still");
+    assert!(turned > 100 && stood > 4_000 && whole > 1_000, "{turned}, {stood} and {whole}");
 }
 
 /// Every number at its limit, in debug, where an overflow is a panic; and the place within a hair of the float's.

@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use crate::{Clock, Items, SequenceId, Timecode, TrackId};
+use crate::{Clock, Items, Marker, SequenceId, Timecode, TrackId};
 
 /// What a track holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -74,6 +74,8 @@ pub struct Sequence {
     pub timecode: Timecode,
     /// The frame number its first frame is labelled with: 86,400 for an hour in at 24.
     pub first: i64,
+    /// Its markers, in the order of their places.
+    pub markers: Arc<[Marker]>,
     /// Its tracks, the bottom one first.
     pub tracks: Vec<Arc<Track>>,
 }

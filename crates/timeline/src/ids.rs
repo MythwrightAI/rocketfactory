@@ -30,4 +30,6 @@ ids! {
     ClipId, "clip";
     /// Clips that are edited together: every clip of a sequence that carries the same one.
     LinkId, "link";
+    /// A [`Marker`](crate::Marker) of a sequence or of a clip.
+    MarkerId, "marker";
 }

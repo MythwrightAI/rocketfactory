@@ -24,7 +24,7 @@ native rocketfactory-paint  lib               0
 native rocketfactory-paint  test:paint       36
 native rocketfactory-paint  doc               0
 native rocketfactory-timeline lib             3
-native rocketfactory-timeline test:timeline  82
+native rocketfactory-timeline test:timeline  100
 native rocketfactory-timeline example:long    0
 native rocketfactory-timeline doc             0
 native rocketfactory-formats lib              0
@@ -61,7 +61,7 @@ wasm   rocketfactory-raster example:history   0
 wasm   rocketfactory-paint  lib               0
 wasm   rocketfactory-paint  test:paint       36
 wasm   rocketfactory-timeline lib             3
-wasm   rocketfactory-timeline test:timeline  82
+wasm   rocketfactory-timeline test:timeline  100
 wasm   rocketfactory-timeline example:long    0
 wasm   rocketfactory-formats lib              0
 wasm   rocketfactory-formats test:formats    30

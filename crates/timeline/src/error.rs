@@ -4,7 +4,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::limits;
-use crate::{ClipId, MediaId, SequenceId, TrackId};
+use crate::{ClipId, Edge, MarkerId, MediaId, SequenceId, TrackId};
 
 /// Why a timeline refused something. Its [`Display`](fmt::Display) is one sentence, for a person.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -85,6 +85,24 @@ pub enum TimelineError {
         /// The clip it is linked with, which would move.
         with: ClipId,
     },
+    /// A clip that would be moved to before the sequence's start.
+    MovedBeforeStart {
+        /// The clip, the one moved or one linked with it.
+        clip: ClipId,
+        /// The ticks earlier it was to go.
+        asked: i64,
+        /// The most it could.
+        room: i64,
+    },
+    /// A clip moved to a track that has no place for it, and why.
+    NoMove {
+        /// The clip.
+        clip: ClipId,
+        /// The track.
+        track: TrackId,
+        /// Why.
+        why: Box<Self>,
+    },
     /// A place before the start of the sequence, or a range that ends before it starts.
     NoSuchPlace,
     /// A roll or a slide at an edge where nothing is.
@@ -93,6 +111,24 @@ pub enum TimelineError {
     NotWithin(ClipId),
     /// Two clips of one track that would be linked with each other.
     LinkedOnOneTrack(TrackId),
+    /// No marker of the sequence, or of the clip, has this id.
+    NoSuchMarker(MarkerId),
+    /// A transition with too little room at its cut, or at a cut that is not there.
+    TransitionRoom {
+        /// The clip that keeps it.
+        clip: ClipId,
+        /// At which edge.
+        edge: Edge,
+        /// The ticks before the cut and after it that it takes.
+        asked: (i64, i64),
+        /// The most there could be of each: what the clips are long enough for beside what is at their other ends, and
+        /// what their sources have. None is said past what was asked.
+        room: (i64, i64),
+    },
+    /// Clips linked with each other of other lengths, which no one change of length keeps in step.
+    Unalike(ClipId),
+    /// A clip stretched to or from a freeze or a ramp, which has no one length for a stretch of its source.
+    NoOneLength(ClipId),
     /// More of something than a timeline holds.
     TooMany {
         /// What, as a person says it.
@@ -193,6 +229,10 @@ impl fmt::Display for TimelineError {
                 f,
                 "This would move the {with} and not the {clip} on the {track}, which is linked with it and cannot go along."
             ),
+            Self::MovedBeforeStart { clip, asked, room } => {
+                write!(f, "The {clip} starts {room} ticks into the sequence, so it cannot be moved {asked} earlier.")
+            }
+            Self::NoMove { clip, track, why } => write!(f, "The {clip} cannot be moved to the {track}: {why}"),
             Self::NoSuchPlace => {
                 f.write_str("A place is at or after the sequence's start, and a range ends after it starts.")
             }
@@ -200,6 +240,25 @@ impl fmt::Display for TimelineError {
             Self::NotWithin(id) => write!(f, "The {id} is split only between its start and its end."),
             Self::LinkedOnOneTrack(id) => {
                 write!(f, "Clips on one track are not linked with each other, and two on the {id} would be.")
+            }
+            Self::NoSuchMarker(id) => write!(f, "There is no {id} there."),
+            Self::TransitionRoom { clip, edge, asked, room } => write!(
+                f,
+                "The transition at the {} of the {clip} takes {} ticks before the cut and {} after it, and there is room for {} and {}.",
+                if *edge == Edge::Start { "start" } else { "end" },
+                asked.0,
+                asked.1,
+                room.0.max(0).min(asked.0),
+                room.1.max(0).min(asked.1)
+            ),
+            Self::Unalike(id) => {
+                write!(f, "The {id} is linked with a clip of another length, so one change of length cannot fit both.")
+            }
+            Self::NoOneLength(id) => {
+                write!(
+                    f,
+                    "The {id} can be made to fit a speed only from one constant speed to another, and not a freeze."
+                )
             }
             Self::TooMany { what, limit } => write!(f, "There may be at most {limit} {what}."),
         }

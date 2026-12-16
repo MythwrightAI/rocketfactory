@@ -81,8 +81,8 @@ here as contracts. It has no track of clips, no ripple and no nesting of sequenc
 - A freeze on a boundary between two frames shows the one it was come to from, and the instant alone does not say which.
   So where a clip stood still at its head, or is to stand still from there, it is put to the edge of the frame it shows
   if the instant would show another. Frozen and run backwards again and again, it stays on one frame.
-- A clip that was moving and still moves, turned about on a boundary, keeps its instant and shows the frame on the other
-  side. That is the one case in which a change of speed shows another frame at the head.
+- A clip that was moving and is turned about starts from where it ended instead, and shows its last frame first (*Another
+  speed*, below). That is the one case in which a change of speed shows another frame at the head.
 - A source at 44,100 in a sequence at 48,000 needs no rounding: the sample is the floor of an exact ratio, with no
   drift. A telephone's film of no one rate is asked in its file's own ticks, and shows the frame whose time had begun.
 
@@ -104,11 +104,10 @@ the cuts move.
 
 **Edits: values, each whole or not at all.**
 - An `Edit` is plain data: trim, ripple and roll of an edge, slip, slide, split, lift, extract, remove, insert,
-  overwrite, links, names, tracks, sequences, media and another clock; speeds, transitions, markers, effects and keys
-  come with their cards. `Timeline::edited` gives the timeline a list of them makes, or a refusal in a sentence that
+  overwrite, move, speeds, transitions, markers, links, names, tracks, sequences, media and another clock; effects and
+  keys come with their card. `Timeline::edited` gives the timeline a list of them makes, or a refusal in a sentence that
   says which of the list it was. A list is one step, all or none.
-- It says what it laid and what it let go. A clip moved is taken away and laid again in one list, with the id it had,
-  and is neither.
+- It says what it laid and what it let go: clips, and transitions whose cut went. A clip moved is neither.
 - **Undo keeps the timeline as it was**, as raster does (decision 0006). It shares every run an edit did not touch. So
   an undo is the same value, and the same bytes written out, for every edit there is or will be.
 - **What a ripple moves.** Tracks are kept in step unless one is told not to be. An edit that takes time out of the
@@ -135,20 +134,40 @@ the cuts move.
 - Clips linked together are trimmed, slipped, slid, split and taken away together unless the edit says not to. They
   are one to a track.
   - **It is one edit whichever of them is named.** Where one place or one length must stand for all, it is that of the
-    clip with pictures; of several, the lowest track's; and where none has pictures, the lowest track's of all.
+    clip with pictures; of several, the lowest track's; and where none has pictures, the lowest track's of all. A split
+    is the one exception: it is refused where the clip named is not at its place, though another linked with it is.
   - **A cut divides a linked group at its place.** What starts before it stays linked together, the earlier halves among
     it. What starts at or after it is linked together anew, the later halves among it. One left by itself is linked with
     nothing. So where sound runs two frames ahead of its picture and is cut between, the picture is linked with the
-    sound that runs under it, and not with the two frames.
+    sound that runs under it, and not with the two frames. A clip on a locked track may so be linked anew, though nothing
+    else of it changes, since a locked sound would otherwise keep its picture from being cut. To link one by hand, its
+    track is unlocked.
 - **Another clock is an edit too**, and says all that it did: the whole list above, beside the clips that are gone. It
   cuts locked tracks again with the others, since a sequence has one clock, and a track left on the old one would no
   longer be at the moments it was.
 - What a list of edits let go and laid is said of the list as a whole: a clip taken away, laid again and covered is
   gone, and one laid and taken away was never there.
 - A clip is never trimmed past what its source has. The refusal says how many frames there were.
-- **A transition is a span at a cut**: frames before it and after it. It is kept by the clip it leads into, or by the
-  clip it leads out of where nothing follows. Both clips must have the source to fill it. A trim that leaves it no room
-  is refused; an edit that takes its cut away takes it too, and says so.
+- **A transition is a span at a cut**: frames before it and frames after it, in which both clips are on and each runs on
+  at its own pace. So what leaves must have the source for what is after, and what arrives for what is before. A fade is
+  a transition with nothing on one side.
+  - It is kept by the clip it leads into, or, where nothing follows, by the clip it leads out of. An edit may name the
+    cut from either side.
+  - How far through it is, is taken at the middle of each frame. So a dissolve of one frame is half of each, and one run
+    backwards is the same one.
+  - It stays with its cut as long as the same two things meet there: through a ripple, a roll, a slide, a slip, a change
+    of speed, and a split of either clip outside it. An edit that parts them takes it away and says so.
+  - An edit that keeps the cut and leaves too little room is refused, with the frames there are room for. One that lays
+    over a range or takes one out takes the transition away instead, and says so. Nothing is shortened with no word.
+- **A clip is moved by one edit**: lifted from where it is and laid where it goes, over what is there, with its id, what
+  is linked with it going as far on its own track. A fade goes with it, unless it comes to stand beside another clip.
+  The refusal speaks of the move: how far it could go, or why the track has no place for it.
+- **Another speed** shows at the head what was there. Turned about, a clip starts from where it ended, so it shows the
+  same stretch the other way. Frozen, it holds the frame at its head. A ramp given to a clip that has one is read in the
+  same time, so its speeds are dragged without the clip moving under them. An edit may also fit the length to the
+  stretch, down to whole frames, and what follows moves as in a ripple. Linked clips are then stretched to one length.
+- **Markers** are on a sequence or on a clip. Those on a sequence move with what they mark as an edit in step moves it,
+  and one in a range taken out goes to its start, since a note is not to be lost. Those on a clip are in its own time.
 
 **Two people on one timeline, later.** Nothing is built for it. What these edits would do is this:
 - Edits that name a clip, a cut, a track or a transition by id, and say by how much, survive another's edit landing
@@ -169,8 +188,8 @@ of OpenTimelineIO's schema, which says what it could not carry. The readers of b
 and fuzzed as decision 0022 asks; this crate writes and reads no file.
 
 **Built so far**: the model, the clock, the lookup, speeds, nesting, timecode and another rate after the cut (card
-rocketfactory-70); the edits, links and undo (card rocketfactory-71). Transitions, markers, changes of speed, keys,
-effects and files are later cards, held to this entry.
+rocketfactory-70); the edits, links and undo (card rocketfactory-71); transitions, markers, moves and changes of speed
+(card rocketfactory-72). Keys, effects and files are later cards, held to this entry.
 
 **Tested** natively and in WebAssembly, against answers found another way:
 - a ramp against the sum of its speed over every tick, on 300 random ramps with turns and freezes;

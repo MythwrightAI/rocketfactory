@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rocketfactory_core::time::FrameRate;
 use rocketfactory_timeline::{
-    Clip, ClipId, Clock, Edge, Edit, History, Item, Items, Kind, LinkId, Media, MediaId, SequenceId, Timeline,
-    TimelineError, TrackChange, TrackId, limits,
+    Clip, ClipId, Clock, Edge, Edit, History, Item, Items, Kind, LinkId, Media, MediaId, Refused, SequenceId, Timeline,
+    TimelineError, TrackChange, TrackId, Transition, limits,
 };
 
 use crate::rows::Rows;
@@ -79,6 +79,7 @@ fn named(edit: &Edit) -> Option<(ClipId, bool)> {
         | Edit::Slide { clip, alone, .. }
         | Edit::Slip { clip, alone, .. }
         | Edit::Split { clip, alone, .. }
+        | Edit::Move { clip, alone, .. }
         | Edit::Remove { clip, alone, .. } => Some((*clip, *alone)),
         _ => None,
     }
@@ -93,6 +94,7 @@ fn naming(edit: &Edit, id: ClipId) -> Edit {
         | Edit::Slide { clip, .. }
         | Edit::Slip { clip, .. }
         | Edit::Split { clip, .. }
+        | Edit::Move { clip, to: None, .. }
         | Edit::Remove { clip, .. } => *clip = id,
         _ => {}
     }
@@ -133,7 +135,7 @@ fn random(noise: &mut Noise, world: &World) -> Edit {
             .collect::<Vec<_>>()
     };
     let (id, alone) = (world.id, noise.below(4) == 0);
-    match noise.below(12) {
+    match noise.below(17) {
         0 | 1 => Edit::Ripple { clip, edge, by, alone },
         2 => Edit::Trim { clip, edge, by, alone },
         3 => Edit::Roll { clip, edge, by, alone },
@@ -144,7 +146,16 @@ fn random(noise: &mut Noise, world: &World) -> Edit {
         8 => Edit::Lift { sequence: id, from, to, tracks: vec![world.tracks[noise.below(5) as usize]] },
         9 => Edit::Extract { sequence: id, from, to },
         10 => Edit::Insert { sequence: id, at: from, clips: laid(noise) },
-        _ => Edit::Overwrite { sequence: id, at: from, clips: laid(noise) },
+        11 => Edit::Overwrite { sequence: id, at: from, clips: laid(noise) },
+        12 | 13 => {
+            let to = (noise.below(2) == 0).then(|| world.tracks[noise.below(5) as usize]);
+            Edit::Move { clip, to, by: frames(noise.within(-12, 12)), alone }
+        }
+        _ => {
+            let (before, after) = (frames(noise.within(0, 3)), frames(noise.within(0, 3)));
+            let to = Some(Transition { handle: "x".into(), before, after });
+            Edit::SetTransition { clip, edge, to: to.filter(|_| noise.below(5) > 0) }
+        }
     }
 }
 
@@ -160,7 +171,7 @@ fn whole(world: &World, timeline: &Timeline) {
         assert_eq!(Items::new(items.clone()).expect("a list"), track.items);
         assert_eq!((items.len(), items.iter().map(Item::length).sum()), (track.items.len(), track.items.length()));
         assert!(items.iter().filter_map(Item::clip).all(|clip| ids.insert(clip.id)), "an id given twice");
-        // Every clip is one that could be laid: checked again, each by itself.
+        // Every clip is one that could be laid, and every transition fits its cut: checked again.
         let bare = items.into_iter().map(|item| match item {
             Item::Clip(clip) => Clip { id: ClipId(0), link: None, ..Clip::clone(&clip) }.into(),
             gap => gap,
@@ -197,8 +208,12 @@ fn each_edit_does_what_its_words_say() {
             let link = named(&edit).and_then(|it| clips().find(|clip| clip.id == it.0)?.link);
             for other in clips().filter(|clip| linked.is_some() && link.is_some() && clip.link == link) {
                 let same = world.timeline.edited(&[naming(&edit, other.id)]);
-                // A split is refused where the clip named is not at the place, though another linked with it is.
-                let within = !matches!(edit, Edit::Split { .. }) || (edited.is_ok() && same.is_ok());
+                // A split is refused where the clip named is not at its place, though another linked with it is; and
+                // for that alone may one be let in and the other not.
+                let outside =
+                    |it: &Result<_, Refused>| matches!(it, Err(Refused { why: TimelineError::NotWithin(_), .. }));
+                let split = matches!(edit, Edit::Split { .. });
+                let within = !split || !(outside(&edited) || outside(&same));
                 if within {
                     assert_eq!(same, edited, "{at}: named by {}", other.id);
                     count[2] += usize::from(Some(other.id) != linked);
@@ -210,12 +225,19 @@ fn each_edit_does_what_its_words_say() {
                 Err(refused) => {
                     count[1] += 1;
                     match refused.why {
-                        TimelineError::NoRoom(_) | TimelineError::HeldByLink { .. } => {
+                        TimelineError::NoRoom(_)
+                        | TimelineError::HeldByLink { .. }
+                        | TimelineError::MovedBeforeStart { .. } => {
                             assert_eq!(before.made(&edit, world.clock), None, "{at}");
                         }
                         TimelineError::TooShort { .. }
                         | TimelineError::NothingBeside(_)
+                        | TimelineError::TransitionRoom { .. }
                         | TimelineError::NotWithin(_) => {}
+                        TimelineError::Length if matches!(edit, Edit::SetTransition { .. }) => {}
+                        // A clip moved to a track where one it is linked with is.
+                        TimelineError::NoMove { ref why, .. }
+                            if matches!(**why, TimelineError::LinkedOnOneTrack(_)) => {}
                         why => panic!("{at}: {why}"),
                     }
                     continue;

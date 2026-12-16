@@ -7,8 +7,8 @@ use rocketfactory_core::time::FrameRate;
 
 use crate::media::check_text;
 use crate::{
-    Clip, ClipId, Clock, Item, Items, Kind, Media, MediaId, Sequence, SequenceId, Source, Timecode, TimelineError,
-    Track, TrackId, limits,
+    Clip, ClipId, Clock, Edge, Item, Items, Kind, Media, MediaId, Sequence, SequenceId, Source, Timecode,
+    TimelineError, Track, TrackId, limits,
 };
 
 /// A timeline, as a plain value.
@@ -88,7 +88,8 @@ impl Timeline {
         room(self.sequences.len(), limits::SEQUENCES, "sequences in a timeline")?;
         let id = SequenceId(self.id()?);
         let timecode = Timecode::of(clock.rate());
-        let sequence = Sequence { id, name: name.into(), clock, timecode, first: 0, tracks: Vec::new() };
+        let sequence =
+            Sequence { id, name: name.into(), clock, timecode, first: 0, markers: Arc::default(), tracks: Vec::new() };
         self.sequences.insert(id, Arc::new(sequence));
         Ok(id)
     }
@@ -160,7 +161,7 @@ impl Timeline {
             if clip.id == ClipId(0) {
                 Arc::make_mut(&mut clip).id = ClipId(changed.id()?);
             }
-            changed.known(&clip)?;
+            changed.knows(&clip)?;
             if !taken.insert(clip.id) {
                 return Err(TimelineError::ClipTwice(clip.id));
             }
@@ -171,6 +172,13 @@ impl Timeline {
             laid.push(Item::Clip(clip));
         }
         let items = Items::new(laid)?;
+        if items.turns() {
+            let each = |index| [Edge::Start, Edge::End].map(|edge| (index, edge));
+            let place = (sequence.clock, kind);
+            (0..items.len())
+                .flat_map(each)
+                .try_for_each(|(index, edge)| changed.check_transition(place, &items, index, edge))?;
+        }
         let nests = items.nests().next().is_some();
         Arc::make_mut(&mut changed.sequence_mut(id)?.tracks[place]).items = items;
         if nests {
@@ -181,8 +189,13 @@ impl Timeline {
     }
 
     /// Takes note of the ids a clip came with, so that none is given again.
-    pub(crate) fn known(&mut self, clip: &Clip) -> Result<(), TimelineError> {
-        let highest = clip.id.0.max(clip.link.map_or(0, |link| link.0));
+    pub(crate) fn knows(&mut self, clip: &Clip) -> Result<(), TimelineError> {
+        let markers = clip.markers.iter().map(|it| it.id.0).max().unwrap_or(0);
+        self.known(clip.id.0.max(clip.link.map_or(0, |link| link.0)).max(markers))
+    }
+
+    /// Takes note of an id, so that it is not given again.
+    pub(crate) fn known(&mut self, highest: u64) -> Result<(), TimelineError> {
         if highest >= limits::ID {
             return Err(TimelineError::TooMany { what: "ids given", limit: limits::ID });
         }
@@ -209,6 +222,7 @@ impl Timeline {
     /// Holds a clip to everything it must be to stand on a track of `kind` in a sequence on `clock`.
     pub(crate) fn check_clip(&self, clock: Clock, kind: Kind, clip: &Clip) -> Result<(), TimelineError> {
         check_text(&clip.name)?;
+        clip.markers.iter().try_for_each(|it| it.check(false))?;
         whole(kind, clock, clip.length)?;
         let end = clip.head.checked_add(clip.length).ok_or(TimelineError::Length)?;
         if clip.head.saturating_abs() > limits::TICKS || end > limits::TICKS {
@@ -221,12 +235,7 @@ impl Timeline {
             }
             Source::Media(id) => id,
         };
-        let media = self.media(id).ok_or(TimelineError::NoSuchMedia(id))?;
-        let has = match kind {
-            Kind::Pictures => media.pictures.map(|it| (it.rate, it.count)),
-            Kind::Sound => media.sound.map(|it| (FrameRate::integer(it.rate), it.count)),
-        };
-        let (rate, count) = has.ok_or(TimelineError::NothingOfKind { media: id, what: kind.name() })?;
+        let (rate, count) = self.counted(kind, id)?;
         let Some(has) = count else { return Ok(()) };
         let shown = (clip.head, end);
         let (first, last) = clip.speed.reach(clip.start.reduced(), clock.hz(), shown, kind.step(clock), rate);
@@ -235,6 +244,27 @@ impl Timeline {
             return Err(TimelineError::PastSource { what, first, last, has });
         }
         Ok(())
+    }
+
+    /// The rate a media's pictures or sound are counted at, and how many there are.
+    fn counted(&self, kind: Kind, id: MediaId) -> Result<(FrameRate, Option<i64>), TimelineError> {
+        let media = self.media(id).ok_or(TimelineError::NoSuchMedia(id))?;
+        let has = match kind {
+            Kind::Pictures => media.pictures.map(|it| (it.rate, it.count)),
+            Kind::Sound => media.sound.map(|it| (FrameRate::integer(it.rate), it.count)),
+        };
+        has.ok_or(TimelineError::NothingOfKind { media: id, what: kind.name() })
+    }
+
+    /// What a source is counted at on a track of `kind`: its frames, or its samples.
+    pub(crate) fn own_rate(&self, kind: Kind, source: Source) -> Result<FrameRate, TimelineError> {
+        match source {
+            Source::Media(id) => Ok(self.counted(kind, id)?.0),
+            Source::Sequence(id) => {
+                let clock = self.sequence(id).ok_or(TimelineError::NoSuchSequence(id))?.clock;
+                Ok(if kind == Kind::Pictures { clock.rate() } else { FrameRate::integer(clock.samples()) })
+            }
+        }
     }
 
     /// Refuses a sequence inside itself, sequences nested too deep, and one a frame of which could come to too many
@@ -273,7 +303,8 @@ impl Timeline {
                 let (inside, deep) = self.layers(nested, within, counted)?;
                 (widest, depth) = (widest.max(1 + inside), depth.max(1 + deep));
             }
-            layers += widest;
+            // In a transition two clips are on at once.
+            layers += if track.items.turns() { 2 * widest } else { widest };
         }
         within.pop();
         if depth > limits::DEPTH {
