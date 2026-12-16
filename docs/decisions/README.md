@@ -38,3 +38,4 @@ gives it the next free number as the lane lands (decision 0016).
 | [0028](0028-a-stroke-is-its-pointer-samples-and-the-tools-are-session-handles.md) | Paint's brushes and selection's tools are handles of the session, a stroke sent as its pointer samples | proposed | 2026-12-15 |
 | [0029](0029-the-selection-is-drawn-from-a-picture-found-as-it-changes.md) | The selection is drawn from a picture found as it changes: marching ants, or a tint, and a transform set by its box | proposed | 2026-12-15 |
 | [0030](0030-fonts-are-read-and-shaped-by-our-own-code.md) | Fonts are read by a parser of our own, whole before any query, and text is shaped by code of our own, in three crates with text under vector | proposed | 2026-12-16 |
+| [next](next-audio-mixed-flat-from-a-stateless-mixer-measured-in-bins.md) | Audio is two crates, a mixer that keeps no state between calls and mixes nested sequences flat under a budget, and loudness counted in bins | proposed | 2026-12-16 |

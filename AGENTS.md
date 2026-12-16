@@ -16,6 +16,9 @@ docs/decisions/0027-vector-paths-in-f64-and-booleans-by-snap-rounding.md.
 Text M1 has begun with `rocketfactory-font`, a parser of our own that reads a font whole before any query, fuzzed by
 the gate; the design of text M1, its three crates and the council's conditions, is the decision draft
 0030.
+Audio M1 has begun with `rocketfactory-audio`, its blocks, its own arithmetic and loudness after BS.1770-4; its
+whole design, the mixer of a later crate among it, is in
+docs/decisions/next-audio-mixed-flat-from-a-stateless-mixer-measured-in-bins.md.
 
 ## The workspace and its gate
 
