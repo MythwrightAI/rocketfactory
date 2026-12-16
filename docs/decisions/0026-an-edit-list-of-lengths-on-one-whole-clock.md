@@ -99,7 +99,13 @@ the cuts move.
 - It gives the new timeline and a list to be said before it is taken:
   - the clips a cut of which moved, and by how long;
   - the clips on screen at the start of no new frame (one frame of 60, in 24), which are gone;
-  - the clips whose ramp has a speed at no tick of the new clock, moved by less than a tick.
+  - the clips whose ramp has a speed at no tick of the new clock, moved by less than a tick;
+  - the clips whose ramp lost a speed, for want of a tick.
+- Speeds of a ramp that a coarser clock brings together are kept while there are ticks for them: each goes to the first
+  tick after the one before it, less than a tick from where it was. A rise over four seconds with a drop one tick later
+  so keeps both. As first built, the later of two took the place of the earlier, the rise went with it, and the picture
+  was six seconds out from there on (card rocketfactory-87). Only where there are more speeds than ticks does one take
+  the place of the one before it, and then the clip is said to have lost one.
 - A finer rate may ask a clip past its source's last frame. The clip ends there, and the list says how much earlier.
 
 **Edits: values, each whole or not at all.**

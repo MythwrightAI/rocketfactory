@@ -37,6 +37,9 @@ pub struct Reclocked {
     pub gone: Vec<ClipId>,
     /// The clips whose ramp has a speed at a place the new clock has no tick for, so moved by less than a tick.
     pub bent: Vec<ClipId>,
+    /// The clips whose ramp lost a speed: there were more of them close together than the new clock has ticks, and each
+    /// that had none took the place of the one before it. That one was less than two ticks from the one before it.
+    pub lost: Vec<ClipId>,
     /// The transitions taken away: the clip that kept each, and at which edge. One is, where what was beside its clip is
     /// gone, where it has no whole frame left, or where its cut no longer has the room for it.
     pub transitions: Vec<(ClipId, Edge)>,
@@ -92,6 +95,20 @@ struct Turn<'a> {
     kind: Kind,
 }
 
+/// A clip on another clock, whether a speed of its ramp moved by part of a tick, and whether one was lost.
+struct Turned {
+    clip: Clip,
+    bent: bool,
+    lost: bool,
+}
+
+/// Keys on another clock, whether one of them moved by part of a tick, and whether one was lost.
+struct Keyed<K> {
+    keys: Vec<K>,
+    bent: bool,
+    lost: bool,
+}
+
 impl Turn<'_> {
     fn items(&self, items: &Items, said: &mut Reclocked) -> Result<Items, TimelineError> {
         let mut laid = Vec::new();
@@ -108,9 +125,12 @@ impl Turn<'_> {
                 said.gone.push(clip.id);
                 continue;
             }
-            let (changed, bent) = self.clip(clip, start, from, to - from)?;
+            let Turned { clip: changed, bent, lost } = self.clip(clip, start, from, to - from)?;
             if bent {
                 said.bent.push(clip.id);
+            }
+            if lost {
+                said.lost.push(clip.id);
             }
             let short = to - from - changed.length;
             let later = |old, new| self.new.time(new).minus(self.old.clock.time(old));
@@ -195,27 +215,53 @@ impl Turn<'_> {
         Ok((tick, whole.rem_euclid(self.part(1)) == 0))
     }
 
+    /// The keys of one thing that changes along a clip whose zero is at `zero` of the old clock, in order, each put by
+    /// `put` at its place from the clip's zero on the new clock.
+    ///
+    /// A key goes to the tick it is on. One between two goes to the first after the key before it: the tick before it, or
+    /// the tick after it where that one is taken. So it moves by less than a tick, and no two come to one while there is
+    /// another for them: a rise that ends in a drop keeps both, and all that was risen through. Where neither is left it
+    /// takes the place of the key before it, which is lost. That key was less than two ticks from the one before it, so
+    /// nothing longer is ever lost with it.
+    fn keys<K>(
+        &self,
+        zero: i64,
+        keys: &[K],
+        at: impl Fn(&K) -> i64,
+        put: impl Fn(&K, i64) -> K,
+    ) -> Result<Keyed<K>, TimelineError> {
+        let new_zero = self.tick(zero)?.0;
+        let mut now = Keyed { keys: Vec::with_capacity(keys.len()), bent: false, lost: false };
+        let mut last = None;
+        for key in keys {
+            let (before, whole) = self.tick(zero.saturating_add(at(key)))?;
+            let free = last.map_or(before, |last: i64| before.max(last + 1));
+            let after = before + i64::from(!whole);
+            if free > after {
+                now.keys.pop();
+                now.lost = true;
+            }
+            let place = free.min(after);
+            now.keys.push(put(key, place - new_zero));
+            now.bent |= !whole;
+            last = Some(place);
+        }
+        Ok(now)
+    }
+
     /// `clip`, which started at `start` of the old clock, from `from` of the new for `length`: at every moment it
     /// shows what it did. Shortened where the old rate never asked for the frames past its source's end.
-    fn clip(&self, clip: &Clip, start: i64, from: i64, length: i64) -> Result<(Clip, bool), TimelineError> {
+    fn clip(&self, clip: &Clip, start: i64, from: i64, length: i64) -> Result<Turned, TimelineError> {
         let zero = start - clip.head;
-        let (new_zero, whole) = self.tick(zero)?;
-        let (speed, first, bent) = match &clip.speed {
-            Speed::Constant(rate) => (clip.speed.clone(), *rate, false),
+        let new_zero = self.tick(zero)?.0;
+        let (mut bent, mut lost) = (false, false);
+        let (speed, first) = match &clip.speed {
+            Speed::Constant(rate) => (clip.speed.clone(), *rate),
             Speed::Ramp(ramp) => {
-                let mut bent = !whole;
-                let mut keys: Vec<SpeedKey> = Vec::new();
-                for key in ramp.keys() {
-                    let (at, whole) = self.tick(zero + key.at)?;
-                    bent |= !whole;
-                    // Two that come to one tick are the later one.
-                    if keys.last().is_some_and(|last| last.at == at - new_zero) {
-                        keys.pop();
-                    }
-                    keys.push(SpeedKey { at: at - new_zero, ..*key });
-                }
+                let put = self.keys(zero, ramp.keys(), |key| key.at, |key, at| SpeedKey { at, ..*key })?;
+                (bent, lost) = (put.bent, put.lost);
                 let first = Rate::new(ramp.keys()[0].speed.into(), 1000);
-                (Speed::Ramp(Ramp::new(&keys)?), first, bent)
+                (Speed::Ramp(Ramp::new(&put.keys)?), first)
             }
         };
         // The new zero is less than a tick before the old one, so the source is that much earlier there.
@@ -232,9 +278,9 @@ impl Turn<'_> {
         for _ in 0..TAKEN_BACK {
             match self.timeline.check_clip(self.new, self.kind, &changed) {
                 Err(TimelineError::PastSource { .. }) if changed.length > step => changed.length -= step,
-                result => return result.map(|()| (changed, bent)),
+                result => return result.map(|()| Turned { clip: changed, bent, lost }),
             }
         }
-        self.timeline.check_clip(self.new, self.kind, &changed).map(|()| (changed, bent))
+        self.timeline.check_clip(self.new, self.kind, &changed).map(|()| Turned { clip: changed, bent, lost })
     }
 }

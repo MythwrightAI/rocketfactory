@@ -196,6 +196,101 @@ fn a_clip_ends_where_its_source_does() {
     assert_eq!(said.moved[0].end, RationalTime::new(-1, 30), "{said:?}");
 }
 
+/// The ramp with these speeds, in thousandths, going straight to the next where said.
+fn ramp(keys: &[(i64, i32, bool)]) -> Speed {
+    let keys: Vec<_> = keys.iter().map(|&(at, speed, straight)| SpeedKey { at, speed, straight }).collect();
+    Speed::Ramp(Ramp::new(&keys).expect("a ramp"))
+}
+
+/// A speed that rises for four seconds and drops a tick later, on a clock of half the ticks, where both come to one: the
+/// drop goes to the next tick, and what the rise ran through is kept. Were one of the two let go, the rise would go with
+/// it, and the picture be six seconds out from there on.
+#[test]
+fn a_ramp_keeps_its_shape_where_two_speeds_meet() {
+    let old = clock(FILM);
+    let (mut timeline, id, track) = one(old);
+    let media = timeline.add_media(Media::of_pictures("m", FILM, None)).expect("media");
+    let peak = old.frames(96);
+    let speed = ramp(&[(0, 1000, true), (peak, 4000, false), (peak + 1, 1000, false)]);
+    let clip = Clip::new(Source::Media(media), RationalTime::ZERO, old.frames(200)).with_speed(speed);
+    timeline.lay(id, track, [clip.into()]).expect("laid");
+    let (changed, said) = timeline.with_clock(id, Clock::new(FILM, 24_000).expect("a clock")).expect("another clock");
+    let (was, is) = (film(&timeline, id, 200), film(&changed, id, 200));
+    assert_eq!([24, 48, 96, 150].map(|n| was[n]), [33, 84, 240, 294].map(Some));
+    assert_eq!(is, was);
+    let clip = clips(&changed, id, track)[0].id;
+    assert_eq!((said.bent, said.lost), (vec![clip], vec![]));
+}
+
+/// Each speed goes to the first tick after the one before it that is less than a tick from where it was. Only where none
+/// is left does it take that one's place, and the clip is said to have lost one.
+#[test]
+fn speeds_are_lost_only_where_there_is_no_tick_for_them() {
+    // Ten ticks of the old clock are one of the new.
+    let (old, new) = (clock(FILM), Clock::new(FILM, 4_800).expect("a clock"));
+    let cases: [(&[i64], &[i64], &[usize]); 9] = [
+        (&[10, 20], &[1, 2], &[]),
+        (&[13, 17], &[1, 2], &[]),
+        // After one moved on, the next would go behind it were it only put at or before where it was.
+        (&[13, 17, 19, 21], &[1, 2, 3], &[1]),
+        (&[14, 15, 16], &[1, 2], &[1]),
+        // One that is on a tick stays on it, though the one before it has to go.
+        (&[13, 17, 20], &[1, 2], &[1]),
+        (&[19, 20, 21], &[1, 2, 3], &[]),
+        (&[1, 2, 3], &[1], &[0, 1]),
+        (&[11, 12, 13, 14, 25], &[1, 2, 3], &[1, 2]),
+        (&[15, 30], &[1, 3], &[]),
+    ];
+    for (at, want, gone) in cases {
+        let (mut timeline, id, track) = one(old);
+        let media = timeline.add_media(Media::of_pictures("m", FILM, None)).expect("media");
+        let keys: Vec<_> = std::iter::once(0).chain(at.iter().copied()).zip(1..).map(|(at, n)| (at, n, true)).collect();
+        let clip = Clip::new(Source::Media(media), RationalTime::ZERO, old.frames(10)).with_speed(ramp(&keys));
+        timeline.lay(id, track, [clip.into()]).expect("laid");
+        let (changed, said) = timeline.with_clock(id, new).expect("another clock");
+        let clip = clips(&changed, id, track)[0].clone();
+        let Speed::Ramp(left) = &clip.speed else { panic!("a ramp") };
+        let left: Vec<_> = left.keys().iter().skip(1).map(|key| (key.at, key.speed)).collect();
+        let stays = (0..at.len()).filter(|n| !gone.contains(n)).map(|n| n as i32 + 2);
+        assert_eq!(left, want.iter().copied().zip(stays).collect::<Vec<_>>(), "{at:?}");
+        assert_eq!(said.lost, if gone.is_empty() { vec![] } else { vec![clip.id] }, "{at:?}");
+        assert_eq!(said.bent.is_empty(), at.iter().all(|it| it % 10 == 0), "{at:?}");
+    }
+}
+
+/// Random ramps with their speeds in bunches, on coarser and finer clocks: at each moment the picture is where it was, to
+/// what each speed's going less than a tick could change, which is less than a frame.
+#[test]
+fn a_ramp_is_where_it_was_on_any_clock() {
+    let mut noise = Noise(87);
+    let mut lost = 0;
+    for round in 0..300 {
+        let old = Clock::new(FILM, [48_000, 44_100, 96_000][noise.below(3) as usize]).expect("a clock");
+        let new = Clock::new(FILM, [24_000, 44_100, 48_000, 8_000][noise.below(4) as usize]).expect("a clock");
+        let (mut timeline, id, track) = one(old);
+        let media = timeline.add_media(Media::of_pictures("m", FILM, None)).expect("media");
+        let mut at = 0;
+        let keys: Vec<_> = (0..8)
+            .map(|n| {
+                let apart =
+                    if noise.below(2) == 0 { noise.within(1, 3) } else { noise.within(1, 30) * old.frame() + 1 };
+                at += if n == 0 { 0 } else { apart };
+                (at, noise.within(-4_000, 4_000) as i32, noise.below(3) > 0)
+            })
+            .collect();
+        let clip = Clip::new(Source::Media(media), RationalTime::new(1_000, 1), old.frames(200));
+        timeline.lay(id, track, [clip.with_speed(ramp(&keys)).into()]).expect("laid");
+        let (changed, said) = timeline.with_clock(id, new).expect("another clock");
+        assert_eq!(changed.check(), Ok(()));
+        lost += said.lost.len();
+        for (n, (was, is)) in film(&timeline, id, 200).iter().zip(film(&changed, id, 200)).enumerate() {
+            let (was, is) = (was.expect("a frame"), is.expect("a frame"));
+            assert!((was - is).abs() <= 1, "round {round}, frame {n}: {was} is {is}: {keys:?}");
+        }
+    }
+    assert!((20..250).contains(&lost), "{lost} lost a speed");
+}
+
 /// A ramp's speeds go to the new clock's ticks: exactly where it has them, and said to be bent where it has not.
 #[test]
 fn a_ramp_is_kept_or_said_to_be_bent() {
