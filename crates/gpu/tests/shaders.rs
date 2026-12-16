@@ -15,6 +15,9 @@ pub mod browser;
 #[path = "brush/strokes.rs"]
 pub mod brush;
 
+#[path = "dropped/waits.rs"]
+pub mod dropped;
+
 use rocketfactory_colour::Premultiplied;
 use rocketfactory_colour::{DISPLAY_LUT_SIZE, DisplayLut, Profile, Transform, TransformOptions, WorkingSpace};
 use rocketfactory_core::Rect;
