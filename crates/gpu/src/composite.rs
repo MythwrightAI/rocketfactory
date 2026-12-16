@@ -52,6 +52,12 @@ fn curve_at(x: f32, o: u32) -> f32 {
     if x >= number(xs + n - 1u) {
         return number(ys + n - 1u);
     }
+    // The identity curve, exactly (0, 0) to (1, 1) with slopes of 1, is x itself, as raster's Spline::is_identity
+    // says: no span found. The slopes are checked as there, since two points with other slopes are another curve.
+    if n == 2u && number(xs) == 0.0 && number(xs + 1u) == 1.0 && number(ys) == 0.0 && number(ys + 1u) == 1.0
+        && number(ms) == 1.0 && number(ms + 1u) == 1.0 {
+        return x;
+    }
     var i = 0u;
     loop {
         if i + 1u < n - 1u && x >= number(xs + i + 1u) {
