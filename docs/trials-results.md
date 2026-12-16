@@ -6,7 +6,7 @@ Linux 6.6 under WSL2, glibc 2.43, g++ 15.2) and on the Windows host it runs in. 
 
 ## The selection drawn: marching ants, a tint, a transform (2026-12-15)
 
-Decision next-the-selection-is-drawn-from-a-picture-found-as-it-changes (card rocketfactory-50) draws the selection from a picture the session finds as it changes.
+Decision 0029 (card rocketfactory-50) draws the selection from a picture the session finds as it changes.
 Measured on this machine (Ryzen 9 7950X, WSL2), 2026-12-15, the 8192 × 8192 test picture at 100% in headless
 Chromium (`web/check.mjs`), a page of 1440 × 900, with other work on the machine (load average 12 to 15 of 32).
 From a command to the selection's picture on the page (the selection made, its picture found and handed over):

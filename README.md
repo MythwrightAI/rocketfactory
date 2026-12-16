@@ -83,7 +83,7 @@ pen's sample shows about a frame after it came on WebGL2 and the 2D canvas, and 
 The selection is drawn from a picture the session finds as it changes: marching ants along its edge, or a tinted mask
 by Q. Grow, shrink and transform are handles too, the transform set by its box and moon glass's handles; the
 polygonal lasso closes on a click on its first point, and a lasso past what a command holds is refused in a sentence
-(decision next-the-selection-is-drawn-from-a-picture-found-as-it-changes).
+(decision 0029).
 
 `rocketfactory-timeline` begins timeline M1: an edit list as plain values. A track holds clips and gaps with lengths
 and no places, on a clock where the sequence's frames and samples are both whole, so nothing overlaps and nothing
