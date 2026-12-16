@@ -22,6 +22,7 @@ rocketfactory-formats = { path = "crates/formats" }
 rocketfactory-readers = { path = "crates/readers" }
 rocketfactory-host = { path = "crates/host" }
 rocketfactory-timeline = { path = "crates/timeline" }
+rocketfactory-media = { path = "crates/media" }
 rocketfactory-session = { path = "crates/session" }
 rocketfactory-font = { path = "crates/font" }
 rocketfactory-audio = { path = "crates/audio" }

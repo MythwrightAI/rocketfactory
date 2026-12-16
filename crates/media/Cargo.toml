@@ -1,0 +1,22 @@
+[package]
+name = "rocketfactory-media"
+description = "Media M1's shared part and export M1 (card rocketfactory-94): what a movie in the ISO base media format is made of, one table of its boxes, its box headers and its limits, held to by the MP4 reader and the muxer alike, and the budget both charge what they keep to, natively and in WebAssembly."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# What the crate is, for ./check: `boundary`, `engine`, `parser` (needs fuzz targets and a kept corpus), `simd`
+# (the one crate allowed `unsafe`), `host` (the one crate allowed a socket), `wasm` or `cli`.
+[package.metadata.rocketfactory]
+role = "engine"
+
+[[test]]
+name = "media"
+path = "tests/media/main.rs"
+
+[dependencies]
+rocketfactory-core = { workspace = true }
+
+[lints]
+workspace = true
