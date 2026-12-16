@@ -1,6 +1,6 @@
 //! Evaluating, splitting, bounds and area, held to dense sampling and to each other.
 
-use rocketfactory_vector::{Curve, Path, Point};
+use rocketfactory_vector::{Contour, Curve, Path, Point, Segment};
 
 use super::{alone, every_curve, near, noise, tangles};
 
@@ -124,4 +124,44 @@ fn area_is_kept_far_from_the_origin() {
     // distance. The corners there are quarters, which f64 still holds exactly.
     let far = Path::build().move_to(4e9, -4e9).line_to(4e9 + 3.0, -4e9).line_to(4e9 + 3.0, -4e9 + 0.25).close();
     assert_eq!(far.finish().expect("a path").area(), 0.375);
+}
+
+#[test]
+fn what_is_asked_of_a_path_is_the_same_far_from_the_origin() {
+    // Points on whole 1,024ths, which f64 holds as exactly out there, so the path is the same to the bit but for where it
+    // is. f64 tells points apart by 2^-20 there, and what is worked out is out by a few of those.
+    let far = Point::new(4_200_000_000.0, -4_100_000_000.0);
+    let mut next = noise(15);
+    for seed in 0..20 {
+        let to = |by: Point| {
+            let whole = |p: Point| Point::new((p.x * 1_024.0).round() / 1_024.0, (p.y * 1_024.0).round() / 1_024.0);
+            let contours = tangles(seed, 1, 6);
+            let contours = contours.contours().iter().map(|contour| {
+                let segments = contour.segments().iter().map(|segment| match *segment {
+                    Segment::Line(a) => Segment::Line(whole(a) + by),
+                    Segment::Quadratic(a, b) => Segment::Quadratic(whole(a) + by, whole(b) + by),
+                    Segment::Cubic(a, b, c) => Segment::Cubic(whole(a) + by, whole(b) + by, whole(c) + by),
+                });
+                Contour::new(whole(contour.start()) + by, segments.collect(), true).expect("near")
+            });
+            contours.collect::<Path>()
+        };
+        let (here, there) = (to(Point::default()), to(far));
+        let out = 1e-5;
+        let (a, b) = (here.bounds().expect("bounds"), there.bounds().expect("bounds"));
+        assert!((b.least - far).distance(a.least) < out && (b.most - far).distance(a.most) < out, "seed {seed}");
+        let measured = [&here, &there].map(|p| p.contours()[0].measure(1e-7).expect("a measure"));
+        near(measured[0].length(), measured[1].length(), out, "the length");
+        for i in 0..9 {
+            let [a, b] = [0, 1].map(|k| measured[k].at(measured[0].length() * f64::from(i) / 9.0).point);
+            assert!((b - far).distance(a) < out, "seed {seed}: the place {i} ninths along");
+            let at = super::somewhere(&mut next, 240.0);
+            let at = Point::new(at.x.round(), at.y.round());
+            let distance = |path: &Path, at| path.nearest(at).expect("a path").distance;
+            near(distance(&here, at), distance(&there, at + far), out, "how near");
+        }
+        let lines = [&here, &there].map(|p| p.flatten(1e-2).expect("lines").remove(0).points);
+        assert_eq!(lines[0].len(), lines[1].len());
+        assert!(lines[0].iter().zip(&lines[1]).all(|(&a, &b)| (b - far).distance(a) < out), "seed {seed}");
+    }
 }

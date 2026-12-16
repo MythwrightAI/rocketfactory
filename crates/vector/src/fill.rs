@@ -20,8 +20,8 @@ use rocketfactory_raster::{BlendMode, Format, LayerId, Stack, StackError, Stored
 use crate::coverage::{Outline, Room};
 use crate::{FillError, FillRule, Path};
 
-/// How far a line may stray from its curve when a path is filled, in pixels: 1/64, so a pixel on the edge of a curve is
-/// within 1/64 of the area the curve itself covers in it, and nearly always far nearer.
+/// How far a line may stray from its curve when a path is filled, in pixels: 1/64. So a pixel an edge passes through is
+/// out by no more than 1/64 of the edge's length in it, which corner to corner is 1/45, and nearly always far nearer.
 const TOLERANCE: f64 = crate::DEFAULT_TOLERANCE;
 
 /// A path to fill, in canvas pixels, and what with.

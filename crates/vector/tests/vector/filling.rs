@@ -179,3 +179,27 @@ fn a_path_far_larger_than_the_canvas_is_cut_to_it() {
     let past = coverage(&around, FillRule::NonZero, Rect::new(0, 0, i32::MAX, i32::MAX)).expect_err("a refusal");
     assert!(past.to_string().contains("pixels"), "{past}");
 }
+
+#[test]
+fn a_pixel_on_a_curve_is_as_near_as_said_to_what_the_curve_itself_covers() {
+    // The same curves as lines 10,000 times as fine, which are the curves as far as a pixel can tell.
+    let fine = |path: &Path| -> Path {
+        let lines = path.flatten(DEFAULT_TOLERANCE * 1e-4).expect("lines");
+        let drawn = |points: &[Point]| points[1..].iter().map(|&p| Segment::Line(p)).collect();
+        lines.iter().map(|l| Contour::new(l.points[0], drawn(&l.points), true).expect("a contour")).collect()
+    };
+    let rect = Rect::new(-120, -120, 120, 120);
+    let mut worst = 0.0f32;
+    for (reach, turned) in [(3.0, 0.0), (31.7, 8.0), (118.0, 21.0), (2_000.0, 45.0)] {
+        // The largest has its side through the middle of the window, at a slant.
+        let (x, y) = rocketfactory_vector::turn(turned, Point::default()).apply((reach, 0.0));
+        let at = if reach > 1_000.0 { Point::new(x, y) } else { Point::new(0.31, -0.17) };
+        let circle = Path::ellipse(at, reach, reach).expect("a circle");
+        let cover = |path: &Path| coverage(path, FillRule::NonZero, rect).expect("a cover");
+        for (one, other) in cover(&circle).iter().zip(cover(&fine(&circle))) {
+            worst = worst.max((one - other).abs());
+        }
+    }
+    assert!(worst <= std::f32::consts::SQRT_2 / 64.0, "{worst} out");
+    assert!(worst > 1.0 / 640.0, "{worst}: nothing was put to the proof");
+}

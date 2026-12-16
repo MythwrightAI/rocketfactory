@@ -5,7 +5,7 @@ use rocketfactory_colour::WorkingSpace;
 use rocketfactory_core::ContentHasher;
 use rocketfactory_core::{Rect, Rgba};
 use rocketfactory_raster::{Format, Stack, TileSize};
-use rocketfactory_vector::{Fill, FillRule, Path, Point, fill, turn};
+use rocketfactory_vector::{Fill, FillRule, Operation, Path, Point, Precision, combine, fill, turn};
 
 use super::{noise, somewhere, tangles};
 
@@ -66,4 +66,17 @@ fn a_filled_page_is_the_same_words() {
         all.f32(r).f32(g).f32(b).f32(a);
     }
     assert_eq!(all.finish().to_string(), "sha256:e72a2db6d19d8939ed89fcc51a6ee84a9e9cc8072f76824e435eaecc71c6d055");
+}
+
+#[test]
+fn a_boolean_is_the_same_curves() {
+    let mut all = ContentHasher::new();
+    for seed in 0..6 {
+        let (a, b) = (tangles(seed, 2, 5), tangles(seed + 50, 2, 5));
+        for operation in Operation::ALL {
+            let answer = combine(&a, &b, FillRule::NonZero, operation, &Precision::default()).expect("an answer");
+            all.value(&answer.path).u64(answer.flattened as u64);
+        }
+    }
+    assert_eq!(all.finish().to_string(), "sha256:98a0f2ee9bd9899c57f410f16bf5cbc6b7d12121b659444bbe02cd59a869844a");
 }

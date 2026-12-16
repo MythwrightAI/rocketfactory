@@ -85,9 +85,9 @@ undo keeps the timeline as it was (decision 0026).
 
 `rocketfactory-vector` begins vector M1: paths of lines, quadratics and cubics in f64, checked as they are built, with
 their bounds, area, windings, nearest point, length and lines within a tolerance, the same numbers on every machine;
-and shapes filled into a layer's tiles or a mask, each pixel by the exact area covered, crossings and shared edges too
-([its decision](docs/decisions/0027-vector-paths-in-f64-and-booleans-by-snap-rounding.md), which also says how the
-booleans to come are solved).
+shapes filled into a layer's tiles or a mask, each pixel by the exact area covered, crossings and shared edges too; and
+booleans of two paths (union, intersect, subtract, exclude) solved exactly on a grid and answered in the paths' own
+curves ([its decision](docs/decisions/0027-vector-paths-in-f64-and-booleans-by-snap-rounding.md)).
 
 Ideas are taken from the owner's earlier project Argo (read only, as contracts, without its history).
 

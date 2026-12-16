@@ -64,9 +64,10 @@ the larger page in 0.1 s.
 
 **The boolean.** Four steps, the first three on whole numbers:
 
-1. **The grid.** Both paths are flattened within the tolerance and put on a grid of points. Curves that run along each
-   other for part of their length (a shape cut from another and joined again) are first split where they part, so they
-   share lines.
+1. **The grid.** Both paths are flattened within the tolerance and put on a grid of points. A curve that passes
+   within four grid steps of another's end is first split there, at that end, and stretches that then run along each
+   other are made one, so what two shapes share (one cut from the other, or both read from a file of four decimals) they
+   share to the bit.
 2. **Snap rounding** (Greene and Yao 1986; Hobby 1999; Guibas and Marimont 1998). Every crossing is found exactly and
    rounded to its grid point; then each edge is rerouted through every such point and corner whose grid square it
    passes. The published result is what makes it right: after it, edges meet only at their ends, and none has moved
@@ -90,10 +91,19 @@ f64 where the rounding cannot have changed it, and in i128 elsewhere. Rounding a
 **One point for each corner.** Step 4 could spoil a right answer, so it keeps to one rule: each corner of the solved
 answer has one point, chosen once, and every piece that ends there takes it.
 
-- Where two curves that end there cross nearby, it is that crossing, found on the curves.
-- Where only their lines crossed and the curves do not (two nearly equal circles, cut differently), or where several
-  corners fell into one grid square and no crossing is found, it is the grid's point.
-- A piece keeps its curve's shape but for its ends, which are moved to its corners: by less than the tolerance and a step.
+- Where two curves that end there cross nearby, it is that crossing, found on the curves, if it suits every other piece
+  that ends there too: if the place where each ends on its own curve is within the tolerance and four steps of it.
+- Otherwise it is the grid's point: where only their lines crossed and the curves do not (two nearly equal circles, cut
+  differently), where several corners fell into one grid square, or where a third curve does not come by the crossing.
+- Where a piece ends on its curve and the point it ends at go together. A corner put back on the grid puts the ends of
+  all its pieces back where their lines had them. If that turns a piece about, so that it would run its curve the other
+  way, its other corner goes back as well, and so on until none is turned. A corner once put back stays so; so this ends.
+- A piece kept as lines has every corner it passes on the grid, at its ends and on its way. Its lines are the solver's
+  own, near their curve and crossing nothing; put through a corner two other curves had moved, they would be neither.
+- A piece keeps its curve's shape but for its ends, which are moved to its corners: by no more than the tolerance and four
+  steps.
+
+So every curve of an answer lies within two tolerances and four steps of a curve given, whether any was kept as lines or not.
 
 **The law of the answer, and what is done where it fails.** Every answer is held to a law, and not only in tests. Read at
 a quarter of the tolerance:
@@ -110,16 +120,48 @@ after eight everything is: it is asked ten times at most, and every asking count
 answer says how many curves it kept as lines.
 
 **Limits, declared.** 10,000 edges may cross 50 million times, so a cap in proportion to the square is none. A boolean
-is given limits, with defaults: the lines both paths flatten to, the crossings found, and the pairs of edges looked at.
-The first two bound its memory, the third its work. Each is counted as it goes, and passing one refuses the whole in a
-sentence.
+is given limits, with defaults: the lines both paths flatten to (2^20), the crossings found (2^20) and the pairs of
+edges compared (2^30). The first two bound its memory, the third its work.
+
+- Everything that may grow past the paths' own size is counted before it is kept: the lines, before anything is made of
+  the paths and again where they are split at one another's ends; those splits; the crossings; the pieces edges are cut
+  into; and the lines the answer is read as for its law, four times the first limit at most.
+- The work limit counts work, not questions. Seeking the nearest place on a cubic takes as long as asking about 500
+  boxes, and is counted as 512 before it is sought. Uncounted, 8,000 cubics crowded in a twentieth of a unit took 81 s to
+  be refused, and the time grew as the square; they take 3.0 s, and four times as many 3.2.
+- Every thread counts against the one limit, not each against its own. Passing one refuses the whole in a sentence.
+- Measured by an allocator that counts: at the limit of crossings alone 0.6 GB was held at the most and 3 s taken, at that
+  of lines alone 0.4 GB and 4 s, and at both at once 1.0 GB and 7 s. What is refused holds little: 64 million crossings
+  36 MiB, and a hundred million splits 53.
 
 **What it promises.** The lines are solved exactly: they are the boolean of two paths, each within the tolerance and a
-grid step of the one given. The curves put back follow them within as much again, and keep the law. Parts thinner than a
-few grid steps may vanish. One thing is not promised: where two curves run within the tolerance of each other and do not
+grid step of the one given. The curves put back follow them within as much again, and keep the law. A contour
+that is nowhere wider than eight grid steps may be let go, as lines or once back on its curves: what is filled then
+changes only that near its own edge. That it is nowhere wider is shown, not judged by its area over its length, which a
+hair long enough makes small for any shape: two hands go from one point of it, one each way round, and meet again
+without ever being further apart. It is read for that at no more points than four times the limit on lines, counted
+before they are held; past that it is kept. One thing is not promised: where two curves run within the tolerance of each other and do not
 cross, which of them is the outer is decided on their lines, and the curves may have it the other way. Where the step
 would be coarser than the tolerance (a fine tolerance on a drawing that reaches far), it is the step that says how near
 the answer is, and the answer says the step.
+
+**Measured** (`cargo run --release --offline --locked -p rocketfactory-vector --example boolean`, the middle of five runs
+on 8 threads of the development machine, at a load of 6):
+
+| | Time |
+|---|---|
+| two shapes of 50 cubics, 300 units across, united | 3.0 ms |
+| the same of 500 cubics | 10 ms |
+| two rings of 10,000 cubics crossing 5,000 times, each operation | 0.71 to 1.17 s |
+| the same of 10,000 lines | 32 to 41 ms |
+| 10,000 overlapping shapes made one | 0.36 s |
+| 10,000 squares each within the last, by the even-odd rule | 0.29 s |
+
+The time goes with the lines: the 20,000 cubics flatten to 679,000 at the default tolerance, and 20,000 lines are 20,000.
+Of one union of the cubics about a seventh was spent on what the two share, under half on flattening and rounding, a
+tenth on the windings, an eighth on going back to the curves, and a sixth on the answer's law. The law found curves to
+keep as lines in the cut and the exclusion alone, 6 and 12 of 15,000 and 30,000: pairs whose curves cross once more than
+their lines do, within the tolerance of a sharp corner.
 
 **Kurbo, or our own.** Our own, for now. The case is below, since the spec said otherwise; admitting it later stays
 the owner's word (decision 0004), and the path type does not stand in its way.

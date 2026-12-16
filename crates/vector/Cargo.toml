@@ -24,3 +24,9 @@ workspace = true
 [[example]]
 name = "page"
 test = true
+
+# What a boolean costs (card rocketfactory-64), run with `cargo run --release --example boolean`; built as a test as
+# `page` is.
+[[example]]
+name = "boolean"
+test = true
