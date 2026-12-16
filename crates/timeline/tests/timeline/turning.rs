@@ -149,6 +149,22 @@ fn a_transition_past_its_room_is_refused_with_the_room() {
         let edit = Edit::SetTransition { clip: it.ids[1], edge: Edge::Start, to: Some(to) };
         assert_eq!(it.refused(edit).why, TimelineError::Length);
     }
+    // Beside one that opens with a transition, the numbers of the next are held before its room is worked out from them.
+    let mut opened = Three::new();
+    opened.made(&[Edit::SetTransition { clip: it.ids[1], edge: Edge::Start, to: Some(it.turn(1, 1)) }]);
+    for before in [i64::MIN, i64::MIN + 8, -1, limits::TICKS + 1, i64::MAX] {
+        let to = Some(Transition { before, ..it.turn(0, 1) });
+        let edit = Edit::SetTransition { clip: it.ids[2], edge: Edge::Start, to };
+        assert_eq!(opened.refused(edit).why, TimelineError::Length, "{before}");
+    }
+    // And the clip before one that opens, given numbers past the most at its own start.
+    let mut next = Three::new();
+    next.made(&[Edit::SetTransition { clip: it.ids[2], edge: Edge::Start, to: Some(it.turn(1, 1)) }]);
+    for after in [i64::MIN, i64::MIN + 8, -1, limits::TICKS + 1, i64::MAX] {
+        let to = Some(Transition { after, ..it.turn(1, 0) });
+        let edit = Edit::SetTransition { clip: it.ids[1], edge: Edge::Start, to };
+        assert_eq!(next.refused(edit).why, TimelineError::Length, "{after}");
+    }
     let odd = Transition { before: 1, ..it.turn(0, 1) };
     let refused = it.refused(Edit::SetTransition { clip: it.ids[1], edge: Edge::Start, to: Some(odd) });
     assert!(matches!(refused.why, TimelineError::NotWhole { .. }));
