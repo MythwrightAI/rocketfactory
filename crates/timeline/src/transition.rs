@@ -113,11 +113,14 @@ impl Timeline {
             Edge::Start => (beside(index.checked_sub(1)), Some(clip)),
             Edge::End => (Some(clip), beside(Some(index + 1))),
         };
-        let opening = |clip: &Clip| clip.opens.as_ref().map_or(0, |it| it.after);
+        // What the clip beside keeps is held to its limits here too, since its own turn may not have come yet.
+        let held =
+            |ticks: i64| if (0..=limits::TICKS).contains(&ticks) { Ok(ticks) } else { Err(TimelineError::Length) };
+        let opening = |clip: &Clip| held(clip.opens.as_ref().map_or(0, |it| it.after));
         let room = (
             match (leaves, arrives) {
                 (Some(leaves), arrives) => {
-                    let long = leaves.length - opening(leaves);
+                    let long = leaves.length - opening(leaves)?;
                     arrives.map_or(long, |it| long.min(self.source_beside((clock, kind), it, Edge::Start, before)))
                 }
                 (None, _) => 0,
@@ -126,7 +129,7 @@ impl Timeline {
                 (leaves, Some(arrives)) => {
                     // What is at its other end: a transition into the next clip, or out to nothing.
                     let next = items.item(index + 1).and_then(Item::clip).map(|it| it.opens.as_ref());
-                    let closing = next.unwrap_or(arrives.closes.as_ref()).map_or(0, |it| it.before);
+                    let closing = held(next.unwrap_or(arrives.closes.as_ref()).map_or(0, |it| it.before))?;
                     let long = arrives.length - closing;
                     leaves.map_or(long, |it| long.min(self.source_beside((clock, kind), it, Edge::End, after)))
                 }
