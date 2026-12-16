@@ -1,4 +1,4 @@
-# next: A timeline is an edit list of lengths on one whole clock, changed by edits that are values and undone by shared snapshots
+# 0026: A timeline is an edit list of lengths on one whole clock, changed by edits that are values and undone by shared snapshots
 
 ## Status
 

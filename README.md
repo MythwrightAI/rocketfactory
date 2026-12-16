@@ -81,7 +81,7 @@ more than are kept is drawn a level coarser, never refused (decision 0024).
 and no places, on a clock where the sequence's frames and samples are both whole, so nothing overlaps and nothing
 drifts. Which frame of which source is on screen is worked out exactly, at mixed rates, backwards, frozen, ramped and
 through nested sequences. Every edit is a plain value, made whole or refused in a sentence that says the way out, and
-undo keeps the timeline as it was (decision next-an-edit-list-of-lengths-on-one-whole-clock).
+undo keeps the timeline as it was (decision 0026).
 
 Ideas are taken from the owner's earlier project Argo (read only, as contracts, without its history).
 

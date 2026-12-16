@@ -9,7 +9,7 @@ and `rocketfactory-raster`, its tiles, layer stack and undo (decision 0006). Pai
 `rocketfactory-paint`, a brush engine writing its dabs into raster's layers (decision 0011). Formats M1's writers are
 in `rocketfactory-formats` (decision 0020), and its readers in `rocketfactory-readers`, the first parser, let in by
 the gate's own fuzzer (decision 0022). Timeline M1 has begun with `rocketfactory-timeline`, an edit list of lengths on
-one whole clock (decision next-an-edit-list-of-lengths-on-one-whole-clock).
+one whole clock (decision 0026).
 
 ## The workspace and its gate
 

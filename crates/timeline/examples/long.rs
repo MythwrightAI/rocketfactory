@@ -1,4 +1,4 @@
-//! What a lookup costs in a long sequence (decision next-an-edit-list-of-lengths-on-one-whole-clock).
+//! What a lookup costs in a long sequence (decision 0026).
 //!
 //! `cargo run --release --offline --locked -p rocketfactory-timeline --example long`
 //!
