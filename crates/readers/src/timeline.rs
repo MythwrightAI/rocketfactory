@@ -23,13 +23,13 @@ use crate::json::{Json, Most};
 const FORMAT: &str = "a timeline";
 
 /// What a shared pointer's counts take beside what it points to.
-const SHARED: usize = 2 * size_of::<usize>();
+pub(crate) const SHARED: usize = 2 * size_of::<usize>();
 
 /// What a track's id takes in the set of them a timeline's checks make: a fifth of a node.
-const TRACKED: usize = (11 * size_of::<u64>() + 16 * size_of::<usize>() + 64 + BLOCK) / 5 + 1;
+pub(crate) const TRACKED: usize = (11 * size_of::<u64>() + 16 * size_of::<usize>() + 64 + BLOCK) / 5 + 1;
 
 /// What the sets a timeline's checks make take for each clip: its id, and its link, each a fifth of a node.
-const CHECKED: usize = 2 * ((11 * size_of::<u64>() + 16 * size_of::<usize>() + 64 + BLOCK) / 5 + 1);
+pub(crate) const CHECKED: usize = 2 * ((11 * size_of::<u64>() + 16 * size_of::<usize>() + 64 + BLOCK) / 5 + 1);
 
 /// What reading a timeline is held to, beside what any timeline is (`rocketfactory_timeline::limits`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -28,6 +28,9 @@ pub enum Format {
     /// SVG, a text format in XML. XML has no signature of its own: it is known by how such a file begins, and its
     /// reader refuses one whose outermost element is not SVG's.
     Svg,
+    /// A timeline in the shape of OpenTimelineIO's schema: JSON whose first key names its schema, as every writer of it
+    /// puts it, in one of the three spacings they write.
+    Interchange,
 }
 
 /// Each format's signatures: the bytes a file of it begins with. A format may have more than one.
@@ -47,11 +50,15 @@ const SIGNATURES: &[(Format, &[u8])] = &[
     (Format::Svg, b"<!DOCTYP"),
     (Format::Svg, b"\xef\xbb\xbf<svg"),
     (Format::Svg, b"\xef\xbb\xbf<?xml"),
+    (Format::Interchange, b"{\"OTIO_SCHEMA\":\"Timeline."),
+    (Format::Interchange, b"{\"OTIO_SCHEMA\": \"Timeline."),
+    (Format::Interchange, b"{\n    \"OTIO_SCHEMA\": \"Timeline."),
 ];
 
 impl Format {
     /// Every format on the allowlist.
-    pub const ALL: &[Self] = &[Self::Png, Self::Tiff, Self::Psd, Self::Timeline, Self::Font, Self::Svg];
+    pub const ALL: &[Self] =
+        &[Self::Png, Self::Tiff, Self::Psd, Self::Timeline, Self::Font, Self::Svg, Self::Interchange];
 
     /// The most bytes [`identify`] needs to tell any format.
     pub const HEAD: usize = 32;
@@ -64,7 +71,7 @@ impl Format {
             Self::Png | Self::Tiff | Self::Svg => Limits { layers: 1, ..Limits::DEFAULT },
             Self::Psd => Limits::DEFAULT,
             // Of a timeline only the bytes of the file are held here; the timeline crate holds what it makes to its own.
-            Self::Timeline => {
+            Self::Timeline | Self::Interchange => {
                 Limits { pixels: 0, layers: 0, frames: 0, tiles: 0, decompressed_bytes: 1 << 28, ..Limits::DEFAULT }
             }
             // Of a font only its bytes are held here, 128 MiB at most; the font crate holds what it keeps and does to
@@ -139,6 +146,8 @@ mod tests {
             b"wOF2\0\x01\0\0",
             b"\0\x01\0",
             b"\0\x02\0\0",
+            b"{\"OTIO_SCHEMA\":\"Clip.",
+            b"{\n  \"OTIO_SCHEMA\": \"Timeline.",
         ] {
             assert_eq!(identify(head), Err(Refusal::NotAllowed), "{head:?}");
         }

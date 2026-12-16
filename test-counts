@@ -32,7 +32,7 @@ native rocketfactory-raster doc               0
 native rocketfactory-paint  lib               0
 native rocketfactory-paint  test:paint       36
 native rocketfactory-paint  doc               0
-native rocketfactory-timeline lib             6
+native rocketfactory-timeline lib             7
 native rocketfactory-timeline test:timeline  140
 native rocketfactory-timeline example:long    0
 native rocketfactory-timeline doc             0
@@ -46,10 +46,10 @@ native rocketfactory-formats lib              1
 native rocketfactory-formats test:formats    49
 native rocketfactory-formats example:write    0
 native rocketfactory-formats doc              0
-native rocketfactory-readers lib              25
+native rocketfactory-readers lib              36
 native rocketfactory-readers test:conformance 18
-native rocketfactory-readers test:fuzz        8
-native rocketfactory-readers test:readers    94
+native rocketfactory-readers test:fuzz        9
+native rocketfactory-readers test:readers   125
 native rocketfactory-readers doc              0
 native rocketfactory-session lib              0
 native rocketfactory-session test:session    37
@@ -86,7 +86,7 @@ wasm   rocketfactory-raster example:spill     0
 wasm   rocketfactory-raster example:history   0
 wasm   rocketfactory-paint  lib               0
 wasm   rocketfactory-paint  test:paint       36
-wasm   rocketfactory-timeline lib             6
+wasm   rocketfactory-timeline lib             7
 wasm   rocketfactory-timeline test:timeline  140
 wasm   rocketfactory-timeline example:long    0
 wasm   rocketfactory-vector lib              27
@@ -97,10 +97,10 @@ wasm   rocketfactory-vector example:stroke    0
 wasm   rocketfactory-formats lib              1
 wasm   rocketfactory-formats test:formats    49
 wasm   rocketfactory-formats example:write    0
-wasm   rocketfactory-readers lib              25
+wasm   rocketfactory-readers lib              36
 wasm   rocketfactory-readers test:conformance 18
-wasm   rocketfactory-readers test:fuzz        8
-wasm   rocketfactory-readers test:readers    94
+wasm   rocketfactory-readers test:fuzz        9
+wasm   rocketfactory-readers test:readers   125
 wasm   rocketfactory-session lib              0
 wasm   rocketfactory-session test:session    37
 wasm   rocketfactory-wasm    lib              9

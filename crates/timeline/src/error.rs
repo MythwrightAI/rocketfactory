@@ -32,6 +32,9 @@ pub enum TimelineError {
     },
     /// A source instant written at more than [`limits::SOURCE_RATE`] a second, or past [`limits::SOURCE_SECONDS`].
     SourceInstant,
+    /// Where a clip starts in its source, written as a frame for another tool, is at its nearest frame past
+    /// [`limits::SOURCE_SECONDS`] from the source's start, or past what 64 bits count.
+    Unwritable(ClipId),
     /// A speed past [`limits::SPEED`] times, or with a denominator past [`limits::SPEED_DENOMINATOR`].
     Speed,
     /// Speeds that are not a ramp, and why.
@@ -305,6 +308,12 @@ impl fmt::Display for TimelineError {
             Self::PastBudget { most, spent } => write!(
                 f,
                 "The question would pass the {most} units it may spend; it stopped at {spent}, before the step past them."
+            ),
+            Self::Unwritable(clip) => write!(
+                f,
+                "Where the {clip} starts in its source is, at its nearest frame, more than {} seconds into it, so it \
+                 cannot be written.",
+                limits::SOURCE_SECONDS
             ),
         }
     }

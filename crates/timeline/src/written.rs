@@ -94,22 +94,22 @@ fn tidy(mut sequence: Sequence) -> Result<Sequence, TimelineError> {
     Ok(sequence)
 }
 
-struct Out(String);
+pub(crate) struct Out(pub(crate) String);
 
 impl Out {
-    fn raw(&mut self, text: &str) -> &mut Self {
+    pub(crate) fn raw(&mut self, text: &str) -> &mut Self {
         self.0.push_str(text);
         self
     }
 
-    fn whole(&mut self, value: impl std::fmt::Display) -> &mut Self {
+    pub(crate) fn whole(&mut self, value: impl std::fmt::Display) -> &mut Self {
         // A string takes whatever is written to it.
         let _ = write!(self.0, "{value}");
         self
     }
 
     /// Each thing on a line of its own.
-    fn lines<T>(&mut self, all: impl Iterator<Item = T>, mut each: impl FnMut(&mut Self, T)) {
+    pub(crate) fn lines<T>(&mut self, all: impl Iterator<Item = T>, mut each: impl FnMut(&mut Self, T)) {
         for (n, it) in all.enumerate() {
             self.raw(if n == 0 { "\n" } else { ",\n" });
             each(self, it);
@@ -117,7 +117,11 @@ impl Out {
     }
 
     /// Things beside each other.
-    fn list<T>(&mut self, all: impl IntoIterator<Item = T>, mut each: impl FnMut(&mut Self, T)) -> &mut Self {
+    pub(crate) fn list<T>(
+        &mut self,
+        all: impl IntoIterator<Item = T>,
+        mut each: impl FnMut(&mut Self, T),
+    ) -> &mut Self {
         self.raw("[");
         for (n, it) in all.into_iter().enumerate() {
             if n > 0 {
@@ -128,7 +132,7 @@ impl Out {
         self.raw("]")
     }
 
-    fn text(&mut self, text: &str) -> &mut Self {
+    pub(crate) fn text(&mut self, text: &str) -> &mut Self {
         self.0.push('"');
         for c in text.chars() {
             match c {
@@ -165,7 +169,7 @@ impl Out {
     }
 
     /// A float with a point or an exponent in it, as short as reads back the same.
-    fn float(&mut self, value: impl std::fmt::Debug) -> &mut Self {
+    pub(crate) fn float(&mut self, value: impl std::fmt::Debug) -> &mut Self {
         let _ = write!(self.0, "{value:?}");
         self
     }

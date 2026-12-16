@@ -11,7 +11,7 @@ publish.workspace = true
 # and a fixed budget of mutations of them in the gate (decision 0022).
 [package.metadata.rocketfactory]
 role = "parser"
-reads = ["png", "tiff", "psd", "timeline", "svg"]
+reads = ["png", "tiff", "psd", "timeline", "svg", "otio"]
 
 [dependencies]
 rocketfactory-core = { workspace = true }

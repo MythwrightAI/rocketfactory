@@ -31,6 +31,8 @@
 //!
 //! - **A timeline** ([`timeline`]): the document `rocketfactory-timeline` writes, whole and exact, made a timeline and
 //!   not a picture ([`timeline::read`]).
+//! - **A timeline in OpenTimelineIO's shape** ([`otio`]), as the timeline crate or another tool writes one, with what was
+//!   not read or was rounded said ([`otio::read`]).
 //!
 //! The deflate streams are inflated here ([`inflate`]), held to the bytes their headers say they hold.
 
@@ -40,6 +42,7 @@ mod error;
 pub mod inflate;
 mod json;
 mod kept;
+pub mod otio;
 mod place;
 pub mod png;
 pub mod psd;
@@ -125,7 +128,7 @@ pub fn read_sized(bytes: &[u8], options: &ReadOptions) -> Result<Opened, ReadErr
         Format::Png => png::read_sized(bytes, options),
         Format::Tiff => tiff::read_sized(bytes, options),
         Format::Psd => psd::read_sized(bytes, options),
-        Format::Timeline | Format::Font => Err(ReadError::NotOfKind { wanted: "a picture" }),
+        Format::Timeline | Format::Font | Format::Interchange => Err(ReadError::NotOfKind { wanted: "a picture" }),
         Format::Svg => svg::picture_sized(bytes, options),
     }
 }
