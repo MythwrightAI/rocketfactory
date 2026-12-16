@@ -30,6 +30,9 @@ let strokeAt: number | null = null;
  *  several calls' samples meet in one frame. */
 let strokeFirst: number | null = null;
 let laidMs = 0;
+/** The stroke the engine is drawing, by the number the page gave it; none while it draws none. Messages come in order,
+ *  so this alone says whose the samples and the end that follow are. */
+let accepted: number | null = null;
 
 const post = (message: FromWorker, transfer: Transferable[] = []) => self_.postMessage(message, transfer);
 const stateOf = (): SessionState => JSON.parse(engine!.state()) as SessionState;
@@ -154,10 +157,19 @@ function heard(said: ToWorker): void {
   } else if (said.kind === 'command') {
     done(said.id, performance.now(), JSON.parse(engine.command(said.line)) as Reply);
   } else if (said.kind === 'stroke-begin') {
-    done(said.id, performance.now(), JSON.parse(engine.stroke_begin(said.line)) as Reply);
+    const at = performance.now();
+    const reply = JSON.parse(engine.stroke_begin(said.line)) as Reply;
+    if (reply.ok) accepted = said.stroke;
+    done(said.id, at, reply);
   } else if (said.kind === 'stroke-end') {
+    if (said.stroke !== accepted) {
+      post({ kind: 'done', id: said.id, dropped: true, ok: false, said: '', changed: null, selection: false, state: stateOf(), ms: 0 });
+      return;
+    }
+    accepted = null;
     done(said.id, performance.now(), JSON.parse(engine.stroke_end()) as Reply);
   } else if (said.kind === 'stroke-to') {
+    if (said.stroke !== accepted) return;
     const at = performance.now();
     const reply = JSON.parse(engine.stroke_to(said.samples)) as Reply;
     if (!reply.ok) {
@@ -166,7 +178,7 @@ function heard(said: ToWorker): void {
     }
     // The session made the kept tiles the samples reached again in place (its `remade`): nothing waits to be made.
     strokeAt = said.at;
-    strokeFirst ??= said.at;
+    strokeFirst ??= said.first;
     laidMs += performance.now() - at;
     owed = true;
     if (drawn) work();

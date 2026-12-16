@@ -45,11 +45,19 @@ could not use it.
     part of every kept tile it reached again in place, at every level (raster's `remake_region`): the block of the
     document's pixels under that part composited, then halved level by level as `downsample` halves, rounded to a
     half each time. That is to the word what a full make gives, and needs none of the finer tiles under it, so a
-    stroke at Fit, where one tile stands for many of the document's, waits for nothing; the worker hands the frame
-    over at once.
+    stroke at Fit, where one tile stands for many of the document's, waits for no finer tile; the worker hands the
+    frame over at once. Measured at 6 pixels a frame, nearly level, it keeps up with the pen.
+  - **A fast diagonal at Fit does not.** A call makes again one box round all its samples, mostly empty of paint. In
+    the council's native probe, a radius of 24 pixels, 60 pixels a frame took 40.6 ms a call at p95 and ended 174 ms
+    behind the pen; 100 pixels, 59.6 ms and 262 ms. That is card rocketfactory-86.
   - It is written into the document as one step when it ends. A call paint refuses lays none of its samples, and the
     stroke goes on. No other command is taken while a stroke is drawn.
   - The worker exports the three calls; the native host answers `stroke-begin`, `stroke-to` and `stroke-end`.
+  - **The page gives each stroke a number of its own**, beside each request's. The worker takes samples and an end only
+    for the stroke the engine accepted, since it hears them in order and the page learns of a refusal later. Samples
+    of any other are dropped without a word, and an end of one is answered as dropped, which the page shows nobody. So
+    a refusal is the last thing said, and no gesture's samples reach another's stroke. A canvas closed with the
+    pointer down ends its stroke where it is.
 - **The selection's bounds** are found as it changes, cut in to the first row and column of the document with
   anything selected, the whole document scanned where everything outside the selection's tiles is selected (an
   inverted selection's bounds are what of the document it selects). The state says apart whether a selection stands
@@ -82,13 +90,15 @@ animation frame that put the first frame showing it on the canvas:
 - On WebGL2 and the 2D canvas a sample shows in the next animation frame after the one it came in, at 100% and at Fit
   alike, read from the oldest sample a frame is the first to show. The worker laid a frame's samples and made their
   tiles again in under 1 ms at the median at 100%, and 2 ms at Fit.
-- **On software WebGPU the strokes are late, for a cause not yet known** (card rocketfactory-79). In this run they
-  stayed within the check's 50 ms at p95, with 43 of 356 animation frames late; in two runs before it they did not (44
-  to 84 ms, and 45 to 51). In the pans just before the strokes, in the first of those and in this one, no other work
-  was on the processors. The canvas held no draw here, and the worker laid and made again in 3.4 ms at p95, so neither
-  the engine nor the canvas was behind. In both runs of the check a screenshot asked for after the strokes did not come
-  in 30 s, and it stopped there: its later steps, the selection's and the two pointers', have not been seen on
-  WebGPU. With all of the page hidden but the canvas, a screenshot came in 0.3 s.
+- **On software WebGPU the strokes are late, for a cause not yet known** (card rocketfactory-79). In the table's run
+  they stayed within the check's 50 ms at p95, with 43 of 356 animation frames late. In three others they did not: 44
+  to 84 ms, 45 to 51, and 54 to 67. In the first of those and in the table's no other work was on the processors in
+  the pans just before. The worker laid and made again in 3.4 ms at p95 in the table's run and the canvas held no draw,
+  so neither the engine nor the canvas was behind there; in the last run it held 5 to 10 draws a stroke.
+  - In three runs of the check a screenshot asked for after the strokes did not come in 30 s. With all of the page
+    hidden but the canvas, one came in 0.3 s.
+  - The check now goes on past a picture that does not come, and every step that is not a frame time passes on
+    WebGPU as on the others: the selection's, the pointers', the canvas closed and opened, the engine's traps.
 - A pen's stroke given as the browser gives it (Chromium's own pen events, with pressure and tilt) is one step,
   "Brush", in History.
 - The marquee, the lasso with Shift and the wand with Alt, then feather, invert and none by their keys, are six steps
@@ -116,6 +126,7 @@ animation frame that put the first frame showing it on the canvas:
 
 - `rocketfactory-raster` holds the stack, history, selection and views; the session's five tests moved with it.
 - **What is not built:**
+  - a fast diagonal stroke at Fit that keeps up with the pen (card rocketfactory-86);
   - marching ants, and a selection's mask shown tinted;
   - a lasso whose path needs more than about 100 points within a screen pixel, and the polygonal lasso;
   - grow, shrink and transform as handles; selection's code has them.

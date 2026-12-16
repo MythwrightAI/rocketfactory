@@ -17,6 +17,8 @@ export interface Frame {
 }
 
 export interface Done {
+  /** The end of a stroke the engine had not accepted: it did nothing, and nobody is told. */
+  dropped?: boolean;
   ok: boolean;
   said: string;
   changed: Region | null;
@@ -30,6 +32,7 @@ export class RfEngine {
   state: SessionState = { open: false, width: 0, height: 0, layers: [], active: null, selected: false, selection: null, stroking: false, undo: [], redo: [] };
   private worker: Worker;
   private next = 1;
+  private nextStroke = 1;
   private waiting = new Map<number, (done: Done) => void>();
   private heard = new Set<() => void>();
   private framed = new Set<(frame: Frame) => void>();
@@ -68,7 +71,10 @@ export class RfEngine {
     this.worker = worker;
     worker.addEventListener('message', (event: MessageEvent<FromWorker>) => {
       const said = event.data;
-      if (said.kind === 'done') {
+      if (said.kind === 'done' && said.dropped) {
+        this.waiting.get(said.id)?.({ dropped: true, ok: false, said: '', changed: null, selection: false, ms: 0 });
+        this.waiting.delete(said.id);
+      } else if (said.kind === 'done') {
         this.doneAt = performance.now();
         this.state = said.state;
         this.lastSaid = said.said;
@@ -128,21 +134,24 @@ export class RfEngine {
     return this.asked((id) => ({ kind: 'command', id, line }));
   }
 
-  /** Begins a stroke of a brush: its handle's id and its parameters as `name=value` words. */
-  strokeBegin(line: string): Promise<Done> {
-    return this.asked((id) => ({ kind: 'stroke-begin', id, line }));
+  /** Begins a stroke of a brush: its handle's id and its parameters as `name=value` words. The stroke's number, which
+   *  its samples and its end are given with, is known at once; whether the engine took it, once it answers. */
+  strokeBegin(line: string): { stroke: number; done: Promise<Done> } {
+    const stroke = this.nextStroke++;
+    return { stroke, done: this.asked((id) => ({ kind: 'stroke-begin', id, stroke, line })) };
   }
 
-  /** The stroke's pointer samples since the last, six numbers each; `at` the page's time of the newest. */
-  strokeTo(samples: number[], at: number): void {
+  /** `stroke`'s pointer samples since the last, six numbers each; `first` and `at` the page's times of the oldest and
+   *  the newest. */
+  strokeTo(stroke: number, samples: number[], first: number, at: number): void {
     if (this.dead) return;
     const words = new Float32Array(samples);
-    this.worker.postMessage({ kind: 'stroke-to', samples: words, at } satisfies ToWorker, [words.buffer]);
+    this.worker.postMessage({ kind: 'stroke-to', stroke, samples: words, first, at } satisfies ToWorker, [words.buffer]);
   }
 
-  /** Ends the stroke: one undo step. */
-  strokeEnd(): Promise<Done> {
-    return this.asked((id) => ({ kind: 'stroke-end', id }));
+  /** Ends `stroke`: one undo step. Of one the engine did not take, nothing, and the answer says it was dropped. */
+  strokeEnd(stroke: number): Promise<Done> {
+    return this.asked((id) => ({ kind: 'stroke-end', id, stroke }));
   }
 
   /** The view the next frames are to show, or `null` once nothing shows them. */

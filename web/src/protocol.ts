@@ -56,11 +56,14 @@ export type ToWorker =
   | { kind: 'open'; wasm: string; kept: number; faults: boolean }
   | { kind: 'fault'; at: 'command' | 'work' }
   | { kind: 'command'; id: number; line: string }
-  | { kind: 'stroke-begin'; id: number; line: string }
-  /** Pointer samples, six numbers each (x, y, pressure, tilt across, tilt down, time); `at` the page's time of the
-   *  newest, which the frame that first shows them carries back. */
-  | { kind: 'stroke-to'; samples: Float32Array<ArrayBuffer>; at: number }
-  | { kind: 'stroke-end'; id: number }
+  /** `stroke` is the stroke's own number, apart from the request's `id`: the worker takes samples and an end only for
+   *  the stroke it accepted, so what follows a refused or an abandoned one reaches no other. */
+  | { kind: 'stroke-begin'; id: number; stroke: number; line: string }
+  /** Pointer samples, six numbers each (x, y, pressure, tilt across, tilt down, time); `first` and `at`
+   *  the page's times of the oldest and the newest, which the frame that first shows them carries back. Those of a
+   *  stroke not accepted are dropped without a word. */
+  | { kind: 'stroke-to'; stroke: number; samples: Float32Array<ArrayBuffer>; first: number; at: number }
+  | { kind: 'stroke-end'; id: number; stroke: number }
   /** The view frames are to show; `null` once nothing shows them (the canvas closed): the worker stops. */
   | { kind: 'view'; view: ViewAsk | null }
   | { kind: 'shown' };
@@ -70,7 +73,9 @@ export type FromWorker =
   | { kind: 'failed'; why: string }
   /** The engine trapped: it is gone, and every command after is refused. */
   | { kind: 'dead'; why: string }
-  | { kind: 'done'; id: number; ok: boolean; said: string; changed: Region | null; selection: boolean; state: SessionState; ms: number }
+  /** `dropped`: the end of a stroke that was not accepted. It did nothing and is nobody's news; it is answered so that
+   *  what waits for it does not wait for good. */
+  | { kind: 'done'; id: number; dropped?: boolean; ok: boolean; said: string; changed: Region | null; selection: boolean; state: SessionState; ms: number }
   /** What the engine refused, said once on the canvas's foot: a view past its limits, or a stroke's samples (the
    *  stroke goes on without them). */
   | { kind: 'refused'; said: string }

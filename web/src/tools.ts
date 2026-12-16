@@ -118,7 +118,7 @@ function combineOf(event: PointerEvent, settings: Settings): CombineWord {
 /** Hears the pointer on `element` for the chosen tool; what takes it away again. */
 export function attachTools(host: ToolsHost): () => void {
   const { app, element, engine, settings } = host;
-  let stroke: { start: number; last: number } | null = null;
+  let stroke: { id: number; start: number; last: number } | null = null;
   /** The pointer a stroke or a drag began with: another (a palm, a second finger) adds nothing to it and ends nothing. */
   let pointer: number | null = null;
   let drag: { tool: ToolId; combine: CombineWord; start: { x: number; y: number }; points: { x: number; y: number }[]; last: { x: number; y: number } } | null = null;
@@ -132,19 +132,33 @@ export function attachTools(host: ToolsHost): () => void {
   };
   /** A pointer event as a stroke's samples: each coalesced event, in the document's pixels, its time in milliseconds
    *  from the stroke's start (small enough to stay exact as a 32-bit float) and never going back. */
-  const samples = (event: PointerEvent): number[] => {
-    const all = event.getCoalescedEvents?.() ?? [];
+  const samples = (event: PointerEvent): { out: number[]; first: number } => {
+    const coalesced = event.getCoalescedEvents?.() ?? [];
+    const all = coalesced.length ? coalesced : [event];
     const out: number[] = [];
-    for (const one of all.length ? all : [event]) {
+    for (const one of all) {
       const at = inDocument(local(one));
       const pressure = one.pointerType === 'mouse' ? 1 : Math.min(1, Math.max(0, one.pressure));
       const time = Math.max(stroke!.last, one.timeStamp - stroke!.start);
       stroke!.last = time;
       out.push(at.x, at.y, pressure, one.tiltX ?? 0, one.tiltY ?? 0, time);
     }
-    return out;
+    // The oldest's own time, not the event's that brought it: a pen's samples wait for the frame that hands them over.
+    return { out, first: all[0]!.timeStamp };
   };
-  const said = (done: Promise<{ ok: boolean; said: string }>) => void done.then((one) => !one.ok && host.say(one.said));
+  /** Sends `event`'s samples to the stroke being drawn. */
+  const draw = (event: PointerEvent) => {
+    const { out, first } = samples(event);
+    engine.strokeTo(stroke!.id, out, first, event.timeStamp);
+  };
+  const said = (done: Promise<{ dropped?: boolean; ok: boolean; said: string }>) => void done.then((one) => !one.ok && !one.dropped && host.say(one.said));
+  /** Ends the stroke being drawn, once. Where the engine refused it, the end is dropped there and nothing is said. */
+  const endStroke = () => {
+    if (!stroke) return;
+    const { id } = stroke;
+    stroke = null;
+    said(engine.strokeEnd(id));
+  };
 
   const onDown = (event: PointerEvent) => {
     // A press navigate took (Space held, the middle button) is a pan, not a tool's.
@@ -159,9 +173,10 @@ export function attachTools(host: ToolsHost): () => void {
       // A pointer the browser does not know as pressed (an event a check made) cannot be captured; it is heard anyway.
     }
     if (tool === 'brush' || tool === 'eraser' || tool === 'smudge') {
-      said(engine.strokeBegin(settings.brushLine(tool)));
-      stroke = { start: event.timeStamp, last: 0 };
-      engine.strokeTo(samples(event), event.timeStamp);
+      const begun = engine.strokeBegin(settings.brushLine(tool));
+      said(begun.done);
+      stroke = { id: begun.stroke, start: event.timeStamp, last: 0 };
+      draw(event);
       return;
     }
     const at = local(event);
@@ -176,7 +191,7 @@ export function attachTools(host: ToolsHost): () => void {
   const onMove = (event: PointerEvent) => {
     if ((stroke || drag) && event.pointerId !== pointer) return;
     if (stroke) {
-      engine.strokeTo(samples(event), event.timeStamp);
+      draw(event);
       return;
     }
     if (!drag) return;
@@ -200,8 +215,7 @@ export function attachTools(host: ToolsHost): () => void {
   const onUp = (event: PointerEvent) => {
     if ((stroke || drag) && event.pointerId !== pointer) return;
     if (stroke) {
-      stroke = null;
-      said(engine.strokeEnd());
+      endStroke();
       return;
     }
     if (!drag) return;
@@ -229,6 +243,8 @@ export function attachTools(host: ToolsHost): () => void {
   element.addEventListener('pointerup', onUp);
   element.addEventListener('pointercancel', onUp);
   return () => {
+    // The canvas closed with the pointer down: no pointer is heard from here on, so its stroke ends where it is.
+    endStroke();
     element.removeEventListener('pointerdown', onDown);
     element.removeEventListener('pointermove', onMove);
     element.removeEventListener('pointerup', onUp);

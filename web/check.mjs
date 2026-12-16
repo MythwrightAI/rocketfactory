@@ -145,6 +145,15 @@ try {
     const one = measured[`stroke: ${tool}`] ?? measured[`stroke ${tool}`];
     said(one.shown > one.events / 2 && one.p95 <= 3 * (1000 / 60), `${tool.startsWith('at') ? `stroke ${tool}` : `stroke: ${tool}`}: ${one.events} pen events, ${one.shown} frames showing them, ${one.held} held, latency p50 ${one.p50.toFixed(1)} ms, p95 ${one.p95.toFixed(1)} ms, worst ${one.worst.toFixed(1)} ms; laid and made again p50 ${one.laidP50.toFixed(1)} ms, p95 ${one.laidP95.toFixed(1)} ms; frames p95 ${one.frameP95.toFixed(1)} ms, ${one.over} late (over 18.7 ms)`);
   }
+  // A picture kept for a person to look at; no step reads it. One that does not come is a failure said, and the steps
+  // after it go on, so that a rung where the browser is slow to give one is still seen to its end.
+  const picture = async (name) => {
+    try {
+      await page.screenshot({ path: join(here, 'dist', `${name}${webgpu ? '-webgpu' : ''}.png`), timeout: 30_000 });
+    } catch (error) {
+      said(false, `the picture ${name}.png: ${error.message.split('\n')[0]}`);
+    }
+  };
   const sharpAfter = async () => page.waitForFunction(() => window.rocketfactoryView.settled(), null, { timeout: 120_000, polling: 50 });
 
   // A layer added and undone, by their keys, in the Layers and History panels.
@@ -165,7 +174,7 @@ try {
   const undone = await page.evaluate(() => document.querySelector('[aria-label="History"] [data-step="undone"]')?.textContent);
   said((await rows()) === 1 && undone === 'New layer', 'Ctrl+Z undoes it: one layer, the step undone in History');
   await sharpAfter();
-  await page.screenshot({ path: join(here, 'dist', `check${webgpu ? '-webgpu' : ''}.png`) });
+  await picture('check');
 
   // The graphics device lost with the view still (WebGL2, which a page can lose and get back): the canvas shows the same
   // picture again. The new device draws the last frame at once and asks the worker for the view again, and this does
@@ -253,7 +262,7 @@ try {
   const sent = await page.evaluate(() => window.rocketfactory.engine.state.undo.at(-1));
   said(sent === 'Brush', `a pen's stroke (its pressure and tilt from the browser's pointer events) is one step in History: "${sent}"`);
   await sharpAfter();
-  await page.screenshot({ path: join(here, 'dist', `stroke${webgpu ? '-webgpu' : ''}.png`) });
+  await picture('stroke');
   await page.keyboard.press('Control+Z');
   await steps(before);
   // The marquee: a box dragged, drawn as moon glass's marks while dragged and the selection's bounds after.
@@ -268,7 +277,7 @@ try {
   const marked = await page.waitForFunction(() => document.querySelector('.rf-marks [data-marked="selection"]')?.textContent, null, { timeout: 10_000 }).then((one) => one.jsonValue());
   said(hovering && /Selection 300 × 200/.test(marked) && (await state()).selection !== null, `the marquee's box is a mark while dragged, and the selection's bounds after: ${marked}`);
   await sharpAfter();
-  await page.screenshot({ path: join(here, 'dist', `selection${webgpu ? '-webgpu' : ''}.png`) });
+  await picture('selection');
   // The lasso with Shift adds; the wand with Alt takes away.
   await page.keyboard.press('l');
   await page.keyboard.down('Shift');
@@ -309,7 +318,7 @@ try {
   await run(`raster.select.marquee x0=0 y0=0 x1=${side} y1=${side}`);
   await run('raster.select.invert');
   const inverted = await state();
-  const refusedStroke = await page.evaluate(() => window.rocketfactory.engine.strokeBegin('paint.brush'));
+  const refusedStroke = await page.evaluate(() => window.rocketfactory.engine.strokeBegin('paint.brush').done);
   await run(`raster.select.marquee x0=${-3000} y0=${-3000} x1=${-1000} y1=${-1000}`);
   const off = await state();
   const said49 = await page.evaluate(() => document.querySelector('[data-selected-nothing]')?.textContent ?? '');
@@ -347,6 +356,80 @@ try {
   });
   said(two.stroking && /of 21 samples/.test(two.said) && two.undo.length === before + 1, `a second pointer neither adds to a pen's stroke nor ends it: "${two.said}"`);
   await page.keyboard.press('Control+Z');
+  await steps(before);
+
+  // The canvas closed with the pen down, then opened again: the stroke ends where it was, one step, and the next is a
+  // step of its own with its own samples alone.
+  const dab = (type, x, y, more = {}) => page.evaluate(([type, x, y, more]) => {
+    const host = document.querySelector('.ic-host');
+    const box = host.getBoundingClientRect();
+    host.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 7, pointerType: 'pen', isPrimary: true, button: type === 'pointermove' ? -1 : 0, buttons: type === 'pointerup' ? 0 : 1, clientX: box.left + x, clientY: box.top + y, pressure: 0.6, ...more }));
+  }, [type, x, y, more]);
+  const said1 = () => page.evaluate(() => window.rocketfactory.engine.lastSaid);
+  await dab('pointerdown', 100, 260);
+  for (let i = 1; i <= 8; i++) await dab('pointermove', 100 + i * 10, 260);
+  await page.waitForFunction(() => window.rocketfactory.engine.state.stroking, null, { timeout: 10_000 });
+  await page.evaluate(() => window.moonglassDemo.app.closeTab('canvas'));
+  await page.waitForFunction(() => !document.querySelector('.ic-host'), null, { timeout: 10_000 });
+  await steps(before + 1);
+  const leftOff = { said: await said1(), stroking: (await state()).stroking };
+  await page.evaluate(() => window.moonglassDemo.app.openView('canvas'));
+  await page.waitForFunction(() => document.querySelector('.ic-host')?.getBoundingClientRect().width > 100 && window.rocketfactoryView.settled(), null, { timeout: 60_000, polling: 100 });
+  await dab('pointerup', 180, 260);
+  await dab('pointerdown', 100, 300);
+  for (let i = 1; i <= 4; i++) await dab('pointermove', 100 + i * 10, 300);
+  await dab('pointerup', 140, 300);
+  await steps(before + 2);
+  const nextOne = { said: await said1(), undo: (await state()).undo.slice(before) };
+  said(!leftOff.stroking && /of 9 samples/.test(leftOff.said) && /of 5 samples/.test(nextOne.said) && nextOne.undo.join() === 'Brush,Brush', `the canvas closed with the pen down and opened again: "${leftOff.said}" is one step, and the next stroke one of its own, "${nextOne.said}"`);
+  await page.evaluate(() => window.moonglassTemplate.reset());
+  await page.waitForFunction(() => document.querySelector('.ic-host')?.getBoundingClientRect().width > 600, null, { timeout: 10_000 });
+  await run('raster.history.undo');
+  await run('raster.history.undo');
+  await steps(before);
+  // A click of the brush, let go at once, while nothing of the picture is selected: the refusal is the one thing said,
+  // and no step is added.
+  await run(`raster.select.marquee x0=${-3000} y0=${-3000} x1=${-1000} y1=${-1000}`);
+  await page.evaluate(() => {
+    window.rfSaid = [];
+    const words = () => document.querySelector('.tpl-said')?.textContent?.trim();
+    new MutationObserver(() => words() && window.rfSaid.at(-1) !== words() && window.rfSaid.push(words())).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
+  await page.evaluate(() => window.moonglassDemo.app.useTool('brush'));
+  await page.evaluate(() => {
+    const host = document.querySelector('.ic-host');
+    const box = host.getBoundingClientRect();
+    for (const type of ['pointerdown', 'pointerup']) host.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 7, pointerType: 'pen', isPrimary: true, button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: box.left + 200, clientY: box.top + 200, pressure: 0.6 }));
+  });
+  await page.waitForFunction(() => window.rfSaid.length > 0, null, { timeout: 10_000 });
+  await page.waitForTimeout(700);
+  const heard = { all: await page.evaluate(() => window.rfSaid), foot: await page.evaluate(() => document.querySelector('[data-refused]')?.textContent ?? ''), ...(await state()) };
+  said(heard.all.length === 1 && /^Nothing in the picture is selected/.test(heard.all[0]) && heard.foot === '' && !heard.stroking && heard.undo.length === before + 1, `a click of the brush with nothing of the picture selected says one thing, and adds no step: ${heard.all.map((one) => `"${one}"`).join(', ')}`);
+  await run('raster.history.undo');
+  await steps(before);
+  // A pen's samples that came together are timed from the oldest's own time, not from the event that brought them.
+  const together = await page.evaluate(async () => {
+    const host = document.querySelector('.ic-host');
+    const box = host.getBoundingClientRect();
+    const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+    const event = (type, x, more = {}) => new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 7, pointerType: 'pen', isPrimary: true, button: type === 'pointermove' ? -1 : 0, buttons: type === 'pointerup' ? 0 : 1, clientX: box.left + x, clientY: box.top + 240, pressure: 0.6, ...more });
+    host.dispatchEvent(event('pointerdown', 200));
+    await wait(300);
+    const was = window.rocketfactory.strokesShown.length;
+    const first = event('pointermove', 220);
+    await wait(40);
+    const second = event('pointermove', 240);
+    await wait(40);
+    const brought = event('pointermove', 240, { coalescedEvents: [first, second] });
+    host.dispatchEvent(brought);
+    for (let i = 0; i < 100 && window.rocketfactory.strokesShown.length === was; i++) await wait(20);
+    const sampled = window.rocketfactory.strokesShown[was]?.sampled;
+    host.dispatchEvent(event('pointerup', 240));
+    return { sampled, first: first.timeStamp, brought: brought.timeStamp };
+  });
+  await steps(before + 1);
+  said(together.sampled === together.first && together.brought - together.first > 60, `samples that came together are timed from the oldest, ${(together.brought - together.first).toFixed(0)} ms before the event that brought them: "${await said1()}"`);
+  await run('raster.history.undo');
   await steps(before);
 
   // Every tool in the ? sheet with its key.
