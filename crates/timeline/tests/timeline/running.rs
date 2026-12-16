@@ -291,6 +291,116 @@ fn a_reversed_clip_is_frozen_on_the_frame_it_shows() {
     assert_eq!((turned.start, turned.place(clock, 0, NTSC), put), (at(97, NTSC), Ok(97), false));
 }
 
+/// Frozen and run backwards again and again, a reversed clip stays on its frame, and comes back to the instant it was at.
+#[test]
+fn a_freeze_left_backwards_stays_on_its_frame() {
+    let clock = clock(NTSC);
+    let mut clip = clip(at(100, NTSC), speed(-1, 1)).trimmed(0, clock.frames(20));
+    for round in 0..5 {
+        assert_eq!(clip.place(clock, 0, NTSC), Ok(99), "round {round}");
+        assert_eq!(clip.start, at(100, NTSC), "round {round}");
+        let (still, put) = clip.sped(clock, speed(0, 1), NTSC).expect("frozen");
+        assert_eq!((still.place(clock, 0, NTSC), still.start, put), (Ok(99), at(99, NTSC), true), "round {round}");
+        // Forwards from the freeze there is nothing to put right.
+        let (on, put) = still.sped(clock, speed(1, 1), NTSC).expect("run");
+        assert_eq!((on.place(clock, 0, NTSC), on.start, put), (Ok(99), at(99, NTSC), false), "round {round}");
+        let (back, put) = still.sped(clock, speed(-1, 1), NTSC).expect("run");
+        assert!(put, "round {round}");
+        clip = back;
+    }
+}
+
+/// A head in a ramp's later hold, which was come to forwards and so shows the frame before its boundary: run on from
+/// there, no frame is passed over.
+#[test]
+fn a_later_hold_is_left_on_the_frame_it_shows() {
+    let rate = FrameRate::integer(24);
+    let clock = Clock::new(rate, 24).expect("a clock");
+    let held = clip(RationalTime::ZERO, ramp(&[key(0, 1000, false), key(4, 0, false)])).trimmed(6, 10);
+    assert_eq!(held.place(clock, 0, rate), Ok(3));
+    for (speed, start) in [(speed(1, 1), 3), (speed(-1, 1), 4), (speed(0, 1), 3)] {
+        let (run, _) = held.sped(clock, speed.clone(), rate).expect("run");
+        assert_eq!((run.place(clock, 0, rate), run.start), (Ok(3), at(start, rate)), "{speed:?}");
+    }
+}
+
+/// Before its first key a ramp holds that key's speed. One that begins at nothing stands still there, straight though
+/// it goes after, so a head below zero is in a freeze.
+#[test]
+fn a_head_before_a_ramp_that_begins_at_nothing_stands_still() {
+    let rate = FrameRate::integer(24);
+    let clock = Clock::new(rate, 24).expect("a clock");
+    for to in [2000, -2000] {
+        let still = clip(at(10, rate), ramp(&[key(0, 0, true), key(8, to, false)])).trimmed(-5, 20);
+        assert_eq!(still.place(clock, 0, rate), Ok(10), "to {to}");
+        for speed in [speed(1, 1), speed(-1, 1), speed(0, 1)] {
+            let (run, _) = still.sped(clock, speed.clone(), rate).expect("run");
+            assert_eq!(run.place(clock, 0, rate), Ok(10), "to {to}, then {speed:?}");
+        }
+    }
+}
+
+/// Which way a speed runs just after a place, by its keys alone: 0 where it stands still.
+fn way_after(speed: &Speed, at: i64) -> i64 {
+    let ramp = match speed {
+        Speed::Constant(rate) => return rate.num().signum(),
+        Speed::Ramp(ramp) => ramp.keys(),
+    };
+    let next = ramp.iter().position(|key| key.at > at).unwrap_or(ramp.len());
+    match (next.checked_sub(1).map(|it| ramp[it]), ramp.get(next)) {
+        (Some(from), Some(to)) if from.straight => {
+            // Twice its length into the segment, the speed there against nothing, and then where it is going.
+            let (a, b) = (i64::from(from.speed), i64::from(to.speed));
+            let now = a * (to.at - from.at) + (b - a) * (at - from.at);
+            if now == 0 { (b - a).signum() } else { now.signum() }
+        }
+        (from, _) => i64::from(from.unwrap_or(ramp[0]).speed).signum(),
+    }
+}
+
+/// Twenty thousand changes at random, of speeds, freezes and ramps with holds among them, the head before the clip's
+/// zero, within its ramp and after it, the source most often on a boundary: the frame at the head is the one it was.
+/// Only a clip that moved and still moves shows another, where it is turned about on a boundary.
+#[test]
+fn the_head_keeps_its_frame_through_any_change_of_speed() {
+    let mut noise = Noise(37);
+    let rate = FrameRate::integer(24);
+    let clock = Clock::new(rate, 24).expect("a clock");
+    let any = |noise: &mut Noise| match noise.below(5) {
+        0 => speed(0, 1),
+        1 => speed(noise.within(-2, 2), 1),
+        2 => speed(noise.within(-3000, 3000), 1000),
+        _ => {
+            let mut keys = Vec::new();
+            let mut at = 0;
+            for _ in 0..=noise.below(4) {
+                keys.push(key(at, 1000 * noise.within(-2, 2) as i32, noise.below(2) == 0));
+                at += noise.within(1, 6);
+            }
+            ramp(&keys)
+        }
+    };
+    let (mut turned, mut stood) = (0, 0);
+    for n in 0..20_000 {
+        let start = at(noise.within(-50, 50) * 2 + i64::from(noise.below(4) == 0), FrameRate::integer(48));
+        let clip = clip(start, any(&mut noise)).trimmed(noise.within(-8, 25), 10);
+        let to = any(&mut noise);
+        let (before, after) = (way_after(&clip.speed, clip.head), way_after(&to, 0));
+        let shown = clip.place(clock, 0, rate).expect("a place");
+        let (sped, _) = clip.sped(clock, to.clone(), rate).expect("sped");
+        let shows = sped.place(clock, 0, rate).expect("a place");
+        if shows == shown {
+            stood += i32::from(before == 0 || after == 0);
+            continue;
+        }
+        turned += 1;
+        assert!(before * after < 0, "change {n}: {clip:?} to {to:?} went from {shown} to {shows}");
+        assert_eq!(shows - shown, after, "change {n}: {clip:?} to {to:?}");
+        assert_eq!(sped.start.scaled(Rate::new(24, 1)).reduced().rate(), 1, "change {n}: not on a boundary");
+    }
+    assert!(turned > 500 && stood > 5_000, "{turned} turned about and {stood} stood still");
+}
+
 /// Every number at its limit, in debug, where an overflow is a panic; and the place within a hair of the float's.
 #[test]
 fn the_limits_hold_the_arithmetic() {

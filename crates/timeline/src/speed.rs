@@ -227,11 +227,13 @@ impl Speed {
         i64::try_from(frame).unwrap_or(if frame < 0 { i64::MIN } else { i64::MAX })
     }
 
-    /// Whether the clip stands still at its zero: a freeze, or a ramp that begins with one.
-    pub(crate) fn holds(&self) -> bool {
+    /// Whether the clip stands still at `at` and after it: a freeze, or a ramp at a hold on nothing, the one before its
+    /// first key among them.
+    pub(crate) fn holds(&self, at: i64) -> bool {
         match self {
             Self::Constant(rate) => rate.is_freeze(),
-            Self::Ramp(ramp) => matches!(ramp.ends(0), (0, 0, _)),
+            Self::Ramp(ramp) if at < 0 => ramp.keys[0].speed == 0,
+            Self::Ramp(ramp) => matches!(ramp.ends(ramp.segment(at)), (0, 0, _)),
         }
     }
 

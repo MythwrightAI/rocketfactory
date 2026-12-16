@@ -68,9 +68,11 @@ here as contracts. It has no track of clips, no ripple and no nesting of sequenc
 - Speeds each of another fine denominator could pass 2^36. The clip is then put to the edge of the source frame its
   head shows: its start, or its end where the clip then runs backwards. So the frame there is the same, and the change
   says it did so. Nothing is rounded with no word.
-- A freeze is put to its frame too, where a reversed clip stands on a boundary: the instant held would show the next.
-  A clip turned about there keeps its instant and shows the frame on the other side. That is the one case in which a
-  change of speed shows another frame at the head.
+- A freeze on a boundary between two frames shows the one it was come to from, and the instant alone does not say which.
+  So where a clip stood still at its head, or is to stand still from there, it is put to the edge of the frame it shows
+  if the instant would show another. Frozen and run backwards again and again, it stays on one frame.
+- A clip that was moving and still moves, turned about on a boundary, keeps its instant and shows the frame on the other
+  side. That is the one case in which a change of speed shows another frame at the head.
 - A source at 44,100 in a sequence at 48,000 needs no rounding: the sample is the floor of an exact ratio, with no
   drift. A telephone's film of no one rate is asked in its file's own ticks, and shows the frame whose time had begun.
 
