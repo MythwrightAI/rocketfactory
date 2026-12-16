@@ -1,4 +1,4 @@
-# next: What the history's steps hold is kept count of as steps come and go, by the maps of tiles each state holds
+# 0023: What the history's steps hold is kept count of as steps come and go, by the maps of tiles each state holds
 
 ## Status
 

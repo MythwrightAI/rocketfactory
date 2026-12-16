@@ -30,4 +30,4 @@ gives it the next free number as the lane lands (decision 0016).
 | [0020](0020-the-writers-come-first-streaming-with-a-deflate-of-their-own.md) | The format writers come before the readers, in a formats crate that reads nothing, streaming to their destination with a deflate of their own | proposed | 2026-12-15 |
 | [0021](0021-a-feather-on-the-device-from-the-laid-out-tiles.md) | A selection's feather is laid out as tiles and windows, which the CPU or a device makes, the device held to the CPU within a word | proposed | 2026-12-15 |
 | [0022](0022-the-gates-own-fuzzer-lets-the-readers-in.md) | The gate's own fuzzer lets a parser in, and the readers of PNG, 16-bit TIFF and the layered format are the first | proposed | 2026-12-15 |
-| [next](next-what-the-steps-hold-is-kept-count-of.md) | What the history's steps hold is kept count of as steps come and go, by the maps of tiles each state holds | proposed | 2026-12-15 |
+| [0023](0023-what-the-steps-hold-is-kept-count-of.md) | What the history's steps hold is kept count of as steps come and go, by the maps of tiles each state holds | proposed | 2026-12-15 |
