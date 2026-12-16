@@ -2,10 +2,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use rocketfactory_core::RationalTime;
 use rocketfactory_core::time::FrameRate;
 use rocketfactory_timeline::{
-    Clip, ClipId, Clock, Edge, Edit, History, Item, Items, Kind, LinkId, Media, MediaId, SequenceId, Timeline,
-    TimelineError, TrackChange, TrackId, limits,
+    Clip, ClipId, Clock, Edge, Edit, History, Item, Items, Kind, LinkId, Marker, MarkerId, Media, MediaId, On, Refused,
+    SequenceId, Source, Timecode, Timeline, TimelineError, TrackChange, TrackId, Transition, limits,
 };
 
 use crate::rows::Rows;
@@ -79,8 +80,44 @@ fn named(edit: &Edit) -> Option<(ClipId, bool)> {
         | Edit::Slide { clip, alone, .. }
         | Edit::Slip { clip, alone, .. }
         | Edit::Split { clip, alone, .. }
+        | Edit::Move { clip, alone, .. }
+        | Edit::SetSpeed { clip, alone, .. }
         | Edit::Remove { clip, alone, .. } => Some((*clip, *alone)),
         _ => None,
+    }
+}
+
+/// Whether a refusal is one this edit of this timeline may come to, in these random runs. Any other is a fault, though it
+/// is said in a sentence: an edit that would leave what the timeline's own checks refuse is refused by them, and to
+/// count that as fair would hide the very fault that is looked for. Each pair here was seen in a run of forty times as
+/// many; what was not seen is not let in.
+pub(crate) fn fair(edit: &Edit, why: &TimelineError, before: &Timeline) -> bool {
+    use TimelineError as Why;
+    // Numbers near the most there may be, which moving on, or a finer clock, takes past it.
+    let far = before.sequences().any(|it| {
+        let last = it.markers.iter().map(|marker| marker.at).max().unwrap_or(0);
+        last.max(it.first) > limits::TICKS / 100
+    });
+    let trims = matches!(edit, Edit::Trim { .. } | Edit::Ripple { .. } | Edit::Roll { .. } | Edit::Slide { .. });
+    match why {
+        Why::NoRoom(_) => trims || matches!(edit, Edit::Remove { close: true, .. } | Edit::Extract { .. }),
+        Why::HeldByLink { .. } => matches!(edit, Edit::Ripple { .. } | Edit::Insert { .. }),
+        Why::TooShort { .. } => trims,
+        Why::NothingBeside(_) => matches!(edit, Edit::Roll { .. }),
+        Why::NotWithin(_) => matches!(edit, Edit::Split { .. }),
+        Why::TransitionRoom { .. } => trims || matches!(edit, Edit::Split { .. } | Edit::SetTransition { .. }),
+        Why::Unalike(_) => matches!(edit, Edit::SetSpeed { stretch: true, .. }),
+        Why::MovedBeforeStart { .. } => matches!(edit, Edit::Move { .. }),
+        // Onto the track of one it is linked with, or sound cut within a frame onto a track of pictures.
+        Why::NoMove { why, .. } => matches!(**why, Why::LinkedOnOneTrack(_) | Why::NotWhole { .. }),
+        // Where another clock left sound cut within a frame: pictures are not cut there, nor moved by its length.
+        Why::NotWhole { .. } => matches!(edit, Edit::Split { .. } | Edit::Remove { close: true, .. }),
+        Why::Length => match edit {
+            Edit::SetTransition { to: Some(turn), .. } => turn.length() == 0,
+            Edit::SetClock { .. } | Edit::Ripple { .. } | Edit::Insert { .. } => far,
+            _ => false,
+        },
+        _ => false,
     }
 }
 
@@ -93,6 +130,8 @@ fn naming(edit: &Edit, id: ClipId) -> Edit {
         | Edit::Slide { clip, .. }
         | Edit::Slip { clip, .. }
         | Edit::Split { clip, .. }
+        | Edit::Move { clip, to: None, .. }
+        | Edit::SetSpeed { clip, .. }
         | Edit::Remove { clip, .. } => *clip = id,
         _ => {}
     }
@@ -102,9 +141,18 @@ fn naming(edit: &Edit, id: ClipId) -> Edit {
 /// A clip that runs through its source at its own rate, a third of them backwards.
 fn clip(noise: &mut Noise, clock: Clock, media: MediaId, length: i64) -> Clip {
     let way = if noise.below(3) == 0 { -1 } else { 1 };
-    cut(clock, media, NTSC, noise.within(1_000, 9_000), length)
+    // Some with markers of their own in any order, as near as a tick apart, and their ids in any order or none yet.
+    let marker = |noise: &mut Noise| {
+        let each = if noise.below(2) == 0 { clock.frame() } else { 1 };
+        let id = if noise.below(2) == 0 { noise.below(1 << 40) } else { 0 };
+        Marker { id: MarkerId(id), ..Marker::new(noise.within(-9, 9) * each, "m") }
+    };
+    let markers = (0..noise.below(6).saturating_sub(2)).map(|_| marker(noise)).collect();
+    let link = (noise.below(6) == 0).then_some(LinkId(0));
+    let clip = cut(clock, media, NTSC, noise.within(1_000, 9_000), length)
         .with_speed(speed(way, 1))
-        .trimmed(clock.frames(noise.within(-9, 9)), clock.frames(length))
+        .trimmed(clock.frames(noise.within(-9, 9)), clock.frames(length));
+    Clip { markers, link, ..clip }
 }
 
 /// An edit of any kind that cuts, of a clip or a place taken at random.
@@ -133,7 +181,7 @@ fn random(noise: &mut Noise, world: &World) -> Edit {
             .collect::<Vec<_>>()
     };
     let (id, alone) = (world.id, noise.below(4) == 0);
-    match noise.below(12) {
+    match noise.below(19) {
         0 | 1 => Edit::Ripple { clip, edge, by, alone },
         2 => Edit::Trim { clip, edge, by, alone },
         3 => Edit::Roll { clip, edge, by, alone },
@@ -144,12 +192,26 @@ fn random(noise: &mut Noise, world: &World) -> Edit {
         8 => Edit::Lift { sequence: id, from, to, tracks: vec![world.tracks[noise.below(5) as usize]] },
         9 => Edit::Extract { sequence: id, from, to },
         10 => Edit::Insert { sequence: id, at: from, clips: laid(noise) },
-        _ => Edit::Overwrite { sequence: id, at: from, clips: laid(noise) },
+        11 => Edit::Overwrite { sequence: id, at: from, clips: laid(noise) },
+        12 | 13 => {
+            let to = (noise.below(2) == 0).then(|| world.tracks[noise.below(5) as usize]);
+            Edit::Move { clip, to, by: frames(noise.within(-12, 12)), alone }
+        }
+        14 | 15 => {
+            let speed = speed([-1, 1][noise.below(2) as usize], 1);
+            Edit::SetSpeed { clip, speed, stretch: noise.below(3) == 0, alone }
+        }
+        _ => {
+            let (before, after) = (frames(noise.within(0, 3)), frames(noise.within(0, 3)));
+            let to = Some(Transition { handle: "x".into(), before, after });
+            Edit::SetTransition { clip, edge, to: to.filter(|_| noise.below(5) > 0) }
+        }
     }
 }
 
 /// Everything a timeline must be, whatever was done to it.
 fn whole(world: &World, timeline: &Timeline) {
+    assert_eq!(timeline.check(), Ok(()));
     let sequence = timeline.sequence(world.id).expect("the sequence");
     let mut ids = std::collections::BTreeSet::new();
     let mut again = world.timeline.clone();
@@ -160,7 +222,7 @@ fn whole(world: &World, timeline: &Timeline) {
         assert_eq!(Items::new(items.clone()).expect("a list"), track.items);
         assert_eq!((items.len(), items.iter().map(Item::length).sum()), (track.items.len(), track.items.length()));
         assert!(items.iter().filter_map(Item::clip).all(|clip| ids.insert(clip.id)), "an id given twice");
-        // Every clip is one that could be laid: checked again, each by itself.
+        // Every clip is one that could be laid, and every transition fits its cut: checked again.
         let bare = items.into_iter().map(|item| match item {
             Item::Clip(clip) => Clip { id: ClipId(0), link: None, ..Clip::clone(&clip) }.into(),
             gap => gap,
@@ -197,8 +259,12 @@ fn each_edit_does_what_its_words_say() {
             let link = named(&edit).and_then(|it| clips().find(|clip| clip.id == it.0)?.link);
             for other in clips().filter(|clip| linked.is_some() && link.is_some() && clip.link == link) {
                 let same = world.timeline.edited(&[naming(&edit, other.id)]);
-                // A split is refused where the clip named is not at the place, though another linked with it is.
-                let within = !matches!(edit, Edit::Split { .. }) || (edited.is_ok() && same.is_ok());
+                // A split is refused where the clip named is not at its place, though another linked with it is; and
+                // for that alone may one be let in and the other not.
+                let outside =
+                    |it: &Result<_, Refused>| matches!(it, Err(Refused { why: TimelineError::NotWithin(_), .. }));
+                let split = matches!(edit, Edit::Split { .. });
+                let within = !split || !(outside(&edited) || outside(&same));
                 if within {
                     assert_eq!(same, edited, "{at}: named by {}", other.id);
                     count[2] += usize::from(Some(other.id) != linked);
@@ -209,14 +275,15 @@ fn each_edit_does_what_its_words_say() {
                 Ok(it) => it,
                 Err(refused) => {
                     count[1] += 1;
-                    match refused.why {
-                        TimelineError::NoRoom(_) | TimelineError::HeldByLink { .. } => {
-                            assert_eq!(before.made(&edit, world.clock), None, "{at}");
-                        }
-                        TimelineError::TooShort { .. }
-                        | TimelineError::NothingBeside(_)
-                        | TimelineError::NotWithin(_) => {}
-                        why => panic!("{at}: {why}"),
+                    assert!(fair(&edit, &refused.why, &world.timeline), "{at}: {refused}");
+                    let room = matches!(
+                        refused.why,
+                        TimelineError::NoRoom(_)
+                            | TimelineError::HeldByLink { .. }
+                            | TimelineError::MovedBeforeStart { .. }
+                    );
+                    if room {
+                        assert_eq!(before.made(&edit, world.clock), None, "{at}");
                     }
                     continue;
                 }
@@ -235,6 +302,8 @@ fn each_edit_does_what_its_words_say() {
             assert!(sorted(&said.clips).iter().eq(has.difference(&had)), "{at}");
 
             let now = world.zeros(&after);
+            // A change of speed puts the zero of every one at one place; the oracle has where each is in its source.
+            let zeros = if matches!(edit, Edit::SetSpeed { .. }) { BTreeMap::new() } else { zeros };
             for (a, (link, zero)) in &zeros {
                 for (b, (_, other)) in zeros.iter().filter(|it| it.1.0 == *link && it.0 > a) {
                     let (Some(x), Some(y)) = (now.get(a), now.get(b)) else { continue };
@@ -298,6 +367,73 @@ fn sorted(ids: &[ClipId]) -> Vec<ClipId> {
     ids
 }
 
+/// Through random edits, changes of clock and all, of sequences that show each other, with markers and transitions in
+/// them and some of their numbers near the most there may be: whatever is let in passes every check a timeline is held
+/// to as it is laid, and whatever is refused changes nothing.
+#[test]
+fn whatever_is_let_in_passes_every_check() {
+    let mut noise = Noise(109);
+    let rates = [(24, 1), (25, 1), (30_000, 1001), (30, 1), (50, 1), (60, 1)].map(|it| FrameRate::new(it.0, it.1));
+    let (mut made, mut refused, mut clocks) = (0, 0, 0);
+    for _ in 0..40 {
+        let mut world = world(&mut noise, 8);
+        // A parent that shows it twice on each of three tracks, and what is far along it.
+        let parent = world.timeline.add_sequence("parent", clock(rates[noise.below(6) as usize])).expect("a sequence");
+        let clock = world.timeline.sequence(parent).expect("it").clock;
+        for _ in 0..3 {
+            let track = world.timeline.add_track(parent, Kind::Pictures, "V").expect("a track");
+            let clip = || Clip::new(Source::Sequence(world.id), RationalTime::new(2, 1), clock.frames(12)).into();
+            world.timeline.lay(parent, track, [clip(), clip()]).expect("laid");
+        }
+        let far = [0, limits::TICKS / 5, limits::TICKS - 1][noise.below(3) as usize];
+        world.timeline.set_timecode(world.id, Timecode::of(NTSC), far).expect("labelled");
+        for step in 0..60 {
+            let now = world.timeline.sequence(world.id).expect("the sequence").clock;
+            let sequence = [world.id, world.id, parent][noise.below(3) as usize];
+            let edit = match noise.below(8) {
+                0 => {
+                    let samples = [8_000, 44_100, 48_000, 96_000][noise.below(4) as usize];
+                    let clock = Clock::new(rates[noise.below(6) as usize], samples).expect("a clock");
+                    Edit::SetClock { sequence, clock }
+                }
+                1 | 2 => {
+                    let at = [noise.within(0, 400) * now.frame(), limits::TICKS - noise.within(0, 9)];
+                    let length = noise.within(0, 30) * now.frame();
+                    let marker = Marker { length, ..Marker::new(at[usize::from(noise.below(6) == 0)], "m") };
+                    Edit::SetMarker { on: On::Sequence(sequence), marker }
+                }
+                _ => {
+                    world.clock = now;
+                    if clips_of(&world) == 0 {
+                        break;
+                    }
+                    random(&mut noise, &world)
+                }
+            };
+            let before = world.timeline.clone();
+            match world.timeline.edited(std::slice::from_ref(&edit)) {
+                Ok((timeline, _)) => {
+                    assert_eq!(timeline.check(), Ok(()), "step {step}: {edit:?}");
+                    made += 1;
+                    clocks += usize::from(matches!(edit, Edit::SetClock { .. }));
+                    world.timeline = timeline;
+                }
+                Err(why) => {
+                    assert!(fair(&edit, &why.why, &world.timeline), "step {step}: {edit:?}: {why}");
+                    refused += 1;
+                }
+            }
+            assert_eq!(before.check(), Ok(()));
+        }
+    }
+    assert!(made > 800 && refused > 100 && clocks > 60, "{made} made, {refused} refused, {clocks} of them clocks");
+}
+
+fn clips_of(world: &World) -> usize {
+    let sequence = world.timeline.sequence(world.id).expect("the sequence");
+    sequence.tracks.iter().flat_map(|track| track.items.iter()).filter(|it| it.1.clip().is_some()).count()
+}
+
 /// Undone one after the other, a hundred random steps give back every timeline there was, and redone every one again.
 #[test]
 fn undo_gives_back_what_was() {
@@ -309,10 +445,15 @@ fn undo_gives_back_what_was() {
         for n in 0..100 {
             let edits: Vec<Edit> = (0..=noise.below(2)).map(|_| random(&mut noise, &world)).collect();
             let before = history.now().clone();
-            if history.edit(&format!("step {n}"), &edits).is_ok() {
-                states.push((format!("step {n}"), history.now().clone()));
-            } else {
-                assert_eq!(history.now(), &before, "a refusal changed the timeline");
+            match history.edit(&format!("step {n}"), &edits) {
+                Ok(_) => states.push((format!("step {n}"), history.now().clone())),
+                Err(refused) => {
+                    let (edit, why) = (&edits[refused.edit], &refused.why);
+                    // The first of a list may take away what the next one names.
+                    let gone = refused.edit > 0 && matches!(why, TimelineError::NoSuchClip(_));
+                    assert!(gone || fair(edit, why, &before), "{edit:?}: {why}");
+                    assert_eq!(history.now(), &before, "a refusal changed the timeline");
+                }
             }
             world.timeline = history.now().clone();
             if world.timeline.sequence(world.id).expect("it").length() == 0 {

@@ -98,6 +98,42 @@ mod run {
         (timeline, id)
     }
 
+    /// One track of pictures and one of sound, `clips` on each, each sound linked with a picture three before it or three
+    /// after, and a title over them all but the last few on a track of its own: what its ripple moves pulls along every
+    /// clip there is, a step at a time. No one cuts so, but a file may say it.
+    fn crossed(clips: u64) -> f64 {
+        let mut timeline = Timeline::new();
+        let rate = FrameRate::new(30_000, 1001);
+        let clock = Clock::new(rate, 48_000).expect("a clock");
+        let media = Media::of_pictures("film", rate, None).with_sound(48_000, None);
+        let media = timeline.add_media(media).expect("media");
+        let id = timeline.add_sequence("crossed", clock).expect("a sequence");
+        let clip = |length| Clip::new(Source::Media(media), RationalTime::ZERO, clock.frames(length));
+        let n = clips as i64;
+        for (track, first) in [(0, 0), (1, 2)] {
+            let on = timeline.add_track(id, [Kind::Pictures, Kind::Sound][track], "t").expect("a track");
+            let items = (0..n).map(|it| {
+                // Every other picture is linked with the sound three after it, and the rest with the sound three before.
+                let picture = if track == 0 { it } else { it + if it % 2 == 0 { 3 } else { -3 } };
+                Item::from(Clip { link: Some(LinkId((1_000_000 + picture) as u64)), ..clip(5) })
+            });
+            let gap = (first > 0).then(|| Item::Gap(clock.frames(first)));
+            timeline.lay(id, on, gap.into_iter().chain(items)).expect("laid");
+        }
+        let titles = timeline.add_track(id, Kind::Pictures, "titles").expect("a track");
+        timeline.lay(id, titles, [Clip { id: ClipId(1 << 40), ..clip(5 * n - 40) }.into()]).expect("laid");
+        let edit = [Edit::Ripple { clip: ClipId(1 << 40), edge: Edge::End, by: clock.frames(1), alone: true }];
+        let mut times: Vec<f64> = (0..5)
+            .map(|_| {
+                let started = Instant::now();
+                black_box(timeline.edited(black_box(&edit)).expect("made"));
+                started.elapsed().as_secs_f64() * 1e3
+            })
+            .collect();
+        times.sort_by(f64::total_cmp);
+        times[2]
+    }
+
     fn timed(what: &str, timeline: &Timeline, id: SequenceId) {
         let frames = timeline.sequence(id).expect("the sequence").frames();
         let mut state = 11;
@@ -215,5 +251,9 @@ mod run {
         let (linked, id) = pairs(true);
         edits("of the same, their links numbered at random", &linked, id, false);
         steps(four, four_id);
+        println!("\n| Clips a track, every link crossed | A ripple that pulls them all |\n|---|---|");
+        for clips in [8_000, 16_000, 128_000, 1_000_000] {
+            println!("| {clips} | {:.1} ms |", crossed(clips));
+        }
     }
 }

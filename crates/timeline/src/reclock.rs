@@ -11,9 +11,10 @@ use rocketfactory_core::RationalTime;
 use rocketfactory_core::time::Rate;
 
 use crate::speed::moved;
+use crate::transition::{kept, without};
 use crate::{
-    Clip, ClipId, Clock, Item, Items, Kind, Ramp, Sequence, SequenceId, Speed, SpeedKey, Timecode, Timeline,
-    TimelineError, limits,
+    Clip, ClipId, Clock, Edge, Item, Items, Kind, Ramp, Sequence, SequenceId, Speed, SpeedKey, Timecode, Timeline,
+    TimelineError, Transition, limits, marker,
 };
 
 /// How far a clip's cuts moved, in seconds later; below zero where its end came earlier for want of source.
@@ -36,6 +37,9 @@ pub struct Reclocked {
     pub gone: Vec<ClipId>,
     /// The clips whose ramp has a speed at a place the new clock has no tick for, so moved by less than a tick.
     pub bent: Vec<ClipId>,
+    /// The transitions taken away: the clip that kept each, and at which edge. One is, where what was beside its clip is
+    /// gone, where it has no whole frame left, or where its cut no longer has the room for it.
+    pub transitions: Vec<(ClipId, Edge)>,
 }
 
 /// The most frames a clip's end is taken back by for want of source, one at a time, before the change is refused.
@@ -51,7 +55,7 @@ impl Timeline {
     /// # Errors
     ///
     /// [`TimelineError::NoSuchSequence`]; [`TimelineError::SourceInstant`] where a clip's start cannot be written
-    /// exactly for the new clock; [`TimelineError::Length`] where the sequence, or the
+    /// exactly for the new clock; [`TimelineError::Length`] where the sequence, a marker, or the
     /// number of its first frame, is too long for it.
     pub fn with_clock(&self, id: SequenceId, clock: Clock) -> Result<(Self, Reclocked), TimelineError> {
         let old = self.sequence(id).ok_or(TimelineError::NoSuchSequence(id))?;
@@ -64,6 +68,11 @@ impl Timeline {
             if new.first.saturating_abs() > limits::TICKS {
                 return Err(TimelineError::Length);
             }
+        }
+        let turn = Turn { timeline: self, old, new: clock, kind: Kind::Pictures };
+        let cut = |at| turn.cut(at).unwrap_or(i64::MAX);
+        if let Some(markers) = marker::moved(&old.markers, cut, cut) {
+            new.markers = marker::sorted(markers, true)?;
         }
         for track in &mut new.tracks {
             let turn = Turn { timeline: self, old, new: clock, kind: track.kind };
@@ -114,7 +123,56 @@ impl Turn<'_> {
                 laid.push(Item::Gap(short));
             }
         }
-        Items::new(laid)
+        self.turns(items, Items::new(laid)?, said)
+    }
+
+    /// The transitions of the old list on the new one: each as many whole frames as it has, at the cut it was at.
+    fn turns(&self, old: &Items, mut new: Items, said: &mut Reclocked) -> Result<Items, TimelineError> {
+        if !old.turns() {
+            return Ok(new);
+        }
+        let place = (self.new, self.kind);
+        let step = self.kind.step(self.new);
+        let beside = |items: &Items, index: usize, edge: Edge| {
+            let index = if edge == Edge::Start { index.checked_sub(1) } else { Some(index + 1) };
+            index.and_then(|it| items.item(it)).and_then(Item::clip).map(|it| it.id)
+        };
+        // Every one is put on the new clock before any is held to its room, since that is what the next one leaves.
+        let mut items: Vec<Item> = Vec::with_capacity(new.len());
+        for (index, (_, item)) in new.iter().enumerate() {
+            let Item::Clip(clip) = item else {
+                items.push(item.clone());
+                continue;
+            };
+            let mut clip = Clip::clone(clip);
+            for edge in [Edge::Start, Edge::End] {
+                let Some(turn) = kept(&clip, edge).cloned() else { continue };
+                let whole = |ticks| self.tick(ticks).map(|it| it.0 / step * step);
+                let turn = Transition { before: whole(turn.before)?, after: whole(turn.after)?, ..turn };
+                let same = old.find(clip.id).is_some_and(|it| beside(old, it, edge) == beside(&new, index, edge));
+                let turn = Some(turn).filter(|turn| same && turn.length() > 0);
+                if turn.is_none() {
+                    said.transitions.push((clip.id, edge));
+                }
+                *(if edge == Edge::Start { &mut clip.opens } else { &mut clip.closes }) = turn;
+            }
+            items.push(clip.into());
+        }
+        new = Items::new(items)?;
+        for index in 0..new.len() {
+            for edge in [Edge::Start, Edge::End] {
+                let Some(clip) = new.item(index).and_then(Item::clip).cloned() else { continue };
+                match self.timeline.check_transition(place, &new, index, edge) {
+                    Ok(()) => {}
+                    Err(TimelineError::TransitionRoom { .. }) => {
+                        said.transitions.push((clip.id, edge));
+                        new = new.splice(index..index + 1, vec![without(&clip, edge).into()])?;
+                    }
+                    Err(why) => return Err(why),
+                }
+            }
+        }
+        Ok(new)
     }
 
     /// Where a cut at `ticks` of the old clock goes: the first frame, or tick, at or after it.
@@ -165,7 +223,11 @@ impl Turn<'_> {
         let before = i128::from(zero) * new_hz - i128::from(new_zero) * hz;
         let start = moved(clip.start, -before * i128::from(first.num()), hz * new_hz * i128::from(first.den()))
             .ok_or(TimelineError::SourceInstant)?;
-        let mut changed = Clip { start, speed, head: from - new_zero, length, ..clip.clone() };
+        let sent = |at: i64| self.tick(at).map_or(i64::MAX, |it| it.0);
+        let markers = marker::moved(&clip.markers, sent, sent);
+        // Two may come to one tick, where the one with the lower id goes first whichever did before.
+        let markers = markers.map_or_else(|| Ok(Arc::clone(&clip.markers)), |it| marker::sorted(it, false))?;
+        let mut changed = Clip { start, speed, head: from - new_zero, length, markers, ..clip.clone() };
         let step = self.kind.step(self.new);
         for _ in 0..TAKEN_BACK {
             match self.timeline.check_clip(self.new, self.kind, &changed) {

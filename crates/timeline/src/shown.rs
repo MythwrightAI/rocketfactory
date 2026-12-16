@@ -1,8 +1,12 @@
 //! What is on screen at a frame, and what is heard at a sample.
 
+use std::sync::Arc;
+
 use rocketfactory_core::time::FrameRate;
 
-use crate::{Clip, Clock, Item, Kind, Media, MediaId, Sequence, SequenceId, Source, Timeline, TimelineError, TrackId};
+use crate::{
+    Clip, Clock, Item, Kind, Media, MediaId, Sequence, SequenceId, Source, Timeline, TimelineError, TrackId, Within,
+};
 
 /// One clip on screen, or heard, at the moment asked about.
 #[derive(Clone, Debug, PartialEq)]
@@ -11,10 +15,13 @@ pub struct Layer<'a> {
     pub track: TrackId,
     /// The clip.
     pub clip: &'a Clip,
-    /// How far into the clip the moment is, in ticks from where the clip starts.
+    /// How far into the clip the moment is, in ticks from where the clip starts: below zero, or past its length, in a
+    /// transition.
     pub into: i64,
     /// What it shows.
     pub shows: Shows<'a>,
+    /// The transition it is in, where it is in one. Of two layers in one, what leaves is below what arrives.
+    pub within: Option<Within<'a>>,
     clock: Clock,
 }
 
@@ -77,39 +84,60 @@ impl Timeline {
     }
 
     /// Nested sequences are walked by recursion, held by the nesting a timeline was checked for as it was made.
-    fn layers_at(&self, id: SequenceId, kind: Kind, n: i64) -> Result<Vec<Layer<'_>>, TimelineError> {
+    fn layers_at<'a>(&'a self, id: SequenceId, kind: Kind, n: i64) -> Result<Vec<Layer<'a>>, TimelineError> {
         let sequence = self.sequence(id).ok_or(TimelineError::NoSuchSequence(id))?;
         let clock = sequence.clock;
         let ticks = n.saturating_mul(kind.unit(clock));
         let mut layers = Vec::new();
         for track in sequence.tracks.iter().filter(|track| track.enabled && track.kind == kind) {
-            let Some((_, start, Item::Clip(clip))) = track.items.at(ticks) else { continue };
-            if !clip.enabled {
-                continue;
-            }
+            let Some((index, start, Item::Clip(clip))) = track.items.at(ticks) else { continue };
             let into = ticks - start;
-            let shows = match clip.source {
-                Source::Media(id) => {
-                    let media = self.media(id).ok_or(TimelineError::NoSuchMedia(id))?;
-                    let rate = match kind {
-                        Kind::Pictures => media.pictures.map(|it| it.rate),
-                        Kind::Sound => media.sound.map(|it| FrameRate::integer(it.rate)),
-                    };
-                    let rate = rate.ok_or(TimelineError::NothingOfKind { media: id, what: kind.name() })?;
-                    Shows::Media { id, media, frame: clip.place(clock, into, rate)? }
+            let beside = |index: Option<usize>| track.items.item(index?)?.clip().map(Arc::as_ref);
+            // What is on: the clip there, and in a transition the one it comes from or goes to, each in its own ticks.
+            let mut on = |clip: &'a Clip, into: i64, within: Option<Within<'a>>| -> Result<(), TimelineError> {
+                if clip.enabled {
+                    layers.push(self.layer(track.id, (clock, kind), clip, into, within)?);
                 }
-                Source::Sequence(id) => {
-                    let sequence = self.sequence(id).ok_or(TimelineError::NoSuchSequence(id))?;
-                    let rate = match kind {
-                        Kind::Pictures => sequence.clock.rate(),
-                        Kind::Sound => FrameRate::integer(sequence.clock.samples()),
-                    };
-                    let frame = clip.place(clock, into, rate)?;
-                    Shows::Sequence { sequence, frame, layers: self.layers_at(id, kind, frame)? }
-                }
+                Ok(())
             };
-            layers.push(Layer { track: track.id, clip, into, shows, clock });
+            let (unit, past) = (kind.unit(clock), into - clip.length);
+            let next = beside(Some(index + 1)).and_then(|next| Some((next, next.opens.as_ref()?)));
+            if let Some(turn) = clip.opens.as_ref().filter(|turn| into < turn.after) {
+                let within = |leaves| Some(Within::new(turn, leaves, into + turn.before, unit));
+                if let Some(before) = beside(index.checked_sub(1)) {
+                    on(before, before.length + into, within(true))?;
+                }
+                on(clip, into, within(false))?;
+            } else if let Some((next, turn)) = next.filter(|(_, turn)| past >= -turn.before) {
+                let within = |leaves| Some(Within::new(turn, leaves, past + turn.before, unit));
+                on(clip, into, within(true))?;
+                on(next, past, within(false))?;
+            } else {
+                let turn = clip.closes.as_ref().filter(|turn| past >= -turn.before);
+                on(clip, into, turn.map(|turn| Within::new(turn, true, past + turn.before, unit)))?;
+            }
         }
         Ok(layers)
+    }
+    /// One clip on, `into` ticks after its start: before it, or past its end, in a transition.
+    fn layer<'a>(
+        &'a self,
+        track: TrackId,
+        (clock, kind): (Clock, Kind),
+        clip: &'a Clip,
+        into: i64,
+        within: Option<Within<'a>>,
+    ) -> Result<Layer<'a>, TimelineError> {
+        let frame = clip.place(clock, into, self.own_rate(kind, clip.source)?)?;
+        let shows = match clip.source {
+            Source::Media(id) => {
+                Shows::Media { id, media: self.media(id).ok_or(TimelineError::NoSuchMedia(id))?, frame }
+            }
+            Source::Sequence(id) => {
+                let sequence = self.sequence(id).ok_or(TimelineError::NoSuchSequence(id))?;
+                Shows::Sequence { sequence, frame, layers: self.layers_at(id, kind, frame)? }
+            }
+        };
+        Ok(Layer { track, clip, into, shows, within, clock })
     }
 }

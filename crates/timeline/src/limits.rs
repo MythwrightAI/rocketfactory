@@ -38,6 +38,8 @@ pub const SEQUENCES: usize = 10_000;
 pub const TRACKS: usize = 1_000;
 /// Items of one track, clips and gaps, at most.
 pub const ITEMS: usize = 1 << 20;
+/// Markers of one sequence, or of one clip, at most.
+pub const MARKERS: usize = 10_000;
 /// Sequences one inside another, at most.
 pub const DEPTH: usize = 16;
 /// The highest id anything may have, so that a document's ids are whole in any number format.

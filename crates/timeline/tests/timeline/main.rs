@@ -5,7 +5,7 @@
 //! `showing` holds the lookup to a walk of every item, rates that do not divide, trims and nesting three deep;
 //! `refusing` each refusal to its sentence; `reclocking` a sequence given another rate to what it showed before;
 //! `laws` every edit to an oracle of rows of frames, on random lists of them, and undo to what was; `editing` linked
-//! clips, cuts at rates that do not divide, and what a refusal offers.
+//! clips, cuts at rates that do not divide, and what a refusal offers; `turning` transitions, markers and speeds.
 
 mod clock;
 mod editing;
@@ -15,6 +15,7 @@ mod refusing;
 mod rows;
 mod running;
 mod showing;
+mod turning;
 
 use rocketfactory_core::RationalTime;
 use rocketfactory_core::time::{FrameRate, Rate};
