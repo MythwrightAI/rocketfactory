@@ -2,7 +2,7 @@
 //! one piece of colours, never a whole row of a wide image.
 
 use rocketfactory_core::{Rect, Rgba};
-use rocketfactory_raster::{LayerId, Stack};
+use rocketfactory_raster::{LayerId, Stack, TileSize};
 
 use crate::ReadError;
 use crate::error::within;
@@ -15,18 +15,26 @@ pub(crate) struct Room(pub(crate) u64);
 
 impl Room {
     /// Takes the tiles `rect` reaches, at `bytes` a pixel, each counted whole, or refuses.
-    fn take(&mut self, stack: &Stack, rect: Rect, bytes: u64) -> Result<(), ReadError> {
+    pub(crate) fn take(&mut self, tile: TileSize, rect: Rect, bytes: u64) -> Result<(), ReadError> {
         if rect.is_empty() {
             return Ok(());
         }
-        let side = i64::from(stack.tile_size().side());
-        let tiles = |a: i32, b: i32| ((i64::from(b) - 1).div_euclid(side) - i64::from(a).div_euclid(side) + 1) as u64;
-        let asked = tiles(rect.x0, rect.x1)
-            .checked_mul(tiles(rect.y0, rect.y1))
-            .and_then(|tiles| tiles.checked_mul(side as u64 * side as u64 * bytes));
-        self.0 -= within("bytes of tiles, with those of the layers before it", asked, self.0)?;
+        self.0 -= within("bytes of tiles, with those of the layers before it", tile_bytes(tile, rect, bytes), self.0)?;
         Ok(())
     }
+}
+
+/// The bytes of tiles of `tile`'s side that `rect` reaches at `bytes` a pixel, each tile counted whole; none where the
+/// sum cannot be held.
+pub(crate) fn tile_bytes(tile: TileSize, rect: Rect, bytes: u64) -> Option<u64> {
+    if rect.is_empty() {
+        return Some(0);
+    }
+    let side = i64::from(tile.side());
+    let tiles = |a: i32, b: i32| ((i64::from(b) - 1).div_euclid(side) - i64::from(a).div_euclid(side) + 1) as u64;
+    tiles(rect.x0, rect.x1)
+        .checked_mul(tiles(rect.y0, rect.y1))
+        .and_then(|tiles| tiles.checked_mul(side as u64 * side as u64 * bytes))
 }
 
 /// Writes `rect` of layer `id` from `colour(x, y)`, `x` and `y` counted from `rect`'s corner.
@@ -37,7 +45,7 @@ pub(crate) fn pixels(
     rect: Rect,
     mut colour: impl FnMut(usize, usize) -> Rgba,
 ) -> Result<(), ReadError> {
-    room.take(stack, rect, 8)?;
+    room.take(stack.tile_size(), rect, 8)?;
     pieces(rect, |piece| {
         let mut out = Vec::with_capacity(piece.area() as usize);
         for y in piece.y0..piece.y1 {
@@ -58,7 +66,7 @@ pub(crate) fn mask(
     rect: Rect,
     mut value: impl FnMut(usize, usize) -> f32,
 ) -> Result<(), ReadError> {
-    room.take(stack, rect, 2)?;
+    room.take(stack.tile_size(), rect, 2)?;
     pieces(rect, |piece| {
         let mut out = Vec::with_capacity(piece.area() as usize);
         for y in piece.y0..piece.y1 {

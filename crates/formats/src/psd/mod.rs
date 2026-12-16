@@ -166,7 +166,8 @@ pub fn psd<W: Write + Seek>(stack: &Stack, rect: Rect, options: PsdOptions, to: 
     let plane = line * u64::from(height);
     let mut y = 0u64;
     let mut bytes = Vec::new();
-    rows(stack, rect, &encoder, |row| {
+    // Its pixels' samples are held as the layers' are, clipped or not; nothing here reports them.
+    rows(stack, rect, &encoder, &mut |_, _| {}, |row| {
         for c in 0..4 {
             bytes.clear();
             row.iter().for_each(|pixel| sample(&mut bytes, pixel[c], depth));

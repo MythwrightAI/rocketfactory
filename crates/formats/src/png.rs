@@ -13,7 +13,8 @@ use rocketfactory_raster::Stack;
 use crate::WriteError;
 use crate::crc::Crc32;
 use crate::deflate::{Level, Zlib};
-use crate::encode::{Alpha, Depth, Encoder, Encoding, deflated_at_most, fits, rows};
+use crate::encode::{Alpha, Depth, Encoder, Encoding, Progress, Written, deflated_at_most, fits, rows};
+use crate::limits::PngHeader;
 use crate::out::Out;
 
 /// The most pixels a side PNG holds.
@@ -49,6 +50,21 @@ impl Default for PngOptions {
 /// passes the stack's bytes and [`WriteError::Stack`] where the stack refuses its composite, each before anything is
 /// written; and [`WriteError::Io`] as soon as the destination fails, the rest of the composite not made.
 pub fn png<W: Write>(stack: &Stack, rect: Rect, options: PngOptions, to: &mut W) -> Result<u64, WriteError> {
+    png_watched(stack, rect, options, to, &mut |_, _| {}).map(|written| written.bytes)
+}
+
+/// [`png`], telling `progress` each row done, and giving back the pixels with a sample clipped beside the bytes.
+///
+/// # Errors
+///
+/// As [`png`].
+pub fn png_watched<W: Write>(
+    stack: &Stack,
+    rect: Rect,
+    options: PngOptions,
+    to: &mut W,
+    progress: Progress<'_>,
+) -> Result<Written, WriteError> {
     if rect.is_empty() {
         return Err(WriteError::EmptyRegion(rect));
     }
@@ -65,12 +81,28 @@ pub fn png<W: Write>(stack: &Stack, rect: Rect, options: PngOptions, to: &mut W)
     let encoder = Encoder::new(stack.working_space(), Encoding::Srgb, options.depth, alpha);
     let mut out = Out::new(to, 0);
     let mut writer = Png::new(width, height, options);
-    rows(stack, rect, &encoder, |row| {
+    let clipped = rows(stack, rect, &encoder, progress, |row| {
         writer.row(row);
         out.put(&std::mem::take(&mut writer.out))
     })?;
     out.put(&writer.finish())?;
-    Ok(out.at())
+    Ok(Written { bytes: out.at(), clipped })
+}
+
+/// The header [`png`] writes of `rect` with `options`: what a reader's limits
+/// ([`PngLimits::header`](crate::limits::PngLimits::header)) are asked of before its image data is read, so that whether
+/// a file will be read again can be asked before it is written. A region with no pixels has sides of 0.
+#[must_use]
+pub fn png_header(rect: Rect, options: PngOptions) -> PngHeader {
+    PngHeader {
+        width: rect.width(),
+        height: rect.height(),
+        bit_depth: options.depth.bits() as u8,
+        colour_type: if options.alpha { 6 } else { 2 },
+        compression: 0,
+        filter: 0,
+        interlace: 0,
+    }
 }
 
 /// A PNG written a row at a time.
@@ -99,11 +131,12 @@ impl Png {
             current: Vec::new(),
             trial: Vec::new(),
         };
+        // Bit depth; colour type 6 (RGBA) or 2 (RGB); deflate; adaptive filtering; not interlaced: as `png_header`.
+        let h = png_header(Rect::new(0, 0, width as i32, height as i32), options);
         let mut header = Vec::with_capacity(13);
-        header.extend(width.to_be_bytes());
-        header.extend(height.to_be_bytes());
-        // Bit depth; colour type 6 (RGBA) or 2 (RGB); deflate; adaptive filtering; not interlaced.
-        header.extend([options.depth.bits() as u8, if options.alpha { 6 } else { 2 }, 0, 0, 0]);
+        header.extend(h.width.to_be_bytes());
+        header.extend(h.height.to_be_bytes());
+        header.extend([h.bit_depth, h.colour_type, h.compression, h.filter, h.interlace]);
         png.chunk(*b"IHDR", &header);
         // Rendered perceptually; the gamma of 1/2.2 in hundred-thousandths; sRGB's white and primaries likewise.
         png.chunk(*b"sRGB", &[0]);
