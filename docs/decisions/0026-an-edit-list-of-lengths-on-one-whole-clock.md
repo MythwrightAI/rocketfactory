@@ -212,6 +212,8 @@ The edits, on random lists of them over five tracks, against an oracle that know
 one a frame, in which an edit is a line, and which clips are linked. Clips are linked at random with others that
 stand near them on other tracks, so that pairs start and end at different places. After each edit:
 - the pictures, the cuts and the links are what the oracle says, and it was refused where that has no room for it;
+- where it was refused, that is a refusal this edit may come to there, by a list: a run that counted every refusal as
+  fair would hide an edit that leaves what the timeline's own checks refuse;
 - it is the same edit, or the same refusal, named by any of the linked clips;
 - clips linked before and after are as far apart as they were, unless one was asked for alone;
 - the whole timeline passes every check it is held to as it is laid (`Timeline::check`), as it does after each change of

@@ -7,6 +7,7 @@ use rocketfactory_timeline::{
     Speed, SpeedKey, Tight, Timeline, TimelineError, TrackChange, TrackId,
 };
 
+use crate::laws::fair;
 use crate::rows::Rows;
 use crate::{NTSC, Noise, clips, clock, cut, film, one, speed};
 
@@ -132,10 +133,17 @@ fn linked_clips_stay_in_sync_through_any_edits() {
             _ if all.len() < 4 => continue,
             _ => Edit::Remove { clip, close: noise.below(2) == 0, alone: false },
         };
-        if it.timeline.edited(std::slice::from_ref(&edit)).is_ok() {
-            it.made(&[edit]);
-            made[kind] += 1;
-            it.in_sync();
+        match it.timeline.edited(std::slice::from_ref(&edit)) {
+            Ok(_) => {
+                it.made(&[edit]);
+                made[kind] += 1;
+                it.in_sync();
+            }
+            // The film has an end, which the sources of the other random runs have not.
+            Err(refused) => {
+                let past = matches!(refused.why, TimelineError::PastSource { .. });
+                assert!(past || fair(&edit, &refused.why, &it.timeline), "{edit:?}: {refused}");
+            }
         }
     }
     assert!(made.iter().all(|&count| count > 10), "{made:?}");

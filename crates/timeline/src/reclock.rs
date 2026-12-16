@@ -223,10 +223,10 @@ impl Turn<'_> {
         let before = i128::from(zero) * new_hz - i128::from(new_zero) * hz;
         let start = moved(clip.start, -before * i128::from(first.num()), hz * new_hz * i128::from(first.den()))
             .ok_or(TimelineError::SourceInstant)?;
-        // One the clock has no number for is past any limit, and the clip is refused for it below.
         let sent = |at: i64| self.tick(at).map_or(i64::MAX, |it| it.0);
         let markers = marker::moved(&clip.markers, sent, sent);
-        let markers = markers.map_or_else(|| Arc::clone(&clip.markers), Arc::from);
+        // Two may come to one tick, where the one with the lower id goes first whichever did before.
+        let markers = markers.map_or_else(|| Ok(Arc::clone(&clip.markers)), |it| marker::sorted(it, false))?;
         let mut changed = Clip { start, speed, head: from - new_zero, length, markers, ..clip.clone() };
         let step = self.kind.step(self.new);
         for _ in 0..TAKEN_BACK {

@@ -3,8 +3,8 @@
 use rocketfactory_core::RationalTime;
 use rocketfactory_core::time::{FrameRate, Rate};
 use rocketfactory_timeline::{
-    Clip, ClipId, Clock, Edge, Edit, Item, Kind, Marker, MarkerId, Media, MediaId, On, Ramp, Refused, Said, SequenceId,
-    Source, Speed, SpeedKey, Timeline, TimelineError, TrackId, Transition, limits,
+    Clip, ClipId, Clock, Edge, Edit, Item, Kind, LinkId, Marker, MarkerId, Media, MediaId, On, Ramp, Refused, Said,
+    SequenceId, Source, Speed, SpeedKey, Timeline, TimelineError, TrackId, Transition, limits,
 };
 
 use crate::{NTSC, clips, clock, cut, film, frames, one, speed};
@@ -637,6 +637,52 @@ fn a_range_grows_with_what_it_marks() {
         let (timeline, _) = it.timeline.edited(std::slice::from_ref(&edit)).expect("made");
         let markers = timeline.sequence(it.id).expect("it").markers.iter().map(|m| (m.at / by(1), m.length / by(1)));
         assert_eq!(markers.collect::<Vec<_>>(), want, "{edit:?}");
+    }
+}
+
+/// Two markers of a clip a tick apart, the later with the lower id, come to one tick of a clock with fewer: they are then
+/// in the order of their ids, and the change is made. So do two a frame apart at 96,000 frames a second, whose frames
+/// are ticks.
+#[test]
+fn two_markers_may_come_to_one_tick() {
+    for (from, to, apart) in [(NTSC, FILM, 1), (FrameRate::integer(96_000), FILM, 1)] {
+        let old = clock(from);
+        let (mut timeline, id, track) = one(old);
+        let media = timeline.add_media(Media::of_pictures("m", FILM, None)).expect("media");
+        let mut met = 0;
+        for at in 0..40 {
+            let marker = |id, at| Marker { id: MarkerId(id), ..Marker::new(at, "m") };
+            let markers = [marker(900, at), marker(800, at + apart)].into();
+            let clip = Clip { markers, ..Clip::new(Source::Media(media), RationalTime::ZERO, old.frames(60_000)) };
+            timeline.lay(id, track, [clip.into()]).expect("laid");
+            let (changed, _) = timeline.with_clock(id, clock(to)).unwrap_or_else(|why| panic!("at {at}: {why}"));
+            assert_eq!(changed.check(), Ok(()), "at {at}");
+            let markers = clips(&changed, id, track)[0].markers.clone();
+            if markers[0].at == markers[1].at {
+                met += 1;
+                assert_eq!((markers[0].id, markers[1].id), (MarkerId(800), MarkerId(900)), "at {at}");
+            }
+        }
+        assert!(met > 10, "{met} of forty came to one tick");
+    }
+}
+
+/// A link of 0 is none, by each way to lay a clip: the clip is linked with nothing, two on a track are not linked with
+/// each other, and the whole passes its checks.
+#[test]
+fn a_link_of_nothing_is_none() {
+    let it = Three::new();
+    let clip = || Clip { link: Some(LinkId(0)), ..cut(it.clock, it.media, FILM, 5, 2) };
+    let mut laid = it.timeline.clone();
+    laid.lay(it.id, it.track, [clip().into(), clip().into()]).expect("laid");
+    let (sequence, clips_laid) = (it.id, vec![(it.track, clip())]);
+    let over = Edit::Overwrite { sequence, at: 0, clips: clips_laid.clone() };
+    let insert = Edit::Insert { sequence, at: it.clock.frames(5), clips: clips_laid };
+    let edited = |edits: &[Edit]| it.timeline.edited(edits).expect("made").0;
+    let (one, other) = (edited(std::slice::from_ref(&over)), edited(std::slice::from_ref(&insert)));
+    for timeline in [laid, one, other, edited(&[over, insert])] {
+        assert_eq!(timeline.check(), Ok(()));
+        assert!(clips(&timeline, it.id, it.track).iter().all(|it| it.link.is_none()));
     }
 }
 

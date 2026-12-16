@@ -7,8 +7,8 @@ use rocketfactory_core::time::FrameRate;
 
 use crate::media::check_text;
 use crate::{
-    Clip, ClipId, Clock, Edge, Item, Items, Kind, MarkerId, Media, MediaId, Sequence, SequenceId, Source, Timecode,
-    TimelineError, Track, TrackId, limits, marker,
+    Clip, ClipId, Clock, Edge, Item, Items, Kind, LinkId, MarkerId, Media, MediaId, Sequence, SequenceId, Source,
+    Timecode, TimelineError, Track, TrackId, limits, marker,
 };
 
 /// A timeline, as a plain value.
@@ -256,6 +256,8 @@ impl Timeline {
     /// Gives a clip to be laid, and its markers, the ids they have not, puts its markers in order, and takes note of the
     /// ids it came with, so that none is given again.
     pub(crate) fn settle(&mut self, clip: &mut Clip) -> Result<(), TimelineError> {
+        // 0 is no thing's id, so a clip linked by it is linked with nothing.
+        clip.link = clip.link.filter(|link| *link != LinkId(0));
         let came = [clip.id.0, clip.link.map_or(0, |link| link.0)].into_iter();
         self.known(came.chain(clip.markers.iter().map(|it| it.id.0)).max().unwrap_or(0))?;
         if clip.id == ClipId(0) {
