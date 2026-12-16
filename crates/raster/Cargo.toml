@@ -35,3 +35,9 @@ test = true
 [[example]]
 name = "spill"
 test = true
+
+# What a change costs beside a history of 100 steps held to its bytes (card rocketfactory-52), run with
+# `cargo run --release --example history`; built as a test as `memory` is.
+[[example]]
+name = "history"
+test = true

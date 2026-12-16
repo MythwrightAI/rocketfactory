@@ -6,6 +6,11 @@
 //! here a step keeps the whole stack as it was before, which costs only what the change copied, since a stack shares
 //! every tile and every layer's map of tiles it did not write (decision 0006). The selection is kept beside the stack
 //! in every step the same way, one shared pointer until it is changed (decision 0012).
+//!
+//! What the steps hold is kept count of as they come and go, so holding them to a limit of bytes costs a change what
+//! it changed and not the length of the history (`ledger`).
+
+mod ledger;
 
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::sync::Arc;
@@ -15,6 +20,8 @@ use rocketfactory_core::Rect;
 use crate::mask::MaskTile;
 use crate::tile::Tile;
 use crate::{Entry, Mask, MaskDepth, Selection, SelectionError, Stack, StackError};
+
+use ledger::{ENTRY_BYTES, Ledger};
 
 /// One step of the history: what it was called, the region it changed, and the stack and selection on its other side.
 #[derive(Clone, Debug)]
@@ -46,6 +53,10 @@ pub struct Document {
     future: Vec<Step>,
     limit: usize,
     bytes: u64,
+    /// What the steps hold beside the document as it stands, kept count of from the first change on. `None` before
+    /// that, and while a change is being made: one that panics leaves the stack as far as it got, which the count
+    /// was never told of, and the count is then made again at the next change.
+    ledger: Option<Ledger>,
 }
 
 impl Document {
@@ -68,6 +79,7 @@ impl Document {
             future: Vec::new(),
             limit: Self::HISTORY,
             bytes: Self::HISTORY_BYTES,
+            ledger: None,
         }
     }
 
@@ -75,6 +87,7 @@ impl Document {
     #[must_use]
     pub fn with_selection_depth(mut self, depth: MaskDepth) -> Self {
         self.selection = Selection::new(depth, self.stack.tile_size(), self.stack.limits());
+        self.ledger = None;
         self
     }
 
@@ -100,6 +113,9 @@ impl Document {
     /// shared counted once: the tiles, masks and maps only they keep, in memory or spilled.
     #[must_use]
     pub fn history_bytes(&self) -> u64 {
+        if let Some(ledger) = &self.ledger {
+            return ledger.bytes();
+        }
         let now = Memory::counted([&self.stack], [self.selection.mask()]);
         self.memory().bytes() - now.bytes()
     }
@@ -129,13 +145,16 @@ impl Document {
         change: impl FnOnce(&mut Selection, &Stack) -> Result<Rect, SelectionError>,
     ) -> Result<Rect, SelectionError> {
         let before = self.selection.clone();
+        let ledger = self.ledger.take();
         match change(&mut self.selection, &self.stack) {
             Ok(dirty) => {
+                self.ledger = ledger;
                 self.record(label, dirty, self.stack.clone(), before, true);
                 Ok(dirty)
             }
             Err(error) => {
                 self.selection = before;
+                self.ledger = ledger;
                 Err(error)
             }
         }
@@ -154,19 +173,29 @@ impl Document {
         change: impl FnOnce(&mut Stack) -> Result<Rect, StackError>,
     ) -> Result<Rect, StackError> {
         let before = self.stack.clone();
+        let ledger = self.ledger.take();
         match change(&mut self.stack) {
             Ok(dirty) => {
+                self.ledger = ledger;
                 self.record(label, dirty, before, self.selection.clone(), false);
                 Ok(dirty)
             }
             Err(error) => {
                 self.stack = before;
+                self.ledger = ledger;
                 Err(error)
             }
         }
     }
 
     fn record(&mut self, label: &str, dirty: Rect, stack: Stack, selection: Selection, selected: bool) {
+        // The step holds what the document was, so it enters before that leaves, and what did not change is not walked.
+        if let Some(ledger) = &mut self.ledger {
+            self.future.iter().for_each(|step| ledger.leave_step(&step.stack, &step.selection));
+            ledger.enter_step(&stack, &selection);
+            ledger.enter_now(&self.stack, &self.selection);
+            ledger.leave_now(&stack, &selection);
+        }
         self.future.clear();
         self.past.push_back(Step { label: label.to_owned(), dirty, stack, selection, selected });
         self.trim();
@@ -211,17 +240,34 @@ impl Document {
     /// Puts the step's stack and selection in place, and gives back the step with those that were there.
     fn swap(&mut self, step: Step) -> (Undone, Step) {
         let Step { label, dirty, stack, selection, selected } = step;
+        if let Some(ledger) = &mut self.ledger {
+            ledger.enter_now(&stack, &selection);
+            ledger.enter_step(&self.stack, &self.selection);
+            ledger.leave_now(&self.stack, &self.selection);
+            ledger.leave_step(&stack, &selection);
+        }
         let stack = std::mem::replace(&mut self.stack, stack);
         let selection = std::mem::replace(&mut self.selection, selection);
         (Undone { label: label.clone(), dirty, selection: selected }, Step { label, dirty, stack, selection, selected })
     }
 
+    /// Lets the oldest steps go past the limits of steps and of bytes.
     fn trim(&mut self) {
-        while self.past.len() > self.limit {
-            self.past.pop_front();
+        if self.past.is_empty() {
+            return;
         }
-        while !self.past.is_empty() && self.history_bytes() > self.bytes {
-            self.past.pop_front();
+        let ledger = self.ledger.get_or_insert_with(|| {
+            let mut ledger = Ledger::default();
+            ledger.enter_now(&self.stack, &self.selection);
+            for step in self.past.iter().chain(&self.future) {
+                ledger.enter_step(&step.stack, &step.selection);
+            }
+            ledger
+        });
+        while self.past.len() > self.limit || (!self.past.is_empty() && ledger.bytes() > self.bytes) {
+            if let Some(step) = self.past.pop_front() {
+                ledger.leave_step(&step.stack, &step.selection);
+            }
         }
     }
 }
@@ -272,7 +318,7 @@ impl Memory {
         }
         selections.into_iter().for_each(|mask| counting.mask(mask));
         let mut memory = counting.memory;
-        memory.map_bytes = memory.map_entries as u64 * std::mem::size_of::<((i32, i32), Tile)>() as u64;
+        memory.map_bytes = memory.map_entries as u64 * ENTRY_BYTES;
         memory
     }
 
