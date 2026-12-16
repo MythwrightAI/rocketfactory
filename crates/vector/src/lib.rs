@@ -1,0 +1,46 @@
+//! Vector: paths, and what is done with them.
+//!
+//! Vector 1, the first slice of vector M1 (docs/spec.md, Pieces and sizes; card rocketfactory-62), on the decision
+//! next-vector-paths-in-f64-and-booleans-by-snap-rounding:
+//!
+//! - **A path is a checked, plain value.** [`Path`] is [`Contour`]s of lines, quadratics and cubics in f64, every
+//!   number finite and within [`MOST_COORDINATE`] of the origin, so no operation has to ask again.
+//! - **Geometry on the curves themselves.** [`Path::bounds`], [`Path::area`], [`Path::winding`], [`Path::nearest`] and
+//!   splitting ([`Curve::between`]) do not flatten; what they give is as near as f64 rounds.
+//! - **Lines within a tolerance.** [`Path::flatten`] gives polylines no further from the curves than asked, and reads a
+//!   curve the same from either end, point for point, so two shapes sharing an edge share its lines.
+//! - **Length.** [`Contour::measure`] gives a contour's length and the place at any distance along it.
+//!
+//! Pure Rust, no `unsafe`, and the same numbers on every machine, natively and in WebAssembly: only what IEEE 754
+//! fixes to the bit is used (the four operations, square root, comparing and rounding), never the system's sine or cube
+//! root. A tool that turns a path takes its [`Affine`] from [`turn`], which keeps to that too.
+
+mod bounds;
+mod contour;
+mod curve;
+mod error;
+mod flatten;
+mod measure;
+mod nearest;
+mod path;
+mod point;
+mod roots;
+mod shapes;
+mod trig;
+mod winding;
+
+pub use bounds::Bounds;
+pub use contour::{Contour, Segment};
+pub use curve::Curve;
+pub use error::PathError;
+pub use flatten::{DEFAULT_TOLERANCE, MOST_LINES, Polyline};
+pub use measure::{Measured, Place};
+pub use nearest::Nearest;
+pub use path::{Path, PathBuilder};
+pub use point::{MOST_COORDINATE, Point};
+pub use trig::turn;
+pub use winding::FillRule;
+
+/// The transform a path takes ([`Path::transformed`]): raster's own, so one drives a selection and a path alike. Its
+/// `rotate` takes its sine from the system; [`turn`] does not.
+pub use rocketfactory_raster::Affine;

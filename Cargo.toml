@@ -16,6 +16,7 @@ publish = false
 rocketfactory-core = { path = "crates/core" }
 rocketfactory-colour = { path = "crates/colour" }
 rocketfactory-raster = { path = "crates/raster" }
+rocketfactory-vector = { path = "crates/vector" }
 rocketfactory-paint = { path = "crates/paint" }
 rocketfactory-formats = { path = "crates/formats" }
 

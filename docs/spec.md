@@ -103,7 +103,7 @@ has the `image-editor` and `video-editor` templates (4,124 lines, 2D canvas, pla
 ## The architecture
 
 **Crates** (layers gate, lower first): `rocketfactory-core` (rects, `RationalTime`, `ContentHash`, requests, the handle
-registry) → `colour` → `raster`, `vector`, `text`, `audio` → `paint`, `timeline` → `media`, `formats` → `gpu` (wgpu
+registry) → `colour` → `raster`, `text`, `audio` → `vector` (it fills raster's tiles), `paint`, `timeline` → `media`, `formats` → `gpu` (wgpu
 passes, one WGSL source for native and browser) → `wasm` (bindings, worker protocol), `host` (a native process over
 loopback) and `cli` (`rocketfactory render`, `rocketfactory export`, `rocketfactory handles`). Every op has a CPU path and a GPU path held to it
 within a named tolerance, as Argo's oracle does, so every rung works, slower.
