@@ -42,11 +42,17 @@ frame, and the worker draws frames from tiles of the composite, which hold no se
   same point in degrees, then a move: selection's own `Affine`, resampled as decision 0012 says. Each is one undo step.
   A scale of 0 is refused.
 - **The transform is set on the canvas**: Ctrl+T puts the selection's bounds in moon glass's `CanvasMarks` with its
-  eight handles. A handle drags its side, the far side staying, and a drag inside the box moves it. The options bar
-  holds the turn. The ants follow as it is set, by the same transform on their path. Enter applies it as one command,
-  and Esc lets it go.
+  eight handles. A handle drags its side, and a drag inside the box moves it. The options bar holds the turn. The ants
+  follow as it is set, by the same transform on their path. Enter applies it as one command, and Esc lets it go.
+  - **The far side stays put**, also once a side is dragged past it: the box flips, as image editors do.
+  - **Each side stops at a 64th of where it began**, or at a pixel where that is more. Raster's resampling averages
+    64 pixels into one at most, so the box shows only what Enter can apply. The command carries every number whole.
+  - **It ends with its selection.** Any change of the selection (undo, redo, Ctrl+D, a new marquee, its own applying)
+    lets it go, heard in one place: the worker's `selection` message. A drag stops with the transform it began with.
+  - **A refused transform stays open** to be set again, the refusal said. Enter with nothing set adds no step.
 - **The polygonal lasso** (P) is the page's: a point a click, the next side following the pointer. A double click, a
-  click on its first point, or Enter closes it into the lasso's command. Backspace takes back a point, and Esc lets it
+  click on its first point, or Enter closes it into the lasso's command. The page counts the double click itself: a
+  press within half a second and 4 screen pixels of the last point. Backspace takes back a point, and Esc lets it
   go. It is not Shift+L, as some editors key it: moon glass reads Shift with a letter as the letter itself.
 - **A lasso is simplified to within a screen pixel and no further.** One whose points pass what a parameter holds
   (1,024 characters, `rocketfactory_core::handle::MOST_TEXT`) is refused by the session in a sentence, which says to
@@ -60,17 +66,17 @@ From a command to the selection's picture on the page (the selection made, its p
 
 | Rung | An ellipse the size of the view (393,216 cells of 2 px, 1,178 runs) | The whole picture's (1,048,576 cells of 8 px, 2,398 runs) | Feather 20 px of that | Late of 120: nothing selected | ants | tint | nothing selected, after |
 |---|---|---|---|---|---|---|---|
-| WebGPU (SwiftShader) | not taken: the rung fell behind and the run stopped |  |  |  |  |  |  |
+| WebGPU (SwiftShader) | 35 ms | 152 ms | 312 ms | 18 | 58 | 44 | 41 |
 | WebGL2 (SwiftShader) | 26 ms | 118 ms | 288 ms | 0 | 0 | 0 | 0 |
 | Canvas 2D | 25 ms | 123 ms | 294 ms | 0 | 0 | 0 | 0 |
 
 - Handing the picture over took under 1 ms. The feather's time is mostly the feather's own.
 - **A pan of 120 frames** over the view's ellipse, 6 pixels a frame, is read beside the same pan with nothing selected
   just before and after. On WebGL2 and the 2D canvas neither the ants nor the tint makes a frame late.
-- **WebGPU's row waits.** On SwiftShader's WebGPU, held to 8 processors, the same pan with nothing selected had 59 and
-  87 frames late of 120, the ants' 73 and the tint's 87, and the run stopped at a screenshot. So the lateness is not
-  the overlays': the canvas asked for frames faster than that GPU finished them. It now keeps to the GPU's pace (host
-  M1's fence), and the three rungs are to be taken again with it.
+- **On WebGPU (SwiftShader) the pans are late, and the ants latest.** Its row is the run of 2026-12-16 on commit
+  108d0e0 with moon glass 0.218.0, load 16 of 32. Nothing selected, 18 frames were late of 120 before and 41 after; the
+  ants', 58, the most; the tint's, 44. The rung is late with nothing selected too (card rocketfactory-79), so how much
+  of that is the overlays' is not shown. Before the GPU's fence, the run stopped at a screenshot.
 - The ants are on the marks' plane, so a pan moves only the plane's transform, and their dashes step four times a cycle
   rather than moving each frame.
 
@@ -95,5 +101,8 @@ From a command to the selection's picture on the page (the selection made, its p
   view's part at its own scale is the next step if that matters.
 - **A speckled selection** (the wand over noise) is drawn by its bounds alone, the picture saying `dense`.
 - **The transform's turn is set by its number**, not by dragging outside the box.
+- **Once a turn is set, a handle does not keep the far side still.** The handles pull the box as it was before the
+  turn, about its middle; a turned box's sides are not where its handles drag them. Dragging a turned box's side is the
+  next step if it matters.
 - **What is not built**: grow and shrink of a selection's edge with corners kept square; a perspective or warped
   transform; the selection's own handles on the canvas outside a transform.

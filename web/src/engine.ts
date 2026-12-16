@@ -43,6 +43,7 @@ export class RfEngine {
   private waiting = new Map<number, (done: Done) => void>();
   private heard = new Set<() => void>();
   private framed = new Set<(frame: Frame) => void>();
+  private pictured = new Set<() => void>();
   /** What the engine last refused (a view past its limits, a stroke's samples), said on the canvas's foot; empty once
    *  a frame comes. */
   refused = '';
@@ -98,6 +99,7 @@ export class RfEngine {
       } else if (said.kind === 'selection') {
         this.selection = said.picture ? { picture: said.picture, cells: new Uint8Array(said.cells), ms: said.ms } : null;
         this.selectionAt = performance.now();
+        for (const one of this.pictured) one();
         for (const one of this.heard) one();
       } else if (said.kind === 'refused') {
         this.refused = said.said;
@@ -182,6 +184,13 @@ export class RfEngine {
   listen(heard: () => void): () => void {
     this.heard.add(heard);
     return () => void this.heard.delete(heard);
+  }
+
+  /** Hears each change of the selection, a command's, an undo's or a redo's, as the worker hands its picture over:
+   *  once a change, just after the answer to the command that made it (`doneAt`). */
+  onSelection(heard: () => void): () => void {
+    this.pictured.add(heard);
+    return () => void this.pictured.delete(heard);
   }
 
   /** Hears each frame. */

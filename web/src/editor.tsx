@@ -117,17 +117,27 @@ function parts(app: MoonGlass, kit: Kit, engine: RfEngine): Parts {
   app.commands.add({ id: 'rf.brush.bigger', name: 'Bigger brush', run: resize(1.2) });
   app.commands.add({ id: 'rf.brush.smaller', name: 'Smaller brush', run: resize(1 / 1.2) });
   kit.bind({ ']': 'rf.brush.bigger', '[': 'rf.brush.smaller' }, 'not-typing');
+  // A transform is of the selection it began from: any change of that selection (undo, redo, Ctrl+D, Ctrl+A, a new
+  // marquee, its own applying) ends it, heard here alone, as the worker hands the change over. A change answered
+  // before the transform began is the one it began from.
+  engine.onSelection(() => {
+    if (transform.now && transform.began < engine.doneAt) transform.end();
+  });
   // Enter, Esc and Backspace act on the gesture under way: the transform being set, else the polygonal lasso.
   let applying = false;
   const apply = () => {
     if (transform.now) {
       if (applying) return true;
+      // Nothing set is nothing done: no step, and what can be redone is kept.
+      if (transform.idle()) return (transform.end(), true);
       applying = true;
-      // The box and the ants stay as set until the command is answered, so nothing jumps back first.
+      const setting = transform.now;
+      // The box and the ants stay as set until the command is answered, so nothing jumps back first. Refused, it stays
+      // open to be set again; applied, the selection it changed ends it.
       void engine.command(transform.line()).then((done) => {
         applying = false;
-        transform.end();
         if (!done.ok) kit.say(done.said);
+        else if (transform.now === setting) transform.end();
       });
       return true;
     }

@@ -234,17 +234,22 @@ export function CanvasView({ app, engine, settings, transform, say }: { app: Moo
       fit,
       actualSize: () => look(zoomAbout(view, 1 / view.scale, middle(), LIMITS)),
     }, { leftPans: false });
-    // While a transform is set, a press inside its box moves it; elsewhere the tools hear the pointer.
+    // While a transform is set, a press inside its box moves it, and one outside does nothing: the tools hear no
+    // press until it is applied or let go.
     const intercept = (event: PointerEvent) => {
       const box = transform.box();
-      if (!box) return false;
+      const setting = transform.now;
+      if (!box || !setting) return false;
       const start = inDocument(event);
       if (start.x < box.x0 || start.x > box.x1 || start.y < box.y0 || start.y > box.y1) return true;
-      const [dx, dy] = [transform.now!.dx, transform.now!.dy];
+      const [dx, dy] = [setting.dx, setting.dy];
       follow(event, (moved) => {
+        // Only the transform this drag began with: once it has ended (Enter, Esc, its selection changed), the drag
+        // moves nothing, a transform begun since among it.
+        if (transform.now !== setting) return;
         const at = inDocument(moved);
-        transform.now!.dx = dx + at.x - start.x;
-        transform.now!.dy = dy + at.y - start.y;
+        setting.dx = dx + at.x - start.x;
+        setting.dy = dy + at.y - start.y;
         transform.tell();
       });
       return true;
@@ -301,7 +306,8 @@ export function CanvasView({ app, engine, settings, transform, say }: { app: Moo
   const onHandle = (side: string, _id: string, event: PointerEvent) => {
     event.preventDefault();
     event.stopPropagation();
-    follow(event, (moved) => transform.pull(side, inDocument(moved)));
+    const setting = transform.now;
+    if (setting) follow(event, (moved) => transform.pull(side, inDocument(moved), setting));
   };
   return (
     <div class="ic rf-canvas">

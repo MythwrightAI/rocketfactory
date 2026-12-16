@@ -500,12 +500,147 @@ try {
   await page.keyboard.press('Control+Alt+-');
   await steps(before + 4);
   said((await steps50()).slice(-2).join(', ') === 'Grow, Shrink', 'Ctrl+Alt+= grows the selection and Ctrl+Alt+- shrinks it, a step each');
+  {
+    // The transform's ends and edges (the council on 108d0e0). Each leaves the selection and History as it found them.
+    const transformShown = () => page.evaluate(() => !!document.querySelector('[data-marked="transform"]'));
+    const tfOpened = () => page.waitForFunction(() => document.querySelectorAll('[data-marked="transform"] [data-handle]').length === 8, null, { timeout: 10_000 });
+    const tfClosed = () => page.waitForFunction(() => !document.querySelector('[data-marked="transform"]'), null, { timeout: 10_000 });
+    const tfHandle = (side) => page.evaluate((side) => {
+      const box = document.querySelector(`[data-marked="transform"] [data-handle="${side}"]`).getBoundingClientRect();
+      return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    }, side);
+    // Where a document's point is on the page, at the view as it stands.
+    const tfOnPage = (x, y) => page.evaluate(([x, y]) => {
+      const view = window.rocketfactoryView.get();
+      const box = document.querySelector('.ic-host').getBoundingClientRect();
+      return { x: box.left + (x - view.x) * view.scale, y: box.top + (y - view.y) * view.scale };
+    }, [x, y]);
+    const near = (one, other) => !!one && one.every((v, i) => Math.abs(v - other[i]) <= 2);
+    // Nothing set, applied: no step, and what can be redone is kept.
+    await page.keyboard.press('Control+Z');
+    await steps(before + 3);
+    await page.keyboard.press('Control+T');
+    await tfOpened();
+    await page.keyboard.press('Enter');
+    await tfClosed();
+    const idle = await state();
+    said(idle.undo.length === before + 3 && idle.redo.join() === 'Shrink', `Ctrl+T, then Enter with nothing set: no step, and Shrink can still be redone (History ${idle.undo.length - before} steps, redo: ${idle.redo.join(', ')})`);
+    // Its selection changed under it, by Ctrl+Z: the transform ends, and Enter after does nothing.
+    await page.keyboard.press('Control+Shift+Z');
+    await steps(before + 4);
+    const shrunk = (await state()).selection;
+    await page.keyboard.press('Control+T');
+    await tfOpened();
+    const se = await tfHandle('se');
+    await page.mouse.move(se.x, se.y);
+    await page.mouse.down();
+    await page.mouse.move(se.x + 60, se.y + 40, { steps: 4 });
+    await page.mouse.up();
+    await page.keyboard.press('Control+Z');
+    await steps(before + 3);
+    await tfClosed();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Control+Shift+Z');
+    await steps(before + 4);
+    const undone = await state();
+    said(undone.redo.length === 0 && (await steps50()).at(-1) === 'Shrink' && near(undone.selection, shrunk), 'Ctrl+Z with a transform set lets the transform go with the step it undoes; Enter after it applies nothing');
+    // A drag inside the box ends with its transform: Esc in the middle of it throws nothing, and a transform begun again
+    // before the pointer is let go is not moved by the old drag.
+    const errorsBefore = errors.length;
+    await page.keyboard.press('Control+T');
+    await tfOpened();
+    const middle = await tfOnPage((shrunk[0] + shrunk[2]) / 2, (shrunk[1] + shrunk[3]) / 2);
+    await page.mouse.move(middle.x, middle.y);
+    await page.mouse.down();
+    await page.mouse.move(middle.x + 20, middle.y + 10, { steps: 3 });
+    await page.keyboard.press('Escape');
+    await tfClosed();
+    await page.mouse.move(middle.x + 50, middle.y + 20, { steps: 3 });
+    await page.keyboard.press('Control+T');
+    await tfOpened();
+    await page.mouse.move(middle.x + 90, middle.y + 40, { steps: 3 });
+    await page.mouse.up();
+    await page.keyboard.press('Enter');
+    await tfClosed();
+    const dragged = await state();
+    said(errors.length === errorsBefore && dragged.undo.length === before + 4 && near(dragged.selection, shrunk), `a drag stops with the transform it began with: Esc mid-drag throws nothing, and Ctrl+T again under the same pointer is not moved by it (errors ${errors.length - errorsBefore}, History ${dragged.undo.length - before} steps)`);
+    // A side dragged past its opposite and on: the opposite stays where it is.
+    await page.keyboard.press('Control+T');
+    await tfOpened();
+    const east = await tfHandle('e');
+    const west = await tfOnPage(shrunk[0], 0);
+    await page.mouse.move(east.x, east.y);
+    await page.mouse.down();
+    await page.mouse.move(west.x - 100, east.y, { steps: 5 });
+    await page.mouse.move(west.x - 150, east.y, { steps: 5 });
+    await page.mouse.up();
+    const flipped = await page.evaluate(() => document.querySelector('[data-marked="transform"]')?.textContent ?? '');
+    await page.keyboard.press('Enter');
+    await steps(before + 5);
+    const past = (await state()).selection;
+    said(near(past, [shrunk[0] - 150, shrunk[1], shrunk[0], shrunk[3]]), `the east side dragged 100 and then 150 pixels past the west: the west stays at ${shrunk[0]}, "${flipped}", the selection ${JSON.stringify(past)}`);
+    await page.keyboard.press('Control+Z');
+    await steps(before + 4);
+    // A box pulled as small as it goes, each way: it stops at a 64th, what raster's resampling applies, or at a pixel
+    // where that is more, its far edge kept, and Enter applies exactly that. Boxes of 640 and 48 pixels: raster samples
+    // a pixel shrunk 64 times 4,096 times, so a box of thousands would take minutes in WebAssembly (rocketfactory-90).
+    const least = [];
+    for (const [box, to, want] of [
+      [[3700, 4000, 4340, 4064], 3702, [3700, 4000, 3710, 4064]],
+      [[3700, 4000, 4340, 4064], 3695, [3690, 4000, 3700, 4064]],
+      [[4000, 4000, 4048, 4048], 4000.4, [4000, 4000, 4001, 4048]],
+    ]) {
+      await run(`raster.select.marquee x0=${box[0]} y0=${box[1]} x1=${box[2]} y1=${box[3]}`);
+      await steps(before + 5);
+      await page.keyboard.press('Control+T');
+      await tfOpened();
+      const from = await tfHandle('e');
+      const goal = await tfOnPage(to, 0);
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(goal.x, from.y, { steps: 8 });
+      await page.mouse.up();
+      const named = await page.evaluate(() => document.querySelector('[data-marked="transform"]')?.textContent ?? '');
+      const sent = Date.now();
+      await page.keyboard.press('Enter');
+      await page.waitForFunction((n) => window.rocketfactory.engine.state.undo.length === n, before + 6, { timeout: 120_000 });
+      least.push({ named, got: (await state()).selection, want, ms: Date.now() - sent });
+      await page.keyboard.press('Control+Z');
+      await steps(before + 5);
+      await page.keyboard.press('Control+Z');
+      await steps(before + 4);
+    }
+    said(least.every((one) => one.named.startsWith(`Transform ${one.want[2] - one.want[0]} × `) && near(one.got, one.want)), `a box pulled to nothing stops at a 64th or a pixel, its far edge kept, each way, and Enter applies it: ${least.map((one) => `"${one.named}" ${JSON.stringify(one.got)} in ${one.ms} ms`).join(', ')}`);
+    // A transform the session refuses stays open, to be set again.
+    await page.keyboard.press('Control+T');
+    await tfOpened();
+    await page.fill('[aria-label="Turn, degrees clockwise"]', '400');
+    await page.evaluate(() => document.querySelector('.ic-host').focus());
+    const saidBefore = await page.evaluate(() => window.rocketfactory.engine.doneAt);
+    await page.keyboard.press('Enter');
+    await page.waitForFunction((was) => window.rocketfactory.engine.doneAt > was, saidBefore, { timeout: 10_000 });
+    const refusal = await page.evaluate(() => window.rocketfactory.engine.lastSaid);
+    const stillOpen = await transformShown();
+    await page.keyboard.press('Escape');
+    await tfClosed();
+    said(stillOpen && (await state()).undo.length === before + 4 && refusal.length > 0, `a transform the session refuses stays open to be set again: "${refusal}"`);
+  }
   // The polygonal lasso: four clicks, then a click on the first point.
   await page.keyboard.press('p');
   const corners = [[-150, -100], [150, -90], [120, 110], [-130, 90], [-150, -100]];
   for (const [dx, dy] of corners) await page.mouse.click(host.x + dx, host.y + dy);
   await steps(before + 5);
   said((await tool()) === 'polygon' && (await steps50()).at(-1) === 'Lasso', 'P, four clicks and a click on the first: the polygonal lasso selects, one step');
+  {
+    // A real double click closes it there: the browser's own two presses, counted by the page itself.
+    await page.keyboard.press('Control+Z');
+    await steps(before + 4);
+    for (const [dx, dy] of [[-150, -100], [150, -90], [120, 110]]) await page.mouse.click(host.x + dx, host.y + dy);
+    await page.mouse.dblclick(host.x - 130, host.y + 90);
+    await steps(before + 5);
+    const doubled = await state();
+    said((await steps50()).at(-1) === 'Lasso' && !(await page.evaluate(() => document.querySelector('.rf-lasso'))) && doubled.selection && doubled.selection[0] <= 4096 - 150 + 1 && doubled.selection[3] >= 4096 + 110 - 1, `P, three clicks and a double click: the double click closes the polygon, one step, the selection ${JSON.stringify(doubled.selection)}`);
+  }
   await page.keyboard.press('p');
   for (const [dx, dy] of [[-100, -50], [100, -50]]) await page.mouse.click(host.x + dx, host.y + dy);
   await page.keyboard.press('Escape');

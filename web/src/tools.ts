@@ -172,7 +172,7 @@ export function attachTools(host: ToolsHost): () => void {
     said(engine.strokeEnd(id));
   };
   /** The polygonal lasso's points, in the document's pixels, and how it meets the selection. */
-  let polygon: { points: Point[]; combine: CombineWord } | null = null;
+  let polygon: { points: Point[]; combine: CombineWord; pressed: number } | null = null;
   const showPolygon = (cursor?: Point) => host.drag(polygon ? { kind: 'lasso', points: cursor ? [...polygon.points, cursor] : [...polygon.points] } : null);
   const closePolygon = () => {
     const was = polygon;
@@ -213,11 +213,17 @@ export function attachTools(host: ToolsHost): () => void {
     if (tool === 'polygon') {
       const at = inDocument(local(event));
       if (!polygon) {
-        polygon = { points: [at], combine: combineOf(event, settings) };
+        polygon = { points: [at], combine: combineOf(event, settings), pressed: event.timeStamp };
       } else {
-        const first = polygon.points[0]!;
-        const near = Math.hypot(first.x - at.x, first.y - at.y) * host.view().scale < 6;
-        if (event.detail >= 2 || near) {
+        const scale = host.view().scale;
+        const [first, last] = [polygon.points[0]!, polygon.points.at(-1)!];
+        const near = Math.hypot(first.x - at.x, first.y - at.y) * scale < 6;
+        // A double click, counted here: a press within half a second and a few pixels of the one that put the last
+        // point. A pointer's press says nothing of the clicks before it (its `detail` is not theirs to count).
+        const again = event.timeStamp - polygon.pressed < 500 && Math.hypot(last.x - at.x, last.y - at.y) * scale < 4;
+        polygon.pressed = event.timeStamp;
+        if (again && polygon.points.length < 3) return;
+        if (again || near) {
           closePolygon();
           return;
         }
