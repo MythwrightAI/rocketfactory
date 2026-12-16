@@ -9,6 +9,9 @@
 //!   is, at any rate, is worked out in integers with nothing rounded on the way ([`Clip::place`]).
 //! - [`Timeline::shown`] is the one answer to what frame of what source is on screen, through nested sequences too,
 //!   and [`Timeline::heard`] the same for sound.
+//! - An [`Edit`] is a plain value, and [`Timeline::edited`] gives the timeline a list of them makes, or refuses the
+//!   whole list in a sentence. A [`History`] undoes it by keeping the timeline as it was, which shares what no edit
+//!   touched.
 //! - [`Timecode`] is the label a person reads, drop-frame among them.
 //!
 //! It reads no file, decodes nothing and runs no effect. Its arithmetic cannot overflow because every number is held
@@ -17,10 +20,13 @@
 //! The mapping of one clip onto its source, and that an instant and never a frame number crosses it, are contracts of
 //! Argo's `argo-media` (`timeline.rs`), written anew here.
 
+mod apply;
 mod clip;
 mod clock;
+mod edit;
 mod error;
 mod exact;
+mod history;
 mod ids;
 mod items;
 pub mod limits;
@@ -34,7 +40,9 @@ mod track;
 
 pub use clip::{Clip, Source};
 pub use clock::Clock;
-pub use error::TimelineError;
+pub use edit::{Edge, Edit, Refused, Said, TrackChange};
+pub use error::{Tight, TimelineError};
+pub use history::{History, Step};
 pub use ids::{ClipId, LinkId, MediaId, SequenceId, TrackId};
 pub use items::{Item, Items};
 pub use media::{Media, Pictures, Sound};

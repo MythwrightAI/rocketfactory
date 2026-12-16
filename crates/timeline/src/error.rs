@@ -1,6 +1,7 @@
 //! Why something was refused, in a sentence. What is refused changes nothing.
 
 use std::fmt;
+use std::sync::Arc;
 
 use crate::limits;
 use crate::{ClipId, MediaId, SequenceId, TrackId};
@@ -59,6 +60,29 @@ pub enum TimelineError {
     TooDeep,
     /// A sequence one of whose frames could come to more than [`limits::LAYERS`] layers.
     TooManyLayers(SequenceId),
+    /// No clip of the timeline has this id.
+    NoSuchClip(ClipId),
+    /// A track that is locked, so is not edited.
+    Locked(TrackId),
+    /// A clip that would have nothing left of it.
+    TooShort {
+        /// The clip.
+        clip: ClipId,
+        /// How long it is, in ticks.
+        length: i64,
+        /// How much shorter it would be, in ticks.
+        by: i64,
+    },
+    /// An edit with no room for it: each track that has too little, and what would free it.
+    NoRoom(Vec<Tight>),
+    /// A place before the start of the sequence, or a range that ends before it starts.
+    NoSuchPlace,
+    /// A roll or a slide at an edge where nothing is.
+    NothingBeside(ClipId),
+    /// A split at an end of a clip, or outside it.
+    NotWithin(ClipId),
+    /// Two clips of one track that would be linked with each other.
+    LinkedOnOneTrack(TrackId),
     /// More of something than a timeline holds.
     TooMany {
         /// What, as a person says it.
@@ -66,6 +90,24 @@ pub enum TimelineError {
         /// The most there may be.
         limit: u64,
     },
+}
+
+/// A track with too little room for an edit, and the ways out.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Tight {
+    /// The track.
+    pub track: TrackId,
+    /// What a person calls it.
+    pub name: Arc<str>,
+    /// The ticks that could be closed there, or opened: the most of this edit that fits.
+    pub room: i64,
+    /// The ticks the edit asks.
+    pub asked: i64,
+    /// The clip in the way; none where it is the start of the sequence that is.
+    pub in_the_way: Option<ClipId>,
+    /// The clips that would no longer be in step with the others, by the ticks asked, if this track were not kept in
+    /// step and the edit made again. None where the track is the edit's own.
+    pub out_of_step: Vec<ClipId>,
 }
 
 impl fmt::Display for TimelineError {
@@ -120,6 +162,31 @@ impl fmt::Display for TimelineError {
                 "A frame of the {id} could come to more than {} layers, counted through every sequence in it.",
                 limits::LAYERS
             ),
+            Self::NoSuchClip(id) => write!(f, "The timeline has no {id}."),
+            Self::Locked(id) => write!(f, "The {id} is locked, and this would change it."),
+            Self::TooShort { clip, length, by } => {
+                write!(f, "The {clip} is {length} ticks long, so it cannot be {by} ticks shorter.")
+            }
+            Self::NoRoom(tight) => {
+                f.write_str("There is no room for this:")?;
+                for (i, it) in tight.iter().enumerate() {
+                    let and = if i == 0 { "" } else { ";" };
+                    write!(f, "{and} track {:?} has {} of the {} ticks it takes", it.name, it.room, it.asked)?;
+                    match it.in_the_way {
+                        Some(clip) => write!(f, ", {clip} being in the way")?,
+                        None => f.write_str(", the sequence starting there")?,
+                    }
+                }
+                f.write_str(".")
+            }
+            Self::NoSuchPlace => {
+                f.write_str("A place is at or after the sequence's start, and a range ends after it starts.")
+            }
+            Self::NothingBeside(id) => write!(f, "Nothing is beside the {id} there, so there is no cut to move."),
+            Self::NotWithin(id) => write!(f, "The {id} is split only between its start and its end."),
+            Self::LinkedOnOneTrack(id) => {
+                write!(f, "Clips on one track are not linked with each other, and two on the {id} would be.")
+            }
             Self::TooMany { what, limit } => write!(f, "There may be at most {limit} {what}."),
         }
     }

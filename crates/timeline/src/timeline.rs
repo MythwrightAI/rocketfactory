@@ -57,7 +57,7 @@ impl Timeline {
         self.sequences.values().map(Arc::as_ref)
     }
 
-    fn id(&mut self) -> Result<u64, TimelineError> {
+    pub(crate) fn id(&mut self) -> Result<u64, TimelineError> {
         if self.next >= limits::ID {
             return Err(TimelineError::TooMany { what: "ids given", limit: limits::ID });
         }
@@ -149,7 +149,7 @@ impl Timeline {
         let place = sequence.tracks.iter().position(|it| it.id == track).ok_or(TimelineError::NoSuchTrack(track))?;
         let kind = sequence.tracks[place].kind;
         let mut taken: BTreeSet<ClipId> = changed.clips().filter(|(it, _)| *it != track).map(|(_, id)| id).collect();
-        let mut laid = Vec::new();
+        let (mut laid, mut links) = (Vec::new(), BTreeSet::new());
         for item in items {
             room(laid.len(), limits::ITEMS, "clips and gaps on a track")?;
             let Item::Clip(mut clip) = item else {
@@ -159,12 +159,13 @@ impl Timeline {
             };
             if clip.id == ClipId(0) {
                 Arc::make_mut(&mut clip).id = ClipId(changed.id()?);
-            } else if clip.id.0 >= limits::ID {
-                return Err(TimelineError::TooMany { what: "ids given", limit: limits::ID });
             }
-            changed.next = changed.next.max(clip.id.0 + 1);
+            changed.known(&clip)?;
             if !taken.insert(clip.id) {
                 return Err(TimelineError::ClipTwice(clip.id));
+            }
+            if clip.link.is_some_and(|link| !links.insert(link)) {
+                return Err(TimelineError::LinkedOnOneTrack(track));
             }
             changed.check_clip(sequence.clock, kind, &clip)?;
             laid.push(Item::Clip(clip));
@@ -176,6 +177,16 @@ impl Timeline {
             changed.check_nesting()?;
         }
         *self = changed;
+        Ok(())
+    }
+
+    /// Takes note of the ids a clip came with, so that none is given again.
+    pub(crate) fn known(&mut self, clip: &Clip) -> Result<(), TimelineError> {
+        let highest = clip.id.0.max(clip.link.map_or(0, |link| link.0));
+        if highest >= limits::ID {
+            return Err(TimelineError::TooMany { what: "ids given", limit: limits::ID });
+        }
+        self.next = self.next.max(highest + 1);
         Ok(())
     }
 

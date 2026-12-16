@@ -4,7 +4,8 @@
 //!
 //! A sequence at 30000/1001 of one track of 10,000 clips of media at 24, 24000/1001 and 60 frames a second, a tenth
 //! of them ramped, then of four such tracks; then a sequence that shows the first through two more. Timed: 200,000
-//! frames at random, and each frame in order.
+//! frames at random, and each frame in order. Then each edit, 2,000 times on clips at random of the four tracks, and
+//! what 1,000 steps of undo hold.
 
 #[cfg(not(target_arch = "wasm32"))]
 fn main() {
@@ -21,7 +22,10 @@ mod run {
 
     use rocketfactory_core::RationalTime;
     use rocketfactory_core::time::FrameRate;
-    use rocketfactory_timeline::{Clip, Clock, Item, Kind, Media, Ramp, SequenceId, Source, Speed, SpeedKey, Timeline};
+    use rocketfactory_timeline::{
+        Clip, ClipId, Clock, Edge, Edit, History, Item, Kind, Media, Ramp, SequenceId, Source, Speed, SpeedKey,
+        Timeline,
+    };
 
     const CLIPS: u64 = 10_000;
     const LOOKUPS: u64 = 200_000;
@@ -75,6 +79,84 @@ mod run {
         println!("| {what} | {frames} | {random:.0} ns | {each:.0} ns |");
     }
 
+    /// Each edit of a clip at random, from asking for it to having the new timeline, the old one kept; what it costs to
+    /// let one go is in it, as each is let go before the next.
+    fn edits(timeline: &Timeline, id: SequenceId) {
+        let sequence = timeline.sequence(id).expect("the sequence");
+        let clock = sequence.clock;
+        let track = &sequence.tracks[0];
+        let clips: Vec<_> =
+            track.items.iter().filter_map(|(start, item)| Some((start, Clip::clone(item.clip()?)))).collect();
+        let by = clock.frames(2);
+        let alone = true;
+        type Make<'a> = &'a dyn Fn(i64, &Clip) -> Edit;
+        let laid = |clip: &Clip| vec![(track.id, Clip { id: ClipId(0), ..clip.clone() })];
+        let kinds: [(&str, Make); 8] = [
+            ("a trim that leaves a gap", &|_, it| Edit::Trim { clip: it.id, edge: Edge::End, by: -by, alone }),
+            ("a ripple, all four tracks in step", &|_, it| Edit::Ripple { clip: it.id, edge: Edge::End, by, alone }),
+            ("a roll", &|_, it| Edit::Roll { clip: it.id, edge: Edge::Start, by, alone }),
+            ("a slide", &|_, it| Edit::Slide { clip: it.id, by, alone }),
+            ("a split", &|at, it| Edit::Split { clip: it.id, at: at + by, alone }),
+            ("an overwrite", &|at, it| Edit::Overwrite { sequence: id, at: at + by, clips: laid(it) }),
+            ("an insert, all four tracks opened", &|at, it| Edit::Insert {
+                sequence: id,
+                at: at + by,
+                clips: laid(it),
+            }),
+            ("an extract of 20 frames of four tracks", &|at, _| Edit::Extract {
+                sequence: id,
+                from: at,
+                to: at + clock.frames(20),
+            }),
+        ];
+        println!(
+            "\n| Edit, in 40,000 clips on four tracks | The middle | 95 in 100 | The worst | Refused |\n|---|---|---|---|---|"
+        );
+        let mut state = 13;
+        for (what, make) in kinds {
+            let (mut times, mut refused) = (Vec::new(), 0);
+            while times.len() < 2_000 {
+                let (at, clip) = &clips[1 + (next(&mut state) % (CLIPS - 2)) as usize];
+                let edit = [make(*at, clip)];
+                let started = Instant::now();
+                let made = black_box(timeline.edited(black_box(&edit)));
+                times.push(started.elapsed().as_secs_f64() * 1e6);
+                refused += usize::from(made.is_err());
+            }
+            times.sort_by(f64::total_cmp);
+            let at = |part: f64| times[((times.len() - 1) as f64 * part) as usize];
+            println!("| {what} | {:.0} µs | {:.0} µs | {:.0} µs | {refused} |", at(0.5), at(0.95), at(1.0));
+        }
+    }
+
+    /// The process's own memory, where the system says it.
+    fn resident() -> Option<u64> {
+        let statm = std::fs::read_to_string("/proc/self/statm").ok()?;
+        Some(statm.split(' ').nth(1)?.parse::<u64>().ok()? * 4096)
+    }
+
+    fn steps(timeline: Timeline, id: SequenceId) {
+        let sequence = timeline.sequence(id).expect("the sequence");
+        let by = sequence.clock.frames(1);
+        let clips: Vec<_> = sequence.tracks[0].items.iter().filter_map(|(_, item)| Some(item.clip()?.id)).collect();
+        let mut history = History::new(timeline);
+        let before = resident();
+        let mut state = 17;
+        for _ in 0..History::STEPS {
+            let clip = clips[(next(&mut state) % CLIPS) as usize];
+            history.edit("ripple", &[Edit::Ripple { clip, edge: Edge::End, by, alone: true }]).expect("made");
+        }
+        if let (Some(before), Some(after)) = (before, resident()) {
+            println!(
+                "\n1,000 ripples over the four tracks hold {:.1} MiB more.",
+                (after - before) as f64 / (1 << 20) as f64
+            );
+        }
+        let started = Instant::now();
+        while history.undo().is_some() {}
+        println!("Undoing all of them took {:.2} ms.", started.elapsed().as_secs_f64() * 1000.0);
+    }
+
     pub(super) fn main() {
         println!("| Sequence | Frames | A frame at random | Each in order |\n|---|---|---|---|");
         let started = Instant::now();
@@ -94,5 +176,7 @@ mod run {
         }
         timed("the first, shown through two more", &nested, within);
         println!("\nThe first was built and checked in {:.1} ms.", built.as_secs_f64() * 1000.0);
+        edits(&four, four_id);
+        steps(four, four_id);
     }
 }

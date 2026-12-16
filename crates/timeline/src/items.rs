@@ -3,9 +3,10 @@
 //! They are kept in runs of at most [`RUN`], each behind one pointer with its length summed, so a list is copied by
 //! copying its runs' pointers, and what is at a tick is found by a search of the sums and a walk along one run.
 
+use std::ops::Range;
 use std::sync::Arc;
 
-use crate::{Clip, SequenceId, Source, TimelineError, limits};
+use crate::{Clip, ClipId, LinkId, SequenceId, Source, TimelineError, limits};
 
 /// The most items in one run.
 const RUN: usize = 128;
@@ -42,14 +43,35 @@ impl From<Clip> for Item {
     }
 }
 
+/// The items of one run, and of each what an edit looks for, side by side so that looking is quick.
+#[derive(Debug)]
+struct Body {
+    items: Vec<Item>,
+    length: i64,
+    /// Each item's clip's id, and what it is linked with; 0 where there is none.
+    ids: Vec<ClipId>,
+    links: Vec<LinkId>,
+    /// The sequences its clips show, each once.
+    nests: Vec<SequenceId>,
+}
+
+impl Body {
+    fn new(items: Vec<Item>) -> Self {
+        let of = |item: &Item| item.clip().map(|clip| (clip.id, clip.link.unwrap_or_default())).unwrap_or_default();
+        let (ids, links) = items.iter().map(of).unzip();
+        let mut nests: Vec<SequenceId> = items.iter().filter_map(nested).collect();
+        nests.sort_unstable();
+        nests.dedup();
+        Self { length: items.iter().map(Item::length).sum(), ids, links, nests, items }
+    }
+}
+
 #[derive(Clone, Debug)]
 struct Run {
     /// The ticks, and the items, before it.
     start: i64,
     before: usize,
-    items: Arc<[Item]>,
-    /// The sequences its clips show, each once.
-    nests: Arc<[SequenceId]>,
+    body: Arc<Body>,
 }
 
 /// The items of a track, in order from its start.
@@ -87,41 +109,27 @@ impl Items {
     /// [`TimelineError::Length`] for an item of no length or a list past [`limits::TICKS`], and
     /// [`TimelineError::TooMany`] for more than [`limits::ITEMS`].
     pub fn new(items: impl IntoIterator<Item = Item>) -> Result<Self, TimelineError> {
-        let mut tidy: Vec<Item> = Vec::new();
-        let mut length = 0i64;
-        for item in items {
-            let ticks = item.length();
-            if !(1..=limits::TICKS).contains(&ticks) || length + ticks > limits::TICKS {
+        let tidy = tidy(items, true)?;
+        Self::of(tidy.chunks(RUN).map(|items| Arc::new(Body::new(items.to_vec()))))
+    }
+
+    /// The list of these runs, in order.
+    fn of(bodies: impl Iterator<Item = Arc<Body>>) -> Result<Self, TimelineError> {
+        let (mut length, mut count) = (0i64, 0);
+        let mut runs = Vec::with_capacity(bodies.size_hint().0);
+        for body in bodies {
+            let run = Run { start: length, before: count, body };
+            // Each run's own length was held to the most as it was made, so two never pass 64 bits.
+            (length, count) = (length + run.body.length, count + run.body.items.len());
+            if length > limits::TICKS {
                 return Err(TimelineError::Length);
             }
-            length += ticks;
-            if let (Some(Item::Gap(before)), Item::Gap(more)) = (tidy.last_mut(), &item) {
-                *before += more;
-                continue;
-            }
-            if tidy.len() == limits::ITEMS {
-                return Err(TimelineError::TooMany { what: "clips and gaps on a track", limit: limits::ITEMS as u64 });
-            }
-            tidy.push(item);
+            runs.push(run);
         }
-        if let Some(&Item::Gap(last)) = tidy.last() {
-            tidy.pop();
-            length -= last;
+        if count > limits::ITEMS {
+            return Err(TimelineError::TooMany { what: "clips and gaps on a track", limit: limits::ITEMS as u64 });
         }
-        let (mut start, mut before) = (0, 0);
-        let runs = tidy
-            .chunks(RUN)
-            .map(|items| {
-                let mut nests: Vec<SequenceId> = items.iter().filter_map(nested).collect();
-                nests.sort_unstable();
-                nests.dedup();
-                let run = Run { start, before, items: items.into(), nests: nests.into() };
-                start += items.iter().map(Item::length).sum::<i64>();
-                before += items.len();
-                run
-            })
-            .collect();
-        Ok(Self { runs, length, count: tidy.len() })
+        Ok(Self { runs: runs.into(), length, count })
     }
 
     /// How many there are.
@@ -145,7 +153,7 @@ impl Items {
     /// Each with the tick it starts at, in order.
     pub fn iter(&self) -> impl Iterator<Item = (i64, &Item)> {
         let mut start = 0;
-        self.runs.iter().flat_map(|run| run.items.iter()).map(move |item| {
+        self.runs.iter().flat_map(|run| run.body.items.iter()).map(move |item| {
             let at = start;
             start += item.length();
             (at, item)
@@ -161,7 +169,7 @@ impl Items {
         }
         let run = &self.runs[self.runs.partition_point(|run| run.start <= ticks) - 1];
         let mut start = run.start;
-        for (i, item) in run.items.iter().enumerate() {
+        for (i, item) in run.body.items.iter().enumerate() {
             if ticks < start + item.length() {
                 return Some((run.before + i, start, item));
             }
@@ -172,8 +180,111 @@ impl Items {
 
     /// The sequences its clips show, some perhaps more than once.
     pub(crate) fn nests(&self) -> impl Iterator<Item = SequenceId> + '_ {
-        self.runs.iter().flat_map(|run| run.nests.iter().copied())
+        self.runs.iter().flat_map(|run| run.body.nests.iter().copied())
     }
+
+    /// The item at place `index` of the list, and the tick it starts at.
+    pub(crate) fn nth(&self, index: usize) -> Option<(i64, &Item)> {
+        let run = &self.runs[self.runs.partition_point(|run| run.before <= index).checked_sub(1)?];
+        let items = &run.body.items;
+        let item = items.get(index - run.before)?;
+        Some((run.start + items[..index - run.before].iter().map(Item::length).sum::<i64>(), item))
+    }
+
+    /// The place in the list of the clip with this id.
+    pub(crate) fn find(&self, id: ClipId) -> Option<usize> {
+        self.runs.iter().find_map(|run| Some(run.before + run.body.ids.iter().position(|&it| it == id)?))
+    }
+
+    /// The places in the list of the clips linked by `link`.
+    pub(crate) fn linked(&self, link: LinkId) -> impl Iterator<Item = usize> + '_ {
+        let places = move |run: &Run| run.before..run.before + run.body.links.len();
+        self.runs.iter().flat_map(move |run| {
+            places(run).zip(&run.body.links).filter(move |(_, it)| **it == link).map(|(place, _)| place)
+        })
+    }
+
+    /// The place in the list, and the tick it starts at, of the first clip that starts at or after `ticks`.
+    pub(crate) fn clip_from(&self, ticks: i64) -> Option<(usize, i64)> {
+        let (index, start) = match self.at(ticks) {
+            Some((index, start, _)) => (index, start),
+            None if ticks < 0 => (0, 0),
+            None => return None,
+        };
+        // At most three are looked at: what is there, a gap after it, and the clip after that.
+        let mut start = start;
+        for index in index..self.count {
+            let (_, item) = self.nth(index)?;
+            if start >= ticks && item.clip().is_some() {
+                return Some((index, start));
+            }
+            start += item.length();
+        }
+        None
+    }
+
+    /// The list with the items at places `range` replaced by `with`, every run they are not in shared with this one.
+    pub(crate) fn splice(&self, range: Range<usize>, with: Vec<Item>) -> Result<Self, TimelineError> {
+        // One more either side, so that a gap beside what is put in is made one with it.
+        let (from, to) = (range.start.saturating_sub(1), (range.end + 1).min(self.count));
+        let kept = |places: Range<usize>| places.filter_map(|index| Some(self.nth(index)?.1.clone()));
+        let first = self.runs.partition_point(|run| run.before + run.body.items.len() <= from);
+        let mut last = self.runs.partition_point(|run| run.before < to).max(first);
+        let mut items: Vec<Item> = Vec::new();
+        if last > first {
+            let run = &self.runs[first];
+            items.extend_from_slice(&run.body.items[..from - run.before]);
+        }
+        items.extend(kept(from..range.start).chain(with).chain(kept(range.end..to)));
+        if last > first {
+            let run = &self.runs[last - 1];
+            items.extend_from_slice(&run.body.items[to - run.before..]);
+        }
+        // A short run takes the next one in, so that many small edits do not leave many small runs.
+        if items.len() < RUN / 2
+            && let Some(next) = self.runs.get(last)
+        {
+            items.extend_from_slice(&next.body.items);
+            last += 1;
+        }
+        let items = tidy(items, last == self.runs.len())?;
+        let each = items.len().div_ceil(items.len().div_ceil(RUN).max(1)).max(1);
+        let made = items.chunks(each).map(|items| Arc::new(Body::new(items.to_vec())));
+        let shared = |runs: &[Run]| runs.iter().map(|run| Arc::clone(&run.body)).collect::<Vec<_>>();
+        Self::of(shared(&self.runs[..first]).into_iter().chain(made).chain(shared(&self.runs[last..])))
+    }
+
+    /// How many of this list's runs are shared with `other`, of how many.
+    #[must_use]
+    pub fn shared_with(&self, other: &Self) -> (usize, usize) {
+        let shared = |run: &&Run| other.runs.iter().any(|it| Arc::ptr_eq(&it.body, &run.body));
+        (self.runs.iter().filter(shared).count(), self.runs.len())
+    }
+}
+
+/// `items` with each of a length there may be, gaps beside each other made one, and one that ends the list left out.
+fn tidy(items: impl IntoIterator<Item = Item>, ends: bool) -> Result<Vec<Item>, TimelineError> {
+    let mut tidy: Vec<Item> = Vec::new();
+    let mut length = 0i64;
+    for item in items {
+        let ticks = item.length();
+        if !(1..=limits::TICKS).contains(&ticks) || length + ticks > limits::TICKS {
+            return Err(TimelineError::Length);
+        }
+        length += ticks;
+        if let (Some(Item::Gap(before)), Item::Gap(more)) = (tidy.last_mut(), &item) {
+            *before += more;
+            continue;
+        }
+        if tidy.len() == limits::ITEMS {
+            return Err(TimelineError::TooMany { what: "clips and gaps on a track", limit: limits::ITEMS as u64 });
+        }
+        tidy.push(item);
+    }
+    if ends && let Some(Item::Gap(_)) = tidy.last() {
+        tidy.pop();
+    }
+    Ok(tidy)
 }
 
 fn nested(item: &Item) -> Option<SequenceId> {
