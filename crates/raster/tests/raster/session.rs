@@ -219,3 +219,35 @@ fn a_view_made_a_level_coarser_has_a_coarser_tile_under_every_one_of_its_own() {
         }
     }
 }
+
+#[test]
+fn a_view_made_a_level_coarser_is_finished_though_frames_are_drawn_between_its_makes() {
+    // The worker draws a frame after every few tiles made. A frame marked each tile it drew as just used, the finer
+    // ones left from the view before among them, so the coarser tiles this view is made from were let go first, made
+    // again and let go again: blank for good, the worker never idle (the council's probe). Each case is a view at
+    // actual size that fills what is kept, then a zoom out about its middle that falls back a level. All three never
+    // ended before.
+    for (near, out, (width, height)) in [
+        ((816.0, 1192.0), (513.0, 929.0, 1.89), (680, 589)),
+        ((523.0, 1011.0), (274.0, 824.0, 1.78), (638, 478)),
+        ((1192.0, 1171.0), (983.0, 1005.0, 1.65), (643, 508)),
+    ] {
+        let mut session = Session::new(16);
+        session.command("raster.document.open-test-image width=2048 height=2048 seed=4").expect("opened");
+        let mut frame = Vec::new();
+        let near = View { x: near.0, y: near.1, scale: 1.0, width, height };
+        let out = View { x: out.0, y: out.1, scale: out.2, width, height };
+        for view in [&near, &out] {
+            let mut rounds = 0;
+            while session.make(view, 3).expect("made") > 0 {
+                session.frame(view, &mut frame).expect("drawn");
+                rounds += 1;
+                assert!(rounds < 60, "{view:?} is not made within 60 rounds of 3 tiles");
+            }
+        }
+        let stats = session.frame(&out, &mut frame).expect("drawn");
+        assert!(stats.coarser == 1 && stats.blank == 0, "{out:?}: {stats:?}");
+        assert_eq!(session.make(&out, 3), Ok(0), "{out:?} is made again after it was whole");
+        assert!(session.kept() <= 16, "{} kept", session.kept());
+    }
+}

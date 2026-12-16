@@ -423,10 +423,14 @@ impl Session {
                 Some(_) => stats.stood_in += 1,
                 None => stats.blank += 1,
             }
-            drawn.push(found.map(|(at, shown, coarser, _)| {
-                self.tick += 1;
-                self.used.insert(at, self.tick);
-                (shown, coarser)
+            drawn.push(found.map(|(at, shown, by, _)| {
+                // A tile finer than the level the view is made at is drawn while it lasts, and not marked as used:
+                // marked, it would outlast the coarser tiles the view needs, which would be made and let go for good.
+                if by >= coarser {
+                    self.tick += 1;
+                    self.used.insert(at, self.tick);
+                }
+                (shown, by)
             }));
         }
         stats.sharp = stats.stood_in == 0 && stats.blank == 0;

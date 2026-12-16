@@ -80,6 +80,8 @@ try {
   for (const name of ['pan at 100%', 'zoom out', 'zoom in']) {
     const one = measured[name];
     said(!atDefault || one.p95 <= 1000 / 60 + 2, `${name}: ${one.frames} animation frames, p50 ${one.p50.toFixed(1)} ms, p95 ${one.p95.toFixed(1)} ms, worst ${one.worst.toFixed(1)} ms, ${one.over} late (over 18.7 ms); drawn in ${one.drawn}, held in ${one.held}; ${one.handed} frames from the worker, ${one.sharp} sharp, ${one.made} tiles made`);
+    // A floor, not a rate: a pan that skips up to half its draws, the GPU being behind, still passes. What makes
+    // software WebGPU skip them is not known yet (host M1's decision).
     said(!atDefault || one.drawn >= one.frames / 2, `${name}: the canvas drew in ${one.drawn} of ${one.frames} animation frames, at least half`);
   }
   said(true, `sharp again ${Math.round(measured['sharp: after the zoom, ms'])} ms after the zoom ended`);
@@ -99,8 +101,9 @@ try {
   await sharpAfter();
   await page.screenshot({ path: join(here, 'dist', `check${webgpu ? '-webgpu' : ''}.png`) });
 
-  // The graphics device lost with the view still (WebGL2, which a page can lose and get back): the last frame is drawn
-  // again on the new device, with no new frame from the worker.
+  // The graphics device lost with the view still (WebGL2, which a page can lose and get back): the canvas shows the same
+  // picture again. The new device draws the last frame at once and asks the worker for the view again, and this does
+  // not tell which of the two was seen.
   if (/WebGL2/.test(figures.rung)) {
     const canvasBox = await page.evaluate(() => {
       const box = document.querySelector('.ic-host canvas').getBoundingClientRect();

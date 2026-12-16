@@ -41,6 +41,9 @@ owner chose otherwise once it was built (below).
     canvas fitting the 8k picture is 260 at level 1) is made a level coarser, or as many as it takes, and drawn from
     there; its frames say how many levels coarser, and are never called sharp. How many tiles are kept is a choice of
     quality and memory, not of which views work.
+  - A frame marks the tiles it draws as used, but none finer than the level its view is made at. Marked, the finer
+    ones left from the view before outlast the coarser ones this view needs, which are then made and let go for good:
+    with 16 tiles kept, 75 of 110 such views were never finished, and none is so now.
   - **A command's values are read strictly**: a parameter stepped by whole numbers takes whole numbers, and each is
     given once.
 - **The worker** (`crates/wasm`, `web/src/worker.ts`) runs the session as WebAssembly behind wasm-bindgen's exports.
@@ -90,7 +93,7 @@ owner chose otherwise once it was built (below).
 The worker's engine under node, as WebAssembly: the picture opened in 2.5 s; a level-0 tile made in 1.5 ms; a
 1920 × 1080 frame drawn in 8 ms; the whole picture, every level, made in 2.4 s.
 
-In headless Chromium (`web/check.mjs`), a page of 1440 × 900, the canvas under the panels, on each rung's software
+In headless Chromium (`web/check.mjs`, with moon glass at 65f09e8), a page of 1440 × 900, the canvas under the panels, on each rung's software
 device. A frame's time is the gap between one animation frame and the next while the view moves each frame:
 
 | Rung | Opened | Whole and sharp after | Pan at 100%, 120 animation frames: p95, worst; from the worker | Zoom out, 70: p95, worst; from the worker | Zoom in, 70: p95, worst; from the worker | Late (over 18.7 ms) | Draws by the canvas |
@@ -108,21 +111,26 @@ device. A frame's time is the gap between one animation frame and the next while
   with it, 2 in one run, none in the next (the table's) and 11 in a third, whose zoom in failed the check. A bare page with none of this code, one pass a
   frame at the same size, took SwiftShader 8 to 9 ms a frame at the median, and 11 to 14 ms with the picture uploaded
   each frame (18 to 21 ms at p95 in the slowest rounds). So most of a frame's 16.7 ms is the software GPU's own.
-- **On a software GPU, WebGPU and WebGL2 hold 60 frames a second only with their processors to themselves.** The
-  table's WebGL2 run is one that failed the check: 15 late in the pan, p95 33.4 ms; five more straight after passed. So the pan was timed frame by
-  frame, 36 times with nothing added, counting what other work took of the run's eight processors:
+- **WebGL2's late frames on a software GPU go with other work on its processors.** The table's run is one that failed
+  the check: 15 late in the pan, p95 33.4 ms; five more straight after passed. So the pan was timed frame by frame, 36
+  times with nothing added, counting what other work took of the run's eight processors:
   - with a tenth of a processor or less taken, 21 pans had no late frame at all;
   - with 0.6 to 4.3 processors taken, 4 of 15 pans failed (20 to 55 late of 120), 3 had 1 to 5 late and 8 had none.
-  - WebGPU, timed over 60 pans and zooms: with a tenth or less taken, none of 17 failed, though 3 had 1 to 3 late;
-    with 0.6 or more, 7 of 11 failed; between, 2 of 32 did.
+- **WebGPU is late there too, and its cause is not known.** Other work makes it late: over 60 pans and zooms, none of 17
+  failed with a tenth of a processor or less taken, 7 of 11 did with 0.6 or more, and 2 of 32 between. It is not the
+  only cause: 3 of the 17 had 1 to 3 late frames, and card rocketfactory-49's page was seen late with nothing else on
+  the processors. The canvas also skips draws while that GPU is behind: 17 of 120 in one pan with no late frame.
+- **What the page check holds**: the animation frames on time at p95, and the canvas drawing in at least half of them. A
+  pan that skips up to half its draws still passes, so a pass does not say the canvas showed 60 frames a second.
 - **The time goes to the same work running slower, in every process.** In a trace of WebGL2, from a clean pan to one 29 late, the
   worker's frame went from 4.9 to 7.7 ms of processor time, the browser's compositing of the page from 5.1 to 8.1 ms at
   the median and 6.9 to 22.5 at p95, and the upload and draw in the GPU process from 5.9 to 17.5 ms at p95. The
   page's own script took 1 ms a frame at the median, and under 3 in the late ones.
-- **It is the software rung, not this drawing.** A page with none of this code, one upload and one triangle a frame,
-  failed 18 of 24 pans run in turn with the editor's, which failed 3. Two loops copying memory on the same processors
-  made all 6 of the editor's WebGL2 pans fail (7 to 101 late), and all 12 of WebGPU's pans and zooms; the 2D canvas passed beside two and failed beside four.
-  The first failure's own processors were not recorded, so that it had this cause is inferred.
+- **On WebGL2 it is the software rung, not this drawing.** A page with none of this code, one upload and one triangle a
+  frame, failed 18 of 24 pans run in turn with the editor's, which failed 3. Two loops copying memory on the same
+  processors made all 6 of the editor's WebGL2 pans fail (7 to 101 late), and all 12 of WebGPU's pans and zooms; the 2D
+  canvas passed beside two and failed beside four. The first failure's own processors were not recorded, so that it had
+  this cause is inferred. No such page has been held against the editor's on WebGPU with the same processors.
 - **A page of 4200 × 2400** at a pixel ratio of 1 (WebGL2, `--size 4200x2400`): the opening Fit is 16 × 16 level-1
   tiles, more than are kept, and was drawn whole a level coarser, never refused; the check passes. Its animation
   frames took 83 ms at the median there: the software rung presents a canvas of about 9 million pixels, and the
