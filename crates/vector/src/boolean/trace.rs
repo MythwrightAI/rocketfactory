@@ -62,8 +62,17 @@ impl Run {
 
 impl<'a> Traced<'a> {
     /// The contours of the edges `keep` says yes to, what is filled on the right hand of each edge (as it turns from x
-    /// toward y): 1 for an edge kept as it runs from its lesser end to its greater, -1 the other way, 0 for none.
-    pub(crate) fn new(map: &'a Map, ways: &Ways, keep: &[i8], curves: &'a [Curve], grid: Grid, tolerance: f64) -> Self {
+    /// toward y): 1 for an edge kept as it runs from its lesser end to its greater, -1 the other way, 0 for none. `most`
+    /// is the limit on lines, which holds for the points a contour is read at to be shown thin.
+    pub(crate) fn new(
+        map: &'a Map,
+        ways: &Ways,
+        keep: &[i8],
+        curves: &'a [Curve],
+        grid: Grid,
+        tolerance: f64,
+        most: u64,
+    ) -> Self {
         let (runs, contours, ends, corners) = (Vec::new(), Vec::new(), Vec::new(), BTreeMap::new());
         let mut traced = Self { map, grid, curves, tolerance, runs, contours, ends, corners };
         let mut around = vec![0u32; 2 * map.edges.len()];
@@ -91,19 +100,33 @@ impl<'a> Traced<'a> {
             }
             traced.put(&contour);
         }
-        traced.settle();
-        traced.let_go_of_thin();
+        traced.place();
+        traced.let_go_of_thin(most);
         traced
+    }
+
+    /// Says where every corner is: where its runs meet, but on the grid wherever a run kept as lines passes.
+    fn place(&mut self) {
+        self.settle();
+        self.pin(self.loose());
+    }
+
+    /// The corners a run kept as lines passes, at its ends or on its way, that are not the grid's own points. Its lines
+    /// are the map's edges, which cross nothing and are near their curve; put through a corner that was moved along two
+    /// other curves, they would be neither. So there may be none.
+    fn loose(&self) -> Vec<u32> {
+        let moved = |spot: &u32| self.corners.get(spot).is_some_and(|corner| !corner.pinned);
+        self.runs.iter().filter(|run| run.flat).flat_map(|run| run.spots.iter().copied()).filter(moved).collect()
     }
 
     /// Lets go of contours that were wide as lines and are not as curves: what lies between two curves nearly the same is
     /// as wide as their lines stray, until it is put back on them.
-    fn let_go_of_thin(&mut self) {
+    fn let_go_of_thin(&mut self, most: u64) {
         let mut kept = Vec::with_capacity(self.runs.len());
         let mut runs = std::mem::take(&mut self.runs).into_iter();
         let contours = std::mem::take(&mut self.contours).into_iter().filter(|&count| {
             let contour: Vec<Run> = runs.by_ref().take(count).collect();
-            let wide = !self.thin_as_curves(&contour);
+            let wide = !self.thin_as_curves(&contour, most);
             if wide {
                 kept.extend(contour);
             }
@@ -114,7 +137,7 @@ impl<'a> Traced<'a> {
         self.find_ends();
     }
 
-    fn thin_as_curves(&self, contour: &[Run]) -> bool {
+    fn thin_as_curves(&self, contour: &[Run], most: u64) -> bool {
         let curves: Vec<Curve> = contour.iter().flat_map(|run| self.drawn(run)).collect();
         let about = curves[0].start();
         let area: f64 = curves.iter().map(|curve| curve.swept(about)).sum();
@@ -123,10 +146,17 @@ impl<'a> Traced<'a> {
         if !narrow(area, length, step) {
             return false;
         }
-        // Read to a step, which few contours ever are: those this narrow.
-        let mut points = vec![about];
+        // Read to a step, which few contours ever are: those this narrow. The points are counted before they are held,
+        // against what the answer's lines are held to, each of which is larger; one of more is kept as it is.
+        let pieces = |curve: &Curve| curve.pieces(step).min(1 << 12);
+        let count = curves.iter().map(pieces).fold(1, u64::saturating_add);
+        if count > most.saturating_mul(4) {
+            return false;
+        }
+        let mut points = Vec::with_capacity(count as usize);
+        points.push(about);
         for curve in &curves {
-            curve.walk(curve.pieces(step).min(1 << 12), |_, point| points.push(point));
+            curve.walk(pieces(curve), |_, point| points.push(point));
         }
         points.pop();
         folds_flat(&points, WIDEST * step)
@@ -352,7 +382,8 @@ impl<'a> Traced<'a> {
     /// Holds the answer to its law: no two of its edges cross but at their ends or lie along one another, read at a
     /// quarter of the tolerance. (That no run goes the other way along its curve than its lines did is held wherever a
     /// corner is placed, and asked of every answer as it is made into a path.)
-    /// Where two runs do, both are kept as the lines the edges were, their ends on the grid, and it is asked again.
+    /// Where two runs do, both are kept as the lines the edges were, every corner on them on the grid, and it is asked
+    /// again.
     /// Each time at least one more run is lines, and lines alone are the map's own edges, which cross nowhere; past a few
     /// times all that is left of those contours is made lines at once. Returns how many curves are kept as lines.
     pub(crate) fn hold(&mut self, limits: &BooleanLimits, asked: &Tally) -> Result<usize, BooleanError> {
@@ -395,8 +426,7 @@ impl<'a> Traced<'a> {
                 break;
             }
             self.runs.iter_mut().zip(&broken).for_each(|(run, &broken)| run.flat |= broken);
-            let broken = self.runs.iter().zip(broken).filter(|(_, broken)| *broken);
-            self.pin(broken.flat_map(|(run, _)| [run.spot(false), run.spot(true)]).collect());
+            self.pin(self.loose());
         }
         let curved = |run: &&Run| run.flat && !matches!(self.curves[run.origin as usize], Curve::Line(_));
         Ok(self.runs.iter().filter(curved).count())
@@ -405,6 +435,14 @@ impl<'a> Traced<'a> {
     /// The answer as a path.
     pub(crate) fn path(&self) -> Result<Path, BooleanError> {
         debug_assert!(!self.runs.iter().any(Run::turned), "a piece runs its curve the other way than its lines did");
+        debug_assert!(
+            self.runs
+                .iter()
+                .filter(|run| run.flat)
+                .flat_map(|run| &run.spots)
+                .all(|spot| { self.corners.get(spot).is_none_or(|corner| corner.place == self.on_grid(*spot)) }),
+            "lines go through a corner that was moved"
+        );
         let mut runs = self.runs.iter();
         let contours = self.contours.iter().map(|&count| {
             let curves: Vec<Curve> = runs.by_ref().take(count).flat_map(|run| self.drawn(run)).collect();
@@ -538,6 +576,62 @@ fn cross(a: &Curve, t: f64, b: &Curve, u: f64) -> Option<(f64, f64)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_run_that_starts_as_lines_holds_the_corners_it_passes_on_the_grid() {
+        // One whose ends are one place on its curve, as f64 tells, though it passes a spot between: no drawing known comes
+        // to it, so it is made by hand. At that spot two other curves meet, and cross a hundredth away.
+        let p = Point::new;
+        let curves = [
+            Curve::Quadratic([p(0.0, 0.0), p(1.0, 1.0), p(2.0, 0.0)]),
+            Curve::Quadratic([p(0.0, 1.0), p(1.0, 1.0), p(2.0, 1.0)]),
+            Curve::Quadratic([p(1.0, 0.0), p(1.0, 1.0), p(1.0, 2.0)]),
+        ];
+        let tolerance = 1.0 / 64.0;
+        let grid = Grid::new(curves[0].hull().union(curves[2].hull()), tolerance);
+        let places = [(1.01, 0.999), (1.01, 1.0), (1.01, 1.001), (0.5, 1.0), (1.0, 1.5)];
+        let spots = places.map(|(x, y)| grid.spot(p(x, y))).to_vec();
+        let map = Map { spots, edges: Vec::new(), labels: Vec::new() };
+        let run = |origin, own, spots: &[u32], flat| Run { origin, own, t: own, spots: spots.to_vec(), flat };
+        let runs = vec![
+            run(0, (0.5, 0.5), &[0, 1, 2], true),
+            run(1, (0.25, 0.505), &[3, 1], false),
+            run(2, (0.5, 0.75), &[1, 4], false),
+        ];
+        let (contours, ends, corners) = (vec![3], Vec::new(), BTreeMap::new());
+        let mut traced = Traced { map: &map, grid, curves: &curves, tolerance, runs, contours, ends, corners };
+        // By themselves the two put the corner where they cross.
+        traced.settle();
+        assert_eq!((traced.corners[&1].place, traced.runs[1].t), (p(1.0, 1.0), (0.25, 0.5)));
+        traced.runs.iter_mut().for_each(|run| run.t = run.own);
+        traced.place();
+        assert_eq!(traced.corners[&1].place, traced.on_grid(1));
+        assert_eq!(traced.runs[1].t, (0.25, 0.505), "and what ends there ends where its lines did");
+        let drawn: Vec<Point> = traced.drawn(&traced.runs[0]).iter().flat_map(|c| [c.start(), c.end()]).collect();
+        assert_eq!(drawn, [0, 1, 1, 2].map(|spot| traced.on_grid(spot)), "the lines are the grid's");
+    }
+
+    #[test]
+    fn a_contour_of_more_points_than_may_be_held_is_kept_unasked() {
+        // Out along a curve and back four steps beside it.
+        let p = |x: f64, y: f64| Point::new(x, y);
+        let out = Curve::Cubic([p(0.0, 0.0), p(30.0, 40.0), p(70.0, 40.0), p(100.0, 0.0)]);
+        let grid = Grid::new(out.hull(), 1.0 / 64.0);
+        let beside = out.reversed().map(|at| at + p(0.0, 4.0 * grid.step));
+        let curves = [out, beside];
+        let spots = vec![grid.spot(p(0.0, 0.0)), grid.spot(p(100.0, 0.0))];
+        let map = Map { spots, edges: Vec::new(), labels: Vec::new() };
+        let t = (0.0, 1.0);
+        let run = |origin, spots: [u32; 2]| Run { origin, own: t, t, spots: spots.to_vec(), flat: false };
+        let contour = vec![run(0, [0, 1]), run(1, [1, 0])];
+        let (contours, ends, corners) = (Vec::new(), Vec::new(), BTreeMap::new());
+        let (runs, tolerance) = (Vec::new(), 1.0 / 64.0);
+        let traced = Traced { map: &map, grid, curves: &curves, tolerance, runs, contours, ends, corners };
+        let points = curves.iter().map(|curve| curve.pieces(grid.step)).sum::<u64>() + 1;
+        assert!(points > 1_000, "{points}");
+        assert!(traced.thin_as_curves(&contour, points.div_ceil(4)), "thin, and shown so");
+        assert!(!traced.thin_as_curves(&contour, points.div_ceil(4) - 1), "thin, and not asked");
+    }
 
     fn points(all: &[(f64, f64)]) -> Vec<Point> {
         all.iter().map(|&(x, y)| Point::new(x, y)).collect()

@@ -163,7 +163,7 @@ fn solve(paths: &[&Path], precision: &Precision, filled: impl Fn(Winding) -> boo
     let ways = Ways::new(&map);
     let sides = windings(&map, &ways, &asked)?;
     let keep: Vec<i8> = sides.iter().map(|&[right, left]| i8::from(filled(right)) - i8::from(filled(left))).collect();
-    let mut traced = Traced::new(&map, &ways, &keep, &curves, grid, tolerance);
+    let mut traced = Traced::new(&map, &ways, &keep, &curves, grid, tolerance, limits.lines);
     let flattened = traced.hold(&limits, &asked)?;
     Ok(Combined { path: traced.path()?, step: grid.step, flattened })
 }

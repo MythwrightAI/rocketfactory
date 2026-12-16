@@ -724,19 +724,21 @@ fn designed(seed: u64) -> [Path; 2] {
     [0, 1].map(|_| (0..3).flat_map(|_| shape().contours().to_vec()).collect())
 }
 
-/// Circles of near sizes, several passing near one point, most of them nearly along each other there.
-fn bundles(seed: u64) -> [Path; 2] {
+/// Circles of near sizes, or ellipses (`oval`), several passing near one point, most of them nearly along each other
+/// there.
+fn bundles(seed: u64, oval: bool) -> [Path; 2] {
     let mut next = noise(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
     let spread = [0.0, 0.002, 0.02, 0.1][(seed % 4) as usize];
     let flat = [0.002, 0.02, 0.2][(seed % 3) as usize];
     [0, 1].map(|_| {
-        (0..2 + (next() * 2.0) as usize)
+        (0..2 + (next() * if oval { 3.0 } else { 2.0 }) as usize)
             .flat_map(|_| {
                 let size = 10.0 + next() * 60.0;
                 let angle = if next() < 0.6 { (next() - 0.5) * flat } else { next() * std::f64::consts::TAU };
                 let mut about = |way: f64| way * size + (next() - 0.5) * spread;
                 let at = Point::new(about(angle.cos()), about(angle.sin()));
-                Path::ellipse(at, size, size).expect("a circle").contours().to_vec()
+                let tall = if oval { size * (0.8 + 0.4 * next()) } else { size };
+                Path::ellipse(at, size, tall).expect("an ellipse").contours().to_vec()
             })
             .collect()
     })
@@ -768,21 +770,30 @@ fn a_piece_turned_about_by_one_corner_put_back_has_its_other_put_back_too() {
     // Both corners of a short piece had moved the same way along its curve, and one went back past the other: the piece
     // lies on its curve still, and runs it the wrong way. Every answer is asked for that as it is made.
     for seed in [44, 1211, 1257, 1489] {
-        every_answer("bundle", seed, &bundles(seed));
+        every_answer("bundle", seed, &bundles(seed, false));
+    }
+}
+
+#[test]
+fn a_curve_kept_as_lines_is_not_drawn_through_a_corner_another_moved() {
+    // Its lines pass a spot where pieces of other contours meet, and their corner was moved along nearly level curves to
+    // where they cross: by 26 tolerances in the first. The lines were the grid's and have to stay there, all along.
+    for seed in [51_435, 50_634, 51_027] {
+        every_answer("ovals", seed, &bundles(seed, true));
     }
 }
 
 #[test]
 fn a_crossing_is_taken_only_where_it_suits_every_curve_that_ends_there() {
     // Four pieces end at one spot, and two of their curves cross nearly flat, far along: the others do not come by there.
-    every_answer("bundle", 822, &bundles(822));
+    every_answer("bundle", 822, &bundles(822, false));
 }
 
 #[test]
 fn shapes_people_draw_and_circles_nearly_along_each_other_stay_on_their_curves() {
     for seed in 0..20 {
         every_answer("designed", seed, &designed(seed));
-        every_answer("bundle", seed, &bundles(seed));
+        every_answer("bundle", seed, &bundles(seed, false));
     }
 }
 

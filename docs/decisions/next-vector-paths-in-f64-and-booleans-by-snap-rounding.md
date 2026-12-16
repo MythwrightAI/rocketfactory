@@ -98,6 +98,8 @@ answer has one point, chosen once, and every piece that ends there takes it.
 - Where a piece ends on its curve and the point it ends at go together. A corner put back on the grid puts the ends of
   all its pieces back where their lines had them. If that turns a piece about, so that it would run its curve the other
   way, its other corner goes back as well, and so on until none is turned. A corner once put back stays so; so this ends.
+- A piece kept as lines has every corner it passes on the grid, at its ends and on its way. Its lines are the solver's
+  own, near their curve and crossing nothing; put through a corner two other curves had moved, they would be neither.
 - A piece keeps its curve's shape but for its ends, which are moved to its corners: by no more than the tolerance and four
   steps.
 
@@ -137,7 +139,8 @@ grid step of the one given. The curves put back follow them within as much again
 that is nowhere wider than eight grid steps may be let go, as lines or once back on its curves: what is filled then
 changes only that near its own edge. That it is nowhere wider is shown, not judged by its area over its length, which a
 hair long enough makes small for any shape: two hands go from one point of it, one each way round, and meet again
-without ever being further apart. One thing is not promised: where two curves run within the tolerance of each other and do not
+without ever being further apart. It is read for that at no more points than four times the limit on lines, counted
+before they are held; past that it is kept. One thing is not promised: where two curves run within the tolerance of each other and do not
 cross, which of them is the outer is decided on their lines, and the curves may have it the other way. Where the step
 would be coarser than the tolerance (a fine tolerance on a drawing that reaches far), it is the step that says how near
 the answer is, and the answer says the step.
