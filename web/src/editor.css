@@ -90,3 +90,37 @@
 .rf-tint-band {
   background: rgb(220 40 40 / 0.55);
 }
+/* The Layers panel's bar and rows (card rocketfactory-91): moon glass's image template's own looks, the eye before the
+   name and what the layer is after it. */
+.rf-layers .rf-list li[data-layer] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.rf-layers .il-name {
+  flex: 1;
+}
+/* The Adjustments panel: a channel, then a slider a line, its value at the end. */
+.rf-adjust {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px;
+}
+.rf-adjust-none {
+  align-items: flex-start;
+}
+.rf-adjust-none p {
+  margin: 0;
+}
+.rf-slider {
+  display: grid;
+  grid-template-columns: 96px 1fr 48px;
+  align-items: center;
+  gap: 8px;
+}
+.rf-slider b {
+  text-align: right;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}

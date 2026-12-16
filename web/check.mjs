@@ -1,7 +1,8 @@
 // The editor's end-to-end check and its frame times (host M1), in a headless Chromium: the page opens the 8k test
 // picture in the engine's worker, is panned and zoomed a frame at a time, has a stroke of each brush drawn by a pen's
 // events and its latency measured, has a layer added and undone, a pen stroke with pressure and tilt and each selection
-// tool used by its key and the pointer, and lists every handle and tool in the palette and the `?` sheet. Each step a
+// tool used by its key and the pointer, has layers blended and adjusted by its panels (`check-layers.mjs`), and lists
+// every handle and tool in the palette and the `?` sheet. Each step a
 // line, the figures at the end.
 //
 //   node web/check.mjs [--webgpu] [--gpu webgl2|canvas2d] [--size WxH] [--json FILE]   after web/build
@@ -28,6 +29,7 @@ const root = resolve(here, '..');
 const main = resolve(execFileSync('git', ['-C', root, 'rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8' }).trim(), '..');
 const moonglass = process.env.ROCKETFACTORY_MOONGLASS ?? resolve(main, '../moonglass');
 const { launch, reporter, unreachable } = await import(pathToFileURL(join(moonglass, 'src/check/browser.mjs')).href);
+const { layersSteps } = await import(pathToFileURL(join(here, 'check-layers.mjs')).href);
 const args = process.argv.slice(2);
 const webgpu = args.includes('--webgpu');
 const jsonAt = args.indexOf('--json');
@@ -180,7 +182,7 @@ try {
   said((await rows()) === 2 && history === 'New layer', `Alt+Shift+N adds a layer (Ctrl+Shift+N is a browser's own): two in Layers, "New layer" in History`);
   await page.click('[aria-label="Layers"] [data-layer="1"]');
   await page.waitForFunction(() => window.rocketfactory.engine.state.active === 1, null, { timeout: 10_000 });
-  const current = await page.evaluate(() => document.querySelector('[aria-label="Layers"] [aria-current="true"]')?.textContent);
+  const current = await page.evaluate(() => document.querySelector('[aria-label="Layers"] [aria-current="true"] .il-name')?.textContent);
   await page.click('[aria-label="Layers"] [data-layer="2"]');
   await page.waitForFunction(() => window.rocketfactory.engine.state.active === 2, null, { timeout: 10_000 });
   said(current === 'Test picture', 'a click on a layer chooses the one strokes paint, and Layers marks it');
@@ -700,6 +702,9 @@ try {
   said((await state()).undo.length === before + 5 && /Shift/.test(refusedSaid), 'a lasso past what a command holds is refused in a sentence, nothing selected');
   for (let i = 0; i < 5; i++) await page.keyboard.press('Control+Z');
   await steps(before);
+
+  // Card rocketfactory-91: the Layers panel's blend mode, opacity and eyes, the Adjustments panel, a mask, all undone.
+  await layersSteps({ page, said, state, steps });
 
   // Every tool in the ? sheet with its key.
   await page.keyboard.press('Shift+?');

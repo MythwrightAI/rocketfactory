@@ -26,13 +26,34 @@ export interface FrameStats {
 /** A region of the document: `[x0, y0, x1, y1]`, in its pixels. */
 export type Region = [number, number, number, number];
 
+/** Levels of one channel: input black, input white, gamma, output black, output white. */
+export type LevelsChannel = [number, number, number, number, number];
+
+/** An adjustment layer's parameters, by channel where it has them (`rgb` the master over all three). */
+export type AdjustState =
+  | { kind: 'levels'; rgb: LevelsChannel; r: LevelsChannel; g: LevelsChannel; b: LevelsChannel }
+  | { kind: 'curves'; rgb: [number, number][]; r: [number, number][]; g: [number, number][]; b: [number, number][] }
+  | { kind: 'hue-saturation'; hue: number; saturation: number; lightness: number };
+
+/** An entry of the document as the session says it: its kind, how it blends, and an adjustment layer's parameters. */
+export interface LayerState {
+  id: number;
+  name: string;
+  kind: 'pixel' | 'adjustment' | 'group';
+  blend: string;
+  opacity: number;
+  visible: boolean;
+  mask: boolean;
+  adjust?: AdjustState;
+}
+
 /** The session as the worker says it: the document's size, its layers top first, the layer strokes paint, the bounds
  *  of what is selected, whether a stroke is being drawn, undo's and redo's steps. */
 export interface SessionState {
   open: boolean;
   width: number;
   height: number;
-  layers: { id: number; name: string }[];
+  layers: LayerState[];
   active: number | null;
   /** Whether a selection stands, and the bounds of what of the document it selects (`null` where none of it). */
   selected: boolean;
@@ -63,7 +84,8 @@ export interface HandleInfo {
   kind: string;
   title: string;
   summary: string;
-  params: { name: string; label: string; type: string; default: unknown }[];
+  /** A choice's words (`of`), and a scalar's range and step, as the manifest gives them. */
+  params: { name: string; label: string; type: string; default: unknown; of?: string[]; min?: number; max?: number; step?: number }[];
 }
 
 export type ToWorker =
