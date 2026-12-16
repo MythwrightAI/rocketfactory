@@ -44,9 +44,12 @@ frame, and the worker draws frames from tiles of the composite, which hold no se
 - **The transform is set on the canvas**: Ctrl+T puts the selection's bounds in moon glass's `CanvasMarks` with its
   eight handles. A handle drags its side, and a drag inside the box moves it. The options bar holds the turn. The ants
   follow as it is set, by the same transform on their path. Enter applies it as one command, and Esc lets it go.
-  - **The far side stays put**, also once a side is dragged past it: the box flips, as image editors do.
-  - **Each side stops at a 64th of where it began**, or at a pixel where that is more. Raster's resampling averages
-    64 pixels into one at most, so the box shows only what Enter can apply. The command carries every number whole.
+  - **The far side stays put**, also once a side is dragged past it: the box flips, as image editors do. A handle
+    pulls the edge it is drawn on, a flipped box's too: which edge is settled as it is pressed, and kept for the drag.
+  - **Each side stops at a 64th of where it began**, or at a pixel where that is more: raster's resampling averages
+    64 pixels into one at most. So a box shrunk and not turned shows only what Enter can apply. A box enlarged past
+    64 times is refused, and so, now and then, is a turned box at the 64th (21 turns of 3,600, the council's run),
+    its rounding saying 64.0 is more than 64. The box stays open either way. The command carries every number whole.
   - **It ends with its selection.** Any change of the selection (undo, redo, Ctrl+D, a new marquee, its own applying)
     lets it go, heard in one place: the worker's `selection` message. A drag stops with the transform it began with.
   - **A refused transform stays open** to be set again, the refusal said. Enter with nothing set adds no step.
@@ -101,6 +104,12 @@ From a command to the selection's picture on the page (the selection made, its p
   view's part at its own scale is the next step if that matters.
 - **A speckled selection** (the wand over noise) is drawn by its bounds alone, the picture saying `dense`.
 - **The transform's turn is set by its number**, not by dragging outside the box.
+- **A large shrink makes the worker wait**, answering nothing else meanwhile, undo included: raster samples each pixel
+  on a square of as many points a side as the box shrinks, though only one axis may (card rocketfactory-90).
+  An 8,000 × 8,000 selection, natively, the council's runs, one each: shrunk to 4,000 across, 1.3 s; to 1,000, 12 s;
+  to 500, 41 s; to 125, 348 s. In WebAssembly on the page, 2026-12-16: on commit 75bda51, a box of 640 pulled to 10
+  took 14 s and one of 48 pulled to 1, 8 s; on the same page code before it was committed, 8,000 pulled to 125 had no
+  answer in 240 s.
 - **Once a turn is set, a handle does not keep the far side still.** The handles pull the box as it was before the
   turn, about its middle; a turned box's sides are not where its handles drag them. Dragging a turned box's side is the
   next step if it matters.

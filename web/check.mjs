@@ -564,7 +564,8 @@ try {
     await tfClosed();
     const dragged = await state();
     said(errors.length === errorsBefore && dragged.undo.length === before + 4 && near(dragged.selection, shrunk), `a drag stops with the transform it began with: Esc mid-drag throws nothing, and Ctrl+T again under the same pointer is not moved by it (errors ${errors.length - errorsBefore}, History ${dragged.undo.length - before} steps)`);
-    // A side dragged past its opposite and on: the opposite stays where it is.
+    // A side dragged past its opposite and on: the opposite stays where it is. Let go, the box flipped, and its west
+    // handle as drawn grabbed again and dragged further west: the east edge, never touched, still stays.
     await page.keyboard.press('Control+T');
     await tfOpened();
     const east = await tfHandle('e');
@@ -575,10 +576,39 @@ try {
     await page.mouse.move(west.x - 150, east.y, { steps: 5 });
     await page.mouse.up();
     const flipped = await page.evaluate(() => document.querySelector('[data-marked="transform"]')?.textContent ?? '');
+    const regrab = await tfHandle('w');
+    await page.mouse.move(regrab.x, regrab.y);
+    await page.mouse.down();
+    await page.mouse.move(regrab.x - 100, regrab.y, { steps: 5 });
+    await page.mouse.up();
+    const further = await page.evaluate(() => document.querySelector('[data-marked="transform"]')?.textContent ?? '');
     await page.keyboard.press('Enter');
     await steps(before + 5);
     const past = (await state()).selection;
-    said(near(past, [shrunk[0] - 150, shrunk[1], shrunk[0], shrunk[3]]), `the east side dragged 100 and then 150 pixels past the west: the west stays at ${shrunk[0]}, "${flipped}", the selection ${JSON.stringify(past)}`);
+    said(/Transform 150 × /.test(flipped) && /Transform 250 × /.test(further) && near(past, [shrunk[0] - 250, shrunk[1], shrunk[0], shrunk[3]]), `the east side dragged 150 pixels past the west, let go, and the west handle as drawn dragged 100 further: the east stays at ${shrunk[0]}, "${flipped}" then "${further}", the selection ${JSON.stringify(past)}`);
+    await page.keyboard.press('Control+Z');
+    await steps(before + 4);
+    // Both ways at once: the south-east corner dragged past the north-west, let go, and the north-west corner as drawn
+    // dragged further: the corner never touched stays where the box began.
+    await page.keyboard.press('Control+T');
+    await tfOpened();
+    const corner = await tfHandle('se');
+    const start = await tfOnPage(shrunk[0], shrunk[1]);
+    await page.mouse.move(corner.x, corner.y);
+    await page.mouse.down();
+    await page.mouse.move(start.x - 100, start.y - 80, { steps: 8 });
+    await page.mouse.up();
+    const both = await page.evaluate(() => document.querySelector('[data-marked="transform"]')?.textContent ?? '');
+    const nw = await tfHandle('nw');
+    await page.mouse.move(nw.x, nw.y);
+    await page.mouse.down();
+    await page.mouse.move(nw.x - 50, nw.y - 40, { steps: 5 });
+    await page.mouse.up();
+    const bothFurther = await page.evaluate(() => document.querySelector('[data-marked="transform"]')?.textContent ?? '');
+    await page.keyboard.press('Enter');
+    await steps(before + 5);
+    const cornered = (await state()).selection;
+    said(/Transform 100 × 80/.test(both) && /Transform 150 × 120/.test(bothFurther) && near(cornered, [shrunk[0] - 150, shrunk[1] - 120, shrunk[0], shrunk[1]]), `the south-east corner dragged past the north-west, let go, and the north-west corner as drawn dragged further: the corner at (${shrunk[0]}, ${shrunk[1]}) stays, "${both}" then "${bothFurther}", the selection ${JSON.stringify(cornered)}`);
     await page.keyboard.press('Control+Z');
     await steps(before + 4);
     // A box pulled as small as it goes, each way: it stops at a 64th, what raster's resampling applies, or at a pixel

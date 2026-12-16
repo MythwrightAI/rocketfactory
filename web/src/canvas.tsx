@@ -302,12 +302,19 @@ export function CanvasView({ app, engine, settings, transform, say }: { app: Moo
       : [];
   const dragged = drag?.kind === 'marquee' ? { box: { x: drag.x0, y: drag.y0, width: drag.x1 - drag.x0, height: drag.y1 - drag.y0 }, name: `${drag.ellipse ? 'Ellipse' : 'Box'} ${Math.round(drag.x1 - drag.x0)} × ${Math.round(drag.y1 - drag.y0)}` } : null;
   const path = drag?.kind === 'lasso' ? drag.points.map((p) => `${p.x},${p.y}`).join(' ') : '';
-  // A handle of the transform's box pressed: that side follows the pointer, the far side staying.
+  // A handle of the transform's box pressed: that side follows the pointer, the far side staying. The handles are
+  // drawn on the box as it shows, its edges in order, so a flipped box's west handle is on its east edge as set: which
+  // edge a handle pulls is settled once, as it is pressed, and kept for the drag. Settled again at each move, a drag
+  // crossing its opposite would change sides.
   const onHandle = (side: string, _id: string, event: PointerEvent) => {
     event.preventDefault();
     event.stopPropagation();
     const setting = transform.now;
-    if (setting) follow(event, (moved) => transform.pull(side, inDocument(moved), setting));
+    if (!setting) return;
+    const swap: Record<string, string> = setting.sx < 0 ? { w: 'e', e: 'w' } : {};
+    if (setting.sy < 0) Object.assign(swap, { n: 's', s: 'n' });
+    const edge = [...side].map((one) => swap[one] ?? one).join('');
+    follow(event, (moved) => transform.pull(edge, inDocument(moved), setting));
   };
   return (
     <div class="ic rf-canvas">
