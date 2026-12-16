@@ -3,7 +3,7 @@
 //! They are kept in runs of at most [`RUN`], each behind one pointer with its length summed, so a list is copied by
 //! copying its runs' pointers, and what is at a tick is found by a search of the sums and a walk along one run.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -195,6 +195,16 @@ impl Items {
     /// Whether any clip keeps a transition.
     pub(crate) fn turns(&self) -> bool {
         self.runs.iter().any(|run| run.body.turns)
+    }
+
+    /// Whether a frame of this list could come to more layers than one of `before`, which it was: it has a transition
+    /// where that had none, or shows a sequence that did not. Nothing else makes a track wider.
+    pub(crate) fn wider_than(&self, before: Option<&Self>) -> bool {
+        if before.is_some_and(|it| Arc::ptr_eq(&it.runs, &self.runs)) {
+            return false;
+        }
+        let there: BTreeSet<SequenceId> = before.into_iter().flat_map(Self::nests).collect();
+        (self.turns() && !before.is_some_and(Self::turns)) || self.nests().any(|it| !there.contains(&it))
     }
 
     /// The item at place `index` of the list.

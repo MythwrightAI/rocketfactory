@@ -1,5 +1,6 @@
 //! Markers: what a person notes at a place, on a sequence or on a clip.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use crate::media::check_text;
@@ -42,6 +43,23 @@ impl Marker {
     }
 }
 
+/// Holds the markers of one thing to what they must be: each within its limits, in the order of their places, each with
+/// an id of its own, and no more than there may be.
+pub(crate) fn check(markers: &[Marker], on_sequence: bool) -> Result<(), TimelineError> {
+    if markers.len() > limits::MARKERS {
+        return Err(TimelineError::TooMany { what: "markers on one thing", limit: limits::MARKERS as u64 });
+    }
+    markers.iter().try_for_each(|it| it.check(on_sequence))?;
+    let ids: BTreeSet<MarkerId> = markers.iter().map(|it| it.id).collect();
+    if ids.len() < markers.len() {
+        return Err(TimelineError::MarkerTwice);
+    }
+    if markers.windows(2).any(|pair| (pair[0].at, pair[0].id) > (pair[1].at, pair[1].id)) {
+        return Err(TimelineError::Disorder);
+    }
+    Ok(())
+}
+
 /// `markers` in the order of their places, checked and no more than there may be.
 pub(crate) fn sorted(mut markers: Vec<Marker>, on_sequence: bool) -> Result<Arc<[Marker]>, TimelineError> {
     if markers.len() > limits::MARKERS {
@@ -52,12 +70,18 @@ pub(crate) fn sorted(mut markers: Vec<Marker>, on_sequence: bool) -> Result<Arc<
     Ok(markers.into())
 }
 
-/// `markers` with each place sent through `to`, both its ends; `None` where nothing moves, so nothing is written.
-pub(crate) fn moved(markers: &Arc<[Marker]>, to: impl Fn(i64) -> i64) -> Option<Vec<Marker>> {
+/// `markers` with the start of each sent through `start`, and the end of one that has a length through `end`; `None`
+/// where nothing moves, so nothing is written.
+pub(crate) fn moved(
+    markers: &Arc<[Marker]>,
+    start: impl Fn(i64) -> i64,
+    end: impl Fn(i64) -> i64,
+) -> Option<Vec<Marker>> {
     let sent = |it: &Marker| {
-        let at = to(it.at);
-        Marker { at, length: if it.length == 0 { 0 } else { to(it.at.saturating_add(it.length)) - at }, ..it.clone() }
+        let at = start(it.at);
+        let length = if it.length == 0 { 0 } else { end(it.at + it.length).saturating_sub(at).max(0) };
+        Marker { at, length, ..it.clone() }
     };
-    let moves = |it: &Marker| to(it.at) != it.at || (it.length > 0 && to(it.at + it.length) != it.at + it.length);
+    let moves = |it: &Marker| start(it.at) != it.at || (it.length > 0 && end(it.at + it.length) != it.at + it.length);
     markers.iter().any(moves).then(|| markers.iter().map(sent).collect())
 }

@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use crate::transition::{kept, without};
 use crate::{
-    Clip, ClipId, Edge, Item, Items, Kind, LinkId, Said, Sequence, SequenceId, Tight, Timeline, TimelineError, TrackId,
-    limits,
+    Clip, ClipId, Edge, Item, Items, Kind, LinkId, Said, Sequence, SequenceId, Tight, Timeline, TimelineError, Track,
+    TrackId, limits,
 };
 
 use super::Done;
@@ -48,8 +48,6 @@ pub(super) struct Work<'a> {
     pub(super) pieces: Vec<Piece>,
     /// The later halves of clips cut in two, each with the clip it was cut from: at its end it is still that clip.
     pub(super) cut: Vec<(ClipId, ClipId)>,
-    /// Whether a clip laid shows a sequence, so that the nesting is to be looked at again.
-    pub(super) nests: bool,
     /// Whether a transition left too little room is taken away, where not the edit is refused.
     pub(super) yields: bool,
     /// The transition the edit was asked to change, which is not one it let go.
@@ -68,16 +66,7 @@ pub(super) struct Kept {
 impl<'a> Work<'a> {
     pub(super) fn on(timeline: &'a mut Timeline, id: SequenceId, said: &'a mut Said) -> Result<Self, TimelineError> {
         let sequence = timeline.sequence(id).cloned().ok_or(TimelineError::NoSuchSequence(id))?;
-        Ok(Self {
-            timeline,
-            sequence,
-            said,
-            pieces: Vec::new(),
-            cut: Vec::new(),
-            nests: false,
-            yields: false,
-            asked: None,
-        })
+        Ok(Self { timeline, sequence, said, pieces: Vec::new(), cut: Vec::new(), yields: false, asked: None })
     }
 
     /// The same, for an edit that takes away a transition it leaves too little room.
@@ -121,8 +110,11 @@ impl<'a> Work<'a> {
     /// Puts the sequence back, its transitions looked at.
     pub(super) fn finish(mut self) -> Done {
         self.settle()?;
+        let before = self.timeline.sequence(self.sequence.id);
+        let was = |track: &Track| before.and_then(|it| it.track(track.id)).map(|it| &it.items);
+        let wider = self.sequence.tracks.iter().any(|track| track.items.wider_than(was(track)));
         self.timeline.put(self.sequence);
-        if self.nests { self.timeline.check_nesting() } else { Ok(()) }
+        if wider { self.timeline.check_nesting() } else { Ok(()) }
     }
 
     /// Takes away each transition whose cut is not the one it was made at, and holds the others to their room.

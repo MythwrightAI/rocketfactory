@@ -7,8 +7,8 @@ use rocketfactory_core::time::FrameRate;
 
 use crate::media::check_text;
 use crate::{
-    Clip, ClipId, Clock, Edge, Item, Items, Kind, Media, MediaId, Sequence, SequenceId, Source, Timecode,
-    TimelineError, Track, TrackId, limits,
+    Clip, ClipId, Clock, Edge, Item, Items, Kind, MarkerId, Media, MediaId, Sequence, SequenceId, Source, Timecode,
+    TimelineError, Track, TrackId, limits, marker,
 };
 
 /// A timeline, as a plain value.
@@ -158,10 +158,7 @@ impl Timeline {
                 laid.push(item);
                 continue;
             };
-            if clip.id == ClipId(0) {
-                Arc::make_mut(&mut clip).id = ClipId(changed.id()?);
-            }
-            changed.knows(&clip)?;
+            changed.settle(Arc::make_mut(&mut clip))?;
             if !taken.insert(clip.id) {
                 return Err(TimelineError::ClipTwice(clip.id));
             }
@@ -179,19 +176,100 @@ impl Timeline {
                 .flat_map(each)
                 .try_for_each(|(index, edge)| changed.check_transition(place, &items, index, edge))?;
         }
-        let nests = items.nests().next().is_some();
+        let wider = items.wider_than(Some(&sequence.tracks[place].items));
         Arc::make_mut(&mut changed.sequence_mut(id)?.tracks[place]).items = items;
-        if nests {
+        if wider {
             changed.check_nesting()?;
         }
         *self = changed;
         Ok(())
     }
 
-    /// Takes note of the ids a clip came with, so that none is given again.
-    pub(crate) fn knows(&mut self, clip: &Clip) -> Result<(), TimelineError> {
-        let markers = clip.markers.iter().map(|it| it.id.0).max().unwrap_or(0);
-        self.known(clip.id.0.max(clip.link.map_or(0, |link| link.0)).max(markers))
+    /// Holds the whole to everything a timeline must be, each part as it would be held if it were laid now. Every way to
+    /// make one and to change one leaves it so; this asks it of all of it at once, as a reader of one from outside does.
+    ///
+    /// # Errors
+    ///
+    /// What is wrong with the first thing that is.
+    pub fn check(&self) -> Result<(), TimelineError> {
+        room(self.media.len(), limits::MEDIA + 1, "media in a timeline")?;
+        room(self.sequences.len(), limits::SEQUENCES + 1, "sequences in a timeline")?;
+        let given = |id: u64| {
+            let there = (1..self.next.min(limits::ID + 1)).contains(&id);
+            if there { Ok(()) } else { Err(TimelineError::TooMany { what: "ids given", limit: limits::ID }) }
+        };
+        for (id, media) in self.media.iter() {
+            given(id.0)?;
+            media.check()?;
+        }
+        let mut clips = BTreeSet::new();
+        for sequence in self.sequences() {
+            given(sequence.id.0)?;
+            check_text(&sequence.name)?;
+            if sequence.first.saturating_abs() > limits::TICKS {
+                return Err(TimelineError::Length);
+            }
+            marker::check(&sequence.markers, true)?;
+            sequence.markers.iter().try_for_each(|it| given(it.id.0))?;
+            room(sequence.tracks.len(), limits::TRACKS + 1, "tracks in a sequence")?;
+            for track in &sequence.tracks {
+                given(track.id.0)?;
+                check_text(&track.name)?;
+                self.check_track(sequence, track, &mut clips, &given)?;
+            }
+        }
+        self.check_nesting()
+    }
+
+    fn check_track(
+        &self,
+        sequence: &Sequence,
+        track: &Track,
+        clips: &mut BTreeSet<ClipId>,
+        given: &impl Fn(u64) -> Result<(), TimelineError>,
+    ) -> Result<(), TimelineError> {
+        let place = (sequence.clock, track.kind);
+        let mut links = BTreeSet::new();
+        // The list itself is tidy and within its most, or there would be no such list.
+        for (index, (_, item)) in track.items.iter().enumerate() {
+            let Item::Clip(clip) = item else {
+                whole(track.kind, sequence.clock, item.length())?;
+                continue;
+            };
+            given(clip.id.0)?;
+            clip.link.map_or(Ok(()), |it| given(it.0))?;
+            clip.markers.iter().try_for_each(|it| given(it.id.0))?;
+            if !clips.insert(clip.id) {
+                return Err(TimelineError::ClipTwice(clip.id));
+            }
+            if clip.link.is_some_and(|link| !links.insert(link)) {
+                return Err(TimelineError::LinkedOnOneTrack(track.id));
+            }
+            self.check_clip(sequence.clock, track.kind, clip)?;
+            for edge in [Edge::Start, Edge::End] {
+                self.check_transition(place, &track.items, index, edge)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Gives a clip to be laid, and its markers, the ids they have not, puts its markers in order, and takes note of the
+    /// ids it came with, so that none is given again.
+    pub(crate) fn settle(&mut self, clip: &mut Clip) -> Result<(), TimelineError> {
+        let came = [clip.id.0, clip.link.map_or(0, |link| link.0)].into_iter();
+        self.known(came.chain(clip.markers.iter().map(|it| it.id.0)).max().unwrap_or(0))?;
+        if clip.id == ClipId(0) {
+            clip.id = ClipId(self.id()?);
+        }
+        if !clip.markers.is_empty() {
+            // Held to their most before any is given an id.
+            let mut markers = marker::sorted(clip.markers.to_vec(), false)?.to_vec();
+            for marker in markers.iter_mut().filter(|it| it.id == MarkerId(0)) {
+                marker.id = MarkerId(self.id()?);
+            }
+            clip.markers = marker::sorted(markers, false)?;
+        }
+        Ok(())
     }
 
     /// Takes note of an id, so that it is not given again.
@@ -222,7 +300,7 @@ impl Timeline {
     /// Holds a clip to everything it must be to stand on a track of `kind` in a sequence on `clock`.
     pub(crate) fn check_clip(&self, clock: Clock, kind: Kind, clip: &Clip) -> Result<(), TimelineError> {
         check_text(&clip.name)?;
-        clip.markers.iter().try_for_each(|it| it.check(false))?;
+        marker::check(&clip.markers, false)?;
         whole(kind, clock, clip.length)?;
         let end = clip.head.checked_add(clip.length).ok_or(TimelineError::Length)?;
         if clip.head.saturating_abs() > limits::TICKS || end > limits::TICKS {

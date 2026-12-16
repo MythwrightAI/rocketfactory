@@ -46,6 +46,7 @@ fn another_rate_keeps_what_is_on_screen_at_every_moment() {
             .collect();
         timeline.lay(id, track, items).expect("laid");
         let (changed, said) = timeline.with_clock(id, new).expect("another clock");
+        assert_eq!(changed.check(), Ok(()));
         let frames = changed.sequence(id).expect("it").frames();
         let shown = film(&changed, id, frames + 2);
         for (n, &shown) in shown.iter().enumerate() {

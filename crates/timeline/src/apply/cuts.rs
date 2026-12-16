@@ -6,7 +6,7 @@ use rocketfactory_core::RationalTime;
 
 use crate::clip::About;
 use crate::speed::moved;
-use crate::{Clip, ClipId, Edge, Item, Kind, Source, Speed, TimelineError, TrackId, Transition, limits};
+use crate::{Clip, ClipId, Edge, Item, Kind, Speed, TimelineError, TrackId, Transition, limits};
 
 use super::Done;
 use super::work::{Member, Piece, Work};
@@ -17,15 +17,12 @@ impl Work<'_> {
         for (id, clip) in clips {
             let track = self.track(*id)?;
             let mut clip = clip.clone();
-            if clip.id == ClipId(0) {
-                clip.id = ClipId(self.timeline.id()?);
-            } else if self.timeline.find(clip.id).is_some_and(|it| it.0.id != self.sequence.id)
-                || self.find(clip.id).is_some()
-            {
+            // One with no id yet is nowhere, and is not looked for.
+            let elsewhere = |id| self.timeline.find(id).is_some_and(|it| it.0.id != self.sequence.id);
+            if clip.id != ClipId(0) && (self.find(clip.id).is_some() || elsewhere(clip.id)) {
                 return Err(TimelineError::ClipTwice(clip.id));
             }
-            self.timeline.knows(&clip)?;
-            self.nests |= matches!(clip.source, Source::Sequence(_));
+            self.timeline.settle(&mut clip)?;
             let (id, link, length) = (clip.id, clip.link, clip.length);
             let item = self.checked(track, clip)?;
             if at > limits::TICKS {
@@ -70,7 +67,7 @@ impl Work<'_> {
         self.pull(&mut moves, &tracks, &fixed, None)?;
         self.shift(&moves, open)?;
         if clips.iter().any(|(id, _)| self.sequence.track(*id).is_some_and(|it| it.in_step)) {
-            self.came(at, open);
+            self.came(at, open, false)?;
         }
         self.lay(at, clips)
     }
@@ -101,8 +98,7 @@ impl Work<'_> {
         let mut moves = self.moves_at(to, &tracks);
         self.pull(&mut moves, &tracks, &[], None)?;
         self.shift(&moves, from - to)?;
-        self.taken(from, to);
-        Ok(())
+        self.taken(from, to)
     }
 
     pub(super) fn remove(&mut self, members: &[Member], close: bool) -> Done {
@@ -120,7 +116,7 @@ impl Work<'_> {
         self.pull(&mut moves, &tracks, &[], None)?;
         self.shift(&moves, -first.clip.length)?;
         if self.any_in_step(members) {
-            self.taken(first.start, first.end());
+            self.taken(first.start, first.end())?;
         }
         Ok(())
     }
@@ -220,7 +216,9 @@ impl Work<'_> {
         }
         self.shift(&moves, later)?;
         if self.any_in_step(members) {
-            if later > 0 { self.came(place, later) } else { self.taken(place + later, place) }
+            // What grew at its own end takes a range that ends there along; what came before a clip's start does not.
+            let grew = place == members[0].end();
+            if later > 0 { self.came(place, later, grew)? } else { self.taken(place + later, place)? }
         }
         Ok(())
     }

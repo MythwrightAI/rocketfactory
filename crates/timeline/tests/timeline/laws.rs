@@ -2,10 +2,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use rocketfactory_core::RationalTime;
 use rocketfactory_core::time::FrameRate;
 use rocketfactory_timeline::{
-    Clip, ClipId, Clock, Edge, Edit, History, Item, Items, Kind, LinkId, Media, MediaId, Refused, SequenceId, Timeline,
-    TimelineError, TrackChange, TrackId, Transition, limits,
+    Clip, ClipId, Clock, Edge, Edit, History, Item, Items, Kind, LinkId, Marker, Media, MediaId, On, Refused,
+    SequenceId, Source, Timecode, Timeline, TimelineError, TrackChange, TrackId, Transition, limits,
 };
 
 use crate::rows::Rows;
@@ -106,9 +107,13 @@ fn naming(edit: &Edit, id: ClipId) -> Edit {
 /// A clip that runs through its source at its own rate, a third of them backwards.
 fn clip(noise: &mut Noise, clock: Clock, media: MediaId, length: i64) -> Clip {
     let way = if noise.below(3) == 0 { -1 } else { 1 };
-    cut(clock, media, NTSC, noise.within(1_000, 9_000), length)
+    // A few with markers of their own, in any order and with no ids yet.
+    let marker = |noise: &mut Noise| Marker::new(clock.frames(noise.within(-9, 9)), "m");
+    let markers = (0..noise.below(9).saturating_sub(6)).map(|_| marker(noise)).collect();
+    let clip = cut(clock, media, NTSC, noise.within(1_000, 9_000), length)
         .with_speed(speed(way, 1))
-        .trimmed(clock.frames(noise.within(-9, 9)), clock.frames(length))
+        .trimmed(clock.frames(noise.within(-9, 9)), clock.frames(length));
+    Clip { markers, ..clip }
 }
 
 /// An edit of any kind that cuts, of a clip or a place taken at random.
@@ -167,6 +172,7 @@ fn random(noise: &mut Noise, world: &World) -> Edit {
 
 /// Everything a timeline must be, whatever was done to it.
 fn whole(world: &World, timeline: &Timeline) {
+    assert_eq!(timeline.check(), Ok(()));
     let sequence = timeline.sequence(world.id).expect("the sequence");
     let mut ids = std::collections::BTreeSet::new();
     let mut again = world.timeline.clone();
@@ -327,6 +333,70 @@ fn sorted(ids: &[ClipId]) -> Vec<ClipId> {
     let mut ids = ids.to_vec();
     ids.sort_unstable();
     ids
+}
+
+/// Through random edits, changes of clock and all, of sequences that show each other, with markers and transitions in
+/// them and some of their numbers near the most there may be: whatever is let in passes every check a timeline is held
+/// to as it is laid, and whatever is refused changes nothing.
+#[test]
+fn whatever_is_let_in_passes_every_check() {
+    let mut noise = Noise(109);
+    let rates = [(24, 1), (25, 1), (30_000, 1001), (30, 1), (50, 1), (60, 1)].map(|it| FrameRate::new(it.0, it.1));
+    let (mut made, mut refused, mut clocks) = (0, 0, 0);
+    for _ in 0..40 {
+        let mut world = world(&mut noise, 8);
+        // A parent that shows it twice on each of three tracks, and what is far along it.
+        let parent = world.timeline.add_sequence("parent", clock(rates[noise.below(6) as usize])).expect("a sequence");
+        let clock = world.timeline.sequence(parent).expect("it").clock;
+        for _ in 0..3 {
+            let track = world.timeline.add_track(parent, Kind::Pictures, "V").expect("a track");
+            let clip = || Clip::new(Source::Sequence(world.id), RationalTime::new(2, 1), clock.frames(12)).into();
+            world.timeline.lay(parent, track, [clip(), clip()]).expect("laid");
+        }
+        let far = [0, limits::TICKS / 5, limits::TICKS - 1][noise.below(3) as usize];
+        world.timeline.set_timecode(world.id, Timecode::of(NTSC), far).expect("labelled");
+        for step in 0..60 {
+            let now = world.timeline.sequence(world.id).expect("the sequence").clock;
+            let sequence = [world.id, world.id, parent][noise.below(3) as usize];
+            let edit = match noise.below(8) {
+                0 => {
+                    let samples = [8_000, 44_100, 48_000, 96_000][noise.below(4) as usize];
+                    let clock = Clock::new(rates[noise.below(6) as usize], samples).expect("a clock");
+                    Edit::SetClock { sequence, clock }
+                }
+                1 | 2 => {
+                    let at = [noise.within(0, 400) * now.frame(), limits::TICKS - noise.within(0, 9)];
+                    let length = noise.within(0, 30) * now.frame();
+                    let marker = Marker { length, ..Marker::new(at[usize::from(noise.below(6) == 0)], "m") };
+                    Edit::SetMarker { on: On::Sequence(sequence), marker }
+                }
+                _ => {
+                    world.clock = now;
+                    if clips_of(&world) == 0 {
+                        break;
+                    }
+                    random(&mut noise, &world)
+                }
+            };
+            let before = world.timeline.clone();
+            match world.timeline.edited(std::slice::from_ref(&edit)) {
+                Ok((timeline, _)) => {
+                    assert_eq!(timeline.check(), Ok(()), "step {step}: {edit:?}");
+                    made += 1;
+                    clocks += usize::from(matches!(edit, Edit::SetClock { .. }));
+                    world.timeline = timeline;
+                }
+                Err(_) => refused += 1,
+            }
+            assert_eq!(before.check(), Ok(()));
+        }
+    }
+    assert!(made > 800 && refused > 100 && clocks > 60, "{made} made, {refused} refused, {clocks} of them clocks");
+}
+
+fn clips_of(world: &World) -> usize {
+    let sequence = world.timeline.sequence(world.id).expect("the sequence");
+    sequence.tracks.iter().flat_map(|track| track.items.iter()).filter(|it| it.1.clip().is_some()).count()
 }
 
 /// Undone one after the other, a hundred random steps give back every timeline there was, and redone every one again.

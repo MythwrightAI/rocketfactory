@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use crate::items::Spans;
-use crate::{ClipId, Item, LinkId, TimelineError, limits, marker};
+use crate::{ClipId, Item, LinkId, TimelineError, marker};
 
 use super::Done;
 use super::work::{Member, Moves, Work};
@@ -142,19 +142,23 @@ impl Work<'_> {
     }
 
     /// Moves the sequence's markers with what moves as `by` ticks come in at `at`.
-    pub(super) fn came(&mut self, at: i64, by: i64) {
-        self.markers(|it| if it >= at { it.saturating_add(by).min(limits::TICKS) } else { it });
+    /// A range that ends there ends there still, unless it is what it marks that `grew`.
+    pub(super) fn came(&mut self, at: i64, by: i64, grew: bool) -> Done {
+        let later = |it: i64, moves: bool| if moves { it.saturating_add(by) } else { it };
+        self.markers(|it| later(it, it >= at), |it| later(it, it > at || (it == at && grew)))
     }
 
     /// Moves the sequence's markers with what moves as a range is taken out; those in it go to its start.
-    pub(super) fn taken(&mut self, from: i64, to: i64) {
-        self.markers(|it| if it >= to { it - (to - from) } else { it.min(from) });
+    pub(super) fn taken(&mut self, from: i64, to: i64) -> Done {
+        let sent = |it: i64| if it >= to { it - (to - from) } else { it.min(from) };
+        self.markers(sent, sent)
     }
 
-    pub(super) fn markers(&mut self, to: impl Fn(i64) -> i64) {
-        // Their order is kept, since no two change places, and nothing here passes a limit.
-        if let Some(markers) = marker::moved(&self.sequence.markers, to) {
-            self.sequence.markers = markers.into();
+    /// Sends each marker's start through `start`, and the end of one with a length through `end`.
+    pub(super) fn markers(&mut self, start: impl Fn(i64) -> i64, end: impl Fn(i64) -> i64) -> Done {
+        if let Some(markers) = marker::moved(&self.sequence.markers, start, end) {
+            self.sequence.markers = marker::sorted(markers, true)?;
         }
+        Ok(())
     }
 }

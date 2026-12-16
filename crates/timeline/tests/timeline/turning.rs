@@ -4,7 +4,7 @@ use rocketfactory_core::RationalTime;
 use rocketfactory_core::time::{FrameRate, Rate};
 use rocketfactory_timeline::{
     Clip, ClipId, Clock, Edge, Edit, Item, Kind, Marker, MarkerId, Media, MediaId, On, Ramp, Refused, Said, SequenceId,
-    Source, Speed, SpeedKey, Timeline, TimelineError, TrackId, Transition,
+    Source, Speed, SpeedKey, Timeline, TimelineError, TrackId, Transition, limits,
 };
 
 use crate::{NTSC, clips, clock, cut, film, frames, one, speed};
@@ -511,6 +511,172 @@ fn another_rate_keeps_transitions_that_fit() {
     let (twice, said) = timeline.with_clock(id, clock(FrameRate::integer(120))).expect("another clock");
     assert!(said.transitions.is_empty());
     assert_eq!(clips(&twice, id, track).iter().filter(|it| it.opens.is_some()).count(), 3);
+}
+
+/// A timeline of a child of 80 tracks shown by each of 50 tracks of a parent, which is 4,050 layers: a transition
+/// anywhere in the child is 50 more, and one more than may be. Gives the child, its first track with two clips end to
+/// end, and the parent.
+fn nearly_too_many() -> (Timeline, SequenceId, TrackId, SequenceId, MediaId) {
+    let clock = clock(FILM);
+    let mut timeline = Timeline::new();
+    let media = timeline.add_media(Media::of_pictures("m", FILM, None)).expect("media");
+    let mut sequence = |name: &str, tracks: usize, source: Source| {
+        let id = timeline.add_sequence(name, clock).expect("a sequence");
+        let tracks: Vec<TrackId> =
+            (0..tracks).map(|_| timeline.add_track(id, Kind::Pictures, "V").expect("a track")).collect();
+        for &track in &tracks {
+            let clip = || Clip::new(source, RationalTime::new(20, 24), clock.frames(10)).into();
+            timeline.lay(id, track, [clip(), clip()]).expect("within the limit");
+        }
+        (id, tracks[0])
+    };
+    let (child, track) = sequence("child", 80, Source::Media(media));
+    let (parent, _) = sequence("parent", 50, Source::Sequence(child));
+    assert_eq!(timeline.check(), Ok(()));
+    (timeline, child, track, parent, media)
+}
+
+/// What an edit would leave with too many layers is refused, whichever way it comes to it, and the timeline is as it was:
+/// a transition set, one laid with its clip, over others or as the whole of a track, and a clip that shows a sequence
+/// moved to where none did.
+#[test]
+fn no_edit_leaves_too_many_layers() {
+    let (timeline, child, track, parent, media) = nearly_too_many();
+    let clock = clock(FILM);
+    let turn = || Some(Transition { handle: "x".into(), before: clock.frames(2), after: clock.frames(2) });
+    let held = |edits: &[Edit], timeline: &Timeline| {
+        let before = timeline.clone();
+        let refused = timeline.edited(edits).expect_err("made what must be refused").why;
+        assert!(matches!(refused, TimelineError::TooManyLayers(_)), "{refused}");
+        assert_eq!((timeline, timeline.check()), (&before, Ok(())));
+    };
+    let second = clips(&timeline, child, track)[1].id;
+    held(&[Edit::SetTransition { clip: second, edge: Edge::Start, to: turn() }], &timeline);
+    let plain = Clip::new(Source::Media(media), RationalTime::new(20, 24), clock.frames(5));
+    let crossing = Clip { opens: turn(), ..plain.clone() };
+    held(
+        &[Edit::Overwrite { sequence: child, at: clock.frames(10), clips: vec![(track, crossing.clone())] }],
+        &timeline,
+    );
+    let mut laid = timeline.clone();
+    let refused = laid.lay(child, track, [plain.clone().into(), crossing.into()]);
+    assert!(matches!(refused, Err(TimelineError::TooManyLayers(_))), "{refused:?}");
+    assert_eq!(laid, timeline, "what is refused changes nothing");
+    // A track of the parent with nothing nested on it, and one more of its clips moved there.
+    let mut wide = timeline.clone();
+    let empty = wide.add_track(parent, Kind::Pictures, "V51").expect("one more");
+    let first = wide.sequence(parent).expect("it").tracks[0].id;
+    let clip = clips(&wide, parent, first)[0].id;
+    held(&[Edit::Move { clip, to: Some(empty), by: 0, alone: true }], &wide);
+    // What makes it no wider is not looked at again, and is let in.
+    let trim = Edit::Trim { clip: second, edge: Edge::End, by: clock.frames(-2), alone: true };
+    assert_eq!(timeline.edited(&[trim]).expect("made").0.check(), Ok(()));
+}
+
+/// From 29.97 to 30, whose clock has another number of ticks to a frame, two dissolves at either end of a clip of ten
+/// frames keep their two frames each side: each is held to its room by the other as it is now, not as it was.
+#[test]
+fn another_rate_holds_transitions_to_each_other_as_they_are_now() {
+    let old = clock(NTSC);
+    let (mut timeline, id, track) = one(old);
+    let media = timeline.add_media(Media::of_pictures("m", NTSC, None)).expect("media");
+    let turn = Some(Transition { handle: "x".into(), before: old.frames(2), after: old.frames(2) });
+    let clip = |opens| Item::from(Clip { opens, ..cut(old, media, NTSC, 50, 10) });
+    timeline.lay(id, track, [clip(None), clip(turn.clone()), clip(turn)]).expect("laid");
+    for rate in [FrameRate::integer(30), FrameRate::integer(60), FrameRate::new(60_000, 1001)] {
+        let (changed, said) = timeline.with_clock(id, clock(rate)).expect("another clock");
+        assert_eq!((said.transitions, changed.check()), (vec![], Ok(())), "{rate}");
+        let frame = changed.sequence(id).expect("it").clock.frame();
+        let twice = if rate.rounded() == 60 { 2 } else { 1 };
+        for clip in &clips(&changed, id, track)[1..] {
+            let turn = clip.opens.as_ref().expect("its dissolve");
+            assert_eq!((turn.before, turn.after), (2 * twice * frame, 2 * twice * frame), "{rate}");
+        }
+    }
+}
+
+/// At a finer rate a transition may ask for a frame past its source's last, though it has as many whole frames: it has no
+/// room for it then, so it is taken away and said.
+#[test]
+fn another_rate_takes_away_what_the_source_is_short_of() {
+    let old = clock(FILM);
+    let (mut timeline, id, track) = one(old);
+    let media = Media::of_pictures("nine", FrameRate::integer(30), Some(9));
+    let nine = timeline.add_media(media).expect("media");
+    let other = timeline.add_media(Media::of_pictures("m", FILM, None)).expect("media");
+    // Six frames at 24 and two more to leave by: the eighth starts at 7/24 s, in the ninth frame of thirty.
+    let turn = Some(Transition { handle: "x".into(), before: 0, after: old.frames(2) });
+    let next = Clip { opens: turn, ..cut(old, other, FILM, 50, 10) };
+    timeline.lay(id, track, [cut(old, nine, FILM, 0, 6).into(), next.into()]).expect("laid");
+    let next = clips(&timeline, id, track)[1].id;
+    // At 60 the last of them starts at 19/60 s, in the tenth.
+    let (changed, said) = timeline.with_clock(id, clock(FrameRate::integer(60))).expect("another clock");
+    assert_eq!((said.transitions, changed.check()), (vec![(next, Edge::Start)], Ok(())));
+    assert!(clips(&changed, id, track)[1].opens.is_none());
+}
+
+/// A range that ends where a clip does: it grows with the clip, as its end is rippled or it is stretched, and not for
+/// what is put in after it or comes before the next clip's start.
+#[test]
+fn a_range_grows_with_what_it_marks() {
+    let mut it = Three::new();
+    let by = |n| Three::new().clock.frames(n);
+    let (on, alone, sequence) = (On::Sequence(it.id), true, it.id);
+    let range = |at, length| Edit::SetMarker { on, marker: Marker { length: by(length), ..Marker::new(by(at), "r") } };
+    it.made(&[range(0, 10), range(10, 10)]);
+    let [first, second, _] = it.ids;
+    let laid = vec![(it.track, cut(it.clock, it.media, FILM, 0, 5))];
+    let half = Edit::SetSpeed { clip: first, speed: speed(1, 2), stretch: true, alone };
+    for (edit, want) in [
+        (Edit::Ripple { clip: first, edge: Edge::End, by: by(5), alone }, [(0, 15), (15, 10)]),
+        (Edit::Ripple { clip: first, edge: Edge::End, by: by(-4), alone }, [(0, 6), (6, 10)]),
+        (half, [(0, 20), (20, 10)]),
+        (Edit::Insert { sequence, at: by(10), clips: laid }, [(0, 10), (15, 10)]),
+        (Edit::Ripple { clip: second, edge: Edge::Start, by: by(-4), alone }, [(0, 10), (14, 10)]),
+    ] {
+        let (timeline, _) = it.timeline.edited(std::slice::from_ref(&edit)).expect("made");
+        let markers = timeline.sequence(it.id).expect("it").markers.iter().map(|m| (m.at / by(1), m.length / by(1)));
+        assert_eq!(markers.collect::<Vec<_>>(), want, "{edit:?}");
+    }
+}
+
+/// A clip laid with markers of its own, in any order and with no ids: they are put in order and each given one, as the
+/// clip is, by either way to lay it; and two of one id are refused.
+#[test]
+fn a_clip_is_laid_with_its_markers() {
+    let it = Three::new();
+    let with = |ids: [u64; 3]| {
+        let marker = |(n, id): (usize, u64)| Marker { id: MarkerId(id), ..Marker::new([9, -4, 2][n], "m") };
+        let markers = ids.into_iter().enumerate().map(marker).collect();
+        Clip { markers, ..cut(it.clock, it.media, FILM, 0, 1) }
+    };
+    let over = |clip| Edit::Overwrite { sequence: it.id, at: 0, clips: vec![(it.track, clip)] };
+    let mut laid = it.timeline.clone();
+    laid.lay(it.id, it.track, [with([0, 700, 0]).into()]).expect("laid");
+    for timeline in [laid.clone(), it.timeline.edited(&[over(with([0, 700, 0]))]).expect("laid").0] {
+        assert_eq!(timeline.check(), Ok(()));
+        let markers = clips(&timeline, it.id, it.track)[0].markers.clone();
+        assert_eq!(markers.iter().map(|it| it.at).collect::<Vec<_>>(), [-4, 2, 9]);
+        assert!(markers[0].id == MarkerId(700) && markers[1].id.0 > 700 && markers[2].id.0 > 700, "{markers:?}");
+    }
+    assert_eq!(it.refused(over(with([0, 700, 700]))).why, TimelineError::MarkerTwice);
+    assert_eq!(laid.lay(it.id, it.track, [with([7, 7, 0]).into()]), Err(TimelineError::MarkerTwice));
+}
+
+/// A marker at the last tick there may be: what would move it past that is refused, by a finer clock and by a ripple,
+/// and it is not left where its sequence could take no other marker.
+#[test]
+fn no_marker_goes_past_the_limit() {
+    let mut it = Three::new();
+    let on = On::Sequence(it.id);
+    it.made(&[Edit::SetMarker { on, marker: Marker::new(limits::TICKS, "far") }]);
+    let finer = Edit::SetClock { sequence: it.id, clock: clock(NTSC) };
+    let longer = Edit::Ripple { clip: it.ids[0], edge: Edge::End, by: it.clock.frames(1), alone: true };
+    for edit in [finer, longer] {
+        assert_eq!(it.refused(edit).why, TimelineError::Length);
+    }
+    it.made(&[Edit::SetMarker { on, marker: Marker::new(0, "near") }]);
+    assert_eq!(it.timeline.check(), Ok(()));
 }
 
 /// A track that crosses two clips at once counts for two layers, so nesting through transitions is held to its limit.

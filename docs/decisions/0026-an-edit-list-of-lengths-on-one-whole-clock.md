@@ -161,7 +161,8 @@ the cuts move.
     over a range or takes one out takes the transition away instead, and says so. Nothing is shortened with no word.
 - **A clip is moved by one edit**: lifted from where it is and laid where it goes, over what is there, with its id, what
   is linked with it going as far on its own track. A fade goes with it, unless it comes to stand beside another clip. It
-  is not moved to a track where a clip it is linked with stands, since one would lie on the other.
+  is not moved together with a clip it is linked with to the track that one is on, since one would lie on the other.
+  Moved alone it may go there, and what it covers whole is gone and said, that clip among it.
   The refusal speaks of the move: how far it could go, or why the track has no place for it.
 - **Another speed** shows at the head what was there. Turned about, a clip starts from where it ended, so it shows the
   same stretch the other way. Frozen, it holds the frame at its head. A ramp given to a clip that has one is read in the
@@ -172,7 +173,10 @@ the cuts move.
     two frames before its picture, changed about its own head, would be a frame out at twice the speed. Where the picture
     is put to the edge of a frame, its sound is put as far, so leaving one ramp after another parts them by nothing.
 - **Markers** are on a sequence or on a clip. Those on a sequence move with what they mark as an edit in step moves it,
-  and one in a range taken out goes to its start, since a note is not to be lost. Those on a clip are in its own time.
+  and one in a range taken out goes to its start, since a note is not to be lost. One with a length that ends at a cut
+  grows as the clip before the cut grows at its end, and does not for what is put in there or comes before the next
+  clip. Those on a clip are in its own time: a trim does not move them against the picture, and at another speed they
+  stay where they are on screen.
 
 **Two people on one timeline, later.** Nothing is built for it. What these edits would do is this:
 - Edits that name a clip, a cut, a track or a transition by id, and say by how much, survive another's edit landing
@@ -210,6 +214,8 @@ stand near them on other tracks, so that pairs start and end at different places
 - the pictures, the cuts and the links are what the oracle says, and it was refused where that has no room for it;
 - it is the same edit, or the same refusal, named by any of the linked clips;
 - clips linked before and after are as far apart as they were, unless one was asked for alone;
+- the whole timeline passes every check it is held to as it is laid (`Timeline::check`), as it does after each change of
+  clock, with sequences nested, markers, and numbers near the most there may be;
 - the list is tidy, every id is given once, what is said to be laid and gone is so, and every clip could be laid again.
 
 Undone one after another, a hundred random steps gave back every timeline there was.

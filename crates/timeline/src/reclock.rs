@@ -55,7 +55,7 @@ impl Timeline {
     /// # Errors
     ///
     /// [`TimelineError::NoSuchSequence`]; [`TimelineError::SourceInstant`] where a clip's start cannot be written
-    /// exactly for the new clock; [`TimelineError::Length`] where the sequence, or the
+    /// exactly for the new clock; [`TimelineError::Length`] where the sequence, a marker, or the
     /// number of its first frame, is too long for it.
     pub fn with_clock(&self, id: SequenceId, clock: Clock) -> Result<(Self, Reclocked), TimelineError> {
         let old = self.sequence(id).ok_or(TimelineError::NoSuchSequence(id))?;
@@ -70,8 +70,9 @@ impl Timeline {
             }
         }
         let turn = Turn { timeline: self, old, new: clock, kind: Kind::Pictures };
-        if let Some(markers) = marker::moved(&old.markers, |at| turn.cut(at).unwrap_or(limits::TICKS)) {
-            new.markers = markers.into();
+        let cut = |at| turn.cut(at).unwrap_or(i64::MAX);
+        if let Some(markers) = marker::moved(&old.markers, cut, cut) {
+            new.markers = marker::sorted(markers, true)?;
         }
         for track in &mut new.tracks {
             let turn = Turn { timeline: self, old, new: clock, kind: track.kind };
@@ -136,22 +137,38 @@ impl Turn<'_> {
             let index = if edge == Edge::Start { index.checked_sub(1) } else { Some(index + 1) };
             index.and_then(|it| items.item(it)).and_then(Item::clip).map(|it| it.id)
         };
+        // Every one is put on the new clock before any is held to its room, since that is what the next one leaves.
+        let mut items: Vec<Item> = Vec::with_capacity(new.len());
+        for (index, (_, item)) in new.iter().enumerate() {
+            let Item::Clip(clip) = item else {
+                items.push(item.clone());
+                continue;
+            };
+            let mut clip = Clip::clone(clip);
+            for edge in [Edge::Start, Edge::End] {
+                let Some(turn) = kept(&clip, edge).cloned() else { continue };
+                let whole = |ticks| self.tick(ticks).map(|it| it.0 / step * step);
+                let turn = Transition { before: whole(turn.before)?, after: whole(turn.after)?, ..turn };
+                let same = old.find(clip.id).is_some_and(|it| beside(old, it, edge) == beside(&new, index, edge));
+                let turn = Some(turn).filter(|turn| same && turn.length() > 0);
+                if turn.is_none() {
+                    said.transitions.push((clip.id, edge));
+                }
+                *(if edge == Edge::Start { &mut clip.opens } else { &mut clip.closes }) = turn;
+            }
+            items.push(clip.into());
+        }
+        new = Items::new(items)?;
         for index in 0..new.len() {
             for edge in [Edge::Start, Edge::End] {
                 let Some(clip) = new.item(index).and_then(Item::clip).cloned() else { continue };
-                let Some(turn) = kept(&clip, edge) else { continue };
-                let same = old.find(clip.id).is_some_and(|it| beside(old, it, edge) == beside(&new, index, edge));
-                let whole = |ticks| self.tick(ticks).map(|it| it.0 / step * step);
-                let turn = Transition { before: whole(turn.before)?, after: whole(turn.after)?, ..turn.clone() };
-                let bare = new.splice(index..index + 1, vec![without(&clip, edge).into()])?;
-                let mut changed = without(&clip, edge);
-                *(if edge == Edge::Start { &mut changed.opens } else { &mut changed.closes }) = Some(turn);
-                let tried = new.splice(index..index + 1, vec![changed.into()])?;
-                if same && self.timeline.check_transition(place, &tried, index, edge).is_ok() {
-                    new = tried;
-                } else {
-                    said.transitions.push((clip.id, edge));
-                    new = bare;
+                match self.timeline.check_transition(place, &new, index, edge) {
+                    Ok(()) => {}
+                    Err(TimelineError::TransitionRoom { .. }) => {
+                        said.transitions.push((clip.id, edge));
+                        new = new.splice(index..index + 1, vec![without(&clip, edge).into()])?;
+                    }
+                    Err(why) => return Err(why),
                 }
             }
         }
@@ -206,7 +223,9 @@ impl Turn<'_> {
         let before = i128::from(zero) * new_hz - i128::from(new_zero) * hz;
         let start = moved(clip.start, -before * i128::from(first.num()), hz * new_hz * i128::from(first.den()))
             .ok_or(TimelineError::SourceInstant)?;
-        let markers = marker::moved(&clip.markers, |at| self.tick(at).map_or(at, |it| it.0));
+        // One the clock has no number for is past any limit, and the clip is refused for it below.
+        let sent = |at: i64| self.tick(at).map_or(i64::MAX, |it| it.0);
+        let markers = marker::moved(&clip.markers, sent, sent);
         let markers = markers.map_or_else(|| Arc::clone(&clip.markers), Arc::from);
         let mut changed = Clip { start, speed, head: from - new_zero, length, markers, ..clip.clone() };
         let step = self.kind.step(self.new);
