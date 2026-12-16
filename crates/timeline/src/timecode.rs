@@ -91,6 +91,14 @@ impl Timecode {
     /// the whole where the frame is below zero. Hours go on past 24, since an edit has no midnight.
     #[must_use]
     pub fn label(&self, frame: i64) -> String {
+        let [hours, minutes, seconds, frames] = self.parts(frame);
+        let digits = if self.second > 100 { 3 } else { 2 };
+        let (sign, mark) = (if frame < 0 { "-" } else { "" }, if self.drops() { ';' } else { ':' });
+        format!("{sign}{hours:02}:{minutes:02}:{seconds:02}{mark}{frames:0digits$}")
+    }
+
+    /// The hours, minutes, seconds and frames a frame is labelled with, whichever side of zero it is.
+    fn parts(&self, frame: i64) -> [i128; 4] {
         let n = i128::from(frame).abs();
         let (second, dropped) = (i128::from(self.second), i128::from(self.dropped));
         let minute = second * 60;
@@ -99,10 +107,22 @@ impl Timecode {
         // The first minute of ten is whole; each of the nine after is short by what it leaves out.
         let short = if rest < minute { 0 } else { (rest - minute) / (minute - dropped) + 1 };
         let n = n + dropped * (9 * tens + short);
-        let (hours, minutes, seconds, frames) = (n / minute / 60, n / minute % 60, n / second % 60, n % second);
-        let digits = if second > 100 { 3 } else { 2 };
-        let (sign, mark) = (if frame < 0 { "-" } else { "" }, if self.drops() { ';' } else { ':' });
-        format!("{sign}{hours:02}:{minutes:02}:{seconds:02}{mark}{frames:0digits$}")
+        [n / minute / 60, n / minute % 60, n / second % 60, n % second]
+    }
+
+    /// The frame labelled `to` as this labels `frame`: the same hours, minutes and seconds, and as far into the second,
+    /// down to a whole frame.
+    ///
+    /// `to` drops labels only where this does, and then it has the label: what it drops of a minute is the same part of
+    /// a second.
+    pub(crate) fn carried(&self, frame: i64, to: Self) -> i64 {
+        let [hours, minutes, seconds, frames] = self.parts(frame);
+        let frames = frames * i128::from(to.second) / i128::from(self.second);
+        let all = hours * 60 + minutes;
+        let dropped = i128::from(to.dropped) * (all - all / 10);
+        let n = (all * 60 + seconds) * i128::from(to.second) + frames - dropped;
+        // Held to what a sequence's first frame may be, which is far within 64 bits at any rate.
+        n.min(i128::from(i64::MAX)) as i64 * frame.signum()
     }
 
     /// The frame a label names. Either mark is taken before the frames.

@@ -236,6 +236,61 @@ fn past_the_longest_fraction_the_head_goes_to_the_start_of_its_frame() {
     assert!(rounded > 0, "the fractions were never too long, so this showed nothing");
 }
 
+/// A clip whose instant at the head is too fine to keep, by the denominators of the speeds it has had.
+fn too_fine(clock: Clock, film: FrameRate) -> Clip {
+    let mut clip = clip(at(1_000, film), speed(1, 1));
+    for den in [99_991, 99_989] {
+        clip = clip.sped(clock, speed(den - 1, den), film).expect("sped").0.trimmed(clock.frames(7), clock.frames(100));
+    }
+    clip
+}
+
+/// Put to the edge of the frame at its head, a clip shows that frame, whichever way it then runs: backwards it begins
+/// at the frame's end, and so does a ramp that begins at nothing and goes backwards.
+#[test]
+fn put_to_a_frames_edge_the_head_shows_that_frame_either_way() {
+    let (clock, film) = (clock(NTSC), FrameRate::NTSC_FILM);
+    let fine = too_fine(clock, film);
+    let shown = fine.place(clock, 0, film).expect("a place");
+    let to = |speeds: [i32; 2]| ramp(&[key(0, speeds[0], true), key(clock.frames(50), speeds[1], false)]);
+    for (speed, edge) in [
+        (speed(1, 1), shown),
+        (speed(-1, 1), shown + 1),
+        (speed(0, 1), shown),
+        (to([500, 2000]), shown),
+        (to([-500, 2000]), shown + 1),
+        (to([0, 2000]), shown),
+        (to([0, -2000]), shown + 1),
+    ] {
+        let (sped, put) = fine.sped(clock, speed.clone(), film).expect("sped");
+        assert!(put, "{speed:?}: the instant was kept, so this showed nothing");
+        assert_eq!(sped.place(clock, 0, film), Ok(shown), "{speed:?}");
+        assert_eq!(sped.start, at(edge, film), "{speed:?}");
+    }
+}
+
+/// Backwards and come to a boundary between two frames, a clip shows the earlier. Frozen there it still does, though
+/// the instant held would show the later; anywhere else the instant is kept, and so is it by a turn.
+#[test]
+fn a_reversed_clip_is_frozen_on_the_frame_it_shows() {
+    let clock = clock(NTSC);
+    let back = clip(at(100, NTSC), speed(-1, 1)).trimmed(clock.frames(3), clock.frames(20));
+    assert_eq!(back.place(clock, 0, NTSC), Ok(96));
+    let still = ramp(&[key(0, 0, false), key(clock.frames(2), 1000, false)]);
+    for speed in [speed(0, 1), still] {
+        let (frozen, put) = back.sped(clock, speed, NTSC).expect("frozen");
+        assert_eq!((frozen.place(clock, 0, NTSC), frozen.start, put), (Ok(96), at(96, NTSC), true));
+    }
+    // Half way through a frame there is nothing to choose between.
+    let half = Clip { start: RationalTime::new(2 * 1001 * 100 + 1001, 60_000), ..back.clone() };
+    let (frozen, put) = half.sped(clock, speed(0, 1), NTSC).expect("frozen");
+    assert_eq!((frozen.place(clock, 0, NTSC), put), (half.place(clock, 0, NTSC), false));
+    assert_eq!(frozen.start, RationalTime::new(2 * 1001 * 97 + 1001, 60_000));
+    // Turned about on the boundary, it keeps the instant and shows the frame on the other side: the one exception.
+    let (turned, put) = back.sped(clock, speed(1, 1), NTSC).expect("turned");
+    assert_eq!((turned.start, turned.place(clock, 0, NTSC), put), (at(97, NTSC), Ok(97), false));
+}
+
 /// Every number at its limit, in debug, where an overflow is a panic; and the place within a hair of the float's.
 #[test]
 fn the_limits_hold_the_arithmetic() {

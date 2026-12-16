@@ -65,8 +65,12 @@ here as contracts. It has no track of clips, no ripple and no nesting of sequenc
 - A change of speed takes the instant at the head, which divides by the sequence's rate and the old speed's
   denominator. With speeds in tenths of a percent at 30000/1001, what is below the line never passes 30,000,000,
   however many changes there are. A slip by the source's own frames brings in that source's rate, once.
-- Speeds each of another fine denominator could pass 2^36. The clip is then put to the start of the source frame its
-  head shows, so the frame there is the same, and the change says it did so. Nothing is rounded with no word.
+- Speeds each of another fine denominator could pass 2^36. The clip is then put to the edge of the source frame its
+  head shows: its start, or its end where the clip then runs backwards. So the frame there is the same, and the change
+  says it did so. Nothing is rounded with no word.
+- A freeze is put to its frame too, where a reversed clip stands on a boundary: the instant held would show the next.
+  A clip turned about there keeps its instant and shows the frame on the other side. That is the one case in which a
+  change of speed shows another frame at the head.
 - A source at 44,100 in a sequence at 48,000 needs no rounding: the sample is the floor of an exact ratio, with no
   drift. A telephone's film of no one rate is asked in its file's own ticks, and shows the frame whose time had begun.
 
@@ -77,6 +81,9 @@ the cuts move.
 - So each new frame shows what was on screen at the moment it starts. With the sample rate changed alone, no picture
   moves.
 - A length is kept whole where both its cuts fall on a new frame: all of them from 24 to 48, few from 24 to 25.
+- The first frame keeps its label. At the same frame rate nothing of the labels changes. At another it has the same
+  hours, minutes and seconds and is as far into the second, and drop-frame stays where the new rate has it: frame
+  107,892 of a drop-frame sequence is 01:00:00;00, and at 24 its first frame is 86,400, 01:00:00:00.
 - It gives the new timeline and a list to be said before it is taken:
   - the clips a cut of which moved, and by how long;
   - the clips on screen at the start of no new frame (one frame of 60, in 24), which are gone;

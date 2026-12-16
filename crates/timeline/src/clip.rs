@@ -103,13 +103,18 @@ impl Clip {
         Ok(self.speed.place(self.start.reduced(), clock.hz(), self.head + into, asked))
     }
 
-    /// The clip at another speed, its head showing what it showed. Its zero moves to its head.
+    /// The clip at another speed, its zero moved to its head, where the source's instant is kept.
     ///
-    /// The source's instant at the head becomes the clip's start. Written exactly it divides by the sequence's rate and
-    /// the old speed's denominator, so speeds in tenths of a percent keep it within [`limits::SOURCE_RATE`] however
-    /// often they change. Where it would pass that, or come out of a ramp at a fraction past it, it is put back to the
-    /// start of the frame of the source that the head shows, counted at `own`, the source's own rate. The frame at the
-    /// head is then the same, and the second value is true, so it can be said.
+    /// So the head shows the frame it showed, with one exception: on a boundary between two frames, a clip turned from
+    /// forwards to backwards keeps the instant and shows the frame that ends there, not the one that begins there, and
+    /// one turned the other way the frame that begins there.
+    ///
+    /// Written exactly the instant divides by the sequence's rate and the old speed's denominator, so speeds in tenths
+    /// of a percent keep it within [`limits::SOURCE_RATE`] however often they change. Where it would pass that, or come
+    /// out of a ramp at a fraction past it, it is put to the start of the frame of the source that the head shows,
+    /// counted at `own`, the source's own rate, or to that frame's end where it is then run backwards. A freeze is put
+    /// there too where the instant, held, would show another frame than the head did. The frame at the head is then the
+    /// same in every case, and the second value is true, so it can be said.
     ///
     /// # Errors
     ///
@@ -118,8 +123,15 @@ impl Clip {
         check_rate(own)?;
         let shown = self.place(clock, 0, own)?;
         let exact = self.speed.instant(self.start.reduced(), clock.hz(), self.head);
-        let start = exact.unwrap_or_else(|| own.frame_time(shown).reduced());
+        speed.check(self.start)?;
+        let from = |start| Self { start, head: 0, speed: speed.clone(), ..self.clone() };
+        // Which side of a boundary is shown is for the speed to say, a ramp's that begins at nothing among them, so it
+        // is asked and not worked out again here.
+        let shows = |start: &RationalTime| from(*start).place(clock, 0, own) == Ok(shown);
+        let kept = exact.filter(|exact| !speed.holds() || shows(exact));
+        let edges = [shown, shown.saturating_add(1)].map(|frame| own.frame_time(frame).reduced());
+        let start = kept.or_else(|| edges.into_iter().find(shows)).unwrap_or(edges[0]);
         speed.check(start)?;
-        Ok((Self { start, head: 0, speed, ..self.clone() }, exact.is_none()))
+        Ok((from(start), kept.is_none()))
     }
 }

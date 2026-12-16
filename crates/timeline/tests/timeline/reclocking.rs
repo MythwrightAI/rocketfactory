@@ -1,7 +1,8 @@
 use rocketfactory_core::RationalTime;
 use rocketfactory_core::time::FrameRate;
 use rocketfactory_timeline::{
-    Clip, Clock, Item, Kind, Media, Moved, Ramp, SequenceId, Source, Speed, SpeedKey, Timecode, Timeline, TimelineError,
+    Clip, Clock, Item, Kind, Media, Moved, Ramp, SequenceId, Source, Speed, SpeedKey, Timecode, Timeline,
+    TimelineError, limits,
 };
 
 use crate::{NTSC, Noise, at, clips, clock, cut, film, one, speed};
@@ -85,27 +86,69 @@ fn what_cannot_be_kept_is_named() {
     assert_eq!(said.moved, want.map(|(clip, start, end)| Moved { clip, start, end }));
 }
 
-/// 29.97 to 24, whose clocks are not the same: nothing is lost of where anything is in its source, and the labels
-/// start from the same hour.
+/// 29.97 to 24, whose clocks are not the same: nothing is lost of where anything is in its source.
 #[test]
 fn a_rate_with_another_clock_keeps_the_source_exact() {
     let old = clock(NTSC);
     let new = clock(FILM);
     assert_eq!((old.hz(), new.hz()), (240_000, 48_000));
     let (mut timeline, id, track) = one(old);
-    timeline.set_timecode(id, Timecode::dropping(NTSC).expect("drops"), 108_000).expect("labelled");
     let media = timeline.add_media(Media::of_pictures("m", NTSC, None)).expect("media");
     let clip = cut(old, media, NTSC, 50, 100).trimmed(old.frames(7), old.frames(100));
     timeline.lay(id, track, [Item::Gap(old.frames(1)), clip.into()]).expect("laid");
     let (changed, said) = timeline.with_clock(id, new).expect("another clock");
-    let sequence = changed.sequence(id).expect("it");
-    assert_eq!(sequence.label(0), "01:00:00:00");
     assert!(said.bent.is_empty());
     for (n, shown) in film(&changed, id, 80).into_iter().enumerate() {
         // Frame n of 24 is n/24 s. The clip begins at 1001/30000 s, its source at frame 57.
         let n = n as i64;
         let want = (n >= 1).then(|| 57 + (n * 30_000 - 1001 * 24).div_euclid(24 * 1001));
         assert_eq!(shown, want, "frame {n}");
+    }
+}
+
+/// The first frame keeps its label: the hour, the minute and the second, and as far into the second as it was. Where the
+/// rate has drop-frame labels and they were drop-frame, they stay so.
+#[test]
+fn another_rate_keeps_the_label_of_the_first_frame() {
+    let drop = |rate| Timecode::dropping(rate).expect("drops");
+    let (sixty, plain) = (FrameRate::new(60_000, 1001), Timecode::of);
+    for (rate, timecode, first, label, to, want) in [
+        // An hour in drop-frame is frame 107,892, and 108,000 is 3.6 seconds past it.
+        (NTSC, drop(NTSC), 107_892, "01:00:00;00", FILM, "01:00:00:00"),
+        (NTSC, drop(NTSC), 108_000, "01:00:03;18", FILM, "01:00:03:14"),
+        (NTSC, plain(NTSC), 108_000, "01:00:00:00", FILM, "01:00:00:00"),
+        (NTSC, plain(NTSC), 108_017, "01:00:00:17", FILM, "01:00:00:13"),
+        (NTSC, drop(NTSC), 107_892, "01:00:00;00", sixty, "01:00:00;00"),
+        (NTSC, drop(NTSC), 1_800, "00:01:00;02", sixty, "00:01:00;04"),
+        (sixty, drop(sixty), 3_600, "00:01:00;04", NTSC, "00:01:00;02"),
+        (FILM, plain(FILM), 86_400, "01:00:00:00", NTSC, "01:00:00:00"),
+        (FILM, plain(FILM), -36, "-00:00:01:12", NTSC, "-00:00:01:15"),
+        (FILM, plain(FILM), 0, "00:00:00:00", sixty, "00:00:00:00"),
+    ] {
+        let (mut timeline, id, _) = one(clock(rate));
+        timeline.set_timecode(id, timecode, first).expect("labelled");
+        assert_eq!(timeline.sequence(id).expect("it").label(0), label);
+        let (changed, _) = timeline.with_clock(id, clock(to)).expect("another clock");
+        assert_eq!(changed.sequence(id).expect("it").label(0), want, "{label} at {rate}, to {to}");
+    }
+}
+
+/// At the same frame rate the labels are not touched, whatever the sample rate, nor by the clock there already is.
+#[test]
+fn the_same_rate_keeps_its_labels() {
+    let drop = Timecode::dropping(NTSC).expect("drops");
+    for (timecode, first) in [(drop, 107_892), (drop, 17), (Timecode::of(NTSC), 108_017), (Timecode::of(NTSC), -5)] {
+        let (mut timeline, id, _) = one(clock(NTSC));
+        timeline.set_timecode(id, timecode, first).expect("labelled");
+        for samples in [48_000, 44_100, 96_000] {
+            let new = Clock::new(NTSC, samples).expect("a clock");
+            let (changed, _) = timeline.with_clock(id, new).expect("another clock");
+            let sequence = changed.sequence(id).expect("it");
+            assert_eq!((sequence.timecode, sequence.first), (timecode, first), "{samples}");
+            if samples == 48_000 {
+                assert_eq!(changed, timeline);
+            }
+        }
     }
 }
 
@@ -180,6 +223,9 @@ fn what_no_clock_can_hold_is_refused() {
     let media = timeline.add_media(Media::of_pictures("m", FILM, None)).expect("media");
     timeline.lay(id, track, [Clip::new(Source::Media(media), at(0, FILM), 1 << 40).into()]).expect("laid");
     assert_eq!(timeline.with_clock(id, clock(NTSC)).map(|_| ()), Err(TimelineError::Length));
+    let (mut labelled, id, _) = one(old);
+    labelled.set_timecode(id, Timecode::of(FrameRate::integer(1)), limits::TICKS).expect("labelled");
+    assert_eq!(labelled.with_clock(id, clock(FILM)).map(|_| ()), Err(TimelineError::Length));
     let none = SequenceId(77);
     assert_eq!(timeline.with_clock(none, old).map(|_| ()), Err(TimelineError::NoSuchSequence(none)));
 }

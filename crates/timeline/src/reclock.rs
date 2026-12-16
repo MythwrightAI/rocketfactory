@@ -13,7 +13,7 @@ use rocketfactory_core::time::Rate;
 use crate::speed::moved;
 use crate::{
     Clip, ClipId, Clock, Item, Items, Kind, Ramp, Sequence, SequenceId, Speed, SpeedKey, Timecode, Timeline,
-    TimelineError,
+    TimelineError, limits,
 };
 
 /// How far a clip's cuts moved, in seconds later; below zero where its end came earlier for want of source.
@@ -42,21 +42,29 @@ pub struct Reclocked {
 const TAKEN_BACK: i64 = 10_000;
 
 impl Timeline {
-    /// This timeline with sequence `id` on another clock, and what that did to its clips. Its frames are labelled at
-    /// the new rate from the same first second, and no longer drop-frame.
+    /// This timeline with sequence `id` on another clock, and what that did to its clips. Its first frame keeps its
+    /// label: the same one where the frame rate is the same, and at another the same hours, minutes and seconds, and as
+    /// far into the second. Labels stay drop-frame where the new rate has them.
     ///
     /// Clips that show the sequence are not touched: they ask it for its frame at a moment, whatever its rate.
     ///
     /// # Errors
     ///
     /// [`TimelineError::NoSuchSequence`]; [`TimelineError::SourceInstant`] where a clip's start cannot be written
-    /// exactly for the new clock; [`TimelineError::Length`] where the sequence is too long for it.
+    /// exactly for the new clock; [`TimelineError::Length`] where the sequence, or the
+    /// number of its first frame, is too long for it.
     pub fn with_clock(&self, id: SequenceId, clock: Clock) -> Result<(Self, Reclocked), TimelineError> {
         let old = self.sequence(id).ok_or(TimelineError::NoSuchSequence(id))?;
         let (mut new, mut said) = (old.clone(), Reclocked::default());
         new.clock = clock;
-        new.timecode = Timecode::of(clock.rate());
-        new.first = old.first / old.timecode.second() * new.timecode.second();
+        if clock.rate() != old.clock.rate() {
+            let dropping = Timecode::dropping(clock.rate()).ok().filter(|_| old.timecode.drops());
+            new.timecode = dropping.unwrap_or_else(|| Timecode::of(clock.rate()));
+            new.first = old.timecode.carried(old.first, new.timecode);
+            if new.first.saturating_abs() > limits::TICKS {
+                return Err(TimelineError::Length);
+            }
+        }
         for track in &mut new.tracks {
             let turn = Turn { timeline: self, old, new: clock, kind: track.kind };
             let items = turn.items(&track.items, &mut said)?;

@@ -57,6 +57,25 @@ fn a_clip_shows_nothing_its_source_has_not() {
     );
 }
 
+/// Sound is held to its source by the tick, since where its samples fall in it depends on where it stands. Three ticks
+/// into a source of one second, a clip of one second ends two ticks past it, though no sample it would be heard at from
+/// its own start is past the last.
+#[test]
+fn sound_is_held_to_its_source_by_the_tick() {
+    let clock = clock(NTSC);
+    let (mut timeline, id, _) = one(clock);
+    let track = timeline.add_track(id, Kind::Sound, "A1").expect("a track");
+    let media = timeline.add_media(Media::of_sound("tone", 48_000, Some(48_000))).expect("media");
+    let clip = |start, length| Clip::new(Source::Media(media), RationalTime::new(start, 240_000), length);
+    let past = TimelineError::PastSource { what: "samples", first: 0, last: 48_000, has: 48_000 };
+    let late = clip(3, 240_000);
+    assert_eq!(late.place(clock, 239_995, FrameRate::integer(48_000)), Ok(47_999), "its last sample from its start");
+    assert_eq!(refused(&timeline, id, track, vec![late.into()]), past);
+    for fits in [clip(3, 239_997), clip(0, 240_000)] {
+        timeline.lay(id, track, [fits.into()]).expect("to the source's last tick");
+    }
+}
+
 /// How far a ramp reaches, against every frame of it looked at: a source that ends with the furthest frame holds the
 /// clip, and one a frame shorter does not. Many of these turn about between two of their speeds.
 #[test]

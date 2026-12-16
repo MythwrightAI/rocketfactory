@@ -227,6 +227,14 @@ impl Speed {
         i64::try_from(frame).unwrap_or(if frame < 0 { i64::MIN } else { i64::MAX })
     }
 
+    /// Whether the clip stands still at its zero: a freeze, or a ramp that begins with one.
+    pub(crate) fn holds(&self) -> bool {
+        match self {
+            Self::Constant(rate) => rate.is_freeze(),
+            Self::Ramp(ramp) => matches!(ramp.ends(0), (0, 0, _)),
+        }
+    }
+
     /// The source instant at `at`, exactly, or `None` where no source instant within the limits is it.
     pub(crate) fn instant(&self, start: RationalTime, hz: i64, at: i64) -> Option<RationalTime> {
         let run = match self {
