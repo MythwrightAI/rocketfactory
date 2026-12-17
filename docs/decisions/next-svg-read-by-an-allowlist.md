@@ -111,6 +111,13 @@ elements repeated, values and names exchanged. What is read has to be written ag
 nothing left out, and the file written to hold no script, address or handler. A dot, which the writer puts as a line of
 no length, reads back as that line: the same picture and not the same value, so the round trip asks it by its pixels.
 
+**Held to another renderer** (rocketfactory-96). The readers' `conformance` test draws every file of resvg's regression
+suite and compares it with resvg's own picture, laying our colours in sRGB as SVG does. Each file is drawn as its
+reference, refused, or listed with a kind, its figures and a sentence, a line each in `outcomes.txt`. The comparison
+finds a colour, a coverage or a shape wrong by more than 8 of 255 on flat ground and 40 at edges. It cannot see a
+difference within a pixel of an edge, nor, on a line up to 2 pixels wide, a colour about 40 off or a width or opacity
+wrong by a quarter. `picture_of` draws a file at another size through the same checks as `picture`.
+
 ## Alternatives that lost
 
 - **usvg and its tree** (Apache-2.0 or MIT), which the spec first named. It reads far more of SVG than this, text among it,

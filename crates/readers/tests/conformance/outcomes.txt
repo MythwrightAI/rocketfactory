@@ -1,0 +1,1874 @@
+tests/filters/enable-background/accumulate	refused	left out: a filter element
+tests/filters/enable-background/accumulate-with-new	refused	left out: a filter element
+tests/filters/enable-background/filter-on-shape	refused	left out: a filter element
+tests/filters/enable-background/inherit	refused	left out: a filter element
+tests/filters/enable-background/new	refused	left out: a filter element
+tests/filters/enable-background/new-with-invalid-region-1	refused	left out: a filter element
+tests/filters/enable-background/new-with-invalid-region-2	refused	left out: a filter element
+tests/filters/enable-background/new-with-invalid-region-3	refused	left out: a filter element
+tests/filters/enable-background/new-with-region	refused	left out: a filter element
+tests/filters/enable-background/shapes-after-filter	refused	left out: a filter element
+tests/filters/enable-background/stop-on-the-first-new-1	refused	left out: a filter element
+tests/filters/enable-background/stop-on-the-first-new-2	refused	left out: a filter element
+tests/filters/enable-background/with-clip-path	refused	left out: a filter element
+tests/filters/enable-background/with-filter	refused	left out: a filter element
+tests/filters/enable-background/with-filter-on-the-same-element	refused	left out: a filter element
+tests/filters/enable-background/with-mask	refused	left out: a filter element
+tests/filters/enable-background/with-opacity-1	refused	left out: a filter element
+tests/filters/enable-background/with-opacity-2	refused	left out: a filter element
+tests/filters/enable-background/with-opacity-3	refused	left out: a filter element
+tests/filters/enable-background/with-opacity-4	refused	left out: a filter element
+tests/filters/enable-background/with-transform	refused	left out: a filter element
+tests/filters/feBlend/empty	refused	left out: a filter element
+tests/filters/feBlend/invalid-mode-plus-lighter	refused	left out: a filter element
+tests/filters/feBlend/mode=color-burn	refused	left out: a filter element
+tests/filters/feBlend/mode=darken	refused	left out: a filter element
+tests/filters/feBlend/mode=hue	refused	left out: a filter element
+tests/filters/feBlend/mode=lighten	refused	left out: a filter element
+tests/filters/feBlend/mode=multiply	refused	left out: a filter element
+tests/filters/feBlend/mode=normal	refused	left out: a filter element
+tests/filters/feBlend/mode=screen	refused	left out: a filter element
+tests/filters/feBlend/with-subregion-on-input-1	refused	left out: a filter element
+tests/filters/feBlend/with-subregion-on-input-2	refused	left out: a filter element
+tests/filters/feColorMatrix/invalid-type	refused	left out: a linearGradient element
+tests/filters/feColorMatrix/type=hueRotate	refused	left out: a linearGradient element
+tests/filters/feColorMatrix/type=hueRotate-without-an-angle	refused	left out: a linearGradient element
+tests/filters/feColorMatrix/type=luminanceToAlpha	refused	left out: a linearGradient element
+tests/filters/feColorMatrix/type=matrix	refused	left out: a linearGradient element
+tests/filters/feColorMatrix/type=matrix-with-empty-values	refused	left out: a linearGradient element
+tests/filters/feColorMatrix/type=matrix-with-non-normalized-values	refused	left out: a linearGradient element
+tests/filters/feColorMatrix/type=matrix-with-not-enough-values	refused	left out: a linearGradient element
+tests/filters/feColorMatrix/type=matrix-with-too-many-values	refused	left out: a linearGradient element
+tests/filters/feColorMatrix/type=matrix-without-values	refused	left out: a linearGradient element
+tests/filters/feColorMatrix/type=saturate	refused	left out: a linearGradient element
+tests/filters/feColorMatrix/type=saturate-with-a-large-coefficient	refused	left out: a linearGradient element
+tests/filters/feColorMatrix/type=saturate-with-negative-coefficient	refused	left out: a linearGradient element
+tests/filters/feColorMatrix/type=saturate-without-a-coefficient	refused	left out: a linearGradient element
+tests/filters/feColorMatrix/without-a-type	refused	left out: a linearGradient element
+tests/filters/feColorMatrix/without-attributes	refused	left out: a linearGradient element
+tests/filters/feComponentTransfer/invalid-type	refused	left out: a filter element
+tests/filters/feComponentTransfer/mixed-types	refused	left out: a filter element
+tests/filters/feComponentTransfer/no-children	refused	left out: a filter element
+tests/filters/feComponentTransfer/type=discrete-on-blue	refused	left out: a filter element
+tests/filters/feComponentTransfer/type=gamma-on-blue	refused	left out: a filter element
+tests/filters/feComponentTransfer/type=gamma-with-an-invalid-offset	refused	left out: a filter element
+tests/filters/feComponentTransfer/type=gamma-with-invalid-values	refused	left out: a filter element
+tests/filters/feComponentTransfer/type=identity-on-all	refused	left out: a filter element
+tests/filters/feComponentTransfer/type=linear-on-blue	refused	left out: a filter element
+tests/filters/feComponentTransfer/type=linear-with-invalid-values	refused	left out: a filter element
+tests/filters/feComponentTransfer/type=linear-with-large-values	refused	left out: a filter element
+tests/filters/feComponentTransfer/type=table-and-tableValues=1	refused	left out: a filter element
+tests/filters/feComponentTransfer/type=table-and-tableValues=1-0-1	refused	left out: a filter element
+tests/filters/feComponentTransfer/type=table-and-tableValues=100--100	refused	left out: a filter element
+tests/filters/feComponentTransfer/type=table-and-tableValues=1px	refused	left out: a filter element
+tests/filters/feComponentTransfer/type=table-on-alpha	refused	left out: a filter element
+tests/filters/feComponentTransfer/type=table-on-blue	refused	left out: a filter element
+tests/filters/feComponentTransfer/type=table-on-blue-twice	refused	left out: a filter element
+tests/filters/feComponentTransfer/type=table-on-blue-with-sRGB-interpolation	refused	left out: a filter element
+tests/filters/feComponentTransfer/type=table-with-an-empty-tableValues	refused	left out: a filter element
+tests/filters/feComponentTransfer/type=table-with-large-values	refused	left out: a filter element
+tests/filters/feComponentTransfer/type=table-without-tableValues	refused	left out: a filter element
+tests/filters/feComposite/default-operator	refused	left out: a filter element
+tests/filters/feComposite/empty	refused	left out: a filter element
+tests/filters/feComposite/invalid-operator	refused	left out: a filter element
+tests/filters/feComposite/operator=arithmetic	refused	left out: a filter element
+tests/filters/feComposite/operator=arithmetic-and-invalid-k1-4	refused	left out: a filter element
+tests/filters/feComposite/operator=arithmetic-on-sRGB	refused	left out: a filter element
+tests/filters/feComposite/operator=arithmetic-with-huge-region	refused	left out: a filter element
+tests/filters/feComposite/operator=arithmetic-with-large-k1-4	refused	left out: a filter element
+tests/filters/feComposite/operator=arithmetic-with-opacity	refused	left out: a filter element
+tests/filters/feComposite/operator=arithmetic-with-opacity-on-sRGB	refused	left out: a filter element
+tests/filters/feComposite/operator=arithmetic-with-some-k1-4	refused	left out: a filter element
+tests/filters/feComposite/operator=arithmetic-without-k1-4	refused	left out: a filter element
+tests/filters/feComposite/operator=atop	refused	left out: a filter element
+tests/filters/feComposite/operator=in	refused	left out: a filter element
+tests/filters/feComposite/operator=lighter	refused	left out: a filter element
+tests/filters/feComposite/operator=out	refused	left out: a filter element
+tests/filters/feComposite/operator=over	refused	left out: a filter element
+tests/filters/feComposite/operator=xor	refused	left out: a filter element
+tests/filters/feComposite/with-subregion-on-input-1	refused	left out: a filter element
+tests/filters/feComposite/with-subregion-on-input-2	refused	left out: a filter element
+tests/filters/feConvolveMatrix/bias=-0.5	refused	left out: a pattern element
+tests/filters/feConvolveMatrix/bias=0.5	refused	left out: a pattern element
+tests/filters/feConvolveMatrix/bias=9999	refused	left out: a pattern element
+tests/filters/feConvolveMatrix/custom-divisor	refused	left out: a pattern element
+tests/filters/feConvolveMatrix/divisor=0	refused	left out: a pattern element
+tests/filters/feConvolveMatrix/edgeMode=none	refused	left out: a pattern element
+tests/filters/feConvolveMatrix/edgeMode=wrap	refused	left out: a pattern element
+tests/filters/feConvolveMatrix/edgeMode=wrap-with-matrix-larger-than-target	refused	left out: a filter element
+tests/filters/feConvolveMatrix/empty-kernelMatrix	refused	left out: a pattern element
+tests/filters/feConvolveMatrix/kernelMatrix-with-not-enough-values	refused	left out: a pattern element
+tests/filters/feConvolveMatrix/kernelMatrix-with-too-many-values	refused	left out: a pattern element
+tests/filters/feConvolveMatrix/kernelMatrix-with-zero-sum-and-no-divisor	refused	left out: a pattern element
+tests/filters/feConvolveMatrix/no-kernelMatrix	refused	left out: a pattern element
+tests/filters/feConvolveMatrix/order-with-a-negative-value-1	refused	left out: a pattern element
+tests/filters/feConvolveMatrix/order-with-a-negative-value-2	refused	left out: a pattern element
+tests/filters/feConvolveMatrix/order=0	refused	left out: a pattern element
+tests/filters/feConvolveMatrix/order=4	refused	left out: a pattern element
+tests/filters/feConvolveMatrix/order=4-2	refused	left out: a pattern element
+tests/filters/feConvolveMatrix/order=4-4	refused	left out: a pattern element
+tests/filters/feConvolveMatrix/preserveAlpha=true	refused	left out: a pattern element
+tests/filters/feConvolveMatrix/targetX=-1	refused	left out: a pattern element
+tests/filters/feConvolveMatrix/targetX=0	refused	left out: a pattern element
+tests/filters/feConvolveMatrix/targetX=2	refused	left out: a pattern element
+tests/filters/feConvolveMatrix/targetX=3	refused	left out: a pattern element
+tests/filters/feConvolveMatrix/unset-order	refused	left out: a pattern element
+tests/filters/feDiffuseLighting/complex-transform	refused	left out: a radialGradient element
+tests/filters/feDiffuseLighting/diffuseConstant=-1	refused	left out: a radialGradient element
+tests/filters/feDiffuseLighting/diffuseConstant=0	refused	left out: a radialGradient element
+tests/filters/feDiffuseLighting/diffuseConstant=5	refused	left out: a radialGradient element
+tests/filters/feDiffuseLighting/lighting-color=currentColor	refused	left out: a radialGradient element
+tests/filters/feDiffuseLighting/lighting-color=currentColor-without-color	refused	left out: a radialGradient element
+tests/filters/feDiffuseLighting/lighting-color=hsla	refused	left out: a radialGradient element
+tests/filters/feDiffuseLighting/lighting-color=inherit	refused	left out: a radialGradient element
+tests/filters/feDiffuseLighting/lighting-color=seagreen	refused	left out: a radialGradient element
+tests/filters/feDiffuseLighting/linearRGB-color-interpolation	refused	left out: a radialGradient element
+tests/filters/feDiffuseLighting/multiple-light-sources	refused	left out: a radialGradient element
+tests/filters/feDiffuseLighting/no-light-source	refused	left out: a filter element
+tests/filters/feDiffuseLighting/single-light-source	refused	left out: a radialGradient element
+tests/filters/feDiffuseLighting/single-light-source-with-comment	refused	left out: a radialGradient element
+tests/filters/feDiffuseLighting/single-light-source-with-desc	refused	left out: a radialGradient element
+tests/filters/feDiffuseLighting/single-light-source-with-invalid-child	refused	left out: a radialGradient element
+tests/filters/feDiffuseLighting/single-light-source-with-title	refused	left out: a radialGradient element
+tests/filters/feDiffuseLighting/single-light-source-with-title-and-desc	refused	left out: a radialGradient element
+tests/filters/feDiffuseLighting/surfaceScale=-10	refused	left out: a radialGradient element
+tests/filters/feDiffuseLighting/surfaceScale=0	refused	left out: a radialGradient element
+tests/filters/feDiffuseLighting/surfaceScale=1.33	refused	left out: a radialGradient element
+tests/filters/feDiffuseLighting/surfaceScale=5	refused	left out: a radialGradient element
+tests/filters/feDiffuseLighting/tiny-element-with-spot-light	refused	left out: a filter element
+tests/filters/feDisplacementMap/semi-transparent-map	refused	left out: a filter element
+tests/filters/feDisplacementMap/simple-case	drawn
+tests/filters/feDisplacementMap/uniform-map	refused	left out: a filter element
+tests/filters/feDistantLight/default-attributes	refused	left out: a radialGradient element
+tests/filters/feDistantLight/negative-azimuth-and-elevation	refused	left out: a radialGradient element
+tests/filters/feDistantLight/only-azimuth	refused	left out: a radialGradient element
+tests/filters/feDistantLight/only-elevation	refused	left out: a radialGradient element
+tests/filters/feDropShadow/flood-color=currentColor	refused	left out: a filter element
+tests/filters/feDropShadow/hsla-color	refused	left out: a filter element
+tests/filters/feDropShadow/only-stdDeviation	refused	left out: a filter element
+tests/filters/feDropShadow/stdDeviation=0	refused	left out: a filter element
+tests/filters/feDropShadow/with-flood-color	refused	left out: a filter element
+tests/filters/feDropShadow/with-flood-opacity	refused	left out: a filter element
+tests/filters/feDropShadow/with-offset	refused	left out: a filter element
+tests/filters/feDropShadow/with-offset-clipped	refused	left out: a filter element
+tests/filters/feDropShadow/with-percent-offset	refused	left out: a filter element
+tests/filters/feFlood/complex-transform	refused	left out: a filter element
+tests/filters/feFlood/default-values	refused	left out: a filter element
+tests/filters/feFlood/partial-subregion	refused	left out: a filter element
+tests/filters/feFlood/partial-subregion-with-primitiveUnits=objectBoundingBox	refused	left out: a filter element
+tests/filters/feFlood/seagreen	refused	left out: a filter element
+tests/filters/feFlood/subregion-inheritance	refused	left out: a filter element
+tests/filters/feFlood/subregion-with-primitiveUnits=objectBoundingBox	refused	left out: a filter element
+tests/filters/feFlood/with-opacity	refused	left out: a filter element
+tests/filters/feFlood/with-opacity-on-target-element	refused	left out: a filter element
+tests/filters/feGaussianBlur/complex-transform	refused	left out: a filter element
+tests/filters/feGaussianBlur/empty-stdDeviation	refused	left out: a filter element
+tests/filters/feGaussianBlur/huge-stdDeviation	refused	left out: a filter element
+tests/filters/feGaussianBlur/negative-stdDeviation	refused	left out: a filter element
+tests/filters/feGaussianBlur/no-stdDeviation	refused	left out: a filter element
+tests/filters/feGaussianBlur/simple-case	refused	left out: a filter element
+tests/filters/feGaussianBlur/small-stdDeviation	refused	left out: a filter element
+tests/filters/feGaussianBlur/stdDeviation-with-multiple-values	refused	left out: a filter element
+tests/filters/feGaussianBlur/stdDeviation-with-two-different-values	refused	left out: a filter element
+tests/filters/feGaussianBlur/stdDeviation-with-two-values	refused	left out: a filter element
+tests/filters/feGaussianBlur/stdDeviation=0-5	refused	left out: a filter element
+tests/filters/feGaussianBlur/stdDeviation=5-0	refused	left out: a filter element
+tests/filters/feGaussianBlur/tiny-stdDeviation	refused	left out: a filter element
+tests/filters/feImage/chained-feImage	refused	left out: a filter element
+tests/filters/feImage/embedded-png	refused	left out: a filter element
+tests/filters/feImage/empty	refused	left out: a filter element
+tests/filters/feImage/link-on-an-element-with-complex-transform	refused	left out: a filter element
+tests/filters/feImage/link-on-an-element-with-transform	refused	left out: a filter element
+tests/filters/feImage/link-to-an-element	refused	left out: a filter element
+tests/filters/feImage/link-to-an-element-outside-defs-1	refused	left out: a filter element
+tests/filters/feImage/link-to-an-element-outside-defs-2	refused	left out: a filter element
+tests/filters/feImage/link-to-an-element-with-opacity	refused	left out: a filter element
+tests/filters/feImage/link-to-an-element-with-transform	refused	left out: a filter element
+tests/filters/feImage/link-to-an-invalid-element	refused	left out: a filter element
+tests/filters/feImage/link-to-g	refused	left out: a filter element
+tests/filters/feImage/link-to-use	refused	left out: a filter element
+tests/filters/feImage/preserveAspectRatio=none	refused	left out: a filter element
+tests/filters/feImage/recursive-links-1	refused	left out: a filter element
+tests/filters/feImage/recursive-links-2	refused	left out: a filter element
+tests/filters/feImage/recursive-links-3	refused	left out: a filter element
+tests/filters/feImage/self-recursive	refused	left out: a filter element
+tests/filters/feImage/shared-with-objectBoundingBox-gradient	refused	left out: a linearGradient element
+tests/filters/feImage/simple-case	refused	left out: a filter element
+tests/filters/feImage/svg	refused	left out: a filter element
+tests/filters/feImage/with-subregion-1	refused	left out: a filter element
+tests/filters/feImage/with-subregion-2	refused	left out: a filter element
+tests/filters/feImage/with-subregion-3	refused	left out: a filter element
+tests/filters/feImage/with-subregion-4	refused	left out: a filter element
+tests/filters/feImage/with-subregion-5	refused	left out: a filter element
+tests/filters/feImage/with-x-y	refused	left out: a filter element
+tests/filters/feImage/with-x-y-and-protruding-subregion-1	refused	left out: a filter element
+tests/filters/feImage/with-x-y-and-protruding-subregion-2	refused	left out: a filter element
+tests/filters/feMerge/color-interpolation-filters=linearRGB	refused	left out: a filter element
+tests/filters/feMerge/color-interpolation-filters=sRGB	refused	left out: a filter element
+tests/filters/feMerge/complex-transform	refused	left out: a filter element
+tests/filters/feMorphology/centered-kernel	refused	left out: a filter element
+tests/filters/feMorphology/empty-radius	refused	left out: a radialGradient element
+tests/filters/feMorphology/fractional-radius	refused	left out: a filter element
+tests/filters/feMorphology/huge-radius	refused	left out: a radialGradient element
+tests/filters/feMorphology/negative-radius	refused	left out: a radialGradient element
+tests/filters/feMorphology/no-radius	refused	left out: a radialGradient element
+tests/filters/feMorphology/operator=dilate	refused	left out: a radialGradient element
+tests/filters/feMorphology/radius-larger-than-region	refused	left out: a filter element
+tests/filters/feMorphology/radius-with-too-many-values	refused	left out: a radialGradient element
+tests/filters/feMorphology/radius=0.5	refused	left out: a radialGradient element
+tests/filters/feMorphology/radius=0.5-with-objectBoundingBox	refused	left out: a radialGradient element
+tests/filters/feMorphology/radius=1-10	refused	left out: a radialGradient element
+tests/filters/feMorphology/radius=10-0	refused	left out: a radialGradient element
+tests/filters/feMorphology/radius=10-1	refused	left out: a radialGradient element
+tests/filters/feMorphology/simple-case	refused	left out: a radialGradient element
+tests/filters/feMorphology/source-with-opacity	refused	left out: a pattern element
+tests/filters/feMorphology/zero-radius	refused	left out: a radialGradient element
+tests/filters/feOffset/complex-transform	refused	left out: a filter element
+tests/filters/feOffset/fractional-offset	refused	left out: a filter element
+tests/filters/feOffset/negative-offset	refused	left out: a filter element
+tests/filters/feOffset/no-offset	refused	left out: a filter element
+tests/filters/feOffset/only-dx	refused	left out: a filter element
+tests/filters/feOffset/only-dy	refused	left out: a filter element
+tests/filters/feOffset/percentage-values	refused	left out: a filter element
+tests/filters/feOffset/simple-case	refused	left out: a filter element
+tests/filters/feOffset/with-primitiveUnits=objectBoundingBox	refused	left out: a filter element
+tests/filters/fePointLight/complex-transform	refused	left out: a radialGradient element
+tests/filters/fePointLight/custom-attributes	refused	left out: a radialGradient element
+tests/filters/fePointLight/default-attributes	refused	left out: a radialGradient element
+tests/filters/fePointLight/primitiveUnits=objectBoundingBox	refused	left out: a radialGradient element
+tests/filters/feSpecularLighting/lighting-color=hsla	refused	left out: a radialGradient element
+tests/filters/feSpecularLighting/specularExponent=0	refused	left out: a radialGradient element
+tests/filters/feSpecularLighting/specularExponent=256	refused	left out: a radialGradient element
+tests/filters/feSpecularLighting/with-feDistantLight	refused	left out: a radialGradient element
+tests/filters/feSpecularLighting/with-fePointLight	refused	left out: a radialGradient element
+tests/filters/feSpecularLighting/with-feSpotLight	refused	left out: a radialGradient element
+tests/filters/feSpecularLighting/with-feSpotLight-and-specular-and-exponent	refused	left out: a radialGradient element
+tests/filters/feSpecularLighting/with-feSpotLight-and-specularConstant=5	refused	left out: a radialGradient element
+tests/filters/feSpotLight/complex-transform	refused	left out: a radialGradient element
+tests/filters/feSpotLight/custom-attributes	refused	left out: a radialGradient element
+tests/filters/feSpotLight/default-attributes	refused	left out: a radialGradient element
+tests/filters/feSpotLight/limitingConeAngle-anti-aliasing	refused	left out: a radialGradient element
+tests/filters/feSpotLight/limitingConeAngle=-30	refused	left out: a radialGradient element
+tests/filters/feSpotLight/limitingConeAngle=0	refused	left out: a radialGradient element
+tests/filters/feSpotLight/limitingConeAngle=30	refused	left out: a radialGradient element
+tests/filters/feSpotLight/primitiveUnits=objectBoundingBox	refused	left out: a radialGradient element
+tests/filters/feSpotLight/specularExponent=-10	refused	left out: a radialGradient element
+tests/filters/feSpotLight/specularExponent=0.5	refused	left out: a radialGradient element
+tests/filters/feSpotLight/specularExponent=10	refused	left out: a radialGradient element
+tests/filters/feSpotLight/with-all-pointsAt	refused	left out: a radialGradient element
+tests/filters/feTile/complex-transform	refused	left out: a filter element
+tests/filters/feTile/empty-region	refused	left out: a filter element
+tests/filters/feTile/simple-case	refused	left out: a filter element
+tests/filters/feTile/with-region	refused	left out: a filter element
+tests/filters/feTile/with-subregion-1	refused	left out: a filter element
+tests/filters/feTile/with-subregion-2	refused	left out: a filter element
+tests/filters/feTile/with-subregion-3	refused	left out: a filter element
+tests/filters/feTurbulence/baseFrequency=-0.05	refused	left out: a filter element
+tests/filters/feTurbulence/baseFrequency=0.01	refused	left out: a filter element
+tests/filters/feTurbulence/baseFrequency=0.05--0.01	refused	left out: a filter element
+tests/filters/feTurbulence/baseFrequency=0.05-0	refused	left out: a filter element
+tests/filters/feTurbulence/baseFrequency=0.05-0.01	refused	left out: a filter element
+tests/filters/feTurbulence/baseFrequency=0.05-0.05	refused	left out: a filter element
+tests/filters/feTurbulence/color-interpolation-filters=sRGB	refused	left out: a filter element
+tests/filters/feTurbulence/complex-transform	refused	left out: a filter element
+tests/filters/feTurbulence/no-attributes	refused	left out: a filter element
+tests/filters/feTurbulence/numOctaves=-1	refused	left out: a filter element
+tests/filters/feTurbulence/numOctaves=0	refused	left out: a filter element
+tests/filters/feTurbulence/numOctaves=5	refused	left out: a filter element
+tests/filters/feTurbulence/primitiveUnits=objectBoundingBox	refused	left out: a filter element
+tests/filters/feTurbulence/seed=-20	refused	left out: a filter element
+tests/filters/feTurbulence/seed=1.5	refused	left out: a filter element
+tests/filters/feTurbulence/seed=20	refused	left out: a filter element
+tests/filters/feTurbulence/stitchTiles=stitch	refused	left out: a filter element
+tests/filters/feTurbulence/type=fractalNoise	refused	left out: a filter element
+tests/filters/feTurbulence/type=invalid	refused	left out: a filter element
+tests/filters/filter-functions/blur-function	refused	left out: the property filter
+tests/filters/filter-functions/blur-function-mm-value	refused	left out: the property filter
+tests/filters/filter-functions/blur-function-negative-value	refused	left out: the property filter
+tests/filters/filter-functions/blur-function-no-values	refused	left out: the property filter
+tests/filters/filter-functions/blur-function-percent-value	refused	left out: the property filter
+tests/filters/filter-functions/blur-function-two-values	refused	left out: the property filter
+tests/filters/filter-functions/color-adjust-functions-0percent	refused	left out: a text element
+tests/filters/filter-functions/color-adjust-functions-100percent	refused	left out: a text element
+tests/filters/filter-functions/color-adjust-functions-2	refused	left out: a text element
+tests/filters/filter-functions/color-adjust-functions-200percent	refused	left out: a text element
+tests/filters/filter-functions/color-adjust-functions-50percent	refused	left out: a text element
+tests/filters/filter-functions/color-adjust-functions-default-value	refused	left out: a text element
+tests/filters/filter-functions/color-adjust-functions-negative	refused	left out: a text element
+tests/filters/filter-functions/drop-shadow-function	refused	left out: the property filter
+tests/filters/filter-functions/drop-shadow-function-color-as-attribute	refused	left out: the property filter
+tests/filters/filter-functions/drop-shadow-function-color-last	refused	left out: the property filter
+tests/filters/filter-functions/drop-shadow-function-comma-separated	refused	left out: the property filter
+tests/filters/filter-functions/drop-shadow-function-currentColor	refused	left out: the property filter
+tests/filters/filter-functions/drop-shadow-function-em-values	refused	left out: the property filter
+tests/filters/filter-functions/drop-shadow-function-extra-value	refused	left out: the property filter
+tests/filters/filter-functions/drop-shadow-function-filter-region	refused	left out: the property filter
+tests/filters/filter-functions/drop-shadow-function-mm-values	refused	left out: the property filter
+tests/filters/filter-functions/drop-shadow-function-no-color	refused	left out: the property filter
+tests/filters/filter-functions/drop-shadow-function-no-values	refused	left out: the property filter
+tests/filters/filter-functions/drop-shadow-function-only-X-offset	refused	left out: the property filter
+tests/filters/filter-functions/drop-shadow-function-only-offset	refused	left out: the property filter
+tests/filters/filter-functions/drop-shadow-function-percent-values	refused	left out: the property filter
+tests/filters/filter-functions/grayscale-and-opacity	refused	left out: the property filter
+tests/filters/filter-functions/hue-rotate-function-0.25turn	refused	left out: the property filter
+tests/filters/filter-functions/hue-rotate-function-45	refused	left out: the property filter
+tests/filters/filter-functions/hue-rotate-function-45deg	refused	left out: the property filter
+tests/filters/filter-functions/hue-rotate-function-45grad	refused	left out: the property filter
+tests/filters/filter-functions/hue-rotate-function-45rad	refused	left out: the property filter
+tests/filters/filter-functions/hue-rotate-function-999deg	refused	left out: the property filter
+tests/filters/filter-functions/hue-rotate-function-default-value	refused	left out: the property filter
+tests/filters/filter-functions/hue-rotate-function-zero	refused	left out: the property filter
+tests/filters/filter-functions/nested-filters	refused	left out: a filter element
+tests/filters/filter-functions/one-invalid-function-in-list	refused	left out: the property filter
+tests/filters/filter-functions/one-invalid-url-in-list	refused	left out: the property filter
+tests/filters/filter-functions/two-drop-shadow-function	refused	left out: the property filter
+tests/filters/filter-functions/two-exact-urls	refused	left out: a filter element
+tests/filters/filter-functions/two-urls	refused	left out: a filter element
+tests/filters/filter-functions/two-urls-with-different-regions	refused	left out: a filter element
+tests/filters/filter-functions/url-and-grayscale	refused	left out: a filter element
+tests/filters/filter/FuncIRI-to-a-non-filter-element	refused	left out: the property filter
+tests/filters/filter/color-interpolation-filters=sRGB	refused	left out: a filter element
+tests/filters/filter/complex-order-and-xlink-href	refused	left out: a filter element
+tests/filters/filter/content-outside-the-canvas	refused	left out: a filter element
+tests/filters/filter/content-outside-the-canvas-2	refused	left out: a filter element
+tests/filters/filter/default-color-interpolation-filters	refused	left out: a filter element
+tests/filters/filter/default-subregion-from-input	refused	left out: a filter element
+tests/filters/filter/default-subregion-from-multiple-inputs	refused	left out: a filter element
+tests/filters/filter/everything-via-xlink-href	refused	left out: a filter element
+tests/filters/filter/global-transform	refused	left out: a filter element
+tests/filters/filter/huge-region	refused	left out: a filter element
+tests/filters/filter/in-to-invalid-1	refused	left out: a filter element
+tests/filters/filter/in-to-invalid-2	refused	left out: a filter element
+tests/filters/filter/in=BackgroundAlpha	refused	left out: a filter element
+tests/filters/filter/in=BackgroundAlpha-with-enable-background	refused	left out: a filter element
+tests/filters/filter/in=BackgroundImage	refused	left out: a filter element
+tests/filters/filter/in=BackgroundImage-with-enable-background	refused	left out: a filter element
+tests/filters/filter/in=FillPaint	refused	left out: a filter element
+tests/filters/filter/in=FillPaint-on-g-without-children	refused	left out: a pattern element
+tests/filters/filter/in=FillPaint-with-gradient	refused	left out: a linearGradient element
+tests/filters/filter/in=FillPaint-with-pattern	refused	left out: a pattern element
+tests/filters/filter/in=FillPaint-with-target-on-g	refused	left out: a pattern element
+tests/filters/filter/in=SourceAlpha	refused	left out: a filter element
+tests/filters/filter/in=StrokePaint	refused	left out: a filter element
+tests/filters/filter/initial-transform	refused	left out: a filter element
+tests/filters/filter/invalid-FuncIRI	refused	left out: the property filter
+tests/filters/filter/invalid-filterUnits	refused	left out: a filter element
+tests/filters/filter/invalid-primitive-1	refused	left out: a filter element
+tests/filters/filter/invalid-primitive-2	refused	left out: a filter element
+tests/filters/filter/invalid-region	refused	left out: a filter element
+tests/filters/filter/invalid-subregion	refused	left out: a filter element
+tests/filters/filter/invalid-xlink-href	refused	left out: a filter element
+tests/filters/filter/multiple-primitives-1	refused	left out: a filter element
+tests/filters/filter/multiple-primitives-2	refused	left out: a filter element
+tests/filters/filter/multiple-primitives-3	refused	left out: a filter element
+tests/filters/filter/multiple-primitives-4	refused	left out: a filter element
+tests/filters/filter/negative-subregion	refused	left out: a filter element
+tests/filters/filter/no-children	refused	left out: a filter element
+tests/filters/filter/none	drawn
+tests/filters/filter/on-a-thin-rect	refused	left out: a filter element
+tests/filters/filter/on-a-vertical-line	refused	left out: a filter element
+tests/filters/filter/on-an-empty-group-1	refused	left out: a filter element
+tests/filters/filter/on-an-empty-group-2	refused	left out: a filter element
+tests/filters/filter/on-group-with-an-empty-filtered-child	refused	left out: a filter element
+tests/filters/filter/on-group-with-child-outside-of-canvas	refused	left out: a filter element
+tests/filters/filter/on-the-root-svg	refused	left out: a filter element
+tests/filters/filter/on-zero-sized-shape	refused	left out: a filter element
+tests/filters/filter/path-bbox	refused	left out: a filter element
+tests/filters/filter/primitiveUnits=objectBoundingBox	refused	left out: a filter element
+tests/filters/filter/recursive-xlink-href	refused	left out: a filter element
+tests/filters/filter/region-with-stroke	refused	left out: a filter element
+tests/filters/filter/self-recursive-xlink-href	refused	left out: a filter element
+tests/filters/filter/simple-case	refused	left out: a filter element
+tests/filters/filter/some-attributes-via-xlink-href	refused	left out: a filter element
+tests/filters/filter/subregion-and-primitiveUnits=objectBoundingBox-1	refused	left out: a filter element
+tests/filters/filter/subregion-and-primitiveUnits=objectBoundingBox-2	refused	left out: a filter element
+tests/filters/filter/subregion-and-primitiveUnits=objectBoundingBox-3	refused	left out: a filter element
+tests/filters/filter/subregion-bigger-that-region	refused	left out: a filter element
+tests/filters/filter/transform-on-filter	refused	left out: a filter element
+tests/filters/filter/transform-on-shape	refused	left out: a filter element
+tests/filters/filter/transform-on-shape-with-filter-region	refused	left out: a filter element
+tests/filters/filter/unresolved-xlink-href	refused	left out: a filter element
+tests/filters/filter/with-clip-path	refused	left out: a filter element
+tests/filters/filter/with-clip-path-and-mask	refused	left out: a filter element
+tests/filters/filter/with-mask	refused	left out: a filter element
+tests/filters/filter/with-mask-on-parent	refused	left out: a mask element
+tests/filters/filter/with-multiple-transforms-1	refused	left out: a filter element
+tests/filters/filter/with-multiple-transforms-2	refused	left out: a filter element
+tests/filters/filter/with-region	refused	left out: a filter element
+tests/filters/filter/with-region-and-filterUnits=userSpaceOnUse	refused	left out: a filter element
+tests/filters/filter/with-region-and-skew-on-intermediate-result	refused	left out: a filter element
+tests/filters/filter/with-region-and-subregion	refused	left out: a filter element
+tests/filters/filter/with-region-outside-the-canvas	refused	left out: a filter element
+tests/filters/filter/with-region-outside-the-viewbox	refused	left out: a filter element
+tests/filters/filter/with-subregion-1	refused	left out: a filter element
+tests/filters/filter/with-subregion-2	refused	left out: a filter element
+tests/filters/filter/with-subregion-3	refused	left out: a filter element
+tests/filters/filter/with-subregion-and-rotation	refused	left out: a filter element
+tests/filters/filter/with-transform-outside-of-canvas	refused	left out: a filter element
+tests/filters/filter/without-region-and-filterUnits=userSpaceOnUse	refused	left out: a filter element
+tests/filters/filter/zero-sized-subregion	refused	left out: a filter element
+tests/filters/flood-color/currentColor	refused	left out: a filter element
+tests/filters/flood-color/hsla-color	refused	left out: a filter element
+tests/filters/flood-color/inheritance-1	refused	left out: a filter element
+tests/filters/flood-color/inheritance-2	refused	left out: a filter element
+tests/filters/flood-color/inheritance-3	refused	left out: a filter element
+tests/filters/flood-color/inheritance-4	refused	left out: a filter element
+tests/filters/flood-color/inheritance-5	refused	left out: a filter element
+tests/filters/flood-color/simple-case	refused	left out: a filter element
+tests/filters/flood-opacity/50percent	refused	left out: a filter element
+tests/filters/flood-opacity/simple-case	refused	left out: a filter element
+tests/masking/clip-rule/clip-rule=evenodd	refused	left out: a clipPath element
+tests/masking/clip/simple-case	refused	left out: a image element
+tests/masking/clipPath/circle-shorthand	refused	left out: the property clip-path
+tests/masking/clipPath/circle-shorthand-with-stroke-box	refused	left out: the property clip-path
+tests/masking/clipPath/circle-shorthand-with-view-box	refused	left out: the property clip-path
+tests/masking/clipPath/clip-path-on-child	refused	left out: a clipPath element
+tests/masking/clipPath/clip-path-on-child-with-transform	refused	left out: a clipPath element
+tests/masking/clipPath/clip-path-on-children	refused	left out: a clipPath element
+tests/masking/clipPath/clip-path-on-children-referencing-a-non-clipPath-element	refused	left out: a clipPath element
+tests/masking/clipPath/clip-path-on-overlapping-child	refused	left out: a clipPath element
+tests/masking/clipPath/clip-path-on-self	refused	left out: a clipPath element
+tests/masking/clipPath/clip-path-on-self-2	refused	left out: a clipPath element
+tests/masking/clipPath/clip-path-on-self-referencing-a-non-clipPath-element	refused	left out: a clipPath element
+tests/masking/clipPath/clip-path-with-transform	refused	left out: a clipPath element
+tests/masking/clipPath/clip-path-with-transform-on-text	refused	left out: a clipPath element
+tests/masking/clipPath/clip-rule-from-parent-node	refused	left out: a clipPath element
+tests/masking/clipPath/clip-rule=evenodd	refused	left out: a clipPath element
+tests/masking/clipPath/clipPathUnits=objectBoundingBox	refused	left out: a clipPath element
+tests/masking/clipPath/clipping-with-complex-text-1	refused	left out: a clipPath element
+tests/masking/clipPath/clipping-with-complex-text-2	refused	left out: a clipPath element
+tests/masking/clipPath/clipping-with-complex-text-and-clip-rule	refused	left out: a clipPath element
+tests/masking/clipPath/clipping-with-text	refused	left out: a clipPath element
+tests/masking/clipPath/fill-has-no-effect	refused	left out: a clipPath element
+tests/masking/clipPath/filter-has-no-effect	refused	left out: a filter element
+tests/masking/clipPath/g-is-not-a-valid-child	refused	left out: a clipPath element
+tests/masking/clipPath/image-is-not-a-valid-child	refused	left out: a clipPath element
+tests/masking/clipPath/invalid-FuncIRI	refused	left out: the property clip-path
+tests/masking/clipPath/invalid-clip-path-on-child	refused	left out: a clipPath element
+tests/masking/clipPath/invalid-clip-path-on-self	refused	left out: a clipPath element
+tests/masking/clipPath/invalid-transform-on-clipPath	refused	left out: a clipPath element
+tests/masking/clipPath/invisible-child-1	refused	left out: a clipPath element
+tests/masking/clipPath/invisible-child-2	refused	left out: a clipPath element
+tests/masking/clipPath/line-is-not-a-valid-child	refused	left out: a clipPath element
+tests/masking/clipPath/malformed-path-child	refused	left out: a clipPath element
+tests/masking/clipPath/mask-has-no-effect	refused	left out: a linearGradient element
+tests/masking/clipPath/mixed-clip-rule	refused	left out: a clipPath element
+tests/masking/clipPath/multiple-children	refused	left out: a clipPath element
+tests/masking/clipPath/nested-clip-path	refused	left out: a clipPath element
+tests/masking/clipPath/nested-on-content-far-above-the-canvas	refused	left out: a clipPath element
+tests/masking/clipPath/no-children	refused	left out: a clipPath element
+tests/masking/clipPath/none	drawn
+tests/masking/clipPath/on-a-horizontal-line	refused	left out: a clipPath element
+tests/masking/clipPath/on-the-root-svg-with-size	refused	left out: a clipPath element
+tests/masking/clipPath/on-the-root-svg-without-size	refused	left out: a clipPath element
+tests/masking/clipPath/opacity-has-no-effect	refused	left out: a clipPath element
+tests/masking/clipPath/overlapped-shapes-with-evenodd	refused	left out: a clipPath element
+tests/masking/clipPath/recursive	refused	left out: a clipPath element
+tests/masking/clipPath/recursive-indirect-on-child	refused	left out: a clipPath element
+tests/masking/clipPath/recursive-indirect-on-self	refused	left out: a clipPath element
+tests/masking/clipPath/recursive-on-child	refused	left out: a clipPath element
+tests/masking/clipPath/recursive-on-self	refused	left out: a clipPath element
+tests/masking/clipPath/reference-to-a-non-clipPath-element	refused	left out: the property clip-path
+tests/masking/clipPath/same-clip-path-on-multiple-children	refused	left out: a clipPath element
+tests/masking/clipPath/self-recursive	refused	left out: a clipPath element
+tests/masking/clipPath/simple-case	refused	left out: a clipPath element
+tests/masking/clipPath/stroke-has-no-effect	refused	left out: a clipPath element
+tests/masking/clipPath/switch-is-not-a-valid-child	refused	left out: a clipPath element
+tests/masking/clipPath/symbol-via-use-is-not-a-valid-child	refused	left out: a clipPath element
+tests/masking/clipPath/transform-on-clipPath	refused	left out: a clipPath element
+tests/masking/clipPath/with-invalid-child-via-use	refused	left out: a clipPath element
+tests/masking/clipPath/with-marker-on-clip	refused	left out: a marker element
+tests/masking/clipPath/with-use-child	refused	left out: a clipPath element
+tests/masking/mask/color-interpolation=linearRGB	refused	left out: a linearGradient element
+tests/masking/mask/half-width-region-with-rotation	refused	left out: a mask element
+tests/masking/mask/invalid-FuncIRI	refused	left out: the property mask
+tests/masking/mask/invalid-child	refused	left out: a mask element
+tests/masking/mask/invisible-child-1	refused	left out: a mask element
+tests/masking/mask/invisible-child-2	refused	left out: a mask element
+tests/masking/mask/mask-mode-as-attribute	refused	left out: a mask element
+tests/masking/mask/mask-mode-on-mask-with-mask	refused	left out: a mask element
+tests/masking/mask/mask-mode-on-shared-mask	refused	left out: a mask element
+tests/masking/mask/mask-mode-with-an-invalid-value	refused	left out: a mask element
+tests/masking/mask/mask-mode-with-multiple-values	refused	left out: a mask element
+tests/masking/mask/mask-mode=alpha	refused	left out: a mask element
+tests/masking/mask/mask-mode=luminance	refused	left out: a mask element
+tests/masking/mask/mask-on-child	refused	left out: a linearGradient element
+tests/masking/mask/mask-on-self	refused	left out: a mask element
+tests/masking/mask/mask-on-self-with-mask-type=alpha	refused	left out: a linearGradient element
+tests/masking/mask/mask-on-self-with-mixed-mask-type	refused	left out: a linearGradient element
+tests/masking/mask/mask-type-in-style	refused	left out: a linearGradient element
+tests/masking/mask/mask-type=alpha	refused	left out: a linearGradient element
+tests/masking/mask/mask-type=invalid	refused	left out: a linearGradient element
+tests/masking/mask/mask-type=luminance	refused	left out: a linearGradient element
+tests/masking/mask/maskContentUnits=objectBoundingBox	refused	left out: a mask element
+tests/masking/mask/maskUnits=objectBoundingBox-with-percent	refused	left out: a linearGradient element
+tests/masking/mask/maskUnits=userSpaceOnUse-with-percent	refused	left out: a linearGradient element
+tests/masking/mask/maskUnits=userSpaceOnUse-with-rect	refused	left out: a linearGradient element
+tests/masking/mask/maskUnits=userSpaceOnUse-with-width-only	refused	left out: a linearGradient element
+tests/masking/mask/maskUnits=userSpaceOnUse-without-rect	refused	left out: a linearGradient element
+tests/masking/mask/nested-mask-with-reference-to-parent	refused	left out: a mask element
+tests/masking/mask/nested-objectBoundingBox	refused	left out: a linearGradient element
+tests/masking/mask/no-children	refused	left out: a mask element
+tests/masking/mask/none	drawn
+tests/masking/mask/on-a-horizontal-line	refused	left out: a mask element
+tests/masking/mask/on-a-small-object	refused	left out: a mask element
+tests/masking/mask/on-group-with-transform	refused	left out: a mask element
+tests/masking/mask/recursive	refused	left out: a linearGradient element
+tests/masking/mask/recursive-indirect-on-child	refused	left out: a mask element
+tests/masking/mask/recursive-on-child	refused	left out: a linearGradient element
+tests/masking/mask/recursive-on-inherited-marker	refused	left out: a mask element
+tests/masking/mask/recursive-on-self	refused	left out: a linearGradient element
+tests/masking/mask/self-recursive	refused	left out: a linearGradient element
+tests/masking/mask/shared-with-objectBoundingBox-gradient	refused	left out: a linearGradient element
+tests/masking/mask/simple-case	refused	left out: a linearGradient element
+tests/masking/mask/transform-has-no-effect	refused	left out: a linearGradient element
+tests/masking/mask/transform-on-shape	refused	left out: a linearGradient element
+tests/masking/mask/with-clip-path	refused	left out: a mask element
+tests/masking/mask/with-grayscale-image	refused	left out: a mask element
+tests/masking/mask/with-image	refused	left out: a mask element
+tests/masking/mask/with-opacity-1	refused	left out: a linearGradient element
+tests/masking/mask/with-opacity-2	refused	left out: a linearGradient element
+tests/masking/mask/with-opacity-3	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/attributes-via-xlink-href	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/attributes-via-xlink-href-complex-order	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/attributes-via-xlink-href-from-radialGradient	refused	left out: a radialGradient element
+tests/paint-servers/linearGradient/attributes-via-xlink-href-from-rect	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/attributes-via-xlink-href-only-required	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/color-interpolation=linearRGB	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/color-interpolation=linearRGB-on-parent	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/color-interpolation=linearRGB-via-href	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/color-interpolation=linearRGB-with-stop-opacity	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/default-attributes	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/empty-gradientTransform-via-href	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/gradientTransform	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/gradientTransform-and-transform	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/gradientTransform-via-href	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/gradientTransform=none-via-href	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/gradientUnits=objectBoundingBox-with-percent	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/gradientUnits=userSpaceOnUse	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/gradientUnits=userSpaceOnUse-with-percent	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/href-precedence-over-xlink	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/href-with-invalid-prefix	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/hsla-color	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/invalid-child-1	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/invalid-child-2	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/invalid-child-3	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/invalid-coordinates-via-href	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/invalid-gradientTransform	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/invalid-gradientTransform-via-href	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/invalid-gradientUnits	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/invalid-spreadMethod	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/invalid-xlink-href	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/many-stops	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/no-stops	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/recursive-xlink-href-1	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/recursive-xlink-href-2	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/recursive-xlink-href-3	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/recursive-xlink-href-into-loop	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/recursive-xlink-href-into-loop-long-chain	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/self-recursive-xlink-href	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/single-stop	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/single-stop-with-opacity-used-by-fill	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/single-stop-with-opacity-used-by-fill-and-stroke	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/single-stop-with-opacity-used-by-stroke	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/spreadMethod=pad	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/spreadMethod=reflect	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/spreadMethod=repeat	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/stops-via-xlink-href	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/stops-via-xlink-href-complex-order-1	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/stops-via-xlink-href-complex-order-2	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/stops-via-xlink-href-from-radialGradient	refused	left out: a radialGradient element
+tests/paint-servers/linearGradient/stops-via-xlink-href-from-rect	refused	left out: a stop element
+tests/paint-servers/linearGradient/unresolved-xlink-href	refused	left out: a linearGradient element
+tests/paint-servers/pattern/attributes-via-xlink-href	refused	left out: a pattern element
+tests/paint-servers/pattern/child-with-invalid-FuncIRI	refused	left out: a pattern element
+tests/paint-servers/pattern/children-via-xlink-href	refused	left out: a pattern element
+tests/paint-servers/pattern/defs-with-indirect-reference-to-self	refused	left out: a pattern element
+tests/paint-servers/pattern/display=none-on-child	refused	left out: a pattern element
+tests/paint-servers/pattern/everything-via-xlink-href	refused	left out: a pattern element
+tests/paint-servers/pattern/fractional-tile-size	refused	left out: a pattern element
+tests/paint-servers/pattern/invalid-patternTransform	refused	left out: a pattern element
+tests/paint-servers/pattern/invalid-patternTransform-via-href	refused	left out: a pattern element
+tests/paint-servers/pattern/invalid-patternUnits-and-patternContentUnits	refused	left out: a pattern element
+tests/paint-servers/pattern/missing-height	refused	left out: a pattern element
+tests/paint-servers/pattern/missing-width	refused	left out: a pattern element
+tests/paint-servers/pattern/nested-objectBoundingBox	refused	left out: a linearGradient element
+tests/paint-servers/pattern/nested-pattern-inheriting-recursive-fill	refused	left out: a pattern element
+tests/paint-servers/pattern/no-children	refused	left out: a pattern element
+tests/paint-servers/pattern/out-of-order-referencing	refused	left out: a pattern element
+tests/paint-servers/pattern/overflow=visible	refused	left out: a pattern element
+tests/paint-servers/pattern/pattern-on-child	refused	left out: a pattern element
+tests/paint-servers/pattern/patternContentUnits-with-viewBox	refused	left out: a pattern element
+tests/paint-servers/pattern/patternContentUnits=objectBoundingBox	refused	left out: a pattern element
+tests/paint-servers/pattern/patternTransform-via-href	refused	left out: a pattern element
+tests/paint-servers/pattern/patternUnits=objectBoundingBox	refused	left out: a pattern element
+tests/paint-servers/pattern/patternUnits=objectBoundingBox-with-percent	refused	left out: a pattern element
+tests/paint-servers/pattern/patternUnits=userSpaceOnUse-with-percent	refused	left out: a pattern element
+tests/paint-servers/pattern/preserveAspectRatio	refused	left out: a pattern element
+tests/paint-servers/pattern/recursive-indirect-on-child	refused	left out: a pattern element
+tests/paint-servers/pattern/recursive-on-child	refused	left out: a pattern element
+tests/paint-servers/pattern/recursive-on-inherited-fill	refused	left out: a pattern element
+tests/paint-servers/pattern/recursive-on-inherited-stroke	refused	left out: a pattern element
+tests/paint-servers/pattern/self-recursive	refused	left out: a pattern element
+tests/paint-servers/pattern/self-recursive-on-child	refused	left out: a pattern element
+tests/paint-servers/pattern/shared-with-objectBoundingBox-gradient	refused	left out: a linearGradient element
+tests/paint-servers/pattern/simple-case	refused	left out: a pattern element
+tests/paint-servers/pattern/text-child	refused	left out: a pattern element
+tests/paint-servers/pattern/tiny-pattern-upscaled	refused	left out: a pattern element
+tests/paint-servers/pattern/transform-and-patternTransform	refused	left out: a pattern element
+tests/paint-servers/pattern/viewBox-via-xlink-href	refused	left out: a pattern element
+tests/paint-servers/pattern/with-patternTransform	refused	left out: a pattern element
+tests/paint-servers/pattern/with-viewBox	refused	left out: a pattern element
+tests/paint-servers/pattern/with-x-and-y	refused	left out: a pattern element
+tests/paint-servers/radialGradient/attributes-via-xlink-href	refused	left out: a radialGradient element
+tests/paint-servers/radialGradient/attributes-via-xlink-href-complex-order	refused	left out: a radialGradient element
+tests/paint-servers/radialGradient/attributes-via-xlink-href-from-linearGradient	refused	left out: a linearGradient element
+tests/paint-servers/radialGradient/attributes-via-xlink-href-from-rect	refused	left out: a radialGradient element
+tests/paint-servers/radialGradient/attributes-via-xlink-href-only-required	refused	left out: a radialGradient element
+tests/paint-servers/radialGradient/default-attributes	refused	left out: a radialGradient element
+tests/paint-servers/radialGradient/focal-point-correction	refused	left out: a radialGradient element
+tests/paint-servers/radialGradient/fr=-1	refused	left out: a radialGradient element
+tests/paint-servers/radialGradient/fr=0.2	refused	left out: a radialGradient element
+tests/paint-servers/radialGradient/fr=0.5	refused	left out: a radialGradient element
+tests/paint-servers/radialGradient/fr=0.7	refused	left out: a radialGradient element
+tests/paint-servers/radialGradient/fx-resolving-1	refused	left out: a radialGradient element
+tests/paint-servers/radialGradient/fx-resolving-2	refused	left out: a radialGradient element
+tests/paint-servers/radialGradient/fx-resolving-3	refused	left out: a radialGradient element
+tests/paint-servers/radialGradient/fy-resolving-1	refused	left out: a radialGradient element
+tests/paint-servers/radialGradient/fy-resolving-2	refused	left out: a radialGradient element
+tests/paint-servers/radialGradient/fy-resolving-3	refused	left out: a radialGradient element
+tests/paint-servers/radialGradient/gradientTransform	refused	left out: a radialGradient element
+tests/paint-servers/radialGradient/gradientTransform-and-transform	refused	left out: a radialGradient element
+tests/paint-servers/radialGradient/gradientTransform-via-href	refused	left out: a radialGradient element
+tests/paint-servers/radialGradient/gradientUnits=objectBoundingBox-with-percent	refused	left out: a radialGradient element
+tests/paint-servers/radialGradient/gradientUnits=userSpaceOnUse	refused	left out: a radialGradient element
+tests/paint-servers/radialGradient/gradientUnits=userSpaceOnUse-with-percent	refused	left out: a radialGradient element
+tests/paint-servers/radialGradient/hsla-color	refused	left out: a radialGradient element
+tests/paint-servers/radialGradient/invalid-gradientTransform	refused	left out: a radialGradient element
+tests/paint-servers/radialGradient/invalid-gradientUnits	refused	left out: a radialGradient element
+tests/paint-servers/radialGradient/invalid-spreadMethod	refused	left out: a radialGradient element
+tests/paint-servers/radialGradient/invalid-xlink-href	refused	left out: a radialGradient element
+tests/paint-servers/radialGradient/many-stops	refused	left out: a radialGradient element
+tests/paint-servers/radialGradient/negative-r	refused	left out: a radialGradient element
+tests/paint-servers/radialGradient/no-stops	refused	left out: a radialGradient element
+tests/paint-servers/radialGradient/recursive-xlink-href	refused	left out: a radialGradient element
+tests/paint-servers/radialGradient/self-recursive-xlink-href	refused	left out: a radialGradient element
+tests/paint-servers/radialGradient/single-stop	refused	left out: a radialGradient element
+tests/paint-servers/radialGradient/spreadMethod=pad	refused	left out: a radialGradient element
+tests/paint-servers/radialGradient/spreadMethod=reflect	refused	left out: a radialGradient element
+tests/paint-servers/radialGradient/spreadMethod=repeat	refused	left out: a radialGradient element
+tests/paint-servers/radialGradient/stops-via-xlink-href	refused	left out: a radialGradient element
+tests/paint-servers/radialGradient/stops-via-xlink-href-complex-order	refused	left out: a radialGradient element
+tests/paint-servers/radialGradient/stops-via-xlink-href-from-linearGradient	refused	left out: a linearGradient element
+tests/paint-servers/radialGradient/stops-via-xlink-href-from-rect	refused	left out: a stop element
+tests/paint-servers/radialGradient/unresolved-xlink-href	refused	left out: a radialGradient element
+tests/paint-servers/radialGradient/xlink-href-not-to-gradient	refused	left out: a radialGradient element
+tests/paint-servers/radialGradient/zero-r	refused	left out: a radialGradient element
+tests/paint-servers/radialGradient/zero-r-with-stop-opacity-1	refused	left out: a radialGradient element
+tests/paint-servers/radialGradient/zero-r-with-stop-opacity-2	refused	left out: a radialGradient element
+tests/paint-servers/stop-color/simple-case	refused	left out: a linearGradient element
+tests/paint-servers/stop-opacity/50percent	refused	left out: a linearGradient element
+tests/paint-servers/stop-opacity/simple-case	refused	left out: a linearGradient element
+tests/paint-servers/stop/equal-stop-color	refused	left out: a linearGradient element
+tests/paint-servers/stop/hsla-color	refused	left out: a linearGradient element
+tests/paint-servers/stop/invalid-offset-1	refused	left out: a linearGradient element
+tests/paint-servers/stop/invalid-offset-2	refused	left out: a linearGradient element
+tests/paint-servers/stop/missing-offset-1	refused	left out: a linearGradient element
+tests/paint-servers/stop/missing-offset-2	refused	left out: a linearGradient element
+tests/paint-servers/stop/missing-offset-3	refused	left out: a linearGradient element
+tests/paint-servers/stop/missing-offset-4	refused	left out: a linearGradient element
+tests/paint-servers/stop/missing-offset-5	refused	left out: a linearGradient element
+tests/paint-servers/stop/missing-offset-6	refused	left out: a linearGradient element
+tests/paint-servers/stop/missing-offset-7	refused	left out: a linearGradient element
+tests/paint-servers/stop/no-stop-color	refused	left out: a linearGradient element
+tests/paint-servers/stop/offset-clamping	refused	left out: a linearGradient element
+tests/paint-servers/stop/offset-clamping-with-percent	refused	left out: a linearGradient element
+tests/paint-servers/stop/offset-with-percent	refused	left out: a linearGradient element
+tests/paint-servers/stop/stop-color-with-currentColor-1	refused	left out: a linearGradient element
+tests/paint-servers/stop/stop-color-with-currentColor-2	refused	left out: a linearGradient element
+tests/paint-servers/stop/stop-color-with-currentColor-3	refused	left out: a linearGradient element
+tests/paint-servers/stop/stop-color-with-currentColor-4	refused	left out: a linearGradient element
+tests/paint-servers/stop/stop-color-with-inherit-1	refused	left out: a linearGradient element
+tests/paint-servers/stop/stop-color-with-inherit-2	refused	left out: a linearGradient element
+tests/paint-servers/stop/stop-color-with-inherit-3	refused	left out: a linearGradient element
+tests/paint-servers/stop/stop-color-with-inherit-4	refused	left out: a linearGradient element
+tests/paint-servers/stop/stop-color-with-inherit-5	refused	left out: a linearGradient element
+tests/paint-servers/stop/stop-with-smaller-offset	refused	left out: a linearGradient element
+tests/paint-servers/stop/stops-with-equal-offset-1	refused	left out: a linearGradient element
+tests/paint-servers/stop/stops-with-equal-offset-2	refused	left out: a linearGradient element
+tests/paint-servers/stop/stops-with-equal-offset-3	refused	left out: a linearGradient element
+tests/paint-servers/stop/stops-with-equal-offset-4	refused	left out: a linearGradient element
+tests/paint-servers/stop/stops-with-equal-offset-5	refused	left out: a linearGradient element
+tests/paint-servers/stop/stops-with-equal-offset-6	refused	left out: a linearGradient element
+tests/paint-servers/stop/zero-offset-in-the-middle	refused	left out: a linearGradient element
+tests/painting/color/currentColor	drawn
+tests/painting/color/inherit	drawn
+tests/painting/color/recursive-nested-context	refused	left out: a value of stroke that cannot be read
+tests/painting/color/recursive-nested-context-without-color	refused	left out: a value of stroke that cannot be read
+tests/painting/color/simple-case	drawn
+tests/painting/context/in-marker	refused	left out: a marker element
+tests/painting/context/in-nested-marker	refused	left out: a marker element
+tests/painting/context/in-nested-use	refused	left out: a value of stroke that cannot be read
+tests/painting/context/in-nested-use-and-marker	refused	left out: a marker element
+tests/painting/context/in-use	refused	left out: a value of stroke that cannot be read
+tests/painting/context/on-shape-with-zero-size-bbox	refused	left out: a marker element
+tests/painting/context/with-gradient-and-gradient-transform	refused	left out: a linearGradient element
+tests/painting/context/with-gradient-in-nested-use	refused	left out: a linearGradient element
+tests/painting/context/with-gradient-in-use	refused	left out: a linearGradient element
+tests/painting/context/with-gradient-on-marker	refused	left out: a linearGradient element
+tests/painting/context/with-gradient-on-text-decoration-in-use	refused	left out: a linearGradient element
+tests/painting/context/with-pattern-and-transform-in-use	refused	left out: a pattern element
+tests/painting/context/with-pattern-in-use	refused	left out: a pattern element
+tests/painting/context/with-pattern-objectBoundingBox-in-use	refused	left out: a pattern element
+tests/painting/context/with-pattern-on-marker	refused	left out: a pattern element
+tests/painting/context/with-text	refused	left out: a linearGradient element
+tests/painting/context/with-viewbox	refused	left out: a pattern element
+tests/painting/context/without-context-element	refused	left out: a value of fill that cannot be read
+tests/painting/display/bBox-impact	refused	left out: a clipPath element
+tests/painting/display/none-on-clipPath	refused	left out: a clipPath element
+tests/painting/display/none-on-defs	refused	left out: a linearGradient element
+tests/painting/display/none-on-linearGradient	refused	left out: a linearGradient element
+tests/painting/display/none-on-rect	drawn
+tests/painting/display/none-on-svg	drawn
+tests/painting/display/none-on-tref	refused	left out: a text element
+tests/painting/display/none-on-tspan-1	refused	left out: a text element
+tests/painting/display/none-on-tspan-2	refused	left out: a text element
+tests/painting/fill-opacity/50percent	drawn
+tests/painting/fill-opacity/half-opacity	drawn
+tests/painting/fill-opacity/nested	drawn
+tests/painting/fill-opacity/on-parent	drawn
+tests/painting/fill-opacity/on-text	refused	left out: a text element
+tests/painting/fill-opacity/with-linearGradient	refused	left out: a linearGradient element
+tests/painting/fill-opacity/with-opacity	drawn
+tests/painting/fill-opacity/with-pattern	refused	left out: a pattern element
+tests/painting/fill-rule/evenodd	drawn
+tests/painting/fill-rule/nonzero	drawn
+tests/painting/fill/#RGB-color	drawn
+tests/painting/fill/#RGBA	drawn
+tests/painting/fill/#RRGGBB-color	drawn
+tests/painting/fill/#RRGGBB-uppercase-color	drawn
+tests/painting/fill/#RRGGBBAA	drawn
+tests/painting/fill/currentColor	drawn
+tests/painting/fill/currentColor-without-parent	drawn
+tests/painting/fill/double-inherit	drawn
+tests/painting/fill/funcIRI-to-a-missing-element-with-a-fallback-color	refused	left out: a fill that is no plain colour
+tests/painting/fill/funcIRI-to-a-missing-element-with-a-none-fallback	refused	left out: a fill that is no plain colour
+tests/painting/fill/funcIRI-to-an-invalid-element-with-a-none-fallback	refused	left out: a linearGradient element
+tests/painting/fill/funcIRI-to-an-unsupported-element	refused	left out: a fill that is no plain colour
+tests/painting/fill/funcIRI-with-a-fallback-color	refused	left out: a linearGradient element
+tests/painting/fill/hsl-120-100percent-25percent	drawn
+tests/painting/fill/hsl-120-200percent-25percent	drawn
+tests/painting/fill/hsl-360-100percent-25percent	drawn
+tests/painting/fill/hsl-999-100percent-25percent	drawn
+tests/painting/fill/hsl-with-alpha	drawn
+tests/painting/fill/hsla-with-percentage-s-and-l-values	drawn
+tests/painting/fill/icc-color	refused	left out: a value of fill that cannot be read
+tests/painting/fill/inherit	drawn
+tests/painting/fill/inherit-without-parent	drawn
+tests/painting/fill/invalid-#RRGGBB-1	refused	left out: a value of fill that cannot be read
+tests/painting/fill/invalid-#RRGGBB-2	refused	left out: a value of fill that cannot be read
+tests/painting/fill/invalid-#RRGGBB-3	refused	left out: a value of fill that cannot be read
+tests/painting/fill/invalid-FuncIRI-with-a-currentColor-fallback	refused	left out: a linearGradient element
+tests/painting/fill/invalid-FuncIRI-with-a-fallback-color	refused	left out: a linearGradient element
+tests/painting/fill/linear-gradient-on-shape	refused	left out: a linearGradient element
+tests/painting/fill/linear-gradient-on-text	refused	left out: a linearGradient element
+tests/painting/fill/missing-FuncIRI-with-a-currentColor-fallback	refused	left out: a fill that is no plain colour
+tests/painting/fill/named-color	drawn
+tests/painting/fill/named-color-in-mixedcase	drawn
+tests/painting/fill/named-color-in-uppercase	drawn
+tests/painting/fill/none	drawn
+tests/painting/fill/not-trimmed-attribute-value	drawn
+tests/painting/fill/pattern-on-shape	refused	left out: a pattern element
+tests/painting/fill/pattern-on-text	refused	left out: a pattern element
+tests/painting/fill/radial-gradient-on-shape	refused	left out: a radialGradient element
+tests/painting/fill/radial-gradient-on-text	refused	left out: a radialGradient element
+tests/painting/fill/random-value	refused	left out: a value of fill that cannot be read
+tests/painting/fill/rgb-0-127-0-0.5	drawn
+tests/painting/fill/rgb-color	drawn
+tests/painting/fill/rgb-color-with-a-big-fraction-part	drawn
+tests/painting/fill/rgb-color-with-extra-spaces	drawn
+tests/painting/fill/rgb-color-with-float-percentage-values	drawn
+tests/painting/fill/rgb-color-with-floats	drawn
+tests/painting/fill/rgb-color-with-percentage-overflow	drawn
+tests/painting/fill/rgb-color-with-percentage-values	drawn
+tests/painting/fill/rgb-int-int-int	drawn
+tests/painting/fill/rgba-0-127-0--1	drawn
+tests/painting/fill/rgba-0-127-0-0	drawn
+tests/painting/fill/rgba-0-127-0-0.5	drawn
+tests/painting/fill/rgba-0-127-0-1	drawn
+tests/painting/fill/rgba-0-127-0-2	drawn
+tests/painting/fill/rgba-0-127-0-50percent	differs	reference	failing 57600/57600, worst 127/127	resvg draws the rect black, reading no alpha written as a percentage; CSS Color 4 allows one in rgba(), so SVG 2 has it half-opaque green, as ours is.
+tests/painting/fill/rgba-0-50percent-0-0.5	refused	left out: a value of fill that cannot be read
+tests/painting/fill/rgba-0percent-50percent-0percent-0.5	drawn
+tests/painting/fill/transparent	drawn
+tests/painting/fill/uppercase-rgb-color	drawn
+tests/painting/fill/valid-FuncIRI-with-a-fallback-ICC-color	refused	left out: a linearGradient element
+tests/painting/image-rendering/high-quality	refused	left out: a image element
+tests/painting/image-rendering/on-feImage	refused	left out: a filter element
+tests/painting/image-rendering/optimizeSpeed	refused	left out: a image element
+tests/painting/image-rendering/optimizeSpeed-on-SVG	refused	left out: a image element
+tests/painting/isolation/as-property	refused	left out: a linearGradient element
+tests/painting/isolation/isolate	refused	left out: a linearGradient element
+tests/painting/marker/default-clip	refused	left out: a marker element
+tests/painting/marker/empty	refused	left out: a marker element
+tests/painting/marker/inheritance-1	refused	left out: a marker element
+tests/painting/marker/inheritance-2	refused	left out: a marker element
+tests/painting/marker/invalid-child	refused	left out: a marker element
+tests/painting/marker/marker-on-circle	refused	left out: a marker element
+tests/painting/marker/marker-on-line	refused	left out: a marker element
+tests/painting/marker/marker-on-polygon	refused	left out: a marker element
+tests/painting/marker/marker-on-polyline	refused	left out: a marker element
+tests/painting/marker/marker-on-rect	refused	left out: a marker element
+tests/painting/marker/marker-on-rounded-rect	refused	left out: a marker element
+tests/painting/marker/marker-on-text	refused	left out: a marker element
+tests/painting/marker/marker-with-a-negative-size	refused	left out: a marker element
+tests/painting/marker/nested	refused	left out: a marker element
+tests/painting/marker/nested-marker-with-reference-to-parent	refused	left out: a marker element
+tests/painting/marker/no-stroke-on-target	refused	left out: a marker element
+tests/painting/marker/on-ArcTo	refused	left out: a marker element
+tests/painting/marker/only-marker-end	refused	left out: a marker element
+tests/painting/marker/only-marker-mid	refused	left out: a marker element
+tests/painting/marker/only-marker-start	refused	left out: a marker element
+tests/painting/marker/orient=-45	refused	left out: a marker element
+tests/painting/marker/orient=0.25turn	refused	left out: a marker element
+tests/painting/marker/orient=1.5rad	refused	left out: a marker element
+tests/painting/marker/orient=30	refused	left out: a marker element
+tests/painting/marker/orient=40grad	refused	left out: a marker element
+tests/painting/marker/orient=9999	refused	left out: a marker element
+tests/painting/marker/orient=auto-on-M-C-C-1	refused	left out: a marker element
+tests/painting/marker/orient=auto-on-M-C-C-2	refused	left out: a marker element
+tests/painting/marker/orient=auto-on-M-C-C-3	refused	left out: a marker element
+tests/painting/marker/orient=auto-on-M-C-C-4	refused	left out: a marker element
+tests/painting/marker/orient=auto-on-M-C-C-5	refused	left out: a marker element
+tests/painting/marker/orient=auto-on-M-C-C-6	refused	left out: a marker element
+tests/painting/marker/orient=auto-on-M-C-C-7	refused	left out: a marker element
+tests/painting/marker/orient=auto-on-M-C-C-8	refused	left out: a marker element
+tests/painting/marker/orient=auto-on-M-C-C-with-coincident-control-points	refused	left out: a marker element
+tests/painting/marker/orient=auto-on-M-C-L	refused	left out: a marker element
+tests/painting/marker/orient=auto-on-M-C-M-L	refused	left out: a marker element
+tests/painting/marker/orient=auto-on-M-C-Z-with-zero-length-Z	refused	left out: a marker element
+tests/painting/marker/orient=auto-on-M-C-with-coincident-control-point	refused	left out: a marker element
+tests/painting/marker/orient=auto-on-M-L	refused	left out: a marker element
+tests/painting/marker/orient=auto-on-M-L-C	refused	left out: a marker element
+tests/painting/marker/orient=auto-on-M-L-L	refused	left out: a marker element
+tests/painting/marker/orient=auto-on-M-L-L-L-with-zero-length-L	refused	left out: a marker element
+tests/painting/marker/orient=auto-on-M-L-L-Z-Z-Z	refused	left out: a marker element
+tests/painting/marker/orient=auto-on-M-L-L-with-zero-length-L	refused	left out: a marker element
+tests/painting/marker/orient=auto-on-M-L-M-C	refused	left out: a marker element
+tests/painting/marker/orient=auto-on-M-L-Z	refused	left out: a marker element
+tests/painting/marker/orient=auto-start-reverse	refused	left out: a marker element
+tests/painting/marker/percent-values	refused	left out: a marker element
+tests/painting/marker/recursive-1	refused	left out: a marker element
+tests/painting/marker/recursive-2	refused	left out: a marker element
+tests/painting/marker/recursive-3	refused	left out: a marker element
+tests/painting/marker/recursive-4	refused	left out: a marker element
+tests/painting/marker/recursive-5	refused	left out: a marker element
+tests/painting/marker/recursive-reference-via-display-none-element	refused	left out: a marker element
+tests/painting/marker/recursive-via-mask	refused	left out: a mask element
+tests/painting/marker/recursive-via-pattern	refused	left out: a marker element
+tests/painting/marker/target-with-subpaths-1	refused	left out: a marker element
+tests/painting/marker/target-with-subpaths-2	refused	left out: a marker element
+tests/painting/marker/the-marker-property	refused	left out: a marker element
+tests/painting/marker/the-marker-property-in-CSS	refused	left out: a marker element
+tests/painting/marker/with-a-large-stroke	refused	left out: a marker element
+tests/painting/marker/with-a-text-child	refused	left out: a marker element
+tests/painting/marker/with-an-image-child	refused	left out: a marker element
+tests/painting/marker/with-filter	refused	left out: a marker element
+tests/painting/marker/with-invalid-markerUnits	refused	left out: a marker element
+tests/painting/marker/with-markerUnits=userSpaceOnUse	refused	left out: a marker element
+tests/painting/marker/with-viewBox-1	refused	left out: a marker element
+tests/painting/marker/with-viewBox-2	refused	left out: a marker element
+tests/painting/marker/with-viewBox-and-preserveAspectRatio=slice	refused	left out: a marker element
+tests/painting/marker/zero-length-path-1	refused	left out: a marker element
+tests/painting/marker/zero-length-path-2	refused	left out: a marker element
+tests/painting/marker/zero-sized	refused	left out: a marker element
+tests/painting/marker/zero-sized-stroke	refused	left out: a marker element
+tests/painting/mix-blend-mode/as-property	refused	left out: a linearGradient element
+tests/painting/mix-blend-mode/color	refused	left out: a linearGradient element
+tests/painting/mix-blend-mode/color-burn	refused	left out: a linearGradient element
+tests/painting/mix-blend-mode/color-dodge	refused	left out: a linearGradient element
+tests/painting/mix-blend-mode/darken	refused	left out: a linearGradient element
+tests/painting/mix-blend-mode/difference	refused	left out: a linearGradient element
+tests/painting/mix-blend-mode/exclusion	refused	left out: a linearGradient element
+tests/painting/mix-blend-mode/hard-light	refused	left out: a linearGradient element
+tests/painting/mix-blend-mode/hue	refused	left out: a linearGradient element
+tests/painting/mix-blend-mode/lighten	refused	left out: a linearGradient element
+tests/painting/mix-blend-mode/luminosity	refused	left out: a linearGradient element
+tests/painting/mix-blend-mode/multiply	refused	left out: a linearGradient element
+tests/painting/mix-blend-mode/normal	refused	left out: a linearGradient element
+tests/painting/mix-blend-mode/opacity-on-element	refused	left out: a linearGradient element
+tests/painting/mix-blend-mode/opacity-on-group	refused	left out: a linearGradient element
+tests/painting/mix-blend-mode/overlay	refused	left out: a linearGradient element
+tests/painting/mix-blend-mode/plus-lighter	refused	left out: a linearGradient element
+tests/painting/mix-blend-mode/saturation	refused	left out: a linearGradient element
+tests/painting/mix-blend-mode/screen	refused	left out: a linearGradient element
+tests/painting/mix-blend-mode/soft-light	refused	left out: a linearGradient element
+tests/painting/mix-blend-mode/xor	refused	left out: a linearGradient element
+tests/painting/opacity/50percent	drawn
+tests/painting/opacity/bBox-impact	refused	left out: a clipPath element
+tests/painting/opacity/clamp-value-1	drawn
+tests/painting/opacity/clamp-value-2	drawn
+tests/painting/opacity/group-opacity	drawn
+tests/painting/opacity/invalid-value-2	refused	left out: a value of opacity that cannot be read
+tests/painting/opacity/mixed-group-opacity	drawn
+tests/painting/opacity/on-an-invalid-element	refused	left out: a linearGradient element
+tests/painting/opacity/on-the-root-svg	drawn
+tests/painting/overflow/auto-on-marker	refused	left out: a marker element
+tests/painting/overflow/inherit-on-marker	refused	left out: a marker element
+tests/painting/overflow/inherit-on-marker-without-parent	refused	left out: a marker element
+tests/painting/overflow/scroll-on-marker	refused	left out: a marker element
+tests/painting/overflow/visible-on-marker	refused	left out: a marker element
+tests/painting/paint-order/duplicates	refused	left out: a marker element
+tests/painting/paint-order/fill	refused	left out: a marker element
+tests/painting/paint-order/fill-markers-stroke	refused	left out: a marker element
+tests/painting/paint-order/invalid	refused	left out: a marker element
+tests/painting/paint-order/markers	refused	left out: a marker element
+tests/painting/paint-order/markers-stroke	refused	left out: a marker element
+tests/painting/paint-order/normal	refused	left out: a marker element
+tests/painting/paint-order/on-text	refused	left out: a text element
+tests/painting/paint-order/on-tspan	refused	left out: a text element
+tests/painting/paint-order/stroke	refused	left out: a marker element
+tests/painting/paint-order/stroke-invalid	refused	left out: a marker element
+tests/painting/paint-order/stroke-markers	refused	left out: a marker element
+tests/painting/paint-order/stroke-markers-fill	refused	left out: a marker element
+tests/painting/paint-order/trailing-data	refused	left out: a marker element
+tests/painting/shape-rendering/auto-on-circle	drawn
+tests/painting/shape-rendering/crispEdges-on-circle	drawn
+tests/painting/shape-rendering/geometricPrecision-on-circle	drawn
+tests/painting/shape-rendering/inheritance	drawn
+tests/painting/shape-rendering/on-horizontal-line	drawn
+tests/painting/shape-rendering/optimizeSpeed-on-circle	drawn
+tests/painting/shape-rendering/optimizeSpeed-on-text	refused	left out: a text element
+tests/painting/shape-rendering/path-with-marker	refused	left out: a marker element
+tests/painting/stroke-dasharray/0-n-with-butt-caps	drawn
+tests/painting/stroke-dasharray/0-n-with-round-caps	drawn
+tests/painting/stroke-dasharray/0-n-with-square-caps	drawn
+tests/painting/stroke-dasharray/comma-ws-separator	drawn
+tests/painting/stroke-dasharray/em-units	refused	left out: a value of stroke-dasharray that cannot be read
+tests/painting/stroke-dasharray/even-count	drawn
+tests/painting/stroke-dasharray/mm-units	drawn
+tests/painting/stroke-dasharray/multiple-subpaths	drawn
+tests/painting/stroke-dasharray/n-0	drawn
+tests/painting/stroke-dasharray/negative-sum	refused	left out: a value of stroke-dasharray that cannot be read
+tests/painting/stroke-dasharray/negative-values	refused	left out: a value of stroke-dasharray that cannot be read
+tests/painting/stroke-dasharray/none	drawn
+tests/painting/stroke-dasharray/odd-count	drawn
+tests/painting/stroke-dasharray/on-a-circle	drawn
+tests/painting/stroke-dasharray/path-length	refused	left out: a pathLength, by which dashes are measured
+tests/painting/stroke-dasharray/path-length-negative	refused	left out: a pathLength, by which dashes are measured
+tests/painting/stroke-dasharray/path-length-on-rect	refused	left out: a pathLength, by which dashes are measured
+tests/painting/stroke-dasharray/path-length-zero	refused	left out: a pathLength, by which dashes are measured
+tests/painting/stroke-dasharray/path-length-zero-with-leading-zero-dash	refused	left out: a pathLength, by which dashes are measured
+tests/painting/stroke-dasharray/percent-units	drawn
+tests/painting/stroke-dasharray/ws-separator	drawn
+tests/painting/stroke-dasharray/zero-sum	refused	left out: a value of stroke-dasharray that cannot be read
+tests/painting/stroke-dashoffset/default	drawn
+tests/painting/stroke-dashoffset/em-units	refused	left out: a value of stroke-dashoffset that cannot be read
+tests/painting/stroke-dashoffset/mm-units	drawn
+tests/painting/stroke-dashoffset/negative-value	drawn
+tests/painting/stroke-dashoffset/percent-units	drawn
+tests/painting/stroke-dashoffset/px-units	drawn
+tests/painting/stroke-linecap/butt	drawn
+tests/painting/stroke-linecap/open-path-with-butt	drawn
+tests/painting/stroke-linecap/open-path-with-round	drawn
+tests/painting/stroke-linecap/open-path-with-square	drawn
+tests/painting/stroke-linecap/round	drawn
+tests/painting/stroke-linecap/square	drawn
+tests/painting/stroke-linecap/zero-length-path-with-butt	drawn
+tests/painting/stroke-linecap/zero-length-path-with-round	drawn
+tests/painting/stroke-linecap/zero-length-path-with-square	drawn
+tests/painting/stroke-linejoin/arcs	refused	left out: a value of stroke-linejoin that cannot be read
+tests/painting/stroke-linejoin/bevel	drawn
+tests/painting/stroke-linejoin/miter	drawn
+tests/painting/stroke-linejoin/miter-clip	refused	left out: a value of stroke-linejoin that cannot be read
+tests/painting/stroke-linejoin/round	drawn
+tests/painting/stroke-miterlimit/default	refused	left out: a value of stroke-linecap that cannot be read
+tests/painting/stroke-miterlimit/invalid-value	refused	left out: a value of stroke-linecap that cannot be read
+tests/painting/stroke-miterlimit/valid-value	refused	left out: a value of stroke-linecap that cannot be read
+tests/painting/stroke-miterlimit/value-with-mm	refused	left out: a value of stroke-linecap that cannot be read
+tests/painting/stroke-miterlimit/value-with-percent	refused	left out: a value of stroke-linecap that cannot be read
+tests/painting/stroke-opacity/50percent	drawn
+tests/painting/stroke-opacity/half-opacity	drawn
+tests/painting/stroke-opacity/nested	drawn
+tests/painting/stroke-opacity/on-parent	drawn
+tests/painting/stroke-opacity/on-text	refused	left out: a text element
+tests/painting/stroke-opacity/with-linearGradient	refused	left out: a linearGradient element
+tests/painting/stroke-opacity/with-opacity	drawn
+tests/painting/stroke-opacity/with-pattern	refused	left out: a pattern element
+tests/painting/stroke-width/bold	drawn
+tests/painting/stroke-width/default	drawn
+tests/painting/stroke-width/negative	refused	left out: a value of stroke-width that cannot be read
+tests/painting/stroke-width/percentage	drawn
+tests/painting/stroke-width/zero	drawn
+tests/painting/stroke/control-points-clamping-1	differs	reference	failing 62/60, worst 255/255	resvg treats each curve's last control point, 0.1 from its end, as at the end; SVG 2 takes the end's direction from it, so each stroke turns at the corner and its bevel join meets a swept turn, as ours draws.
+tests/painting/stroke/control-points-clamping-2	drawn
+tests/painting/stroke/currentColor-without-a-parent	drawn
+tests/painting/stroke/funcIRI-to-unsupported-element	refused	left out: a stroke that is no plain colour
+tests/painting/stroke/gradient-with-objectBoundingBox-and-fallback-on-lines	refused	left out: a linearGradient element
+tests/painting/stroke/gradient-with-objectBoundingBox-on-path-without-a-bbox-1	refused	left out: a linearGradient element
+tests/painting/stroke/gradient-with-objectBoundingBox-on-path-without-a-bbox-2	refused	left out: a linearGradient element
+tests/painting/stroke/gradient-with-objectBoundingBox-on-shape-without-a-bbox	refused	left out: a linearGradient element
+tests/painting/stroke/line-as-curve-1	differs	reference	failing 154/137, worst 255/255	resvg strokes the curve as the line it nearly is; SVG 2 takes a segment's direction at each end from its first control point not at the end, here 0.0001 off and level, so the stroke turns there and sweeps a wedge, as ours does (decision 0027: a curve stands still only below 1e-9 of its hull).
+tests/painting/stroke/line-as-curve-2	differs	reference	failing 165/146, worst 255/255	resvg strokes the curve as the line it nearly is; SVG 2 takes a segment's direction at each end from its first control point not at the end, here 0.0001 off, so the stroke turns there and sweeps a wedge, as ours does (decision 0027).
+tests/painting/stroke/linear-gradient	refused	left out: a linearGradient element
+tests/painting/stroke/linear-gradient-on-text	refused	left out: a linearGradient element
+tests/painting/stroke/named-color	drawn
+tests/painting/stroke/none	drawn
+tests/painting/stroke/pattern	refused	left out: a pattern element
+tests/painting/stroke/pattern-on-text	refused	left out: a pattern element
+tests/painting/stroke/pattern-with-objectBoundingBox-fallback-on-zero-bbox-shape	refused	left out: a pattern element
+tests/painting/stroke/pattern-with-objectBoundingBox-on-zero-bbox-shape	refused	left out: a pattern element
+tests/painting/stroke/radial-gradient	refused	left out: a radialGradient element
+tests/painting/stroke/radial-gradient-on-text	refused	left out: a radialGradient element
+tests/painting/visibility/bbox-impact-1	refused	left out: a clipPath element
+tests/painting/visibility/bbox-impact-2	refused	left out: a clipPath element
+tests/painting/visibility/bbox-impact-3	refused	left out: a clipPath element
+tests/painting/visibility/collapse-on-tspan	refused	left out: a text element
+tests/painting/visibility/hidden-on-group	drawn
+tests/painting/visibility/hidden-on-shape	drawn
+tests/painting/visibility/hidden-on-tspan	refused	left out: a text element
+tests/shapes/circle/missing-cx-and-cy-attributes	drawn
+tests/shapes/circle/missing-cx-attribute	drawn
+tests/shapes/circle/missing-cy-attribute	drawn
+tests/shapes/circle/missing-r-attribute	drawn
+tests/shapes/circle/negative-r-attribute	refused	left out: part of a circle whose numbers cannot be read
+tests/shapes/circle/simple-case	drawn
+tests/shapes/ellipse/missing-cx-and-cy-attributes	drawn
+tests/shapes/ellipse/missing-cx-attribute	drawn
+tests/shapes/ellipse/missing-cy-attribute	drawn
+tests/shapes/ellipse/missing-rx-and-ry-attributes	drawn
+tests/shapes/ellipse/missing-rx-attribute	drawn
+tests/shapes/ellipse/missing-ry-attribute	drawn
+tests/shapes/ellipse/negative-rx-and-ry-attributes	refused	left out: part of a ellipse whose numbers cannot be read
+tests/shapes/ellipse/negative-rx-attribute	refused	left out: part of a ellipse whose numbers cannot be read
+tests/shapes/ellipse/negative-ry-attribute	refused	left out: part of a ellipse whose numbers cannot be read
+tests/shapes/ellipse/percent-values	drawn
+tests/shapes/ellipse/percent-values-missing-ry	drawn
+tests/shapes/ellipse/simple-case	drawn
+tests/shapes/line/no-coordinates	drawn
+tests/shapes/line/no-x1-and-y1-coordinates	drawn
+tests/shapes/line/no-x1-coordinate	drawn
+tests/shapes/line/no-x2-and-y2-coordinates	drawn
+tests/shapes/line/no-x2-coordinate	drawn
+tests/shapes/line/no-y1-coordinate	drawn
+tests/shapes/line/no-y2-coordinate	drawn
+tests/shapes/line/percent-units	drawn
+tests/shapes/line/simple-case	drawn
+tests/shapes/line/with-transform	drawn
+tests/shapes/path/A	refused	left out: part of a path whose numbers cannot be read
+tests/shapes/path/M	drawn
+tests/shapes/path/M-A	drawn
+tests/shapes/path/M-A-s	drawn
+tests/shapes/path/M-A-t	drawn
+tests/shapes/path/M-A-trimmed	drawn
+tests/shapes/path/M-C	drawn
+tests/shapes/path/M-C-S	drawn
+tests/shapes/path/M-H	drawn
+tests/shapes/path/M-H-H	drawn
+tests/shapes/path/M-H-H-implicit	drawn
+tests/shapes/path/M-L	drawn
+tests/shapes/path/M-L-L-Z	drawn
+tests/shapes/path/M-L-L-Z-rel	drawn
+tests/shapes/path/M-L-L-implicit	drawn
+tests/shapes/path/M-L-M	drawn
+tests/shapes/path/M-L-M-L	drawn
+tests/shapes/path/M-L-M-Z	drawn
+tests/shapes/path/M-L-Z-A	drawn
+tests/shapes/path/M-L-Z-L-L	drawn
+tests/shapes/path/M-M	drawn
+tests/shapes/path/M-M-implicit-M-implicit	drawn
+tests/shapes/path/M-M-rel	drawn
+tests/shapes/path/M-Q	drawn
+tests/shapes/path/M-Q-T	drawn
+tests/shapes/path/M-Q-T-rel	drawn
+tests/shapes/path/M-Q-rel-T-rel	drawn
+tests/shapes/path/M-S	drawn
+tests/shapes/path/M-S-S	drawn
+tests/shapes/path/M-T	drawn
+tests/shapes/path/M-T-Q	drawn
+tests/shapes/path/M-T-Q-rel	drawn
+tests/shapes/path/M-T-S	drawn
+tests/shapes/path/M-T-S-rel	drawn
+tests/shapes/path/M-T-T	drawn
+tests/shapes/path/M-T-T-rel	drawn
+tests/shapes/path/M-V	drawn
+tests/shapes/path/M-V-V	drawn
+tests/shapes/path/M-V-V-implicit	drawn
+tests/shapes/path/M-Z	drawn
+tests/shapes/path/M-rel-M	drawn
+tests/shapes/path/M-rel-M-rel-implicit-M-rel-implicit	drawn
+tests/shapes/path/empty	drawn
+tests/shapes/path/extra-spaces	drawn
+tests/shapes/path/invalid-data-in-L	refused	left out: part of a path whose numbers cannot be read
+tests/shapes/path/invalid-transform	refused	left out: a transform that cannot be read, and what it is of
+tests/shapes/path/missing-coordinate-in-L	refused	left out: part of a path whose numbers cannot be read
+tests/shapes/path/multi-line-data	drawn
+tests/shapes/path/negative-large-arc-flag-value	refused	left out: part of a path whose numbers cannot be read
+tests/shapes/path/negative-sweep-flag-value	refused	left out: part of a path whose numbers cannot be read
+tests/shapes/path/no-commawsp-after-sweep-flag	drawn
+tests/shapes/path/no-commawsp-before-arc-flags	refused	left out: part of a path whose numbers cannot be read
+tests/shapes/path/no-commawsp-between-and-after-arc-flags	drawn
+tests/shapes/path/no-commawsp-between-arc-flags	drawn
+tests/shapes/path/numeric-character-references	drawn
+tests/shapes/path/out-of-range-large-arc-flag-value	refused	left out: part of a path whose numbers cannot be read
+tests/shapes/path/out-of-range-sweep-flag-value	refused	left out: part of a path whose numbers cannot be read
+tests/shapes/polygon/ignore-odd-points	refused	left out: part of a polygon whose numbers cannot be read
+tests/shapes/polygon/missing-points-attribute	drawn
+tests/shapes/polygon/not-enough-points	refused	left out: part of a polygon whose numbers cannot be read
+tests/shapes/polygon/simple-case	drawn
+tests/shapes/polygon/stop-processing-on-invalid-data	refused	left out: part of a polygon whose numbers cannot be read
+tests/shapes/polyline/ignore-odd-points	refused	left out: part of a polyline whose numbers cannot be read
+tests/shapes/polyline/missing-points-attribute	drawn
+tests/shapes/polyline/not-enough-points	refused	left out: part of a polyline whose numbers cannot be read
+tests/shapes/polyline/simple-case	drawn
+tests/shapes/polyline/stop-processing-on-invalid-data	refused	left out: part of a polyline whose numbers cannot be read
+tests/shapes/rect/cap-values	refused	left out: part of a rect whose numbers cannot be read
+tests/shapes/rect/ch-values	refused	left out: part of a rect whose numbers cannot be read
+tests/shapes/rect/em-values	refused	left out: part of a rect whose numbers cannot be read
+tests/shapes/rect/ex-values	refused	left out: part of a rect whose numbers cannot be read
+tests/shapes/rect/ic-values	refused	left out: part of a rect whose numbers cannot be read
+tests/shapes/rect/invalid-coordinates	refused	left out: part of a rect whose numbers cannot be read
+tests/shapes/rect/invalid-length	refused	left out: part of a rect whose numbers cannot be read
+tests/shapes/rect/lh-values	refused	left out: part of a rect whose numbers cannot be read
+tests/shapes/rect/missing-height-attribute-processing	drawn
+tests/shapes/rect/missing-width-attribute-processing	drawn
+tests/shapes/rect/mm-values	drawn
+tests/shapes/rect/negative-height-attribute-processing	refused	left out: part of a rect whose numbers cannot be read
+tests/shapes/rect/negative-rx-and-ry-attributes-resolving	refused	left out: part of a rect whose numbers cannot be read
+tests/shapes/rect/negative-rx-attribute-resolving	refused	left out: part of a rect whose numbers cannot be read
+tests/shapes/rect/negative-ry-attribute-resolving	refused	left out: part of a rect whose numbers cannot be read
+tests/shapes/rect/negative-width-attribute-processing	refused	left out: part of a rect whose numbers cannot be read
+tests/shapes/rect/percentage-values-1	drawn
+tests/shapes/rect/percentage-values-2	drawn
+tests/shapes/rect/q-values	differs	reference	failing 45795/44943, worst 255/255	resvg draws no rect, reading no Q unit; CSS Values 3 makes 1Q a quarter of a millimetre, so the rect is drawn from 28.3 to 170 units, as ours is.
+tests/shapes/rect/rem-values	refused	left out: part of a rect whose numbers cannot be read
+tests/shapes/rect/rlh-values	refused	left out: part of a rect whose numbers cannot be read
+tests/shapes/rect/rounded-rect	drawn
+tests/shapes/rect/rx-and-ry-attributes-clamping-order	drawn
+tests/shapes/rect/rx-attribute-clamping	drawn
+tests/shapes/rect/rx-attribute-resolving	drawn
+tests/shapes/rect/ry-attribute-clamping	drawn
+tests/shapes/rect/ry-attribute-resolving	drawn
+tests/shapes/rect/simple-case	drawn
+tests/shapes/rect/vi-and-vb-values	refused	left out: part of a rect whose numbers cannot be read
+tests/shapes/rect/vmin-and-vmax-values	refused	left out: part of a rect whose numbers cannot be read
+tests/shapes/rect/vw-and-vh-values	refused	left out: part of a rect whose numbers cannot be read
+tests/shapes/rect/with-child	drawn
+tests/shapes/rect/x-attribute-resolving	drawn
+tests/shapes/rect/y-attribute-resolving	drawn
+tests/shapes/rect/zero-height-attribute-processing	drawn
+tests/shapes/rect/zero-rx-attribute-resolving	drawn
+tests/shapes/rect/zero-ry-attribute-resolving	drawn
+tests/shapes/rect/zero-width-attribute-processing	drawn
+tests/structure/a/inside-text	refused	left out: a text element
+tests/structure/a/inside-tspan	refused	left out: a text element
+tests/structure/a/on-shape	drawn
+tests/structure/a/on-text	refused	left out: a text element
+tests/structure/a/on-tspan	refused	left out: a text element
+tests/structure/defs/ignore-shapes-inside-defs	drawn
+tests/structure/defs/multiple-defs	refused	left out: a linearGradient element
+tests/structure/defs/nested-defs	refused	left out: a linearGradient element
+tests/structure/defs/out-of-order	refused	left out: a linearGradient element
+tests/structure/defs/simple-case	refused	left out: a linearGradient element
+tests/structure/defs/style-inheritance	drawn
+tests/structure/defs/style-inheritance-on-text	refused	left out: a text element
+tests/structure/g/deeply-nested-groups	drawn
+tests/structure/g/recursive-inheritance	refused	left out: a fill that is no plain colour
+tests/structure/image/embedded-16bit-png	refused	left out: a image element
+tests/structure/image/embedded-gif	refused	left out: a image element
+tests/structure/image/embedded-jpeg-as-image-jpeg	refused	left out: a image element
+tests/structure/image/embedded-jpeg-as-image-jpg	refused	left out: a image element
+tests/structure/image/embedded-jpeg-luma	refused	left out: a image element
+tests/structure/image/embedded-jpeg-without-mime	refused	left out: a image element
+tests/structure/image/embedded-png	refused	left out: a image element
+tests/structure/image/embedded-png-luma	refused	left out: a image element
+tests/structure/image/embedded-svg	refused	left out: a image element
+tests/structure/image/embedded-svg-with-text	refused	left out: a image element
+tests/structure/image/embedded-svg-without-mime	refused	left out: a image element
+tests/structure/image/embedded-svgz	refused	left out: a image element
+tests/structure/image/embedded-webp	refused	left out: a image element
+tests/structure/image/external-gif	refused	left out: a image element
+tests/structure/image/external-jpeg	refused	left out: a image element
+tests/structure/image/external-png	refused	left out: a image element
+tests/structure/image/external-svg	refused	left out: a image element
+tests/structure/image/external-svg-with-transform	refused	left out: a image element
+tests/structure/image/external-svgz	refused	left out: a image element
+tests/structure/image/external-webp	refused	left out: a image element
+tests/structure/image/float-size	refused	left out: a image element
+tests/structure/image/image-with-float-size-scaling	refused	left out: a image element
+tests/structure/image/nested-embedded-png	refused	left out: a image element
+tests/structure/image/nested-external-png	refused	left out: a image element
+tests/structure/image/no-height	refused	left out: a image element
+tests/structure/image/no-height-non-square	refused	left out: a image element
+tests/structure/image/no-height-on-svg	refused	left out: a image element
+tests/structure/image/no-width	refused	left out: a image element
+tests/structure/image/no-width-and-height	refused	left out: a image element
+tests/structure/image/no-width-and-height-on-svg	refused	left out: a image element
+tests/structure/image/no-width-on-svg	refused	left out: a image element
+tests/structure/image/objectBoundingBox-clip-on-sliced-image	refused	left out: a clipPath element
+tests/structure/image/percent-encoded-href	refused	left out: a image element
+tests/structure/image/preserveAspectRatio=none	refused	left out: a image element
+tests/structure/image/preserveAspectRatio=none-on-svg	refused	left out: a image element
+tests/structure/image/preserveAspectRatio=xMaxYMax-meet	refused	left out: a image element
+tests/structure/image/preserveAspectRatio=xMaxYMax-meet-on-svg	refused	left out: a image element
+tests/structure/image/preserveAspectRatio=xMaxYMax-slice	refused	left out: a image element
+tests/structure/image/preserveAspectRatio=xMaxYMax-slice-on-svg	refused	left out: a image element
+tests/structure/image/preserveAspectRatio=xMidYMid-meet	refused	left out: a image element
+tests/structure/image/preserveAspectRatio=xMidYMid-meet-on-svg	refused	left out: a image element
+tests/structure/image/preserveAspectRatio=xMidYMid-slice	refused	left out: a image element
+tests/structure/image/preserveAspectRatio=xMidYMid-slice-on-svg	refused	left out: a image element
+tests/structure/image/preserveAspectRatio=xMinYMin-meet	refused	left out: a image element
+tests/structure/image/preserveAspectRatio=xMinYMin-meet-on-svg	refused	left out: a image element
+tests/structure/image/preserveAspectRatio=xMinYMin-slice	refused	left out: a image element
+tests/structure/image/preserveAspectRatio=xMinYMin-slice-on-svg	refused	left out: a image element
+tests/structure/image/raster-image-and-size-with-odd-numbers	refused	left out: a image element
+tests/structure/image/recursive-1	refused	left out: a image element
+tests/structure/image/recursive-2	refused	left out: a image element
+tests/structure/image/url-to-png	refused	left out: a image element
+tests/structure/image/url-to-svg	refused	left out: a image element
+tests/structure/image/width-and-height-set-to-auto	refused	left out: a image element
+tests/structure/image/with-transform	refused	left out: a image element
+tests/structure/image/with-zero-width-and-height	refused	left out: a image element
+tests/structure/image/zero-height	refused	left out: a image element
+tests/structure/image/zero-width	refused	left out: a image element
+tests/structure/style-attribute/comments	drawn
+tests/structure/style-attribute/non-presentational-attribute	refused	left out: the property height
+tests/structure/style-attribute/simple-case	drawn
+tests/structure/style-attribute/transform	refused	left out: the property transform
+tests/structure/style/attribute-selector	refused	left out: a style rule of a kind not read here
+tests/structure/style/class-selector	drawn
+tests/structure/style/combined-selectors	refused	left out: a style rule of a kind not read here
+tests/structure/style/comment-between-rules	drawn
+tests/structure/style/current-color-fill-before-color	drawn
+tests/structure/style/current-color-stroke-before-color	drawn
+tests/structure/style/empty-type	drawn
+tests/structure/style/external-CSS	refused	left out: a style sheet or style left open, or with text that makes no rule
+tests/structure/style/iD-selector	drawn
+tests/structure/style/important	drawn
+tests/structure/style/invalid-type	refused	left out: a style sheet for some screens alone, or not in CSS
+tests/structure/style/non-presentational-attribute	refused	left out: the property height
+tests/structure/style/resolve-order	drawn
+tests/structure/style/rule-specificity	refused	left out: a style rule of a kind not read here
+tests/structure/style/style-after-usage	drawn
+tests/structure/style/style-inside-CDATA	drawn
+tests/structure/style/transform	refused	left out: the property transform
+tests/structure/style/type-selector	drawn
+tests/structure/style/universal-selector	drawn
+tests/structure/style/unresolved-class-selector	drawn
+tests/structure/style/uppercase-type	drawn
+tests/structure/svg/attribute-value-via-ENTITY-reference	refused	The file was not read: in SVG, its document type declares entities or elements of its own, which are never read.
+tests/structure/svg/background-color	refused	left out: the property background-color
+tests/structure/svg/background-color-with-viewbox	refused	left out: the property background-color
+tests/structure/svg/deeply-nested-svg	refused	left out: an svg element within another
+tests/structure/svg/elements-via-ENTITY-reference-1	refused	The file was not read: in SVG, its document type declares entities or elements of its own, which are never read.
+tests/structure/svg/elements-via-ENTITY-reference-2	refused	The file was not read: in SVG, its document type declares entities or elements of its own, which are never read.
+tests/structure/svg/elements-via-ENTITY-reference-3	refused	The file was not read: in SVG, its document type declares entities or elements of its own, which are never read.
+tests/structure/svg/explicit-svg-namespace	drawn
+tests/structure/svg/funcIRI-parsing	refused	left out: a linearGradient element
+tests/structure/svg/funcIRI-with-invalid-characters	refused	left out: a linearGradient element
+tests/structure/svg/funcIRI-with-quotes	refused	left out: a linearGradient element
+tests/structure/svg/invalid-id-attribute-1	drawn
+tests/structure/svg/invalid-id-attribute-2	drawn
+tests/structure/svg/mixed-namespaces	refused	left out: a text element
+tests/structure/svg/negative-size	refused	left out: a size, box or fit of the svg element that cannot be read
+tests/structure/svg/nested-svg	refused	left out: an svg element within another
+tests/structure/svg/nested-svg-one-with-rect-and-one-with-viewBox	refused	left out: an svg element within another
+tests/structure/svg/nested-svg-with-overflow-auto	refused	left out: an svg element within another
+tests/structure/svg/nested-svg-with-overflow-visible	refused	left out: an svg element within another
+tests/structure/svg/nested-svg-with-rect	refused	left out: an svg element within another
+tests/structure/svg/nested-svg-with-rect-and-percent-values	refused	left out: an svg element within another
+tests/structure/svg/nested-svg-with-rect-and-viewBox-1	refused	left out: an svg element within another
+tests/structure/svg/nested-svg-with-rect-and-viewBox-2	refused	left out: an svg element within another
+tests/structure/svg/nested-svg-with-rect-and-viewBox-3	refused	left out: an svg element within another
+tests/structure/svg/nested-svg-with-rect-and-viewBox-and-percent-values	refused	left out: an svg element within another
+tests/structure/svg/nested-svg-with-relative-width-and-height	refused	left out: an svg element within another
+tests/structure/svg/nested-svg-with-transform-and-clip	refused	left out: an svg element within another
+tests/structure/svg/nested-svg-with-transform-and-opacity	refused	left out: an svg element within another
+tests/structure/svg/nested-svg-with-viewBox	refused	left out: an svg element within another
+tests/structure/svg/nested-svg-with-viewBox-and-percent-values	refused	left out: an svg element within another
+tests/structure/svg/no-children	drawn
+tests/structure/svg/no-size	differs	no-reference	no reference, 21792 pixels covered	No width, height or viewBox, which SVG leaves to the host, and resvg's harness does not draw the file; ours is CSS's default size of 300 by 150 at its own scale, pinned by the pixels it covers.
+tests/structure/svg/not-UTF-8-encoding	refused	The file was not read: in SVG, its text is not UTF-8, the one way of writing it read here.
+tests/structure/svg/preserveAspectRatio-with-viewBox-not-at-zero-pos	drawn
+tests/structure/svg/preserveAspectRatio=none	drawn
+tests/structure/svg/preserveAspectRatio=xMaxYMax	drawn
+tests/structure/svg/preserveAspectRatio=xMaxYMax-slice	drawn
+tests/structure/svg/preserveAspectRatio=xMidYMid	drawn
+tests/structure/svg/preserveAspectRatio=xMidYMid-slice	drawn
+tests/structure/svg/preserveAspectRatio=xMinYMin	drawn
+tests/structure/svg/preserveAspectRatio=xMinYMin-slice	drawn
+tests/structure/svg/proportional-viewBox	drawn
+tests/structure/svg/rect-inside-a-non-SVG-element	refused	left out: a random element
+tests/structure/svg/root-transform-origin-with-viewbox	refused	left out: a transform of the outermost svg element
+tests/structure/svg/root-transform-with-viewbox	refused	left out: a transform of the outermost svg element
+tests/structure/svg/viewBox-not-at-zero-pos	drawn
+tests/structure/svg/xmlns-validation	drawn
+tests/structure/svg/zero-size	refused	left out: a size, box or fit of the svg element that cannot be read
+tests/structure/switch/comment-as-first-child	refused	left out: a switch element
+tests/structure/switch/display-none-on-child	refused	left out: a switch element
+tests/structure/switch/non-SVG-child	refused	left out: a switch element
+tests/structure/switch/requiredFeatures	refused	left out: a switch element
+tests/structure/switch/simple-case	refused	left out: a switch element
+tests/structure/switch/single-child	refused	left out: a switch element
+tests/structure/switch/systemLanguage	refused	left out: a switch element
+tests/structure/switch/systemLanguage=en	refused	left out: a switch element
+tests/structure/switch/systemLanguage=en-GB	refused	left out: a switch element
+tests/structure/switch/systemLanguage=en-US	refused	left out: a switch element
+tests/structure/switch/systemLanguage=ru-Ru	refused	left out: a switch element
+tests/structure/switch/systemLanguage=ru-en	refused	left out: a switch element
+tests/structure/switch/with-attributes	refused	left out: a switch element
+tests/structure/symbol/content-outside-the-viewbox	refused	left out: the cutting of a symbol to its box
+tests/structure/symbol/indirect-symbol-reference	refused	left out: the cutting of a symbol to its box
+tests/structure/symbol/opacity-on-symbol	drawn
+tests/structure/symbol/opacity-on-symbol-with-viewBox	drawn
+tests/structure/symbol/opacity-on-use	drawn
+tests/structure/symbol/opacity-on-use-and-symbol	drawn
+tests/structure/symbol/simple-case	drawn
+tests/structure/symbol/unused-symbol	drawn
+tests/structure/symbol/with-custom-use-size	refused	left out: the cutting of a symbol to its box
+tests/structure/symbol/with-overflow-visible	drawn
+tests/structure/symbol/with-percent-size-on-use	drawn
+tests/structure/symbol/with-size-on-symbol	refused	left out: the place or size a symbol gives itself
+tests/structure/symbol/with-size-on-symbol-and-use	refused	left out: the place or size a symbol gives itself
+tests/structure/symbol/with-size-on-use-and-relative-units	refused	left out: a image element
+tests/structure/symbol/with-transform	refused	left out: a transform of a symbol
+tests/structure/symbol/with-transform-on-use	refused	left out: the cutting of a symbol to its box
+tests/structure/symbol/with-transform-on-use-no-size	drawn
+tests/structure/symbol/with-viewBox	drawn
+tests/structure/symbol/with-viewBox-and-custom-use-rect	refused	left out: the cutting of a symbol to its box
+tests/structure/symbol/with-viewBox-and-custom-use-size	refused	left out: the cutting of a symbol to its box
+tests/structure/symbol/with-x-and-y-on-symbol	refused	left out: the place or size a symbol gives itself
+tests/structure/systemLanguage/en	refused	left out: the attribute systemLanguage
+tests/structure/systemLanguage/en-GB	refused	left out: the attribute systemLanguage
+tests/structure/systemLanguage/en-US	refused	left out: the attribute systemLanguage
+tests/structure/systemLanguage/on-clipPath	refused	left out: a clipPath element
+tests/structure/systemLanguage/on-defs	refused	left out: a linearGradient element
+tests/structure/systemLanguage/on-linearGradient	refused	left out: a linearGradient element
+tests/structure/systemLanguage/on-svg	refused	left out: the attribute systemLanguage
+tests/structure/systemLanguage/on-tspan	refused	left out: a text element
+tests/structure/systemLanguage/ru-Ru	refused	left out: the attribute systemLanguage
+tests/structure/systemLanguage/ru-en	refused	left out: the attribute systemLanguage
+tests/structure/transform-origin/bottom	refused	left out: the attribute transform-origin
+tests/structure/transform-origin/center	refused	left out: the attribute transform-origin
+tests/structure/transform-origin/keyword-length	refused	left out: the attribute transform-origin
+tests/structure/transform-origin/left	refused	left out: the attribute transform-origin
+tests/structure/transform-origin/length-percent	refused	left out: the attribute transform-origin
+tests/structure/transform-origin/length-px	refused	left out: the attribute transform-origin
+tests/structure/transform-origin/no-transform	refused	left out: the attribute transform-origin
+tests/structure/transform-origin/on-clippath	refused	left out: a clipPath element
+tests/structure/transform-origin/on-clippath-objectBoundingBox	refused	left out: a clipPath element
+tests/structure/transform-origin/on-gradient-object-bounding-box	refused	left out: a radialGradient element
+tests/structure/transform-origin/on-gradient-user-space-on-use	refused	left out: a radialGradient element
+tests/structure/transform-origin/on-group	refused	left out: the attribute transform-origin
+tests/structure/transform-origin/on-image	refused	left out: a image element
+tests/structure/transform-origin/on-pattern-object-bounding-box	refused	left out: a pattern element
+tests/structure/transform-origin/on-pattern-user-space-on-use	refused	left out: a pattern element
+tests/structure/transform-origin/on-shape	refused	left out: the attribute transform-origin
+tests/structure/transform-origin/on-text	refused	left out: a text element
+tests/structure/transform-origin/on-text-path	refused	left out: a text element
+tests/structure/transform-origin/right	refused	left out: the attribute transform-origin
+tests/structure/transform-origin/right-bottom	refused	left out: the attribute transform-origin
+tests/structure/transform-origin/top	refused	left out: the attribute transform-origin
+tests/structure/transform-origin/top-left	refused	left out: the attribute transform-origin
+tests/structure/transform-origin/transform-on-parent	refused	left out: the attribute transform-origin
+tests/structure/transform/default	drawn
+tests/structure/transform/direct-transform	drawn
+tests/structure/transform/empty	drawn
+tests/structure/transform/extra-spaces	drawn
+tests/structure/transform/matrix	drawn
+tests/structure/transform/matrix-no-commas	drawn
+tests/structure/transform/nested-transforms-1	drawn
+tests/structure/transform/nested-transforms-2	drawn
+tests/structure/transform/numeric-character-references	drawn
+tests/structure/transform/rotate	drawn
+tests/structure/transform/rotate-at-position	drawn
+tests/structure/transform/scale	drawn
+tests/structure/transform/scale-without-Y	drawn
+tests/structure/transform/skewX	drawn
+tests/structure/transform/skewY	drawn
+tests/structure/transform/transform-list	drawn
+tests/structure/transform/translate	drawn
+tests/structure/transform/translate-without-Y	drawn
+tests/structure/transform/zeroed-matrix	drawn
+tests/structure/use/cSS-rules	drawn
+tests/structure/use/complex-style-resolving-order	refused	left out: a linearGradient element
+tests/structure/use/display-inheritance	drawn
+tests/structure/use/duplicated-IDs	drawn
+tests/structure/use/fill-opacity-inheritance	drawn
+tests/structure/use/from-defs	drawn
+tests/structure/use/href-precedence-over-xlink	drawn
+tests/structure/use/href-without-the-xlink-namespace	drawn
+tests/structure/use/indirect	drawn
+tests/structure/use/indirect-recursive-1	refused	The file was not read: it asks for 65 levels of groups, and its format allows at most 64.
+tests/structure/use/indirect-recursive-2	refused	The file was not read: it asks for 65 levels of groups, and its format allows at most 64.
+tests/structure/use/indirect-recursive-3	refused	The file was not read: it asks for 65 levels of groups, and its format allows at most 64.
+tests/structure/use/nested-recursive-1	refused	The file was not read: it asks for 65 levels of groups, and its format allows at most 64.
+tests/structure/use/nested-recursive-2	drawn
+tests/structure/use/nested-xlink-to-svg-element-with-rect-and-size	refused	left out: an svg element within another
+tests/structure/use/non-linear-order	drawn
+tests/structure/use/opacity-inheritance	drawn
+tests/structure/use/position-inheritance	drawn
+tests/structure/use/recursive	refused	The file was not read: it asks for 65 levels of groups, and its format allows at most 64.
+tests/structure/use/self-recursive	refused	The file was not read: it asks for 65 levels of groups, and its format allows at most 64.
+tests/structure/use/simple-case	drawn
+tests/structure/use/stroke-opacity-inheritance	drawn
+tests/structure/use/style-inheritance-1	drawn
+tests/structure/use/style-inheritance-2	drawn
+tests/structure/use/style-inheritance-3	drawn
+tests/structure/use/transform-attribute-1	drawn
+tests/structure/use/transform-attribute-2	drawn
+tests/structure/use/transform-inheritance	drawn
+tests/structure/use/with-currentColor	drawn
+tests/structure/use/with-size	drawn
+tests/structure/use/xlink-to-a-child-of-a-non-SVG-element	refused	left out: a random element
+tests/structure/use/xlink-to-a-child-of-an-invalid-element	refused	left out: a clipPath element
+tests/structure/use/xlink-to-an-external-file	refused	left out: a use of something in another file
+tests/structure/use/xlink-to-an-invalid-element-1	refused	left out: a linearGradient element
+tests/structure/use/xlink-to-an-invalid-element-2	refused	left out: a random element
+tests/structure/use/xlink-to-an-invalid-element-3	refused	left out: a linearGradient element
+tests/structure/use/xlink-to-svg-element	refused	left out: an svg element within another
+tests/structure/use/xlink-to-svg-element-with-rect	refused	left out: an svg element within another
+tests/structure/use/xlink-to-svg-element-with-rect-only-width	refused	left out: an svg element within another
+tests/structure/use/xlink-to-svg-element-with-viewBox	refused	left out: an svg element within another
+tests/structure/use/xlink-to-svg-element-with-width-height-on-use	refused	left out: an svg element within another
+tests/structure/use/xlink-to-svg-element-with-x-y-on-use	refused	left out: an svg element within another
+tests/text/alignment-baseline/after-edge	refused	left out: a text element
+tests/text/alignment-baseline/alphabetic	refused	left out: a text element
+tests/text/alignment-baseline/auto	refused	left out: a text element
+tests/text/alignment-baseline/baseline	refused	left out: a text element
+tests/text/alignment-baseline/before-edge	refused	left out: a text element
+tests/text/alignment-baseline/central	refused	left out: a text element
+tests/text/alignment-baseline/hanging	refused	left out: a text element
+tests/text/alignment-baseline/hanging-and-baseline-shift-eq-20-on-tspan	refused	left out: a text element
+tests/text/alignment-baseline/hanging-on-tspan	refused	left out: a text element
+tests/text/alignment-baseline/hanging-on-vertical	refused	left out: a text element
+tests/text/alignment-baseline/hanging-with-underline	refused	left out: a text element
+tests/text/alignment-baseline/ideographic	refused	left out: a text element
+tests/text/alignment-baseline/inherit	refused	left out: a text element
+tests/text/alignment-baseline/mathematical	refused	left out: a text element
+tests/text/alignment-baseline/middle	refused	left out: a text element
+tests/text/alignment-baseline/middle-on-textPath	refused	left out: a text element
+tests/text/alignment-baseline/text-after-edge	refused	left out: a text element
+tests/text/alignment-baseline/text-before-edge	refused	left out: a text element
+tests/text/alignment-baseline/two-textPath-with-middle-on-first	refused	left out: a text element
+tests/text/baseline-shift/-10	refused	left out: a text element
+tests/text/baseline-shift/-50percent	refused	left out: a text element
+tests/text/baseline-shift/0	refused	left out: a text element
+tests/text/baseline-shift/10	refused	left out: a text element
+tests/text/baseline-shift/2mm	refused	left out: a text element
+tests/text/baseline-shift/50percent	refused	left out: a text element
+tests/text/baseline-shift/baseline	refused	left out: a text element
+tests/text/baseline-shift/deeply-nested-super	refused	left out: a text element
+tests/text/baseline-shift/inheritance-1	refused	left out: a text element
+tests/text/baseline-shift/inheritance-2	refused	left out: a text element
+tests/text/baseline-shift/inheritance-3	refused	left out: a text element
+tests/text/baseline-shift/inheritance-4	refused	left out: a text element
+tests/text/baseline-shift/inheritance-5	refused	left out: a text element
+tests/text/baseline-shift/invalid-value	refused	left out: a text element
+tests/text/baseline-shift/mixed-nested	refused	left out: a text element
+tests/text/baseline-shift/nested-length	refused	left out: a text element
+tests/text/baseline-shift/nested-super	refused	left out: a text element
+tests/text/baseline-shift/nested-with-baseline-1	refused	left out: a text element
+tests/text/baseline-shift/nested-with-baseline-2	refused	left out: a text element
+tests/text/baseline-shift/object-bounding-box	refused	left out: a linearGradient element
+tests/text/baseline-shift/sub	refused	left out: a text element
+tests/text/baseline-shift/sub-without-OS2-table	refused	left out: a text element
+tests/text/baseline-shift/super	refused	left out: a text element
+tests/text/baseline-shift/super-without-OS2-table	refused	left out: a text element
+tests/text/baseline-shift/with-rotate	refused	left out: a text element
+tests/text/color-font/cbdt	refused	left out: a text element
+tests/text/color-font/colrv0	refused	left out: a text element
+tests/text/color-font/colrv1	refused	left out: a text element
+tests/text/color-font/compound-emojis	refused	left out: a text element
+tests/text/color-font/compound-emojis-and-coordinates-list	refused	left out: a text element
+tests/text/color-font/mixed-text	refused	left out: a text element
+tests/text/color-font/mixed-text-rtl	refused	left out: a text element
+tests/text/color-font/sbix	refused	left out: a text element
+tests/text/color-font/svg	refused	left out: a text element
+tests/text/color-font/writing-mode=tb	refused	left out: a text element
+tests/text/direction/rtl	refused	left out: a text element
+tests/text/direction/rtl-with-vertical-writing-mode	refused	left out: a text element
+tests/text/dominant-baseline/alignment-baseline-and-baseline-shift-on-tspans	refused	left out: a text element
+tests/text/dominant-baseline/alignment-baseline=baseline-on-tspan	refused	left out: a text element
+tests/text/dominant-baseline/alphabetic	refused	left out: a text element
+tests/text/dominant-baseline/auto	refused	left out: a text element
+tests/text/dominant-baseline/central	refused	left out: a text element
+tests/text/dominant-baseline/complex	refused	left out: a text element
+tests/text/dominant-baseline/different-alignment-baseline-on-tspan	refused	left out: a text element
+tests/text/dominant-baseline/dummy-tspan	refused	left out: a text element
+tests/text/dominant-baseline/equal-alignment-baseline-on-tspan	refused	left out: a text element
+tests/text/dominant-baseline/hanging	refused	left out: a text element
+tests/text/dominant-baseline/ideographic	refused	left out: a text element
+tests/text/dominant-baseline/inherit	refused	left out: a text element
+tests/text/dominant-baseline/inherited-through-nested-tspan	refused	left out: a text element
+tests/text/dominant-baseline/mathematical	refused	left out: a text element
+tests/text/dominant-baseline/middle	refused	left out: a text element
+tests/text/dominant-baseline/nested	refused	left out: a text element
+tests/text/dominant-baseline/no-change	refused	left out: a text element
+tests/text/dominant-baseline/reset-size	refused	left out: a text element
+tests/text/dominant-baseline/sequential	refused	left out: a text element
+tests/text/dominant-baseline/text-after-edge	refused	left out: a text element
+tests/text/dominant-baseline/text-before-edge	refused	left out: a text element
+tests/text/dominant-baseline/use-script	refused	left out: a text element
+tests/text/font-family/bold-sans-serif	refused	left out: a text element
+tests/text/font-family/cursive	refused	left out: a text element
+tests/text/font-family/double-quoted	refused	left out: a text element
+tests/text/font-family/fallback-1	refused	left out: a text element
+tests/text/font-family/fallback-2	refused	left out: a text element
+tests/text/font-family/fallback-skips-last-resort-font	refused	left out: a text element
+tests/text/font-family/fantasy	refused	left out: a text element
+tests/text/font-family/font-list	refused	left out: a text element
+tests/text/font-family/monospace	refused	left out: a text element
+tests/text/font-family/noto-sans	refused	left out: a text element
+tests/text/font-family/noto-sans-malayalam-1	refused	left out: a text element
+tests/text/font-family/sans-serif	refused	left out: a text element
+tests/text/font-family/serif	refused	left out: a text element
+tests/text/font-family/source-sans-pro	refused	left out: a text element
+tests/text/font-feature-settings/as-attribute	refused	left out: a text element
+tests/text/font-feature-settings/invalid-value	refused	left out: a text element
+tests/text/font-feature-settings/multiple-features	refused	left out: a text element
+tests/text/font-feature-settings/off-on-tspan	refused	left out: a text element
+tests/text/font-feature-settings/on	refused	left out: a text element
+tests/text/font-feature-settings/overrides-font-variant-numeric	refused	left out: a text element
+tests/text/font-feature-settings/overrides-small-caps	refused	left out: a text element
+tests/text/font-feature-settings/reset-by-font-shorthand	refused	left out: a text element
+tests/text/font-kerning/arabic-script	refused	left out: a text element
+tests/text/font-kerning/as-property	refused	left out: a text element
+tests/text/font-kerning/none	refused	left out: a text element
+tests/text/font-size-adjust/simple-case	refused	left out: a text element
+tests/text/font-size/em	refused	left out: a text element
+tests/text/font-size/em-nested-and-mixed	refused	left out: a text element
+tests/text/font-size/em-on-the-root-element	refused	left out: a text element
+tests/text/font-size/ex	refused	left out: a text element
+tests/text/font-size/ex-nested-and-mixed	refused	left out: a text element
+tests/text/font-size/ex-on-the-root-element	refused	left out: a text element
+tests/text/font-size/inheritance	refused	left out: a text element
+tests/text/font-size/mixed-values	refused	left out: a text element
+tests/text/font-size/named-value	refused	left out: a text element
+tests/text/font-size/named-value-without-a-parent	refused	left out: a text element
+tests/text/font-size/negative-size	refused	left out: a text element
+tests/text/font-size/nested-percent-values-1	refused	left out: a text element
+tests/text/font-size/nested-percent-values-2	refused	left out: a text element
+tests/text/font-size/percent-value	refused	left out: a text element
+tests/text/font-size/percent-value-without-a-parent	refused	left out: a text element
+tests/text/font-size/simple-case	refused	left out: a text element
+tests/text/font-size/zero-size	refused	left out: a text element
+tests/text/font-size/zero-size-on-parent-1	refused	left out: a text element
+tests/text/font-size/zero-size-on-parent-2	refused	left out: a text element
+tests/text/font-size/zero-size-on-parent-3	refused	left out: a text element
+tests/text/font-stretch/extra-condensed	refused	left out: a text element
+tests/text/font-stretch/inherit	refused	left out: a text element
+tests/text/font-stretch/narrower	refused	left out: a text element
+tests/text/font-style/inherit	refused	left out: a text element
+tests/text/font-style/italic	refused	left out: a text element
+tests/text/font-style/oblique	refused	left out: a text element
+tests/text/font-variant-numeric/as-attribute	refused	left out: a text element
+tests/text/font-variant-numeric/diagonal-fractions	refused	left out: a text element
+tests/text/font-variant-numeric/invalid-value	refused	left out: a text element
+tests/text/font-variant-numeric/normal-on-tspan	refused	left out: a text element
+tests/text/font-variant-numeric/oldstyle-nums	refused	left out: a text element
+tests/text/font-variant-numeric/ordinal	refused	left out: a text element
+tests/text/font-variant-numeric/proportional-nums	refused	left out: a text element
+tests/text/font-variant-numeric/reset-by-font-shorthand	refused	left out: a text element
+tests/text/font-variant/inherit	refused	left out: a text element
+tests/text/font-variant/small-caps	refused	left out: a text element
+tests/text/font-variation-settings/all-axes-combined	refused	left out: a text element
+tests/text/font-variation-settings/auto-font-stretch-condensed	refused	left out: a text element
+tests/text/font-variation-settings/auto-font-style-oblique	refused	left out: a text element
+tests/text/font-variation-settings/auto-font-weight-700	refused	left out: a text element
+tests/text/font-variation-settings/explicit-overrides-auto	refused	left out: a text element
+tests/text/font-variation-settings/grad-negative	refused	left out: a text element
+tests/text/font-variation-settings/multiple-axes	refused	left out: a text element
+tests/text/font-variation-settings/opsz-144	refused	left out: a text element
+tests/text/font-variation-settings/slnt-negative	refused	left out: a text element
+tests/text/font-variation-settings/wdth-151	refused	left out: a text element
+tests/text/font-variation-settings/wdth-25	refused	left out: a text element
+tests/text/font-variation-settings/wght-100	refused	left out: a text element
+tests/text/font-variation-settings/wght-700	refused	left out: a text element
+tests/text/font-variation-settings/xtra-extreme	refused	left out: a text element
+tests/text/font-weight/650	refused	left out: a text element
+tests/text/font-weight/700	refused	left out: a text element
+tests/text/font-weight/850	refused	left out: a text element
+tests/text/font-weight/bold	refused	left out: a text element
+tests/text/font-weight/bolder	refused	left out: a text element
+tests/text/font-weight/bolder-on-variable-font	refused	left out: a text element
+tests/text/font-weight/bolder-with-clamping	refused	left out: a text element
+tests/text/font-weight/bolder-without-parent	refused	left out: a text element
+tests/text/font-weight/inherit	refused	left out: a text element
+tests/text/font-weight/invalid-number-1	refused	left out: a text element
+tests/text/font-weight/lighter	refused	left out: a text element
+tests/text/font-weight/lighter-on-variable-font	refused	left out: a text element
+tests/text/font-weight/lighter-with-clamping	refused	left out: a text element
+tests/text/font-weight/lighter-without-parent	refused	left out: a text element
+tests/text/font-weight/normal	refused	left out: a text element
+tests/text/font/font-shorthand	refused	left out: a text element
+tests/text/font/simple-case	refused	left out: a text element
+tests/text/glyph-orientation-horizontal/simple-case	refused	left out: a text element
+tests/text/glyph-orientation-vertical/simple-case	refused	left out: a text element
+tests/text/kerning/0	refused	left out: a text element
+tests/text/kerning/10percent	refused	left out: a text element
+tests/text/lengthAdjust/spacingAndGlyphs	refused	left out: a text element
+tests/text/lengthAdjust/text-on-path	refused	left out: a text element
+tests/text/lengthAdjust/vertical	refused	left out: a text element
+tests/text/lengthAdjust/with-underline	refused	left out: a text element
+tests/text/letter-spacing/-3	refused	left out: a text element
+tests/text/letter-spacing/0	refused	left out: a text element
+tests/text/letter-spacing/1mm	refused	left out: a text element
+tests/text/letter-spacing/3	refused	left out: a text element
+tests/text/letter-spacing/5percent	refused	left out: a text element
+tests/text/letter-spacing/filter-bbox	refused	left out: a filter element
+tests/text/letter-spacing/large-negative	refused	left out: a text element
+tests/text/letter-spacing/mixed-scripts	refused	left out: a text element
+tests/text/letter-spacing/mixed-spacing	refused	left out: a text element
+tests/text/letter-spacing/non-ASCII-character	refused	left out: a text element
+tests/text/letter-spacing/normal	refused	left out: a text element
+tests/text/letter-spacing/on-Arabic	refused	left out: a text element
+tests/text/text-anchor/arabic-with-dx	refused	left out: a text element
+tests/text/text-anchor/coordinates-list	refused	left out: a text element
+tests/text/text-anchor/end-on-text	refused	left out: a text element
+tests/text/text-anchor/end-with-letter-spacing	refused	left out: a text element
+tests/text/text-anchor/inheritance-1	refused	left out: a text element
+tests/text/text-anchor/inheritance-2	refused	left out: a text element
+tests/text/text-anchor/inheritance-3	refused	left out: a text element
+tests/text/text-anchor/invalid-value-on-text	refused	left out: a text element
+tests/text/text-anchor/middle-on-text	refused	left out: a text element
+tests/text/text-anchor/negative-dx	refused	left out: a text element
+tests/text/text-anchor/on-the-first-tspan	refused	left out: a text element
+tests/text/text-anchor/on-tspan	refused	left out: a text element
+tests/text/text-anchor/on-tspan-with-arabic	refused	left out: a text element
+tests/text/text-anchor/start-on-text	refused	left out: a text element
+tests/text/text-anchor/text-anchor-not-on-text-chunk	refused	left out: a text element
+tests/text/text-decoration/all-types-inline	refused	left out: a text element
+tests/text/text-decoration/all-types-inline-comma-separated	refused	left out: a text element
+tests/text/text-decoration/all-types-inline-no-spaces	refused	left out: a text element
+tests/text/text-decoration/all-types-nested	refused	left out: a text element
+tests/text/text-decoration/indirect	refused	left out: a text element
+tests/text/text-decoration/indirect-with-multiple-colors	refused	left out: a text element
+tests/text/text-decoration/line-through	refused	left out: a text element
+tests/text/text-decoration/outside-the-text-element	refused	left out: a text element
+tests/text/text-decoration/overline	refused	left out: a text element
+tests/text/text-decoration/style-resolving-1	refused	left out: a text element
+tests/text/text-decoration/style-resolving-2	refused	left out: a text element
+tests/text/text-decoration/style-resolving-3	refused	left out: a text element
+tests/text/text-decoration/style-resolving-4	refused	left out: a text element
+tests/text/text-decoration/tspan-decoration	refused	left out: a text element
+tests/text/text-decoration/underline	refused	left out: a text element
+tests/text/text-decoration/underline-with-dy-list-1	refused	left out: a text element
+tests/text/text-decoration/underline-with-dy-list-2	refused	left out: a linearGradient element
+tests/text/text-decoration/underline-with-dy-on-arabic	refused	left out: a text element
+tests/text/text-decoration/underline-with-rotate-list-3	refused	left out: a text element
+tests/text/text-decoration/underline-with-rotate-list-4	refused	left out: a linearGradient element
+tests/text/text-decoration/underline-with-y-list	refused	left out: a text element
+tests/text/text-decoration/with-paint-order	refused	left out: a text element
+tests/text/text-decoration/with-paint-order-on-tspan	refused	left out: a text element
+tests/text/text-decoration/with-textLength-on-a-single-character	refused	left out: a text element
+tests/text/text-rendering/geometricPrecision	refused	left out: a text element
+tests/text/text-rendering/on-tspan	refused	left out: a text element
+tests/text/text-rendering/optimizeLegibility	refused	left out: a text element
+tests/text/text-rendering/optimizeSpeed	refused	left out: a text element
+tests/text/text-rendering/with-underline	refused	left out: a text element
+tests/text/text/bidi-reordering	refused	left out: a text element
+tests/text/text/complex-grapheme-split-by-tspan	refused	left out: a text element
+tests/text/text/complex-graphemes	refused	left out: a text element
+tests/text/text/complex-graphemes-and-coordinates-list	refused	left out: a text element
+tests/text/text/dx-and-dy-instead-of-x-and-y	refused	left out: a text element
+tests/text/text/dx-and-dy-with-less-values-than-characters	refused	left out: a text element
+tests/text/text/dx-and-dy-with-more-values-than-characters	refused	left out: a text element
+tests/text/text/dx-and-dy-with-multiple-values	refused	left out: a text element
+tests/text/text/em-and-ex-coordinates	refused	left out: a text element
+tests/text/text/escaped-text-1	refused	left out: a text element
+tests/text/text/escaped-text-2	refused	left out: a text element
+tests/text/text/escaped-text-3	refused	left out: a text element
+tests/text/text/escaped-text-4	refused	left out: a text element
+tests/text/text/fill-rule=evenodd	refused	left out: a text element
+tests/text/text/filter-bbox	refused	left out: a filter element
+tests/text/text/glyph-splitting	refused	left out: a text element
+tests/text/text/ligatures-handling-in-mixed-fonts-1	refused	left out: a text element
+tests/text/text/ligatures-handling-in-mixed-fonts-2	refused	left out: a text element
+tests/text/text/mm-coordinates	refused	left out: a text element
+tests/text/text/nested	refused	left out: a text element
+tests/text/text/no-coordinates	refused	left out: a text element
+tests/text/text/percent-value-on-dx-and-dy	refused	left out: a text element
+tests/text/text/percent-value-on-x-and-y	refused	left out: a text element
+tests/text/text/real-text-height	refused	left out: a linearGradient element
+tests/text/text/rotate	refused	left out: a text element
+tests/text/text/rotate-on-Arabic	refused	left out: a text element
+tests/text/text/rotate-with-an-invalid-angle	refused	left out: a text element
+tests/text/text/rotate-with-less-values-than-characters	refused	left out: a text element
+tests/text/text/rotate-with-more-values-than-characters	refused	left out: a text element
+tests/text/text/rotate-with-multiple-values	refused	left out: a text element
+tests/text/text/rotate-with-multiple-values-and-complex-text	refused	left out: a text element
+tests/text/text/rotate-with-multiple-values-underline-and-pattern	refused	left out: a pattern element
+tests/text/text/simple-case	refused	left out: a text element
+tests/text/text/transform	refused	left out: a text element
+tests/text/text/x-and-y-with-dx-and-dy	refused	left out: a text element
+tests/text/text/x-and-y-with-dx-and-dy-lists	refused	left out: a text element
+tests/text/text/x-and-y-with-less-values-than-characters	refused	left out: a text element
+tests/text/text/x-and-y-with-more-values-than-characters	refused	left out: a text element
+tests/text/text/x-and-y-with-multiple-values	refused	left out: a text element
+tests/text/text/x-and-y-with-multiple-values-and-arabic-text	refused	left out: a text element
+tests/text/text/x-and-y-with-multiple-values-and-tspan	refused	left out: a text element
+tests/text/text/xml-lang=ja	refused	left out: a text element
+tests/text/text/xml-space	refused	left out: a text element
+tests/text/text/zalgo	refused	left out: a text element
+tests/text/textLength/150	refused	left out: a text element
+tests/text/textLength/150-on-parent	refused	left out: a text element
+tests/text/textLength/150-on-tspan	refused	left out: a text element
+tests/text/textLength/40mm	refused	left out: a text element
+tests/text/textLength/75percent	refused	left out: a text element
+tests/text/textLength/arabic	refused	left out: a text element
+tests/text/textLength/arabic-with-lengthAdjust	refused	left out: a text element
+tests/text/textLength/inherit	refused	left out: a text element
+tests/text/textLength/negative	refused	left out: a text element
+tests/text/textLength/on-a-single-tspan	refused	left out: a text element
+tests/text/textLength/on-text-and-tspan	refused	left out: a text element
+tests/text/textLength/zero	refused	left out: a text element
+tests/text/textPath/arabic-with-dy	refused	left out: a text element
+tests/text/textPath/closed-path	refused	left out: a text element
+tests/text/textPath/complex	refused	left out: a text element
+tests/text/textPath/dy-with-tiny-coordinates	refused	left out: a text element
+tests/text/textPath/invalid-link	refused	left out: a text element
+tests/text/textPath/invalid-textPath-in-the-middle	refused	left out: a text element
+tests/text/textPath/link-to-rect	refused	left out: a text element
+tests/text/textPath/m-A-path	refused	left out: a text element
+tests/text/textPath/m-L-Z-path	refused	left out: a text element
+tests/text/textPath/method=stretch	refused	left out: a text element
+tests/text/textPath/mixed-children-1	refused	left out: a text element
+tests/text/textPath/mixed-children-2	refused	left out: a text element
+tests/text/textPath/nested	refused	left out: a text element
+tests/text/textPath/no-link	refused	left out: a text element
+tests/text/textPath/path-with-ClosePath	refused	left out: a text element
+tests/text/textPath/path-with-subpaths	refused	left out: a text element
+tests/text/textPath/path-with-subpaths-and-startOffset	refused	left out: a text element
+tests/text/textPath/side=right	refused	left out: a text element
+tests/text/textPath/simple-case	refused	left out: a text element
+tests/text/textPath/spacing=auto	refused	left out: a text element
+tests/text/textPath/startOffset-with-pathLength	refused	left out: a text element
+tests/text/textPath/startOffset-with-pathLength-on-transformed-path	refused	left out: a text element
+tests/text/textPath/startOffset-with-zero-pathLength	refused	left out: a text element
+tests/text/textPath/startOffset=-100	refused	left out: a text element
+tests/text/textPath/startOffset=10percent	refused	left out: a text element
+tests/text/textPath/startOffset=25percent-with-pathLength	refused	left out: a text element
+tests/text/textPath/startOffset=30	refused	left out: a text element
+tests/text/textPath/startOffset=5mm	refused	left out: a text element
+tests/text/textPath/startOffset=9999	refused	left out: a text element
+tests/text/textPath/tspan-with-absolute-position	refused	left out: a text element
+tests/text/textPath/tspan-with-relative-position	refused	left out: a text element
+tests/text/textPath/two-paths	refused	left out: a text element
+tests/text/textPath/very-long-text	refused	left out: a text element
+tests/text/textPath/with-baseline-shift	refused	left out: a text element
+tests/text/textPath/with-baseline-shift-and-rotate	refused	left out: a text element
+tests/text/textPath/with-big-letter-spacing	refused	left out: a text element
+tests/text/textPath/with-coordinates-on-text	refused	left out: a text element
+tests/text/textPath/with-coordinates-on-textPath	refused	left out: a text element
+tests/text/textPath/with-error-path	refused	left out: a text element
+tests/text/textPath/with-filter	refused	left out: a filter element
+tests/text/textPath/with-invalid-path-and-xlink-href	refused	left out: a text element
+tests/text/textPath/with-letter-spacing	refused	left out: a text element
+tests/text/textPath/with-path	refused	left out: a text element
+tests/text/textPath/with-path-and-xlink-href	refused	left out: a text element
+tests/text/textPath/with-rotate	refused	left out: a text element
+tests/text/textPath/with-text-anchor	refused	left out: a text element
+tests/text/textPath/with-transform-on-a-referenced-path	refused	left out: a text element
+tests/text/textPath/with-transform-outside-a-referenced-path	refused	left out: a text element
+tests/text/textPath/with-underline	refused	left out: a text element
+tests/text/textPath/writing-mode=tb	refused	left out: a text element
+tests/text/tref/link-to-a-complex-text	refused	left out: a text element
+tests/text/tref/link-to-a-non-SVG-element	refused	left out: a not-a-text element
+tests/text/tref/link-to-a-non-text-element	refused	left out: a text element
+tests/text/tref/link-to-an-external-file-element	refused	left out: a not-a-text element
+tests/text/tref/link-to-text	refused	left out: a text element
+tests/text/tref/nested	refused	left out: a text element
+tests/text/tref/position-attributes	refused	left out: a text element
+tests/text/tref/style-attributes	refused	left out: a text element
+tests/text/tref/with-a-title-child	refused	left out: a text element
+tests/text/tref/with-text	refused	left out: a text element
+tests/text/tref/xml-space	refused	left out: a text element
+tests/text/tspan/arabic-with-dy	refused	left out: a text element
+tests/text/tspan/bidi-reordering	refused	left out: a linearGradient element
+tests/text/tspan/mixed	refused	left out: a text element
+tests/text/tspan/mixed-font-size	refused	left out: a text element
+tests/text/tspan/mixed-xml-space-1	refused	left out: a text element
+tests/text/tspan/mixed-xml-space-2	refused	left out: a text element
+tests/text/tspan/mixed-xml-space-3	refused	left out: a text element
+tests/text/tspan/multiple-coordinates	refused	left out: a text element
+tests/text/tspan/nested	refused	left out: a text element
+tests/text/tspan/nested-rotate	refused	left out: a text element
+tests/text/tspan/nested-whitespaces	refused	left out: a text element
+tests/text/tspan/only-with-y	refused	left out: a text element
+tests/text/tspan/outside-the-text	refused	left out: a tspan element
+tests/text/tspan/pseudo-multi-line	refused	left out: a text element
+tests/text/tspan/rotate-and-display-none	refused	left out: a text element
+tests/text/tspan/rotate-on-child	refused	left out: a text element
+tests/text/tspan/sequential	refused	left out: a text element
+tests/text/tspan/style-override	refused	left out: a text element
+tests/text/tspan/text-shaping-across-multiple-tspan-1	refused	left out: a text element
+tests/text/tspan/text-shaping-across-multiple-tspan-2	refused	left out: a text element
+tests/text/tspan/transform	refused	left out: a text element
+tests/text/tspan/tspan-bbox-1	refused	left out: a linearGradient element
+tests/text/tspan/tspan-bbox-2	refused	left out: a linearGradient element
+tests/text/tspan/with-clip-path	refused	left out: a clipPath element
+tests/text/tspan/with-dy	refused	left out: a text element
+tests/text/tspan/with-filter	refused	left out: a filter element
+tests/text/tspan/with-mask	refused	left out: a mask element
+tests/text/tspan/with-opacity	refused	left out: a text element
+tests/text/tspan/with-x-and-y	refused	left out: a text element
+tests/text/tspan/without-attributes	refused	left out: a text element
+tests/text/tspan/xml-space-1	refused	left out: a text element
+tests/text/tspan/xml-space-2	refused	left out: a text element
+tests/text/unicode-bidi/bidi-override	refused	left out: a text element
+tests/text/word-spacing/-5	refused	left out: a text element
+tests/text/word-spacing/0	refused	left out: a text element
+tests/text/word-spacing/10	refused	left out: a text element
+tests/text/word-spacing/2mm	refused	left out: a text element
+tests/text/word-spacing/5percent	refused	left out: a text element
+tests/text/word-spacing/large-negative	refused	left out: a text element
+tests/text/word-spacing/normal	refused	left out: a text element
+tests/text/writing-mode/arabic-with-rl	refused	left out: a text element
+tests/text/writing-mode/horizontal-tb	refused	left out: a text element
+tests/text/writing-mode/inheritance	refused	left out: a text element
+tests/text/writing-mode/invalid-value	refused	left out: a text element
+tests/text/writing-mode/japanese-with-tb	refused	left out: a text element
+tests/text/writing-mode/lr	refused	left out: a text element
+tests/text/writing-mode/lr-tb	refused	left out: a text element
+tests/text/writing-mode/mixed-languages-with-tb	refused	left out: a text element
+tests/text/writing-mode/mixed-languages-with-tb-and-underline	refused	left out: a text element
+tests/text/writing-mode/on-tspan	refused	left out: a text element
+tests/text/writing-mode/rl	refused	left out: a text element
+tests/text/writing-mode/rl-tb	refused	left out: a text element
+tests/text/writing-mode/tb	refused	left out: a text element
+tests/text/writing-mode/tb-and-punctuation	refused	left out: a text element
+tests/text/writing-mode/tb-rl	refused	left out: a text element
+tests/text/writing-mode/tb-with-alignment	refused	left out: a text element
+tests/text/writing-mode/tb-with-dx-on-second-tspan	refused	left out: a text element
+tests/text/writing-mode/tb-with-dx-on-tspan	refused	left out: a text element
+tests/text/writing-mode/tb-with-dy-on-second-tspan	refused	left out: a text element
+tests/text/writing-mode/tb-with-negative-dy-and-text-anchor	refused	left out: a text element
+tests/text/writing-mode/tb-with-rotate	refused	left out: a text element
+tests/text/writing-mode/tb-with-rotate-and-underline	refused	left out: a text element
+tests/text/writing-mode/vertical-lr	refused	left out: a text element
+tests/text/writing-mode/vertical-rl	refused	left out: a text element
+extra/fill-and-stroke	drawn
+extra/group-with-only-transform	differs	sampling	failing 0/4, worst 0/64	The frame's four outer corner pixels: a stroke 1 wide at 1 covers a quarter of pixel (0, 0), which ours draws at 64 of 255 and resvg's coverage leaves empty; the frame's width (1) and opacity (1) were checked against what was read.
+extra/hidden-element	drawn
+extra/horizontal-line	drawn
+extra/horizontal-line-no-stroke	drawn
+extra/miter-join-with-acute-angle	drawn
+extra/paint-order=stroke	refused	left out: the property paint-order
+extra/simple-stroke	drawn
+extra/stroke-linecap=square	drawn
+extra/subpixel-rect-position	differs	sampling	failing 0/4, worst 0/64	The frame's four outer corner pixels: a stroke 1 wide at 1 covers a quarter of pixel (0, 0), which ours draws at 64 of 255 and resvg's coverage leaves empty; the frame's width (1) and opacity (1) were checked against what was read.
+extra/transformed-rect	differs	sampling	failing 0/4, worst 0/64	The frame's four outer corner pixels: a stroke 1 wide at 1 covers a quarter of pixel (0, 0), which ours draws at 64 of 255 and resvg's coverage leaves empty; the frame's width (1) and opacity (1) were checked against what was read.
+extra/translate-outside-viewbox	differs	sampling	failing 0/4, worst 0/64	The frame's four outer corner pixels: a stroke 1 wide at 1 covers a quarter of pixel (0, 0), which ours draws at 64 of 255 and resvg's coverage leaves empty; the frame's width (1) and opacity (1) were checked against what was read.
+extra/fill-and-stroke (through picture)	drawn
+extra/group-with-only-transform (through picture)	differs	sampling	failing 0/4, worst 0/64	The frame's four outer corner pixels: a stroke 1 wide at 1 covers a quarter of pixel (0, 0), which ours draws at 64 of 255 and resvg's coverage leaves empty; the frame's width (1) and opacity (1) were checked against what was read.
+extra/hidden-element (through picture)	drawn
+extra/horizontal-line (through picture)	drawn
+extra/horizontal-line-no-stroke (through picture)	drawn
+extra/miter-join-with-acute-angle (through picture)	drawn
+extra/paint-order=stroke (through picture)	refused	left out: the property paint-order
+extra/simple-stroke (through picture)	drawn
+extra/stroke-linecap=square (through picture)	drawn
+extra/subpixel-rect-position (through picture)	differs	sampling	failing 0/4, worst 0/64	The frame's four outer corner pixels: a stroke 1 wide at 1 covers a quarter of pixel (0, 0), which ours draws at 64 of 255 and resvg's coverage leaves empty; the frame's width (1) and opacity (1) were checked against what was read.
+extra/transformed-rect (through picture)	differs	sampling	failing 0/4, worst 0/64	The frame's four outer corner pixels: a stroke 1 wide at 1 covers a quarter of pixel (0, 0), which ours draws at 64 of 255 and resvg's coverage leaves empty; the frame's width (1) and opacity (1) were checked against what was read.
+extra/translate-outside-viewbox (through picture)	differs	sampling	failing 0/4, worst 0/64	The frame's four outer corner pixels: a stroke 1 wide at 1 covers a quarter of pixel (0, 0), which ours draws at 64 of 255 and resvg's coverage leaves empty; the frame's width (1) and opacity (1) were checked against what was read.

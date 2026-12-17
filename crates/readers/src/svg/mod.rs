@@ -144,18 +144,37 @@ pub fn picture(bytes: &[u8], options: &ReadOptions) -> Result<Stack, ReadError> 
 }
 
 /// The picture `bytes` makes at its own size, with its canvas: the drawing's size, each side rounded up, which it is
-/// drawn on.
+/// drawn on as it is, unscaled.
 ///
 /// # Errors
 ///
 /// As [`read`]; [`ReadError::LeftOut`] where the picture would be other than the file's for what is not read; and whatever
 /// the stack refuses of a picture of that size.
 pub fn picture_sized(bytes: &[u8], options: &ReadOptions) -> Result<Opened, ReadError> {
-    let Svg { drawing, left_out } = read(bytes, options.space, &options.svg)?;
-    if let Some(first) = left_out.into_iter().find(|one| one.drawn) {
-        return Err(ReadError::LeftOut { format: SVG, what: first.what });
+    let svg = read(bytes, options.space, &options.svg)?;
+    let (width, height) = (svg.drawing.size.0.ceil(), svg.drawing.size.1.ceil());
+    let stack = laid(&svg, options, (width, height), &Affine::IDENTITY)?;
+    // Each side is within i32's, checked as it was laid.
+    Ok(Opened { stack, width: width as u32, height: height as u32 })
+}
+
+/// The picture `svg` makes on a canvas `width` by `height` pixels, its drawing brought there by `to`: a picture of a file
+/// at another size than its own. It is held to all that [`picture`] is, on the size it is drawn at.
+///
+/// # Errors
+///
+/// [`ReadError::LeftOut`] where the picture would be other than the file's for what is not read; and whatever the stack
+/// refuses of a picture of that size.
+pub fn picture_of(svg: &Svg, options: &ReadOptions, width: u32, height: u32, to: &Affine) -> Result<Stack, ReadError> {
+    laid(svg, options, (f64::from(width), f64::from(height)), to)
+}
+
+/// The one way a picture is made, for [`picture_sized`] and [`picture_of`] alike: what is left out that draws refuses
+/// it, the canvas is held to the stack's limits, and the drawing is laid through `to`.
+fn laid(svg: &Svg, options: &ReadOptions, (width, height): (f64, f64), to: &Affine) -> Result<Stack, ReadError> {
+    if let Some(first) = svg.left_out.iter().find(|one| one.drawn) {
+        return Err(ReadError::LeftOut { format: SVG, what: first.what.clone() });
     }
-    let (width, height) = (drawing.size.0.ceil(), drawing.size.1.ceil());
     // A cast of an f64 to u64 saturates.
     options.limits.pixels(width as u64, height as u64)?;
     // Every tile of it may be written, at eight bytes a pixel.
@@ -169,13 +188,12 @@ pub fn picture_sized(bytes: &[u8], options: &ReadOptions) -> Result<Opened, Read
     let canvas = Rect::new(0, 0, width as i32, height as i32);
     let mut stack = Stack::new(Format::F16, options.tile, options.space).with_limits(options.limits);
     let layer = stack.insert(0, "drawing")?;
-    drawing.render(&mut stack, layer, canvas, &Affine::IDENTITY).map_err(|error| match error {
+    svg.drawing.render(&mut stack, layer, canvas, to).map_err(|error| match error {
         FillError::Layer(why) => ReadError::Stack(why),
         FillError::PastLimit(why) => why.into(),
         other => ReadError::Drawing(other),
     })?;
-    // Each side is within i32's, checked above.
-    Ok(Opened { stack, width: width as u32, height: height as u32 })
+    Ok(stack)
 }
 
 /// The elements read. Any other is left out with all that is in it.

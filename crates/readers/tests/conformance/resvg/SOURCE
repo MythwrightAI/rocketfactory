@@ -1,0 +1,29 @@
+resvg's regression suite, taken by tools/import-svg-suite (card rocketfactory-96).
+
+repository https://github.com/linebender/resvg
+commit d08bae066591076d8a77abf5b834ad19b91ea9c2 (2026-12-13)
+licence MIT or Apache-2.0; LICENSE-MIT is the suite's own
+zlib 1.3.1, level 9, for the references written again
+
+files 1862: 1850 of tests/, 12 of extra/ drawn at their own size
+with a reference 1856; without one 6
+bytes of suite.bin 8709003
+
+references by size:
+  300 x 300: 1824
+  300 x 150: 20
+  200 x 200: 11
+  400 x 200: 1
+references written again, by what the readers' PNG reader does not take:
+  1 bits a sample: 2
+  a palette: 1387
+  kept as they were: 467
+files resvg's harness does not draw, or that have no PNG, taken without a reference:
+  tests/filters/feMorphology/huge-radius
+  tests/paint-servers/radialGradient/focal-point-correction
+  tests/structure/svg/negative-size
+  tests/structure/svg/no-size
+  tests/structure/svg/not-UTF-8-encoding
+  tests/structure/svg/zero-size
+PNGs with no SVG, not taken:
+  tests/text/tspan/tspan-span-and-BIDI-reordering.png
