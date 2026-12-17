@@ -41,4 +41,4 @@ gives it the next free number as the lane lands (decision 0016).
 | [0031](0031-audio-mixed-flat-from-a-stateless-mixer-measured-in-bins.md) | Audio is two crates, a mixer that keeps no state between calls and mixes nested sequences flat under a budget, and loudness counted in bins | proposed | 2026-12-16 |
 | [0032](0032-layers-masks-and-adjustment-layers-are-session-handles.md) | Layers, masks and adjustment layers are session handles, each a step, the chosen layer their default | proposed | 2026-12-16 |
 | [0033](0033-levels-at-gamma-one-and-the-identity-curve-are-not-evaluated.md) | Levels at a gamma of 1 and the identity curve are not evaluated, so an identity channel gives its input back to the bit | proposed | 2026-12-16 |
-| [next](next-svg-read-by-an-allowlist.md) | SVG is read by an allowlist into shapes and groups, and joins the formats told by their first bytes | proposed | 2026-12-16 |
+| [0034](0034-svg-read-by-an-allowlist.md) | SVG is read by an allowlist into shapes and groups, and joins the formats told by their first bytes | proposed | 2026-12-16 |

@@ -1,4 +1,4 @@
-# next: SVG is read by an allowlist into shapes and groups, and joins the formats told by their first bytes
+# 0034: SVG is read by an allowlist into shapes and groups, and joins the formats told by their first bytes
 
 ## Status
 

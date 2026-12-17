@@ -66,7 +66,7 @@ and clipping. Its deflate and checksums are its own, and each writer streams to 
 same formats from outside: PNG, 16-bit TIFF and the layered format with 16-bit layers into a stack, every read bounded
 and every refusal a sentence, fuzzed in the gate by a fuzzer of its own (decision
 0022). It reads a timeline's own document too (decision 0026), and SVG, by an allowlist, into a vector drawing or
-its picture, naming what it leaves out ([its decision](docs/decisions/next-svg-read-by-an-allowlist.md)).
+its picture, naming what it leaves out ([its decision](docs/decisions/0034-svg-read-by-an-allowlist.md)).
 
 Host M1 puts the engines where people use them. A document's session (`rocketfactory-session`) answers
 commands as data, each a handle of the manifest, and draws frames from kept tiles. In a browser it runs as WebAssembly
