@@ -19,6 +19,7 @@ rocketfactory-raster = { path = "crates/raster" }
 rocketfactory-vector = { path = "crates/vector" }
 rocketfactory-paint = { path = "crates/paint" }
 rocketfactory-formats = { path = "crates/formats" }
+rocketfactory-readers = { path = "crates/readers" }
 rocketfactory-host = { path = "crates/host" }
 rocketfactory-timeline = { path = "crates/timeline" }
 rocketfactory-session = { path = "crates/session" }

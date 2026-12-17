@@ -1300,8 +1300,8 @@ gate_clippy() {
       --target wasm32-unknown-unknown -p rocketfactory-gpu --test browser_canary --no-deps -- -D warnings &&
     gate_clippy_wasm
 }
-# The worker's crate is empty but on wasm32 (its Cargo.toml), so its code is linted there, it alone (the crates it
-# uses are linted natively above).
+# The worker's exports are built on wasm32 alone (its Cargo.toml), so its code is linted there too, it alone (its open
+# and export, and the crates it uses, are linted natively above).
 gate_clippy_wasm() {
   local name dir role
   while IFS=$'\t' read -r name dir role; do

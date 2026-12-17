@@ -711,8 +711,11 @@ dependencies = [
 name = "rocketfactory-wasm"
 version = "0.1.0"
 dependencies = [
+ "rocketfactory-colour",
  "rocketfactory-core",
+ "rocketfactory-formats",
  "rocketfactory-raster",
+ "rocketfactory-readers",
  "rocketfactory-session",
  "wasm-bindgen",
 ]
