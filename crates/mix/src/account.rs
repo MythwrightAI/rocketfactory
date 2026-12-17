@@ -81,6 +81,28 @@ impl Account {
         Ok(())
     }
 
+    /// The tracks of the sequence stepped over to find the metered strips' own, paid before any is looked at.
+    pub(crate) fn tracks(&mut self, tracks: usize) -> Result<(), TimelineError> {
+        self.meter.pay(tracks as u64 * units::TRACK)?;
+        self.own.tracks += tracks as u64;
+        Ok(())
+    }
+
+    /// A strip opened for a piece, paid before its fader and its meter are looked up.
+    pub(crate) fn strip(&mut self) -> Result<(), TimelineError> {
+        self.meter.pay(units::STRIP)?;
+        self.own.strips += 1;
+        Ok(())
+    }
+
+    /// Frames through faders and meters' taps, counted after they are run, by a pass whose charge came before.
+    pub(crate) fn desk(&mut self, faded: u64, metered: u64) -> Result<(), TimelineError> {
+        self.meter.pay(faded + metered)?;
+        self.own.faded += faded;
+        self.own.metered += metered;
+        Ok(())
+    }
+
     /// Work counted after it is done, by a pass whose charge came before.
     pub(crate) fn done(&mut self, places: u64, taps: u64) -> Result<(), TimelineError> {
         self.meter.pay(places * units::PLACE + taps)?;

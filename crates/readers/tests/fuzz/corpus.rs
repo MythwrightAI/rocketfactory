@@ -44,6 +44,18 @@ pub(crate) const TIMELINE: &[&[u8]] = &[
 /// The timeline document's kept crashes.
 pub(crate) const TIMELINE_CRASHES: &[&[u8]] =
     &[include_bytes!("../../fuzz/crashes/timeline/a-transition-before-the-least-beside-one-that-opens.json")];
+/// SVG's seeds: written by hand as programs write them, and one the writer made.
+pub(crate) const SVG: &[&[u8]] = &[
+    include_bytes!("../../fuzz/corpus/svg/paths.svg"),
+    include_bytes!("../../fuzz/corpus/svg/shapes.svg"),
+    include_bytes!("../../fuzz/corpus/svg/styles.svg"),
+    include_bytes!("../../fuzz/corpus/svg/uses.svg"),
+];
+/// SVG's kept crashes.
+pub(crate) const SVG_CRASHES: &[&[u8]] = &[
+    include_bytes!("../../fuzz/crashes/svg/symbol-view-box-past-a-number.svg"),
+    include_bytes!("../../fuzz/crashes/svg/a-height-of-its-box-shape-underflowing-to-nothing.svg"),
+];
 /// The seeds of a timeline in OpenTimelineIO's shape: two the timeline crate wrote, and one as another tool writes one.
 pub(crate) const OTIO: &[&[u8]] = &[
     include_bytes!("../../fuzz/corpus/otio/another-tool.otio"),
@@ -59,3 +71,13 @@ pub(crate) const OTIO_CRASHES: &[&[u8]] = &[
     include_bytes!("../../fuzz/crashes/otio/a-first-frame-of-minus-two-to-the-60-at-three-a-second.otio"),
     include_bytes!("../../fuzz/crashes/otio/a-start-written-at-its-own-rate-past-two-to-the-36.otio"),
 ];
+/// The seeds of a movie, written by the readers' tests from values (`tests/readers/movies.rs`).
+pub(crate) const MP4: &[&[u8]] = &[
+    include_bytes!("../../fuzz/corpus/mp4/b-frames-sync-and-an-edit.mp4"),
+    include_bytes!("../../fuzz/corpus/mp4/sound-of-one-size.mp4"),
+    include_bytes!("../../fuzz/corpus/mp4/co64-and-moov-after-mdat.mp4"),
+    include_bytes!("../../fuzz/corpus/mp4/all-intra-and-mdat-to-the-end.mp4"),
+    include_bytes!("../../fuzz/corpus/mp4/b-frames-of-signed-offsets.mp4"),
+];
+/// The kept crashes of a movie: none yet.
+pub(crate) const MP4_CRASHES: &[&[u8]] = &[];

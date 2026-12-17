@@ -1,0 +1,340 @@
+#!/usr/bin/env python3
+"""Takes resvg's own test suite into the readers' conformance test (card rocketfactory-96).
+
+    tools/import-svg-suite <resvg checkout>           write crates/readers/tests/conformance/resvg/ from the suite
+    tools/import-svg-suite <resvg checkout> --check   write nothing; compare what would be written, byte for byte
+
+The suite is resvg's regression set: each SVG under `crates/resvg/tests/tests/`, drawn by resvg 300 pixels wide into the
+PNG beside it, and the files of `crates/resvg/tests/extra/` it draws at their own size. A reference counts only where
+resvg's own harness draws the file (`render("tests/...")` in `integration/render.rs`, `render_extra("extra/...")` in
+`integration/extra.rs`); every other file is taken without one, and said in `SOURCE`.
+
+What is written:
+
+- `suite.bin`: every SVG and reference, one after another.
+- `manifest.txt`: a line a file, in a fixed order, tab-separated: its name, the SVG's offset and length in `suite.bin`,
+  the reference's offset and length (or `-` twice), and the reference's width and height (or `-` twice).
+- `SOURCE`: where the suite came from, and what this tool found in it: sizes, pairs missing, references re-encoded.
+- `LICENSE-MIT`: the suite's own licence (resvg is MIT or Apache-2.0).
+
+A reference the readers' PNG reader does not take (a palette, fewer than 8 bits, interlacing, `tRNS`, a colour profile
+or gamma other than sRGB's, a critical chunk it does not know) is decoded here and written again as an 8-bit PNG of
+the fewest channels that hold it, its rows unfiltered, deflated at level 9. Its pixels are decoded again and checked
+equal to the original's before anything is written. Every other reference is kept as it is. A PNG is decoded with
+Python's `zlib`, held to the size its header says.
+
+Nothing is written if any file would hold a path into a home or scratch folder: the patterns are read from `./check`'s
+own `LOCAL_PATHS_EACH`. The output depends only on the suite and on zlib's level-9 output, whose version `SOURCE`
+records, so `--check` holds a checkout to the suite it names. It uses Python's standard library alone.
+"""
+
+import os
+import re
+import struct
+import subprocess
+import sys
+import zlib
+
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = os.path.join(HERE, "crates", "readers", "tests", "conformance", "resvg")
+SIGNATURE = b"\x89PNG\r\n\x1a\n"
+CHANNELS = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}
+# What the readers' PNG reader takes, by crates/readers/src/png.rs: these colour types at these depths, no interlace.
+TAKEN_TYPES = {0, 2, 4, 6}
+TAKEN_DEPTHS = {8, 16}
+REFUSED_CHUNKS = {b"tRNS", b"iCCP", b"cHRM", b"cICP"}
+KNOWN_CRITICAL = {b"IHDR", b"PLTE", b"IDAT", b"IEND"}
+SRGB_GAMMA = range(45_454, 45_457)
+
+
+def fail(sentence):
+    print(f"import-svg-suite: {sentence}", file=sys.stderr)
+    sys.exit(1)
+
+
+def chunks(png, name):
+    if not png.startswith(SIGNATURE):
+        fail(f"{name} is not a PNG.")
+    at, out = 8, []
+    while at < len(png):
+        if at + 12 > len(png):
+            fail(f"{name} ends inside a chunk.")
+        (length,) = struct.unpack(">I", png[at : at + 4])
+        kind = png[at + 4 : at + 8]
+        body = png[at + 8 : at + 8 + length]
+        if len(body) != length:
+            fail(f"{name} ends inside a chunk's data.")
+        out.append((kind, body))
+        at += 12 + length
+        if kind == b"IEND":
+            break
+    return out
+
+
+def header(png, name):
+    found = chunks(png, name)
+    if not found or found[0][0] != b"IHDR" or len(found[0][1]) != 13:
+        fail(f"{name} does not begin with IHDR.")
+    width, height, depth, colour, _, _, interlace = struct.unpack(">IIBBBBB", found[0][1])
+    return found, width, height, depth, colour, interlace
+
+
+def why_reencoded(png, name):
+    """Why the readers' PNG reader would not take `png`, or None where it would."""
+    found, _, _, depth, colour, interlace = header(png, name)
+    if colour not in TAKEN_TYPES:
+        return "a palette"
+    if depth not in TAKEN_DEPTHS:
+        return f"{depth} bits a sample"
+    if interlace:
+        return "interlacing"
+    for kind, body in found:
+        if kind in REFUSED_CHUNKS:
+            return kind.decode()
+        if kind == b"gAMA" and struct.unpack(">I", body)[0] not in SRGB_GAMMA:
+            return "gamma other than sRGB's"
+        if kind[0] & 0x20 == 0 and kind not in KNOWN_CRITICAL:
+            return "a critical chunk it does not know"
+    return None
+
+
+def paeth(a, b, c):
+    p = a + b - c
+    pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+    if pa <= pb and pa <= pc:
+        return a
+    return b if pb <= pc else c
+
+
+def unfilter(data, rows, stride, bpp, name):
+    out, prev, at = [], bytes(stride), 0
+    for _ in range(rows):
+        kind, row = data[at], bytearray(data[at + 1 : at + 1 + stride])
+        at += 1 + stride
+        if kind == 1:
+            for i in range(bpp, stride):
+                row[i] = (row[i] + row[i - bpp]) & 0xFF
+        elif kind == 2:
+            row = bytearray((x + y) & 0xFF for x, y in zip(row, prev))
+        elif kind == 3:
+            for i in range(stride):
+                row[i] = (row[i] + ((row[i - bpp] if i >= bpp else 0) + prev[i]) // 2) & 0xFF
+        elif kind == 4:
+            for i in range(stride):
+                left = row[i - bpp] if i >= bpp else 0
+                up_left = prev[i - bpp] if i >= bpp else 0
+                row[i] = (row[i] + paeth(left, prev[i], up_left)) & 0xFF
+        elif kind != 0:
+            fail(f"{name} has a row of filter {kind}.")
+        out.append(bytes(row))
+        prev = row
+    return out
+
+
+def decode(png, name):
+    """Straight 8-bit RGBA, row by row, of a PNG that is not interlaced."""
+    found, width, height, depth, colour, interlace = header(png, name)
+    if interlace or colour not in CHANNELS:
+        fail(f"{name}: interlaced or of an unknown colour type, which this tool does not decode.")
+    palette = b"".join(body for kind, body in found if kind == b"PLTE")
+    alpha = b"".join(body for kind, body in found if kind == b"tRNS")
+    data = b"".join(body for kind, body in found if kind == b"IDAT")
+    bits = CHANNELS[colour] * depth
+    stride, bpp = (width * bits + 7) // 8, max(1, bits // 8)
+    expected = height * (1 + stride)
+    inflater = zlib.decompressobj()
+    raw = inflater.decompress(data, expected)
+    if len(raw) != expected or inflater.unconsumed_tail:
+        fail(f"{name}'s image data is not the {expected} bytes its header says.")
+    rows = unfilter(raw, height, stride, bpp, name)
+    most = (1 << depth) - 1
+    if colour == 3:
+        table = [palette[3 * i : 3 * i + 3] + bytes([alpha[i] if i < len(alpha) else 255]) for i in range(len(palette) // 3)]
+    elif colour == 0:
+        key = struct.unpack(">H", alpha)[0] if len(alpha) == 2 else None
+        table = [bytes([v * 255 // most] * 3 + [0 if v == key else 255]) for v in range(most + 1)]
+    pixels = []
+    for row in rows:
+        if colour in (0, 3):
+            if depth == 16:
+                fail(f"{name}: 16-bit grey, which the readers take as it is, is not decoded here.")
+            per = 8 // depth
+            values = [(byte >> (8 - depth * (k + 1))) & most for byte in row for k in range(per)][:width]
+            if colour == 3 and any(v >= len(table) for v in values):
+                fail(f"{name} names a colour past its palette.")
+            pixels.append(b"".join(table[v] for v in values))
+            continue
+        samples = row[::2] if depth == 16 else row
+        n = CHANNELS[colour]
+        out = bytearray(width * 4)
+        out[3::4] = b"\xff" * width
+        if n in (1, 2):
+            for c in range(3):
+                out[c::4] = samples[0::n]
+            if n == 2:
+                out[3::4] = samples[1::2]
+        else:
+            for c in range(n):
+                out[c::4] = samples[c::n]
+        pixels.append(bytes(out))
+    return width, height, pixels
+
+
+def chunk(kind, body):
+    return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+
+
+def encode(width, height, pixels):
+    """8-bit PNG of the fewest channels that hold `pixels`: grey, grey and alpha, RGB or RGBA, rows unfiltered."""
+    whole = b"".join(pixels)
+    opaque = all(a == 255 for a in whole[3::4])
+    grey = whole[0::4] == whole[1::4] == whole[2::4]
+    colour = (0 if opaque else 4) if grey else (2 if opaque else 6)
+    rows = []
+    for row in pixels:
+        if colour == 6:
+            rows.append(b"\x00" + row)
+        elif colour == 2:
+            rgb = bytearray(len(row) // 4 * 3)
+            for c in range(3):
+                rgb[c::3] = row[c::4]
+            rows.append(b"\x00" + bytes(rgb))
+        elif colour == 4:
+            grey = bytearray(len(row) // 2)
+            grey[0::2], grey[1::2] = row[0::4], row[3::4]
+            rows.append(b"\x00" + bytes(grey))
+        else:
+            rows.append(b"\x00" + row[0::4])
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, colour, 0, 0, 0)
+    return SIGNATURE + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(b"".join(rows), 9)) + chunk(b"IEND", b"")
+
+
+def drawn_by_harness(suite):
+    integration = os.path.join(suite, "crates", "resvg", "tests", "integration")
+    with open(os.path.join(integration, "render.rs"), encoding="utf-8") as file:
+        normal = set(re.findall(r'\brender\("(tests/[^"]+)"\)', file.read()))
+    with open(os.path.join(integration, "extra.rs"), encoding="utf-8") as file:
+        extra = set(re.findall(r'\brender_extra\("(extra/[^"]+)"\)', file.read()))
+    return normal, extra
+
+
+def local_paths():
+    with open(os.path.join(HERE, "check"), encoding="utf-8") as file:
+        text = file.read()
+    block = re.search(r"^LOCAL_PATHS_EACH=\(\n(.*?)^\)", text, re.S | re.M)
+    if not block:
+        fail("./check has no LOCAL_PATHS_EACH, whose patterns every file written is searched for.")
+    return [re.compile(p) for p in re.findall(r"^\s*'([^']*)'\s*$", block.group(1), re.M)]
+
+
+def build(suite):
+    tests = os.path.join(suite, "crates", "resvg", "tests")
+    normal, extra = drawn_by_harness(suite)
+    names, orphans = [], []
+    for root, _, files in os.walk(os.path.join(tests, "tests")):
+        for f in files:
+            rel = os.path.relpath(os.path.join(root, f), tests).replace(os.sep, "/")
+            if f.endswith(".svg"):
+                names.append(rel[: -len(".svg")])
+            elif f.endswith(".png") and not os.path.exists(os.path.join(root, f[: -len(".png")] + ".svg")):
+                orphans.append(rel)
+    names = sorted(names) + sorted(extra)
+    blob, lines, sizes, reasons, unchecked = bytearray(), [], {}, {}, []
+    for name in names:
+        with open(os.path.join(tests, name + ".svg"), "rb") as file:
+            svg = file.read()
+        svg_at = len(blob)
+        blob += svg
+        png_path = os.path.join(tests, name + ".png")
+        drawn = name in normal or name in extra
+        if not drawn or not os.path.exists(png_path):
+            unchecked.append(name)
+            lines.append(f"{name}\t{svg_at}\t{len(svg)}\t-\t-\t-\t-")
+            continue
+        with open(png_path, "rb") as file:
+            png = file.read()
+        why = why_reencoded(png, name)
+        if why:
+            width, height, pixels = decode(png, name)
+            png = encode(width, height, pixels)
+            if decode(png, name + " (re-encoded)") != (width, height, pixels):
+                fail(f"{name}: the re-encoded reference does not decode to the original's pixels.")
+            reasons[why] = reasons.get(why, 0) + 1
+        _, width, height, _, _, _ = header(png, name)
+        sizes[(width, height)] = sizes.get((width, height), 0) + 1
+        png_at = len(blob)
+        blob += png
+        lines.append(f"{name}\t{svg_at}\t{len(svg)}\t{png_at}\t{len(png)}\t{width}\t{height}")
+    return names, bytes(blob), lines, sizes, reasons, unchecked, orphans
+
+
+def commit_of(suite):
+    try:
+        out = subprocess.run(["git", "-C", suite, "log", "-1", "--format=%H %cs"], capture_output=True, check=True)
+    except (OSError, subprocess.CalledProcessError):
+        fail("the suite is not a git checkout, so its commit cannot be named.")
+    return out.stdout.decode().split()
+
+
+def main(args):
+    check = "--check" in args
+    rest = [a for a in args if a != "--check"]
+    if len(rest) != 1:
+        fail("give the folder of a resvg checkout, and --check to compare rather than write.")
+    suite = rest[0]
+    commit, date = commit_of(suite)
+    names, blob, lines, sizes, reasons, unchecked, orphans = build(suite)
+    manifest = "".join(line + "\n" for line in lines)
+    with_reference = len(names) - len(unchecked)
+    source = [
+        "resvg's regression suite, taken by tools/import-svg-suite (card rocketfactory-96).",
+        "",
+        "repository https://github.com/linebender/resvg",
+        f"commit {commit} ({date})",
+        "licence MIT or Apache-2.0; LICENSE-MIT is the suite's own",
+        f"zlib {zlib.ZLIB_VERSION}, level 9, for the references written again",
+        "",
+        f"files {len(names)}: {len(names) - len([n for n in names if n.startswith('extra/')])} of tests/, "
+        f"{len([n for n in names if n.startswith('extra/')])} of extra/ drawn at their own size",
+        f"with a reference {with_reference}; without one {len(unchecked)}",
+        f"bytes of suite.bin {len(blob)}",
+        "",
+        "references by size:",
+        *[f"  {w} x {h}: {n}" for (w, h), n in sorted(sizes.items(), key=lambda s: (-s[1], s[0]))],
+        "references written again, by what the readers' PNG reader does not take:",
+        *[f"  {why}: {n}" for why, n in sorted(reasons.items())],
+        f"  kept as they were: {with_reference - sum(reasons.values())}",
+        "files resvg's harness does not draw, or that have no PNG, taken without a reference:",
+        *[f"  {n}" for n in unchecked],
+        "PNGs with no SVG, not taken:",
+        *[f"  {n}" for n in sorted(orphans)],
+    ]
+    source = "\n".join(source) + "\n"
+    with open(os.path.join(suite, "LICENSE-MIT"), "rb") as file:
+        licence = file.read()
+    files = {"suite.bin": blob, "manifest.txt": manifest.encode(), "SOURCE": source.encode(), "LICENSE-MIT": licence}
+    patterns = local_paths()
+    for file, data in files.items():
+        text = data.decode("latin-1")
+        for pattern in patterns:
+            if pattern.search(text):
+                fail(f"{file} would hold a path into a home or scratch folder ({pattern.pattern}); nothing is written.")
+    if check:
+        differ = []
+        for file, data in files.items():
+            path = os.path.join(OUT, file)
+            if not os.path.exists(path) or open(path, "rb").read() != data:
+                differ.append(file)
+        if differ:
+            fail(f"{', '.join(differ)} differ from what the suite at {commit[:7]} makes (zlib {zlib.ZLIB_VERSION} here).")
+        print(f"import-svg-suite: the {len(files)} files are what the suite at {commit[:7]} makes.")
+        return
+    os.makedirs(OUT, exist_ok=True)
+    for file, data in files.items():
+        with open(os.path.join(OUT, file), "wb") as out:
+            out.write(data)
+    print(source, end="")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

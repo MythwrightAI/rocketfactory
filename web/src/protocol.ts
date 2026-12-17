@@ -88,10 +88,47 @@ export interface HandleInfo {
   params: { name: string; label: string; type: string; default: unknown; of?: string[]; min?: number; max?: number; step?: number }[];
 }
 
+/** What `raster.document.export` would write, as the panel shows it before the press (`Engine::export_plan`): how it is
+ *  compressed and why, a raw TIFF's bytes, and whether this editor would open the file again. */
+export interface ExportPlan {
+  ok: boolean;
+  said: string;
+  raw?: number | null;
+  reopen?: 'opens' | 'may not' | 'will not';
+  reopen_said?: string;
+}
+
+/** What an export wrote, or why no file was made (`Engine::export`). */
+export interface ExportReply {
+  ok: boolean;
+  said: string;
+  bytes?: number;
+  clipped?: number;
+  parts?: number;
+}
+
+/** Faults a check may ask of a reading worker, heeded only in a worker started with `faults` (`?faults`): a trap inside
+ *  the read, an answer held back `hold` ms, and no `ready` ever sent. */
+export interface ReadFaults {
+  trap?: boolean;
+  hold?: number;
+  silent?: boolean;
+}
+
 export type ToWorker =
-  /** `faults`: whether a check may ask for a fault (`fault`), to see what the page does with a worker that traps. */
-  | { kind: 'open'; wasm: string; kept: number; faults: boolean }
+  /** `wasm`: the module the page compiled once, handed to each worker it starts, or its address. `faults`: whether a
+   *  check may ask for a fault (`fault`, and a read's `ReadFaults`), to see what the page does with a worker that
+   *  traps. `silent`: a fault, a worker that never says it is ready. */
+  | { kind: 'open'; wasm: WebAssembly.Module | string; kept: number; faults: boolean; silent?: boolean }
   | { kind: 'fault'; at: 'command' | 'work' }
+  /** A fault: every export after is held to `bytes`, as if that were the most an export may be. */
+  | { kind: 'fault'; at: 'most'; bytes: number }
+  /** A file's bytes (handed over) to be read and made the document: `number` is this open's, which its answer
+   *  carries, so that an answer to an open already settled is known and dropped. */
+  | { kind: 'read'; number: number; bytes: ArrayBuffer; name: string; trap: boolean; hold: number }
+  | { kind: 'export-plan'; id: number; line: string }
+  /** `failAt`: a fault, the part of that number not taken, as a page that could not take it. */
+  | { kind: 'export'; id: number; line: string; failAt: number | null }
   | { kind: 'command'; id: number; line: string }
   /** `stroke` is the stroke's own number, apart from the request's `id`: the worker takes samples and an end only for
    *  the stroke it accepted, so what follows a refused or an abandoned one reaches no other. */
@@ -106,7 +143,17 @@ export type ToWorker =
   | { kind: 'shown' };
 
 export type FromWorker =
-  | { kind: 'ready'; handles: HandleInfo[]; state: SessionState }
+  /** `memory`: the bytes of the worker's WebAssembly memory, which only grows: its high mark so far. */
+  | { kind: 'ready'; handles: HandleInfo[]; state: SessionState; memory: number }
+  /** The file was read and is the document: the engine's sentence, the state, and what reading it took. */
+  | { kind: 'opened'; number: number; said: string; state: SessionState; memory: number; ms: number }
+  /** The file was not read: the reader's sentence, or, `trapped`, the engine stopped inside the read. */
+  | { kind: 'unread'; number: number; said: string; trapped: boolean; memory: number; ms: number }
+  | { kind: 'planned'; id: number; plan: ExportPlan }
+  /** A part of the file being written, numbered from 0; part 0 comes last, once the file is whole. */
+  | { kind: 'part'; id: number; number: number; bytes: ArrayBuffer }
+  | { kind: 'rows'; id: number; done: number; all: number }
+  | { kind: 'exported'; id: number; reply: ExportReply; memory: number; ms: number }
   | { kind: 'failed'; why: string }
   /** The engine trapped: it is gone, and every command after is refused. */
   | { kind: 'dead'; why: string }

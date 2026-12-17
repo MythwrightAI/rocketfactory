@@ -478,3 +478,226 @@ pub(crate) fn timeline(data: &mut Vec<u8>, random: &mut Random) {
         _ => havoc(data, random),
     }
 }
+
+/// Words an SVG reader has to take care with: ones that begin or end what it reads, refer to what it is in, or are
+/// numbers at the ends of what a number is.
+const WORDS: &[&str] = &[
+    "<use href=\"#a\"/>",
+    "<g id=\"a\">",
+    "</g>",
+    "<g transform=\"scale(0)\">",
+    "<rect width=\"9\" height=\"9\"/>",
+    "<symbol id=\"a\" viewBox=\"0 0 1 1\">",
+    "<style>*{fill:red}",
+    "<script>",
+    "<!--",
+    "-->",
+    "<![CDATA[",
+    "]]>",
+    "<!DOCTYPE svg [",
+    "<?x ",
+    "&#x41;",
+    "&lt;",
+    "&",
+    "\"",
+    "'",
+    "{",
+    "}",
+    "/*",
+    "@media{",
+    "url(#a)",
+    "#a",
+    "%",
+    "em",
+    "mm",
+    "e",
+    "-",
+    ".",
+    ",",
+    "a5 5 0 1 1 9 9",
+    "A0 1 0 00",
+    "z",
+    "M",
+    "t",
+    "matrix(1e300 0 0 1e300 0 0)",
+    "skewX(90)",
+    "rotate(1e18)",
+    "\u{feff}",
+    "é",
+];
+const NUMBERS: &[&str] = &[
+    "0",
+    "-0",
+    "-1",
+    "1e-320",
+    "1e999",
+    "-1e308",
+    "4294967296",
+    "4294967297",
+    "1e9",
+    "0.0000001",
+    "1e",
+    ".",
+    "1e+",
+    "16777216",
+    "00000000000000000000000000000000000001",
+];
+
+/// A mutation of an SVG: a number in it made another, a word put in, an element written again and again, a value put in
+/// another's place, a name made another's, or its bytes alone.
+pub(crate) fn svg(data: &mut Vec<u8>, random: &mut Random) {
+    // Where a run of the bytes `of` begins and ends, one at random.
+    let run = |data: &[u8], random: &mut Random, of: &dyn Fn(u8) -> bool| {
+        let starts: Vec<usize> = (0..data.len()).filter(|&i| of(data[i]) && (i == 0 || !of(data[i - 1]))).collect();
+        let start = *starts.get(random.below(starts.len()))?;
+        Some((start, (start..data.len()).find(|&i| !of(data[i])).unwrap_or(data.len())))
+    };
+    let number = |b: u8| b.is_ascii_digit() || matches!(b, b'.' | b'-' | b'+');
+    match random.below(8) {
+        0 | 1 => {
+            if let Some((from, to)) = run(data, random, &number) {
+                data.splice(from..to, NUMBERS[random.below(NUMBERS.len())].bytes());
+            }
+        }
+        2 | 3 => {
+            let at = random.below(data.len() + 1);
+            data.splice(at..at, WORDS[random.below(WORDS.len())].bytes());
+        }
+        4 => {
+            // From one "<" to another: an element, or part of some.
+            if let Some((from, to)) = run(data, random, &|b| b != b'<') {
+                let from = from.saturating_sub(1);
+                let part: Vec<u8> = data[from..to].to_vec();
+                let times = 1 << random.below(8);
+                if part.len() * times < 1 << 16 {
+                    let at = if random.chance(2) {
+                        to
+                    } else {
+                        run(data, random, &|b| b != b'<').map_or(to, |(at, _)| at.saturating_sub(1))
+                    };
+                    data.splice(at..at, part.repeat(times));
+                }
+            }
+        }
+        5 => {
+            let values = [run(data, random, &|b| b != b'"'), run(data, random, &|b| b != b'"')];
+            if let [Some((from, to)), Some((other, end))] = values {
+                let other = data[other..end].to_vec();
+                data.splice(from..to, other);
+            }
+        }
+        6 => {
+            let names =
+                [run(data, random, &|b| b.is_ascii_alphabetic()), run(data, random, &|b| b.is_ascii_alphabetic())];
+            if let [Some((from, to)), Some((other, end))] = names {
+                let other = data[other..end].to_vec();
+                data.splice(from..to, other);
+            }
+        }
+        _ => havoc(data, random),
+    }
+}
+
+/// A box of a movie: where it begins, its header's length, its size, and the boxes it is within.
+#[derive(Clone, Debug)]
+struct Boxed {
+    at: usize,
+    header: usize,
+    size: usize,
+    within: Vec<usize>,
+}
+
+/// What comes before the boxes within a box of each name, for those that hold boxes.
+fn holds(name: &[u8]) -> Option<usize> {
+    match name {
+        b"moov" | b"trak" | b"mdia" | b"minf" | b"dinf" | b"stbl" | b"edts" | b"udta" | b"mvex" => Some(0),
+        b"stsd" | b"dref" => Some(8),
+        b"avc1" | b"hvc1" | b"av01" | b"encv" => Some(78),
+        b"mp4a" | b"enca" => Some(28),
+        _ => None,
+    }
+}
+
+/// A movie's boxes, as far as they are whole, each with the boxes it is within.
+fn movie_boxes(data: &[u8]) -> Vec<Boxed> {
+    fn walk(data: &[u8], from: usize, to: usize, within: &[usize], out: &mut Vec<Boxed>) {
+        let mut at = from;
+        while at + 8 <= to && out.len() < 4_096 {
+            let small = u32::from_be_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]]) as usize;
+            let (size, header) = match small {
+                0 => (to - at, 8),
+                1 if at + 16 <= to => {
+                    (u64::from_be_bytes(data[at + 8..at + 16].try_into().unwrap_or([0; 8])) as usize, 16)
+                }
+                small => (small, 8),
+            };
+            if size < header || at.saturating_add(size) > to {
+                return;
+            }
+            let me = out.len();
+            out.push(Boxed { at, header, size, within: within.to_vec() });
+            if let Some(before) = holds(&data[at + 4..at + 8]) {
+                let inner = [within, &[me]].concat();
+                walk(data, at + header + before, at + size, &inner, out);
+            }
+            at += size;
+        }
+    }
+    let mut out = Vec::new();
+    walk(data, 0, data.len(), &[], &mut out);
+    out
+}
+
+/// The sizes of `boxes` changed by `by`, as each says its size in 32 bits.
+fn resize(data: &mut [u8], boxes: &[Boxed], within: &[usize], by: isize) {
+    for &n in within {
+        let at = boxes[n].at;
+        let small = u32::from_be_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]]);
+        if small > 1 {
+            let new = (small as isize + by).max(0) as u32;
+            data[at..at + 4].copy_from_slice(&new.to_be_bytes());
+        }
+    }
+}
+
+/// A mutation of a movie that keeps its boxes, mostly: a size, a count or an entry set to an edge value, and a box
+/// given twice, taken out, or moved past the one after it, the boxes it is within made to hold it.
+pub(crate) fn mp4(data: &mut Vec<u8>, random: &mut Random) {
+    let boxes = movie_boxes(data);
+    if boxes.is_empty() {
+        havoc(data, random);
+        return;
+    }
+    let pick = boxes[random.below(boxes.len())].clone();
+    match random.below(10) {
+        // Its size, or any number it holds: a leaf's every word.
+        0..=4 => {
+            let leaf = holds(&data[pick.at + 4..pick.at + 8]).is_none();
+            let mut fields = vec![Field { at: pick.at, bytes: 4, big: true }];
+            if leaf {
+                let body = pick.at + pick.header;
+                fields.extend((body..pick.at + pick.size - 3).step_by(4).map(|at| Field { at, bytes: 4, big: true }));
+                fields.extend((body..pick.at + pick.size - 7).step_by(8).map(|at| Field { at, bytes: 8, big: true }));
+            }
+            field(data, &fields, random);
+        }
+        5 => {
+            let again = data[pick.at..pick.at + pick.size].to_vec();
+            let end = pick.at + pick.size;
+            resize(data, &boxes, &pick.within, pick.size as isize);
+            data.splice(end..end, again);
+        }
+        6 => {
+            resize(data, &boxes, &pick.within, -(pick.size as isize));
+            data.drain(pick.at..pick.at + pick.size);
+        }
+        7 => {
+            let next = boxes.iter().find(|it| it.at == pick.at + pick.size && it.within == pick.within);
+            if let Some(next) = next {
+                let (a, b) = (data[pick.at..pick.at + pick.size].to_vec(), data[next.at..next.at + next.size].to_vec());
+                data.splice(pick.at..next.at + next.size, [b, a].concat());
+            }
+        }
+        _ => havoc(data, random),
+    }
+}

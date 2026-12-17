@@ -16,9 +16,13 @@ mod mutate;
 use rocketfactory_core::{Format, Limits, identify};
 use rocketfactory_formats::limits::{PngLimits, PsdLimits, TiffLimits};
 use rocketfactory_raster::Memory;
+use rocketfactory_readers::mp4::{self, Mp4Limits};
 use rocketfactory_readers::otio;
+use rocketfactory_readers::svg::{SvgLimits, read as read_drawing};
 use rocketfactory_readers::timeline::{TimelineLimits, read_within};
 use rocketfactory_readers::{Opened, ReadError, ReadOptions, read_sized};
+
+mod asked_svg;
 
 use mutate::Random;
 
@@ -40,6 +44,7 @@ fn tight() -> ReadOptions {
         stack_bytes: 64 << 20,
         png: PngLimits { pixels: 1 << 20, inflated: 16 << 20, ..PngLimits::DEFAULT },
         tiff: TiffLimits { pixels: 1 << 20, decompressed: 16 << 20, ..TiffLimits::DEFAULT },
+        svg: SvgLimits { bytes: 1 << 20, elements: 1 << 12, segments: 1 << 14, text: 1 << 22, ..SvgLimits::DEFAULT },
         psd: PsdLimits { pixels: 1 << 20, decompressed: 64 << 20, layers: 64, ..PsdLimits::DEFAULT },
         ..ReadOptions::default()
     }
@@ -74,16 +79,22 @@ fn readers(bytes: &[u8]) -> Verdict {
 }
 
 /// Where an accepted picture's canvas is not what its header says, why. A PNG's is in its first chunk, at bytes 16 to
-/// 24, and a layered document's at 14 to 22, height first, so each is read here apart from the reader. A TIFF's is in
-/// a directory anywhere in the file, so it is held to what any canvas must be: a pixel at least, within the limit.
+/// 24, and a layered document's at 14 to 22, height first, so each is read here apart from the reader. An SVG's is its
+/// drawing's size, each side rounded up, read here as a drawing apart from the picture. A TIFF's is in a directory
+/// anywhere in the file, so it is held to what any canvas must be: a pixel at least, within the limit. Every canvas is
+/// a pixel at least.
 fn canvas(bytes: &[u8], width: u32, height: u32) -> Option<String> {
     let at = |i: usize| u32::from_be_bytes([bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]]);
     let header = match identify(bytes) {
         Ok(Format::Png) => Some((at(16), at(20))),
         Ok(Format::Psd) => Some((at(18), at(14))),
+        Ok(Format::Svg) => read_drawing(bytes, tight().space, &tight().svg)
+            .ok()
+            .map(|svg| (svg.drawing.size.0.ceil() as u32, svg.drawing.size.1.ceil() as u32)),
         _ => None,
     };
     match header {
+        _ if width == 0 || height == 0 => Some(format!("a canvas of {width} × {height}")),
         Some(said) if said != (width, height) => Some(format!("a canvas of {width} × {height}, its header {said:?}")),
         None if width == 0 || height == 0 || u64::from(width) * u64::from(height) > tight().tiff.pixels => {
             Some(format!("a canvas of {width} × {height}"))
@@ -112,6 +123,24 @@ fn timelines(bytes: &[u8]) -> Verdict {
         return Verdict::Broken(why);
     }
     Verdict::Read
+}
+
+/// The SVG reader's verdict on `bytes`, as a drawing: one that comes to more than its limits, that the writer cannot
+/// write, that does not read back the same or that holds what the file had no business bringing is broken. What is read
+/// is also read as a picture, by [`readers`].
+fn drawings(bytes: &[u8]) -> Verdict {
+    let (space, limits) = (tight().space, tight().svg);
+    let svg = match read_drawing(bytes, space, &limits) {
+        Ok(svg) => svg,
+        Err(error) => return sentence(&error),
+    };
+    if let Some(why) = asked_svg::asked(&svg, &limits) {
+        return Verdict::Broken(why);
+    }
+    match readers(bytes) {
+        Verdict::Broken(why) => Verdict::Broken(why),
+        _ => Verdict::Read,
+    }
 }
 
 /// The verdict on a file in OpenTimelineIO's shape. One that is read says in sentences what it did not read, is written
@@ -145,6 +174,76 @@ fn interchanges(bytes: &[u8]) -> Verdict {
         Some(why) => Verdict::Broken(why),
         None => Verdict::Read,
     }
+}
+
+/// The verdict on a movie. One that is read is asked for a bounded set of its samples, the ends of every run of its
+/// tables and of every chunk and 64 more by the input: each of a byte or more lies within an mdat's payload, found here
+/// apart from the reader; decode times rise; presentation times are within 2^62 of 0; each description is one there
+/// is; and the sync sample at or before each is a sync sample, and the last.
+fn movies(bytes: &[u8]) -> Verdict {
+    let limits = Mp4Limits { kept: 16 << 20, moov: 4 << 20, ..Mp4Limits::DEFAULT };
+    let movie = match mp4::read_within(bytes, &limits, &rocketfactory_core::Format::Mp4.limits()) {
+        Ok(movie) => movie,
+        Err(error) => return sentence(&error),
+    };
+    let mut payloads = Vec::new();
+    let mut at = 0usize;
+    while at + 8 <= bytes.len() {
+        let small = u32::from_be_bytes(bytes[at..at + 4].try_into().expect("four")) as usize;
+        let (size, header) = match small {
+            0 => (bytes.len() - at, 8),
+            1 => (u64::from_be_bytes(bytes[at + 8..at + 16].try_into().expect("eight")) as usize, 16),
+            small => (small, 8),
+        };
+        if &bytes[at + 4..at + 8] == b"mdat" {
+            payloads.push(((at + header) as u64, (at + size) as u64));
+        }
+        at += size;
+    }
+    let seed = bytes.iter().fold(bytes.len() as u64, |seed, &b| seed.wrapping_mul(31).wrapping_add(b.into()));
+    let mut random = mutate::Random::new(seed);
+    for track in &movie.tracks {
+        let count = track.samples();
+        let mut asked = track.edges(4_096);
+        if count > 0 {
+            asked.extend((0..64).map(|_| random.next() % count));
+        }
+        asked.sort_unstable();
+        asked.dedup();
+        let mut before: Option<u64> = None;
+        for n in asked {
+            let Some(sample) = track.sample(n) else {
+                return Verdict::Broken(format!("sample {n} of {count} is not given"));
+            };
+            let end = sample.offset.checked_add(u64::from(sample.size));
+            if sample.size > 0
+                && !payloads.iter().any(|&(from, to)| sample.offset >= from && end.is_some_and(|end| end <= to))
+            {
+                return Verdict::Broken(format!("sample {n} is not within the media"));
+            }
+            if before.is_some_and(|decode| sample.decode <= decode) {
+                return Verdict::Broken(format!("decode times do not rise at sample {n}"));
+            }
+            before = Some(sample.decode);
+            if sample.decode > 1 << 62 || sample.presentation.unsigned_abs() > 1 << 62 {
+                return Verdict::Broken(format!("sample {n} is past 2^62"));
+            }
+            if sample.description == 0 || sample.description as usize > track.descriptions.len() {
+                return Verdict::Broken(format!("sample {n} is of no description there is"));
+            }
+            let sync = match track.sync_before(n) {
+                Some(m) => m <= n && track.sample(m).is_some_and(|it| it.sync) && (!sample.sync || m == n),
+                None => !sample.sync && track.sample(0).is_some_and(|it| !it.sync),
+            };
+            if !sync {
+                return Verdict::Broken(format!("the sync sample at or before {n} is not"));
+            }
+        }
+        if track.sample(count).is_some() {
+            return Verdict::Broken("a sample past the last is given".to_owned());
+        }
+    }
+    Verdict::Read
 }
 
 fn sentence(error: &ReadError) -> Verdict {
@@ -284,6 +383,29 @@ fn the_timeline_reader_reads_or_refuses_every_seed_crash_and_mutation_in_its_bud
 }
 
 #[test]
+fn the_svg_reader_reads_or_refuses_every_seed_crash_and_mutation_in_its_budget() {
+    let (budget, seed) = budget(0x0053_5647);
+    let run = fuzz(corpus::SVG, corpus::SVG_CRASHES, budget, seed, mutate::svg, &drawings);
+    held("svg", &run);
+    assert_eq!(run.read + run.refused, corpus::SVG.len() + corpus::SVG_CRASHES.len() + budget);
+    eprintln!("svg: {} read, {} refused", run.read, run.refused);
+}
+
+#[test]
+fn the_fuzzer_finds_a_fault_planted_in_an_svg_within_its_budget() {
+    // Broken where a file uses one thing more than three times and is whole all the same.
+    let planted = |bytes: &[u8]| match drawings(bytes) {
+        Verdict::Read if bytes.windows(4).filter(|w| w == b"<use").count() > 12 => {
+            Verdict::Broken("the planted fault".to_owned())
+        }
+        verdict => verdict,
+    };
+    let run = fuzz(corpus::SVG, &[], BUDGET, 0x0053_5647, mutate::svg, &planted);
+    let (_, _, why) = run.broken.expect("the planted fault found within the budget");
+    assert_eq!(why, "the planted fault");
+}
+
+#[test]
 fn the_interchange_reader_reads_or_refuses_every_seed_crash_and_mutation_in_its_budget() {
     let (budget, seed) = budget(0x6f74_696f);
     let run = fuzz(corpus::OTIO, corpus::OTIO_CRASHES, budget, seed, mutate::timeline, &interchanges);
@@ -292,6 +414,16 @@ fn the_interchange_reader_reads_or_refuses_every_seed_crash_and_mutation_in_its_
     assert!(run.read > budget / 20, "only {} were read, so what comes after reading was hardly tried", run.read);
     let played = asked::PLAYED.with(std::cell::Cell::get);
     eprintln!("otio: {} read, {} refused; {played} written, read again and played the same", run.read, run.refused);
+}
+
+#[test]
+fn the_mp4_reader_reads_or_refuses_every_seed_crash_and_mutation_in_its_budget() {
+    let (budget, seed) = budget(0x6d70_3466);
+    let run = fuzz(corpus::MP4, corpus::MP4_CRASHES, budget, seed, mutate::mp4, &movies);
+    held("mp4", &run);
+    assert_eq!(run.read + run.refused, corpus::MP4.len() + corpus::MP4_CRASHES.len() + budget);
+    assert!(run.read > budget / 20, "only {} were read, so what comes after reading was hardly tried", run.read);
+    eprintln!("mp4: {} read, {} refused", run.read, run.refused);
 }
 
 #[test]
@@ -310,7 +442,7 @@ fn the_fuzzer_finds_a_fault_planted_past_a_png_headers_checksum_within_its_budge
 
 #[test]
 fn every_kept_seed_is_a_file_its_reader_reads() {
-    for (format, seeds) in [("png", corpus::PNG), ("tiff", corpus::TIFF), ("psd", corpus::PSD)] {
+    for (format, seeds) in [("png", corpus::PNG), ("tiff", corpus::TIFF), ("psd", corpus::PSD), ("svg", corpus::SVG)] {
         assert!(!seeds.is_empty(), "{format} has no seed");
         for (i, seed) in seeds.iter().enumerate() {
             assert_eq!(readers(seed), Verdict::Read, "{format} seed {i}");
@@ -321,5 +453,8 @@ fn every_kept_seed_is_a_file_its_reader_reads() {
     }
     for (i, seed) in corpus::OTIO.iter().enumerate() {
         assert_eq!(interchanges(seed), Verdict::Read, "otio seed {i}");
+    }
+    for (i, seed) in corpus::MP4.iter().enumerate() {
+        assert_eq!(movies(seed), Verdict::Read, "mp4 seed {i}");
     }
 }

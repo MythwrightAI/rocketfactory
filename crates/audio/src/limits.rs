@@ -10,13 +10,16 @@ pub const RATE_MAX: u32 = 384_000;
 pub const CHANNELS: usize = 8;
 /// The most frames one block may hold: 1.4 s at 48,000.
 pub const FRAMES: usize = 65_536;
-/// The loudest value [`Bins`](crate::Bins) counts, in LUFS: a power of about 1.2e10, so that even `u64::MAX` values at
-/// it sum to about 2e29 and no sum leaves `f64`'s range. A meter's samples, held to [`SAMPLE`], read at most about
-/// +69 LUFS, which the crate's tests measure.
-pub const LOUDNESS: f64 = 100.0;
-/// The largest magnitude a sample may have: 256, which is 48 dB over full scale. A sample past it, or not a finite
-/// number, is refused before any state takes it in, so no filter ever holds an infinity or a NaN.
+/// The loudest value [`Bins`](crate::Bins) counts, in LUFS: a power of about 1.2e82, so that even `u64::MAX` values at
+/// it sum to about 2e101 and no sum leaves `f64`'s range. A meter takes any finite sample, and eight channels of
+/// samples at `f32::MAX` read at most about +791 LUFS, which the crate's tests measure.
+pub const LOUDNESS: f64 = 820.0;
+/// The largest magnitude a source's sample may have: 256, which is 48 dB over full scale. The resampler hears a sample
+/// past it, or not a finite number, as silence, and counts it. A meter is not held to it: a mix of many voices passes
+/// it, and a meter is there to say so ([`Block::check_finite`](crate::Block::check_finite)).
 pub const SAMPLE: f32 = 256.0;
+/// The taps of the K-weighting a sample of a channel: two biquads of five coefficients each.
+pub const WEIGHTING_TAPS: u64 = 10;
 /// The most bytes of samples the sources kept by one holder ([`Held`](crate::Held)) may take together: 1 GiB, charged
 /// before any is kept.
 pub const HELD: u64 = 1 << 30;

@@ -1,6 +1,6 @@
 [package]
 name = "rocketfactory-mix"
-description = "Audio M1's mixer of a timeline's sequence: every clip heard through any depth of nesting is one voice, placed through the levels a whole tick at a time and resampled once at its end-to-end ratio, its gains, pans and crossfades multipliers; held to a budget of units charged before it is mixed, keeping no state between calls, and saying everything it did not hear."
+description = "Audio M1's mixer of a timeline's sequence: every clip heard through any depth of nesting is one voice, placed through the levels a whole tick at a time and resampled once at its end-to-end ratio, its gains, pans and crossfades multipliers; held to a budget of units charged before it is mixed, keeping no state between calls, and saying everything it did not hear; with the desk (gain, pan, mute, solo, the master) run over a hundredth of a second through a playing generation, meters lent by the caller, and its handles."
 edition.workspace = true
 version.workspace = true
 license.workspace = true

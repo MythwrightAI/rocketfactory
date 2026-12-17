@@ -10,8 +10,8 @@ use std::io::Write;
 /// listed in [`ENGINES`] when the engine joins the command line.
 pub type Register = fn(&mut HandleRegistry) -> Result<(), HandleError>;
 
-/// Every engine built in: the raster engine's session (host M1), the first.
-pub const ENGINES: &[Register] = &[rocketfactory_session::register];
+/// Every engine built in: the raster engine's session (host M1), the first, and the mixer (audio M1).
+pub const ENGINES: &[Register] = &[rocketfactory_session::register, rocketfactory_mix::register];
 
 /// The registry of every engine in `engines`, each checked as it registers.
 ///
@@ -140,6 +140,11 @@ mod tests {
         {
             assert!(out.contains(&format!("\"id\": \"{id}\"")), "{id} is not in {out}");
         }
+        // And the mixer's, in the same manifest, in the order of the ids: `audio` before `paint` and `raster`.
+        for id in ["audio.clip.gain", "audio.desk.solo", "audio.master.gain", "audio.transition.crossfade"] {
+            assert!(out.contains(&format!("\"id\": \"{id}\"")), "{id} is not in {out}");
+        }
+        assert!(out.find("audio.transition.crossfade") < out.find("paint.brush"), "{out}");
     }
 
     #[test]

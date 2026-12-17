@@ -20,6 +20,7 @@ import { present } from './present.ts';
 import type { ViewAsk } from './protocol.ts';
 import { SelectionAnts, SelectionTint } from './selection.tsx';
 import type { Transforming } from './selection.tsx';
+import { OpeningBar } from './files.tsx';
 import { attachTools } from './tools.ts';
 import type { Drag, Settings } from './tools.ts';
 
@@ -103,7 +104,8 @@ export function CanvasView({ app, engine, settings, transform, say }: { app: Moo
     const into = holder.current!;
     let view: View2D = { x: 0, y: 0, scale: 0.1 };
     let css = { width: 1, height: 1 };
-    let fitted = false;
+    /** The document last fitted to the view: each one opened is fitted once (`generation`). */
+    let fitted = -1;
     let device: Device | null = null;
     let texture: Texture | null = null;
     let empty: Texture | null = null;
@@ -222,8 +224,8 @@ export function CanvasView({ app, engine, settings, transform, say }: { app: Moo
       setSize({ width: engine.state.width, height: engine.state.height });
       setSelection(engine.state.selection);
       setDrawn(engine.selection);
-      if (!fitted && engine.state.open) {
-        fitted = true;
+      if (fitted !== engine.generation && engine.state.open) {
+        fitted = engine.generation;
         fit();
       }
       invalidate();
@@ -261,8 +263,8 @@ export function CanvasView({ app, engine, settings, transform, say }: { app: Moo
       if (!entry || entry.contentRect.width <= 0 || entry.contentRect.height <= 0) return;
       css = { width: entry.contentRect.width, height: entry.contentRect.height };
       surface.resize(css.width, css.height, window.devicePixelRatio || 1);
-      if (!fitted && engine.state.open) {
-        fitted = true;
+      if (fitted !== engine.generation && engine.state.open) {
+        fitted = engine.generation;
         fit();
       }
     });
@@ -319,6 +321,7 @@ export function CanvasView({ app, engine, settings, transform, say }: { app: Moo
   return (
     <div class="ic rf-canvas">
       <div class="ic-host" ref={holder} aria-label="Canvas: the document" role="img" />
+      <OpeningBar engine={engine} />
       <div class="rf-marks" aria-hidden="true">
         <div class="rf-plane" style={{ transform: `translate(${-plane.x * plane.scale}px, ${-plane.y * plane.scale}px) scale(${plane.scale})`, transformOrigin: '0 0' }}>
           {settings.mask && drawn && <SelectionTint drawn={drawn} size={size} />}

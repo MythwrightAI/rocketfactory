@@ -65,7 +65,10 @@ and clipping. Its deflate and checksums are its own, and each writer streams to 
 0020). `rocketfactory-readers` reads them back, and the
 same formats from outside: PNG, 16-bit TIFF and the layered format with 16-bit layers into a stack, every read bounded
 and every refusal a sentence, fuzzed in the gate by a fuzzer of its own (decision
-0022). It reads a timeline's own document too (decision 0026).
+0022). It reads a timeline's own document too (decision 0026); SVG, by an allowlist, into a vector drawing or its
+picture, naming what it leaves out ([its decision](docs/decisions/0034-svg-read-by-an-allowlist.md)); and an MP4's
+container: its tracks and the tables that find each sample, through a source of bytes, no byte of its media read
+(decision 0035).
 
 Host M1 puts the engines where people use them. A document's session (`rocketfactory-session`) answers
 commands as data, each a handle of the manifest, and draws frames from kept tiles. In a browser it runs as WebAssembly
@@ -117,4 +120,6 @@ The editor's page is built and checked apart from `./check`, whose browser step 
 lock's version), and the page bundled by esbuild after a type check. It needs moon glass beside this repository, and
 borrows esbuild, preact and TypeScript read only from the `node_modules` moon glass's build borrows; nothing is
 fetched. `web/check.mjs` runs the end to end in headless Chromium (`--webgpu`, or `--gpu webgl2` or `canvas2d`), and
-`web/serve` serves the page on `127.0.0.1:7795`, where `?measure` measures it in any browser.
+`web/serve` serves the page on `127.0.0.1:7795`, where `?measure` measures it in any browser. `web/check-files.mjs` checks
+opening and exporting alone, with files it makes from the readers' seeds; given `--cost DIR`, it times each file in DIR
+opened and the largest exports, with the memory each took.

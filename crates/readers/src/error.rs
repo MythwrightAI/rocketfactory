@@ -6,6 +6,7 @@ use rocketfactory_core::Refusal;
 use rocketfactory_formats::limits::Refused;
 use rocketfactory_raster::StackError;
 use rocketfactory_timeline::TimelineError;
+use rocketfactory_vector::FillError;
 
 /// Why a file was not read. Its [`Display`](fmt::Display) is one sentence, for a person.
 #[derive(Clone, Debug, PartialEq)]
@@ -51,6 +52,29 @@ pub enum ReadError {
         /// What is wrong, as the end of a sentence.
         what: &'static str,
     },
+    /// Something in the file would change the picture and is not read.
+    LeftOut {
+        /// The format.
+        format: &'static str,
+        /// What it is, as a person says it.
+        what: String,
+    },
+    /// A drawing read could not be drawn.
+    Drawing(FillError),
+    /// A box its format names by four letters is where it may not be, twice where it may be once, or missing.
+    Named {
+        /// The format.
+        format: &'static str,
+        /// The box's name.
+        name: [u8; 4],
+        /// What is wrong with it, as the end of a sentence.
+        what: &'static str,
+    },
+    /// The file's source ended, or could not be read, at a byte it was asked for.
+    Source {
+        /// The first byte asked for.
+        at: u64,
+    },
     /// The stack refused what the file asked of it.
     Stack(StackError),
     /// What the file says is no timeline there may be.
@@ -75,13 +99,36 @@ impl fmt::Display for ReadError {
             Self::Text { format, line, what } => {
                 write!(f, "The file was not read: in {format}, on line {line}, {what}.")
             }
+            Self::Named { format, name, what } => {
+                write!(f, "The file was not read: in {format}, the box \"{}\" {what}.", name.escape_ascii())
+            }
+            Self::Source { at } => write!(f, "The file was not read: it ended, or could not be read, at byte {at}."),
             Self::Timeline(error) => write!(f, "The file was not read: {error}"),
+            Self::LeftOut { format, what } => write!(
+                f,
+                "The file was not read as a picture: it has {what}, which {format} allows but nothing here reads yet, and \
+                 the picture would be another without it."
+            ),
+            Self::Drawing(error) => write!(f, "The file was read and not drawn: {error}"),
             Self::Stack(error) => write!(f, "The file was not read: {error}"),
         }
     }
 }
 
 impl std::error::Error for ReadError {}
+
+impl ReadError {
+    /// One more of `what` than `limit` allows, at which the count stopped.
+    pub(crate) const fn past(what: &'static str, limit: u64) -> Self {
+        Self::Refused(Refused::Limit(Refusal::PastLimit { what, asked: Some(limit.saturating_add(1)), limit }))
+    }
+}
+
+impl From<Refusal> for ReadError {
+    fn from(refusal: Refusal) -> Self {
+        Self::Refused(Refused::Limit(refusal))
+    }
+}
 
 impl From<Refused> for ReadError {
     fn from(refused: Refused) -> Self {

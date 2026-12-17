@@ -3,11 +3,16 @@
 //! `places` holds where a voice is read, through nesting, to an exact oracle by a steep line; `bounds` the bound of a
 //! voice's read ratio over an interval, a turn between its ends and sixteen levels among them; `budget` the charge to
 //! the work and the frames that fit; `strips` the order of the sums; `laws` the gains, pans and crossfades; `report`
-//! what is not heard, and the revision's check.
+//! what is not heard, and the revision's check; `desk` the desk's values, its solo and mute, each change's ramp to the
+//! sample, a seek's generation and the desk's commands; `meters` the meters lent, checked before any is pushed, the
+//! same figures whichever are lent, and their charge; `handles` what the mixer offers the registry.
 
 mod bounds;
 mod budget;
+mod desk;
+mod handles;
 mod laws;
+mod meters;
 mod places;
 mod report;
 mod strips;

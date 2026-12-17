@@ -12,7 +12,7 @@ use crate::{
 };
 
 /// A sequence that changes often: clips of every speed, cuts and crossfades, nested once, over a line.
-fn busy() -> (Revision, Sources, SequenceId) {
+pub(crate) fn busy() -> (Revision, Sources, SequenceId) {
     let mut timeline = Timeline::new();
     let m = media(&mut timeline, 48_000);
     let k = clock(48_000);

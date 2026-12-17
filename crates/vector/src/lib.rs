@@ -46,6 +46,7 @@ mod stroke;
 mod trig;
 mod winding;
 
+pub use arc::quarter_cubics;
 pub use boolean::{BooleanError, BooleanLimits, Combined, Operation, Precision, combine};
 pub use bounds::Bounds;
 pub use contour::{Contour, Segment};

@@ -114,6 +114,15 @@ pub enum AudioError {
         /// The sample.
         value: f32,
     },
+    /// A sample given to a meter that is not a finite number. A meter takes any finite sample.
+    NotFinite {
+        /// Its channel.
+        channel: usize,
+        /// Its frame in the block.
+        frame: usize,
+        /// The sample.
+        value: f32,
+    },
 }
 
 impl fmt::Display for AudioError {
@@ -233,6 +242,11 @@ impl fmt::Display for AudioError {
                 "The sample at frame {frame} of channel {channel} is {value}, which is not a finite number of at most \
                  {} in magnitude; the block was refused whole.",
                 limits::SAMPLE
+            ),
+            Self::NotFinite { channel, frame, value } => write!(
+                f,
+                "The sample at frame {frame} of channel {channel} is {value}, which is not a finite number; a meter \
+                 measures any finite sample, and the block was refused whole."
             ),
         }
     }

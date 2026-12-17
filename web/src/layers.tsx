@@ -20,8 +20,11 @@ function choices(engine: RfEngine, id: string, param: string): string[] {
   return engine.handles.find((one: HandleInfo) => one.id === id)?.params.find((one) => one.name === param)?.of ?? [];
 }
 
-/** Runs `line`, and says what the engine said where it refused. */
-async function run(engine: RfEngine, line: string, say: (text: string) => void): Promise<void> {
+/** Runs `line` on the document `generation` names, and says what the engine said where it refused. Once another file
+ *  has opened it runs nothing: a control's change that comes after the open (a range fires one as it is taken away
+ *  under a held pointer) is of a document now closed, and reaches nothing of the new one. */
+async function run(engine: RfEngine, generation: number, line: string, say: (text: string) => void): Promise<void> {
+  if (engine.generation !== generation) return;
   const done = await engine.command(line);
   if (!done.ok) say(done.said);
 }
@@ -30,8 +33,18 @@ function chosenOf(engine: RfEngine): LayerState | undefined {
   return engine.state.layers.find((one) => one.id === engine.state.active);
 }
 
+// Both panels are made anew for each document (keyed on `generation`, which another file opened changes): a control
+// held as it opened (the opacity slider, a layer's eye, an Adjustments button) is no longer the one under the pointer,
+// and what it showed while dragged goes with it. What the old control still says as it is taken away is of the
+// document it was made for (`run` drops it). An open that is refused changes nothing, and a drag kept through it lands
+// on the document it began on.
+
 export function LayersView({ engine, say }: { engine: RfEngine; say: (text: string) => void }) {
   useHeard((heard) => engine.listen(heard));
+  return <LayersOf key={engine.generation} generation={engine.generation} engine={engine} say={say} />;
+}
+
+function LayersOf({ engine, generation, say }: { engine: RfEngine; generation: number; say: (text: string) => void }) {
   const layers = engine.state.layers;
   const chosen = chosenOf(engine);
   // The opacity shown while its slider is dragged; the engine's once the engine answers the drag let go, done or
@@ -45,7 +58,7 @@ export function LayersView({ engine, say }: { engine: RfEngine; say: (text: stri
       <div class="il-bar">
         {chosen && (
           <>
-            <select class="il-blend" aria-label="Blend mode" value={chosen.blend} onChange={(event) => void run(engine, `raster.layer.blend layer=${chosen.id} mode=${event.currentTarget.value}`, say)}>
+            <select class="il-blend" aria-label="Blend mode" value={chosen.blend} onChange={(event) => void run(engine, generation, `raster.layer.blend layer=${chosen.id} mode=${event.currentTarget.value}`, say)}>
               {choices(engine, 'raster.layer.blend', 'mode').map((mode) => (
                 <option key={mode} value={mode}>
                   {blendLabel(mode)}
@@ -66,7 +79,7 @@ export function LayersView({ engine, say }: { engine: RfEngine; say: (text: stri
                 }}
                 onChange={(event) => {
                   const drag = drags.current;
-                  void run(engine, `raster.layer.opacity layer=${chosen.id} opacity=${Number(event.currentTarget.value) / 100}`, say).then(() => drags.current === drag && setDragging(null));
+                  void run(engine, generation, `raster.layer.opacity layer=${chosen.id} opacity=${Number(event.currentTarget.value) / 100}`, say).then(() => drags.current === drag && setDragging(null));
                 }}
               />
               <b>{opacity}%</b>
@@ -77,7 +90,7 @@ export function LayersView({ engine, say }: { engine: RfEngine; say: (text: stri
       <ul class="rf-list" aria-label="Layers">
         {layers.length ? (
           layers.map((one) => (
-            <li key={one.id} data-layer={one.id} data-kind={one.kind} aria-current={one.id === engine.state.active ? 'true' : undefined} class={one.id === engine.state.active ? 'rf-active' : undefined} onClick={() => void engine.command(`raster.layer.choose layer=${one.id}`)}>
+            <li key={one.id} data-layer={one.id} data-kind={one.kind} aria-current={one.id === engine.state.active ? 'true' : undefined} class={one.id === engine.state.active ? 'rf-active' : undefined} onClick={() => engine.generation === generation && void engine.command(`raster.layer.choose layer=${one.id}`)}>
               <button
                 type="button"
                 class="il-eye"
@@ -85,7 +98,7 @@ export function LayersView({ engine, say }: { engine: RfEngine; say: (text: stri
                 aria-label={one.visible ? `Hide ${one.name}` : `Show ${one.name}`}
                 onClick={(event) => {
                   event.stopPropagation();
-                  void run(engine, `raster.layer.visible layer=${one.id} visible=${!one.visible}`, say);
+                  void run(engine, generation, `raster.layer.visible layer=${one.id} visible=${!one.visible}`, say);
                 }}
               >
                 {one.visible ? '◉' : '○'}
@@ -161,7 +174,7 @@ function ChannelChoice({ channel, setChannel }: { channel: Channel; setChannel: 
 /** A number as a command's word: short, and never in an exponent's form. */
 const word = (value: number): string => String(Math.round(value * 10000) / 10000);
 
-function Adjusting({ engine, layer, adjust, say }: { engine: RfEngine; layer: LayerState; adjust: AdjustState; say: (text: string) => void }) {
+function Adjusting({ engine, generation, layer, adjust, say }: { engine: RfEngine; generation: number; layer: LayerState; adjust: AdjustState; say: (text: string) => void }) {
   const [channel, setChannel] = useState<Channel>('rgb');
   if (adjust.kind === 'levels') {
     const now: LevelsChannel = adjust[channel];
@@ -169,7 +182,7 @@ function Adjusting({ engine, layer, adjust, say }: { engine: RfEngine; layer: La
       const next = [...now];
       next[at] = value;
       const words = LEVELS_NAMES.map((name, i) => `${name}=${word(next[i]!)}`).join(' ');
-      return run(engine, `raster.adjust.levels layer=${layer.id} channel=${channel} ${words}`, say);
+      return run(engine, generation, `raster.adjust.levels layer=${layer.id} channel=${channel} ${words}`, say);
     };
     return (
       <div class="rf-adjust" data-adjust="levels">
@@ -195,7 +208,7 @@ function Adjusting({ engine, layer, adjust, say }: { engine: RfEngine; layer: La
           shape="smooth"
           most={16}
           height={200}
-          onChange={(next) => void run(engine, `raster.adjust.curves layer=${layer.id} channel=${channel} points=${next.map((p) => `${word(p.x)},${word(p.y)}`).join(';')}`, say)}
+          onChange={(next) => void run(engine, generation, `raster.adjust.curves layer=${layer.id} channel=${channel} points=${next.map((p) => `${word(p.x)},${word(p.y)}`).join(';')}`, say)}
         />
       </div>
     );
@@ -203,7 +216,7 @@ function Adjusting({ engine, layer, adjust, say }: { engine: RfEngine; layer: La
   const values = { hue: adjust.hue, saturation: adjust.saturation, lightness: adjust.lightness };
   const set = (name: keyof typeof values, value: number) => {
     const next = { ...values, [name]: value };
-    return run(engine, `raster.adjust.hue-saturation layer=${layer.id} hue=${word(next.hue)} saturation=${word(next.saturation)} lightness=${word(next.lightness)}`, say);
+    return run(engine, generation, `raster.adjust.hue-saturation layer=${layer.id} hue=${word(next.hue)} saturation=${word(next.saturation)} lightness=${word(next.lightness)}`, say);
   };
   return (
     <div class="rf-adjust" data-adjust="hue-saturation">
@@ -216,8 +229,12 @@ function Adjusting({ engine, layer, adjust, say }: { engine: RfEngine; layer: La
 
 export function AdjustmentsView({ engine, say }: { engine: RfEngine; say: (text: string) => void }) {
   useHeard((heard) => engine.listen(heard));
+  return <AdjustmentsOf key={engine.generation} generation={engine.generation} engine={engine} say={say} />;
+}
+
+function AdjustmentsOf({ engine, generation, say }: { engine: RfEngine; generation: number; say: (text: string) => void }) {
   const chosen = chosenOf(engine);
-  if (chosen?.adjust) return <Adjusting key={chosen.id} engine={engine} layer={chosen} adjust={chosen.adjust} say={say} />;
+  if (chosen?.adjust) return <Adjusting key={chosen.id} engine={engine} generation={generation} layer={chosen} adjust={chosen.adjust} say={say} />;
   return (
     <div class="rf-adjust rf-adjust-none">
       <p>{engine.state.open ? 'Add an adjustment layer above the chosen layer:' : 'No document open'}</p>
@@ -229,7 +246,7 @@ export function AdjustmentsView({ engine, say }: { engine: RfEngine; say: (text:
             ['raster.adjust.hue-saturation', 'Hue/Saturation'],
           ] as const
         ).map(([id, name]) => (
-          <button key={id} type="button" class="mg-button" onClick={() => void run(engine, id, say)}>
+          <button key={id} type="button" class="mg-button" onClick={() => void run(engine, generation, id, say)}>
             {name}
           </button>
         ))}

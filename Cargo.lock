@@ -599,6 +599,7 @@ name = "rocketfactory-cli"
 version = "0.1.0"
 dependencies = [
  "rocketfactory-core",
+ "rocketfactory-mix",
  "rocketfactory-raster",
  "rocketfactory-session",
 ]
@@ -688,6 +689,7 @@ dependencies = [
  "rocketfactory-formats",
  "rocketfactory-raster",
  "rocketfactory-timeline",
+ "rocketfactory-vector",
 ]
 
 [[package]]

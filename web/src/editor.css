@@ -124,3 +124,44 @@
   font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
+/* An open under way at the canvas's foot, above its status line, and how the last one ended (card rocketfactory-91). */
+.rf-opening {
+  position: absolute;
+  bottom: 44px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  max-width: 80%;
+  padding: 6px 12px;
+  border-radius: 2px;
+  background: var(--mg-bg-2, #1a1d27);
+  color: var(--mg-fg, #e8e8ea);
+  overflow-wrap: anywhere;
+}
+/* The Export panel: its choices, what the export will write, its press and its progress. */
+.rf-export {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+}
+.rf-export label {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.rf-export .rf-check {
+  justify-content: flex-start;
+}
+.rf-export p {
+  margin: 0;
+}
+.rf-export [data-reopen] {
+  color: var(--mg-warn, #e8b43a);
+}
+.rf-export progress {
+  width: 100%;
+}

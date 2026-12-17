@@ -8,6 +8,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use rocketfactory_core::ContentHash;
 use rocketfactory_timeline::{ClipId, TimelineError};
 
 use crate::Counts;
@@ -148,6 +149,20 @@ pub struct Entry {
     pub first: i64,
 }
 
+/// The desk a call was mixed with, named.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Snapshot {
+    /// The content hash of the desk every fader was at, or running to.
+    pub hash: ContentHash,
+    /// The generation it played in: nothing for a render's or a measurement's own.
+    pub generation: u64,
+    /// The frame of that generation the call's first frame was.
+    pub mixed: u64,
+    /// Whether no fader moved in the call: every frame of it is then of exactly that desk, as a render's and a
+    /// measurement's are.
+    pub still: bool,
+}
+
 /// What a call did not hear, and what it cost.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Report {
@@ -163,6 +178,9 @@ pub struct Report {
     pub unspent: u64,
     /// The work, by its kind.
     pub counts: Counts,
+    /// The desk the call was lent, named: `None` where it was lent none, and every strip and the master were as
+    /// they are mixed.
+    pub desk: Option<Snapshot>,
     /// Where each clip and reason is kept, so a call with many entries finds one in a search.
     kept: BTreeMap<(ClipId, Reason), usize>,
 }
