@@ -92,7 +92,8 @@ impl Budget {
     /// As [`Budget::charge`]; a list whose bytes pass 64 bits is past any most.
     pub fn list<T>(&mut self, len: u64) -> Result<(), BudgetError> {
         let bytes = len.checked_mul(size_of::<T>() as u64).and_then(|it| it.checked_add(BLOCK as u64));
-        self.charge(bytes.unwrap_or(u64::MAX))
+        let bytes = bytes.ok_or(BudgetError::Past { asked: u64::MAX, left: self.left(), most: self.most })?;
+        self.charge(bytes)
     }
 
     /// Charges a block of a `T` and `more` bytes beside it, with its rounding.

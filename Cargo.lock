@@ -694,6 +694,7 @@ dependencies = [
  "rocketfactory-colour",
  "rocketfactory-core",
  "rocketfactory-formats",
+ "rocketfactory-media",
  "rocketfactory-raster",
  "rocketfactory-timeline",
  "rocketfactory-vector",

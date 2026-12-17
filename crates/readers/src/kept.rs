@@ -3,17 +3,24 @@
 //! counted too. Every reader that holds what a file says beside its pixels (a document, an interchange, a drawing, a
 //! movie's tables) charges each block through this one helper, so none is charged another way.
 
-use rocketfactory_timeline::BLOCK;
+#[cfg(test)]
+use rocketfactory_core::BLOCK;
+use rocketfactory_media::{Budget, BudgetError};
 
 use crate::ReadError;
-use crate::error::within;
+use rocketfactory_core::Refusal;
+use rocketfactory_formats::limits::Refused;
+
+fn past(what: &'static str, budget: &Budget, extra: Option<u64>) -> ReadError {
+    let asked = extra.and_then(|it| budget.charged().checked_add(it));
+    ReadError::Refused(Refused::Limit(Refusal::PastLimit { what, asked, limit: budget.most() }))
+}
 
 /// The bytes charged so far, and the most there may be; and the steps a reader has taken, which a test holds to the
 /// bytes.
 #[derive(Debug)]
 pub(crate) struct Kept {
-    kept: u64,
-    most: u64,
+    budget: Budget,
     /// What the most is of, as a refusal says it.
     what: &'static str,
     steps: u64,
@@ -21,7 +28,24 @@ pub(crate) struct Kept {
 
 impl Kept {
     pub(crate) const fn new(most: u64, what: &'static str) -> Self {
-        Self { kept: 0, most, what, steps: 0 }
+        Self { budget: Budget::new(most), what, steps: 0 }
+    }
+
+    /// Lend the caller's budget to a read, withholding any excess over its own limit.
+    /// The original balance remains in place on every error path.
+    pub(crate) fn using<T>(
+        budget: &mut Budget,
+        limit: u64,
+        what: &'static str,
+        read: impl FnOnce(&mut Self) -> Result<T, ReadError>,
+    ) -> Result<T, ReadError> {
+        let excess = budget.left().saturating_sub(limit);
+        let mut kept = Self { budget: budget.clone(), what, steps: 0 };
+        kept.budget.charge(excess).map_err(|e| kept.refusal(e))?;
+        let result = read(&mut kept)?;
+        kept.budget.release(excess).map_err(|e| kept.refusal(e))?;
+        *budget = kept.budget;
+        Ok(result)
     }
 
     /// Charges a block about to be kept, of a thing and `more` bytes beside it, with its rounding ([`Kept::block`]).
@@ -32,9 +56,15 @@ impl Kept {
     /// Charges a list of `len` things of `T` made at exactly that room, as one block. It is counted in 64 bits on every
     /// target, so a list too long for a 32-bit address space is charged what it asks there too, never 4 GiB.
     pub(crate) fn list<T>(&mut self, len: u64) -> Result<(), ReadError> {
-        let bytes = len.checked_mul(size_of::<T>() as u64).and_then(|it| it.checked_add(BLOCK as u64));
-        self.kept = within(self.what, bytes.and_then(|it| self.kept.checked_add(it)), self.most)?;
-        Ok(())
+        self.budget.list::<T>(len).map_err(|e| self.refusal(e))
+    }
+
+    fn refusal(&self, error: BudgetError) -> ReadError {
+        let extra = match error {
+            BudgetError::Past { asked, .. } => Some(asked),
+            BudgetError::Unheld { .. } => None,
+        };
+        past(self.what, &self.budget, extra)
     }
 
     /// Counts `steps` taken: an entry read, a box visited, a chunk held to the media, a probe of a search.
@@ -43,26 +73,26 @@ impl Kept {
     }
 
     /// The steps counted so far.
+    #[cfg(test)]
     pub(crate) const fn steps(&self) -> u64 {
         self.steps
     }
 
     /// The bytes charged so far.
     pub(crate) const fn kept(&self) -> u64 {
-        self.kept
+        self.budget.charged()
     }
 
     /// Charges `bytes` about to be kept.
     pub(crate) fn charge(&mut self, bytes: usize) -> Result<(), ReadError> {
         let bytes = u64::try_from(bytes).unwrap_or(u64::MAX);
-        self.kept = within(self.what, self.kept.checked_add(bytes), self.most)?;
-        Ok(())
+        self.budget.charge(bytes).map_err(|e| self.refusal(e))
     }
 
     /// Charges a block of `bytes` about to be kept, and what the allocator may round it up to: every block kept is
     /// charged through this, so none is charged without it.
     pub(crate) fn block(&mut self, bytes: usize) -> Result<(), ReadError> {
-        self.charge(bytes.saturating_add(BLOCK))
+        self.budget.block(bytes).map_err(|e| self.refusal(e))
     }
 
     /// Charges a block of `count` things of `T`.

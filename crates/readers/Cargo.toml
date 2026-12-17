@@ -18,6 +18,7 @@ rocketfactory-core = { workspace = true }
 rocketfactory-colour = { workspace = true }
 rocketfactory-raster = { workspace = true }
 rocketfactory-formats = { workspace = true }
+rocketfactory-media = { workspace = true }
 rocketfactory-timeline = { workspace = true }
 rocketfactory-vector = { workspace = true }
 

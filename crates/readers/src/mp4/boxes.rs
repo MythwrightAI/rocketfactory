@@ -8,6 +8,8 @@ use rocketfactory_core::Limits;
 use super::{FORMAT, Mp4Limits};
 use crate::ReadError;
 use crate::error::{invalid, within};
+use crate::error::{not_yet, unread};
+use rocketfactory_media::mp4::{self, BOXES, Fate, Header, HeaderError, Needed, Parent, Size, Small};
 
 /// What every walk within one `moov` shares: the boxes visited so far, and how many and how deep there may be.
 pub(super) struct Walk {
@@ -54,33 +56,14 @@ impl<'a> Children<'a, '_> {
         self.walk.visited.set(within("boxes within moov", Some(visited), self.walk.most)?);
         let rest = &self.body[self.at..];
         let mut fields = Fields::new(rest, "box header");
-        let size = fields.u32()?;
-        let name = fields.tag()?;
-        let (size, header) = match size {
-            1 => {
-                let large = fields.u64()?;
-                if large < 16 {
-                    return invalid(FORMAT, "box size", large);
-                }
-                (large, 16)
-            }
-            // Only a last `mdat` may run to the end of the file, and there is none within `moov`.
-            0 => {
-                return Err(ReadError::Named {
-                    format: FORMAT,
-                    name,
-                    what: "runs to the end of the file, which only a last mdat may",
-                });
-            }
-            2..=7 => return invalid(FORMAT, "box size", size),
-            size => (u64::from(size), 8),
-        };
+        let head = fields.array()?;
+        let (name, size, header) = header(head, || fields.array(), None)?;
         if size > rest.len() as u64 {
             return Err(ReadError::Truncated { format: FORMAT, what: "box" });
         }
         let size = size as usize;
         self.at += size;
-        Ok((name, &rest[header..size]))
+        Ok((name, &rest[usize::from(header)..size]))
     }
 }
 
@@ -172,34 +155,104 @@ impl<'a> Fields<'a> {
     }
 }
 
-/// The once-only boxes among a box's children: each given at most once, found by its name.
-pub(super) struct Once<'a, const N: usize> {
-    names: [&'static [u8; 4]; N],
-    found: [Option<&'a [u8]>; N],
+/// Read the second word only for an extended header. Only the outer scan knows the file length.
+pub(super) fn header(
+    head: [u8; 8],
+    more: impl FnOnce() -> Result<[u8; 8], ReadError>,
+    left: Option<u64>,
+) -> Result<([u8; 4], u64, u8), ReadError> {
+    let result = match Header::small(head) {
+        Ok(Small::Whole(header)) => Ok(header),
+        Ok(Small::Large(name)) => Header::large(name, more()?),
+        Err(error) => Err(error),
+    };
+    let header = match result {
+        Ok(header) => header,
+        Err(HeaderError::Size { size, .. } | HeaderError::Short { size, .. }) => {
+            return invalid(FORMAT, "box size", size);
+        }
+    };
+    let name = header.name;
+    let size = match (header.size, left) {
+        (Size::Of(size), _) => size,
+        (Size::ToEnd, Some(left)) if &name == b"mdat" => left,
+        (Size::ToEnd, _) => {
+            return Err(ReadError::Named {
+                format: FORMAT,
+                name,
+                what: "runs to the end of the file, which only a last mdat may",
+            });
+        }
+    };
+    Ok((name, size, header.length))
 }
 
-impl<'a, const N: usize> Once<'a, N> {
-    pub(super) const fn new(names: [&'static [u8; 4]; N]) -> Self {
-        Self { names, found: [None; N] }
+pub(super) fn accepted(parent: Parent, name: [u8; 4]) -> Result<(), ReadError> {
+    if let Some(Fate::Refused(what)) = mp4::row(parent, name).map(|row| row.fate) {
+        return unread(FORMAT, what, name);
+    }
+    Ok(())
+}
+
+/// Check versions only where the reader interprets them. It skips the version
+/// word of handlers, references and description lists as before.
+pub(super) fn version(parent: &[u8; 4], name: &[u8; 4], value: u8, what: &'static str) -> Result<u8, ReadError> {
+    if mp4::row(Parent::In(*parent), *name).is_some_and(|r| r.versions.contains(&value)) {
+        Ok(value)
+    } else {
+        not_yet(FORMAT, what, value)
+    }
+}
+
+/// Slots follow the shared table, with a fixed upper bound independent of the file.
+pub(super) struct Once<'a> {
+    parent: Parent,
+    found: [Option<&'a [u8]>; BOXES.len()],
+}
+
+impl<'a> Once<'a> {
+    pub(super) const fn new(parent: Parent) -> Self {
+        Self { parent, found: [None; BOXES.len()] }
     }
 
-    /// Takes a child of these names; whether it was one of them. One given twice is refused by its name.
     pub(super) fn take(&mut self, name: [u8; 4], body: &'a [u8]) -> Result<bool, ReadError> {
-        let Some(at) = self.names.iter().position(|it| **it == name) else { return Ok(false) };
-        if self.found[at].is_some() {
+        accepted(self.parent, name)?;
+        let Some(at) = mp4::once(self.parent).position(|it| it == name) else { return Ok(false) };
+        if self.found[at].replace(body).is_some() {
             return Err(ReadError::Named { format: FORMAT, name, what: "is given twice, where it may be once" });
         }
-        self.found[at] = Some(body);
         Ok(true)
     }
 
-    /// The child of this name, if given.
     pub(super) fn get(&self, name: &[u8; 4]) -> Option<&'a [u8]> {
-        self.names.iter().position(|it| *it == name).and_then(|at| self.found[at])
+        mp4::once(self.parent).position(|it| it == *name).and_then(|at| self.found[at])
     }
 
-    /// The child of this name, which must be given.
-    pub(super) fn needs(&self, name: &'static [u8; 4]) -> Result<&'a [u8], ReadError> {
+    pub(super) fn check(&self) -> Result<(), ReadError> {
+        for need in mp4::needed(self.parent) {
+            match need {
+                Needed::Box(name) => {
+                    self.needs(&name)?;
+                }
+                Needed::OneOf(group) => {
+                    let mut found = group.iter().filter(|name| self.get(name).is_some());
+                    if found.next().is_none() {
+                        self.needs(&group[0])?;
+                    }
+                    if let Some(&name) = found.next() {
+                        return Err(ReadError::Named {
+                            format: FORMAT,
+                            name,
+                            what: "is given beside stco, where one of them may be",
+                        });
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn needs(&self, name: &[u8; 4]) -> Result<&'a [u8], ReadError> {
         self.get(name).ok_or(ReadError::Named { format: FORMAT, name: *name, what: "is missing, and is needed" })
     }
 }

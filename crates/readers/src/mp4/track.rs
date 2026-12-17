@@ -2,13 +2,14 @@
 //! tables and edits, each box that may be given once given at most once and each one needed there.
 
 use rocketfactory_core::Limits;
+use rocketfactory_media::mp4::Parent;
 
-use super::boxes::{Fields, Once, Walk};
+use super::boxes::{Fields, Once, Walk, accepted, version};
 use super::scan::Scanned;
 use super::tables::{self, Tables};
 use super::{Child, Description, Edit, FORMAT, Kind, Movie, Mp4Limits, Shape, Track};
 use crate::ReadError;
-use crate::error::{corrupt, invalid, not_yet, unread, within};
+use crate::error::{corrupt, invalid, not_yet, within};
 use crate::kept::Kept;
 
 /// How far from 0 the edits' durations may sum to, in the movie's units.
@@ -40,15 +41,6 @@ pub(super) fn grow<T>(list: &mut Vec<T>, kept: &mut Kept) -> Result<(), ReadErro
     Ok(())
 }
 
-/// A full box's version, held to `most`.
-fn version(fields: &mut Fields<'_>, most: u8, what: &'static str) -> Result<u8, ReadError> {
-    let version = fields.version()?;
-    if version > most {
-        return not_yet(FORMAT, what, version);
-    }
-    Ok(version)
-}
-
 /// The movie `moov`'s body holds.
 pub(super) fn movie(
     moov: &[u8],
@@ -58,7 +50,7 @@ pub(super) fn movie(
     core: &Limits,
     kept: &mut Kept,
 ) -> Result<Movie, ReadError> {
-    let mut once = Once::new([b"mvhd"]);
+    let mut once = Once::new(Parent::In(*b"moov"));
     let mut traks: Vec<&[u8]> = Vec::new();
     let mut passed = Vec::new();
     for child in walk.children(moov, 1)? {
@@ -69,8 +61,6 @@ pub(super) fn movie(
                 grow(&mut traks, kept)?;
                 traks.push(body);
             }
-            b"mvex" => return unread(FORMAT, "part of a fragmented movie", name),
-            b"cmov" => return unread(FORMAT, "compressed movie header", name),
             _ => {
                 if !once.take(name, body)? {
                     pass(&mut passed, b"moov", name, kept)?;
@@ -78,8 +68,9 @@ pub(super) fn movie(
             }
         }
     }
+    once.check()?;
     let mut fields = Fields::new(once.needs(b"mvhd")?, "movie header");
-    let timescale = match version(&mut fields, 1, "version of the movie header")? {
+    let timescale = match version(b"moov", b"mvhd", fields.version()?, "version of the movie header")? {
         0 => {
             fields.take(8)?;
             fields.u32()?
@@ -110,24 +101,24 @@ pub(super) fn movie(
         }
         tracks.push(track);
     }
-    Ok(Movie { brand: [0; 4], timescale, tracks, passed })
+    Ok(Movie { held: 0, brand: [0; 4], timescale, tracks, passed })
 }
 
 /// The boxes of `within` that may be there once, each other passed over and named.
-fn children<'a, const N: usize>(
+fn children<'a>(
     walk: &Walk,
     (within, body): (&[u8; 4], &'a [u8]),
     depth: u64,
-    names: [&'static [u8; 4]; N],
     (passed, kept): (&mut Vec<Passed>, &mut Kept),
-) -> Result<Once<'a, N>, ReadError> {
-    let mut once = Once::new(names);
+) -> Result<Once<'a>, ReadError> {
+    let mut once = Once::new(Parent::In(*within));
     for child in walk.children(body, depth)? {
         let (name, body) = child?;
         if !once.take(name, body)? {
             pass(passed, within, name, kept)?;
         }
     }
+    once.check()?;
     Ok(once)
 }
 
@@ -153,12 +144,10 @@ fn track(
     kept: &mut Kept,
 ) -> Result<(Track, u128), ReadError> {
     let mut passed = Vec::new();
-    let trak = children(walk, (b"trak", trak), 2, [b"tkhd", b"mdia", b"edts"], (&mut passed, kept))?;
+    let trak = children(walk, (b"trak", trak), 2, (&mut passed, kept))?;
     let mut fields = Fields::new(trak.needs(b"tkhd")?, "track header");
     let (header, flags) = fields.flags()?;
-    if header > 1 {
-        return not_yet(FORMAT, "version of a track header", header);
-    }
+    version(b"trak", b"tkhd", header, "version of a track header")?;
     let id = match header {
         0 => {
             fields.take(8)?;
@@ -182,9 +171,9 @@ fn track(
         *value = fields.i32()?;
     }
     let size = [fields.u32()?, fields.u32()?];
-    let mdia = children(walk, (b"mdia", trak.needs(b"mdia")?), 3, [b"mdhd", b"hdlr", b"minf"], (&mut passed, kept))?;
+    let mdia = children(walk, (b"mdia", trak.needs(b"mdia")?), 3, (&mut passed, kept))?;
     let mut fields = Fields::new(mdia.needs(b"mdhd")?, "media header");
-    let (timescale, stated) = match version(&mut fields, 1, "version of a media header")? {
+    let (timescale, stated) = match version(b"mdia", b"mdhd", fields.version()?, "version of a media header")? {
         0 => {
             fields.take(8)?;
             (fields.u32()?, u64::from(fields.u32()?))
@@ -206,34 +195,21 @@ fn track(
         b"soun" => Kind::Audio,
         _ => Kind::Other,
     };
-    let minf = children(walk, (b"minf", mdia.needs(b"minf")?), 4, [b"dinf", b"stbl"], (&mut passed, kept))?;
-    let dinf = children(walk, (b"dinf", minf.needs(b"dinf")?), 5, [b"dref"], (&mut passed, kept))?;
+    let minf = children(walk, (b"minf", mdia.needs(b"minf")?), 4, (&mut passed, kept))?;
+    let dinf = children(walk, (b"dinf", minf.needs(b"dinf")?), 5, (&mut passed, kept))?;
     let references = references(dinf.needs(b"dref")?, walk, &mut passed, kept)?;
     let stbl = minf.needs(b"stbl")?;
-    let mut table = Once::new([b"stsd", b"stts", b"ctts", b"stsc", b"stsz", b"stco", b"co64", b"stss"]);
+    let mut table = Once::new(Parent::In(*b"stbl"));
     for child in walk.children(stbl, 5)? {
         let (name, body) = child?;
-        if &name == b"stz2" {
-            return unread(FORMAT, "table of sample sizes in fewer than 32 bits", name);
-        }
         if !table.take(name, body)? {
             pass(&mut passed, b"stbl", name, kept)?;
         }
     }
+    table.check()?;
     let found = (kind, references.as_slice());
     let descriptions = descriptions(table.needs(b"stsd")?, found, walk, limits, core, (&mut passed, kept))?;
-    let chunks = match (table.get(b"stco"), table.get(b"co64")) {
-        (Some(_), Some(_)) => {
-            return Err(ReadError::Named {
-                format: FORMAT,
-                name: *b"co64",
-                what: "is given beside stco, where one of them may be",
-            });
-        }
-        (Some(stco), None) => (stco, false),
-        (None, Some(co64)) => (co64, true),
-        (None, None) => (table.needs(b"stco")?, false),
-    };
+    let chunks = if let Some(body) = table.get(b"co64") { (body, true) } else { (table.needs(b"stco")?, false) };
     let found = tables::Boxes {
         stsz: table.needs(b"stsz")?,
         stsc: table.needs(b"stsc")?,
@@ -246,7 +222,7 @@ fn track(
     let (tables, bytes): (Tables, u128) = tables::tables(&found, count, scanned, limits, core, kept)?;
     let edits = match trak.get(b"edts") {
         Some(edts) => {
-            let elst = children(walk, (b"edts", edts), 3, [b"elst"], (&mut passed, kept))?.get(b"elst");
+            let elst = children(walk, (b"edts", edts), 3, (&mut passed, kept))?.get(b"elst");
             edits(elst, tables.end, limits, kept)?
         }
         None => Vec::new(),
@@ -309,9 +285,7 @@ fn descriptions(
         kept.step(1);
         let (code, body) =
             entries.next().ok_or(ReadError::Truncated { format: FORMAT, what: "sample descriptions" })??;
-        if matches!(&code, b"encv" | b"enca") {
-            return unread(FORMAT, "encrypted sample entry", code);
-        }
+        accepted(Parent::In(*b"stsd"), code)?;
         let mut fields = Fields::new(body, "sample entry");
         fields.take(6)?;
         let reference = fields.u16()?;
@@ -353,9 +327,7 @@ fn descriptions(
         if kind != Kind::Other {
             for child in walk.children(fields.rest(), 7)? {
                 let (name, bytes) = child?;
-                if &name == b"sinf" {
-                    return unread(FORMAT, "protected sample entry", name);
-                }
+                accepted(Parent::Entry, name)?;
                 within("bytes of a box of a sample entry", Some(bytes.len() as u64), limits.child)?;
                 grow(&mut boxes, kept)?;
                 kept.block(bytes.len())?;
@@ -373,7 +345,7 @@ fn descriptions(
 fn edits(elst: Option<&[u8]>, end: i64, limits: &Mp4Limits, kept: &mut Kept) -> Result<Vec<Edit>, ReadError> {
     let Some(elst) = elst else { return Ok(Vec::new()) };
     let mut fields = Fields::new(elst, "edit list");
-    let wide = version(&mut fields, 1, "version of an edit list")? == 1;
+    let wide = version(b"edts", b"elst", fields.version()?, "version of an edit list")? == 1;
     let count = u64::from(fields.count(if wide { 20 } else { 12 })?);
     within("edits of a track", Some(count), limits.edits)?;
     kept.list::<Edit>(count)?;

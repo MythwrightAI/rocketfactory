@@ -84,6 +84,7 @@ pub(super) fn scan<S: ByteSource + ?Sized>(
         from.read(0, &mut head)?;
         identify(&head).map_err(ReadError::NotAllowed)?;
     }
+    let mut top = super::boxes::Once::new(rocketfactory_media::mp4::Parent::Top);
     while at < len {
         kept.step(1);
         boxes += 1;
@@ -96,42 +97,32 @@ pub(super) fn scan<S: ByteSource + ?Sized>(
         if at == 0 && identify(&head).map_err(ReadError::NotAllowed)? != Format::Mp4 {
             return Err(ReadError::NotOfKind { wanted: FORMAT });
         }
-        let small = u32::from_be_bytes([head[0], head[1], head[2], head[3]]);
-        let name = [head[4], head[5], head[6], head[7]];
-        let (size, header) = match small {
-            1 => {
+        let (name, size, length) = super::boxes::header(
+            head,
+            || {
                 if len - at < 16 {
                     return Err(ReadError::Truncated { format: FORMAT, what: "box header" });
                 }
                 let mut large = [0; 8];
                 from.read(at + 8, &mut large)?;
-                let large = u64::from_be_bytes(large);
-                if large < 16 {
-                    return invalid(FORMAT, "box size", large);
-                }
-                (large, 16)
-            }
-            0 => (len - at, 8),
-            2..=7 => return invalid(FORMAT, "box size", small),
-            small => (u64::from(small), 8),
-        };
+                Ok(large)
+            },
+            Some(len - at),
+        )?;
+        let header = u64::from(length);
         if size > len - at {
             return Err(ReadError::Truncated { format: FORMAT, what: "box" });
         }
         let named = |what| ReadError::Named { format: FORMAT, name, what };
-        if small == 0 && &name != b"mdat" {
-            return Err(named("runs to the end of the file, which only a last mdat may"));
-        }
+        top.take(name, &[])?;
         let body = (at + header, size - header);
         match &name {
             b"ftyp" if at == 0 => {
-                if small == 1 {
+                if header == 16 {
                     return Err(named("says a 64-bit size, which the first box of a movie may not"));
                 }
                 brand = Some(self::brand(from, body, kept)?);
             }
-            b"ftyp" => return Err(named("is given twice, where it may be once")),
-            b"moov" if moov.is_some() => return Err(named("is given twice, where it may be once")),
             b"moov" => moov = Some((body.0, within("bytes of moov", Some(body.1), limits.moov)?)),
             b"mdat" => {
                 // The list grows by doubling, each room charged before it is taken.
@@ -142,11 +133,11 @@ pub(super) fn scan<S: ByteSource + ?Sized>(
                 }
                 payloads.push((body.0, body.0 + body.1));
             }
-            b"moof" | b"mfra" => return unread(FORMAT, "part of a fragmented movie", name),
             _ => {}
         }
         at += size;
     }
+    top.check()?;
     let (Some(brand), Some(moov)) = (brand, moov) else {
         let name = if brand.is_none() { *b"ftyp" } else { *b"moov" };
         return Err(ReadError::Named { format: FORMAT, name, what: "is missing, and is needed" });

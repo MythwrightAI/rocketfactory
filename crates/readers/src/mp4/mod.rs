@@ -42,7 +42,7 @@ mod tables;
 mod tests;
 mod track;
 
-use std::fmt;
+use rocketfactory_media::Budget;
 
 use rocketfactory_core::{Format, Limits};
 
@@ -54,84 +54,9 @@ pub use track::Passed;
 
 const FORMAT: &str = "MP4";
 
-/// Bytes a file is read from, at any place. A slice of bytes is one.
-pub trait ByteSource {
-    /// The bytes there are. It is asked once, before anything is read, and what is read is held to it.
-    fn len(&self) -> u64;
-
-    /// Whether there are no bytes.
-    fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-
-    /// Fills `buf` with the bytes from `offset`.
-    ///
-    /// # Errors
-    ///
-    /// [`SourceError`] where the bytes are not there or cannot be read. The read is not tried again.
-    fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), SourceError>;
-}
-
-/// A source's bytes were not there, or could not be read.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SourceError;
-
-impl fmt::Display for SourceError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "The bytes asked for are not there, or could not be read.")
-    }
-}
-
-impl ByteSource for [u8] {
-    fn len(&self) -> u64 {
-        self.len() as u64
-    }
-
-    fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), SourceError> {
-        let at = usize::try_from(offset).map_err(|_| SourceError)?;
-        let end = at.checked_add(buf.len()).ok_or(SourceError)?;
-        buf.copy_from_slice(self.get(at..end).ok_or(SourceError)?);
-        Ok(())
-    }
-}
-
-/// What a movie is held to, beside the format's [`Limits`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Mp4Limits {
-    /// Bytes of `moov`, which is read whole.
-    pub moov: u64,
-    /// Bytes of all that is kept of it, `moov` included while it is held.
-    pub kept: u64,
-    /// Top-level boxes, each of which is a read of its header.
-    pub top: u64,
-    /// Boxes visited within `moov`.
-    pub boxes: u64,
-    /// Tracks.
-    pub tracks: u64,
-    /// Sample descriptions of a track.
-    pub descriptions: u64,
-    /// Bytes of one box of a sample entry, or of an entry of no known kind.
-    pub child: u64,
-    /// Edits of a track.
-    pub edits: u64,
-    /// Samples of a track whose sizes are a table, each kept.
-    pub sizes: u64,
-}
-
-impl Mp4Limits {
-    /// The usual limits.
-    pub const DEFAULT: Self = Self {
-        moov: 64 << 20,
-        kept: 256 << 20,
-        top: 4_096,
-        boxes: 100_000,
-        tracks: 64,
-        descriptions: 8,
-        child: 1 << 20,
-        edits: 1_024,
-        sizes: 1 << 24,
-    };
-}
+pub use rocketfactory_media::mp4::{
+    ByteSource, Child, Description, Edit, Kind, MovieLimits as Mp4Limits, Shape, SourceError,
+};
 
 /// A movie: its timescale and its tracks.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -144,17 +69,16 @@ pub struct Movie {
     pub tracks: Vec<Track>,
     /// The boxes within `moov` but outside its tracks that are passed over, not read, in the order found.
     pub passed: Vec<Passed>,
+    held: u64,
 }
 
-/// What a track holds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
-    /// Pictures (`vide`).
-    Video,
-    /// Sound (`soun`).
-    Audio,
-    /// Anything else, by its handler.
-    Other,
+impl Movie {
+    /// Bytes charged for the read, including temporary storage for the movie header.
+    /// Release this amount once the movie returned by [`read_charged`] is dropped.
+    #[must_use]
+    pub const fn held(&self) -> u64 {
+        self.held
+    }
 }
 
 /// A track: what it is, its timescale, its descriptions and edits, and the tables that find each of its samples.
@@ -187,63 +111,16 @@ pub struct Track {
     tables: tables::Tables,
 }
 
-/// A sample description: its entry's four letters, what it says of its pictures or sound, and its boxes as bytes.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Description {
-    /// The sample entry's four letters, which name its codec (`avc1`, `mp4a`, ...).
-    pub code: [u8; 4],
-    /// What it says of its samples.
-    pub shape: Shape,
-    /// Each box of a video or sound entry, by its name and as its bytes after its header (`avcC`, `esds`, `colr`, ...).
-    pub boxes: Vec<Child>,
-}
-
-/// What a sample description says of its samples.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Shape {
-    /// Pictures of so many pixels, held to the format's pixels.
-    Video {
-        /// Pixels across.
-        width: u16,
-        /// Pixels down.
-        height: u16,
-    },
-    /// Sound.
-    Audio {
-        /// Channels.
-        channels: u16,
-        /// Bits of a sample, as the entry states it.
-        bits: u16,
-        /// Samples a second, in 16.16, as written.
-        rate: u32,
-    },
-    /// An entry of another kind: its bytes after its data reference, whole.
-    Other(Vec<u8>),
-}
-
-/// A box of a sample entry.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Child {
-    /// Its four letters.
-    pub name: [u8; 4],
-    /// Its bytes after its header.
-    pub bytes: Vec<u8>,
-}
-
-/// An edit: so long of the movie shows the track from a media time, or nothing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Edit {
-    /// Its length in the movie's timescale.
-    pub duration: u64,
-    /// The presentation time in the track's timescale it shows from, or −1 for an empty edit.
-    pub media_time: i64,
-}
-
 impl Track {
     /// How many samples it has.
     #[must_use]
     pub fn samples(&self) -> u64 {
         self.tables.count
+    }
+
+    /// Samples in decode order, in constant time per sample without searches or allocation.
+    pub fn walk(&self) -> impl Iterator<Item = Sample> + '_ {
+        self.tables.walk()
     }
 
     /// Sample `n`, counted from 0, or `None` past its last.
@@ -282,22 +159,40 @@ pub fn read(source: &(impl ByteSource + ?Sized)) -> Result<Movie, ReadError> {
 ///
 /// As [`read`].
 pub fn read_within(source: &(impl ByteSource + ?Sized), limits: &Mp4Limits, core: &Limits) -> Result<Movie, ReadError> {
-    parts(source, limits, core).map(|it| it.0)
+    read_charged(source, limits, core, &mut Budget::new(limits.kept))
 }
 
-/// The movie, the bytes charged for it and the steps taken.
-fn parts(
+/// Reads within both the movie limits and the caller's remaining budget.
+/// [`Movie::held`] gives the exact charge to release when the movie is dropped.
+///
+/// # Errors
+///
+/// As for [`read_within`]. A refusal leaves the caller's budget unchanged.
+pub fn read_charged(
     source: &(impl ByteSource + ?Sized),
     limits: &Mp4Limits,
     core: &Limits,
-) -> Result<(Movie, u64, u64), ReadError> {
-    let mut kept = Kept::new(limits.kept, "bytes of what it says");
+    budget: &mut Budget,
+) -> Result<Movie, ReadError> {
+    let before = budget.charged();
+    let mut movie =
+        Kept::using(budget, limits.kept, "bytes of what it says", |kept| parse(source, limits, core, kept))?;
+    movie.held = budget.charged() - before;
+    Ok(movie)
+}
+
+fn parse(
+    source: &(impl ByteSource + ?Sized),
+    limits: &Mp4Limits,
+    core: &Limits,
+    kept: &mut Kept,
+) -> Result<Movie, ReadError> {
     let mut from = scan::Reads::new(source, limits);
-    let scanned = scan::scan(&mut from, limits, &mut kept)?;
-    let moov = from.moov(&scanned, &mut kept)?;
+    let scanned = scan::scan(&mut from, limits, kept)?;
+    let moov = from.moov(&scanned, kept)?;
     let walk = boxes::Walk::new(limits, core);
-    let mut movie = track::movie(&moov, &walk, &scanned, limits, core, &mut kept)?;
+    let mut movie = track::movie(&moov, &walk, &scanned, limits, core, kept)?;
     kept.step(walk.visited());
     movie.brand = scanned.brand;
-    Ok((movie, kept.kept(), kept.steps()))
+    Ok(movie)
 }

@@ -5,7 +5,7 @@ use rocketfactory_timeline::BLOCK;
 
 use super::scan::Reads;
 use super::tables::{Offset, Run, Time};
-use super::{Child, Description, Edit, Mp4Limits, Passed, Track, parts};
+use super::{Child, Description, Edit, Mp4Limits, Passed, Track};
 
 fn b(name: &[u8; 4], body: &[u8]) -> Vec<u8> {
     let mut out = ((body.len() + 8) as u32).to_be_bytes().to_vec();
@@ -142,9 +142,10 @@ fn document(shape: &str, n: u64) -> Vec<u8> {
 /// What reading a file of `shape` and `n` charges, the steps it takes, and its bytes.
 fn read(shape: &str, n: u64) -> (u64, u64, u64) {
     let bytes = document(shape, n);
-    let (_, kept, steps) = parts(&bytes[..], &Mp4Limits::DEFAULT, &Format::Mp4.limits())
+    let mut kept = super::Kept::new(Mp4Limits::DEFAULT.kept, "bytes of what it says");
+    super::parse(&bytes[..], &Mp4Limits::DEFAULT, &Format::Mp4.limits(), &mut kept)
         .unwrap_or_else(|why| panic!("{shape} {n}: {why}"));
-    (kept, steps, bytes.len() as u64)
+    (kept.kept(), kept.steps(), bytes.len() as u64)
 }
 
 fn kept(shape: &str, n: u64) -> u64 {
@@ -248,5 +249,73 @@ fn the_steps_a_file_takes_are_held_to_its_bytes() {
         // The search for an mdat halves, a few probes more at ten times the mdats.
         let room = if shape == "mdats" { 1.5 } else { 1.1 };
         assert!(a <= room * b, "{shape}: {a} steps a byte at {most}, {b} at {step}");
+    }
+}
+
+#[test]
+fn charged_reads_respect_both_limits_and_restore_on_refusal() {
+    let file = document("sizes", 256);
+    let core = Format::Mp4.limits();
+    let limits = Mp4Limits::DEFAULT;
+    let expected = super::read(file.as_slice()).unwrap();
+    let bytes = kept("sizes", 256);
+    for (room, limit) in [(bytes - 1, bytes), (bytes, bytes - 1), (bytes, bytes)] {
+        let mut budget = rocketfactory_media::Budget::new(room + 17);
+        budget.charge(17).unwrap();
+        let before = budget.clone();
+        let bounded = Mp4Limits { kept: limit, ..limits };
+        let result = super::read_charged(file.as_slice(), &bounded, &core, &mut budget);
+        if room == bytes && limit == bytes {
+            let movie = result.unwrap();
+            let held = movie.held();
+            assert_eq!(movie, expected);
+            assert_eq!(held, bytes);
+            assert_eq!(budget.left(), 0);
+            drop(movie);
+            budget.release(held).unwrap();
+        } else {
+            assert!(result.is_err());
+        }
+        assert_eq!(budget, before);
+    }
+}
+
+#[test]
+fn sequential_walk_matches_lookup_across_table_boundaries() {
+    for shape in ["runs", "times", "offsets", "sizes", "sync", "chunks", "mdats"] {
+        let file = document(shape, 514);
+        let movie = super::read(file.as_slice()).unwrap();
+        let track = &movie.tracks[0];
+        assert!(track.walk().eq((0..track.samples()).map(|n| track.sample(n).unwrap())), "{shape}");
+    }
+}
+
+#[test]
+fn every_singleton_and_requirement_is_enforced_under_its_parent() {
+    use super::boxes::Once;
+    use rocketfactory_media::mp4::{BOXES, Need, Needed, needed, once};
+    for row in BOXES {
+        let parent = row.parent;
+        let mut found = Once::new(parent);
+        for need in needed(parent) {
+            let name = match need {
+                Needed::Box(name) => name,
+                Needed::OneOf(group) if group.contains(&row.name) => continue,
+                Needed::OneOf(group) => group[0],
+            };
+            if name != row.name {
+                found.take(name, &[]).unwrap();
+            }
+        }
+        if row.need != Need::No {
+            assert!(found.check().is_err(), "{row:?}");
+            found.take(row.name, &[]).unwrap();
+            found.check().unwrap();
+        }
+        if once(parent).any(|name| name == row.name) {
+            let mut twice = Once::new(parent);
+            assert!(twice.take(row.name, &[]).unwrap());
+            assert!(twice.take(row.name, &[]).is_err(), "{row:?}");
+        }
     }
 }

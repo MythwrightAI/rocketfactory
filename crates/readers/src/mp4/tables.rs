@@ -7,7 +7,7 @@ use super::boxes::Fields;
 use super::scan::Scanned;
 use super::{FORMAT, Mp4Limits};
 use crate::ReadError;
-use crate::error::{corrupt, invalid, not_yet, within};
+use crate::error::{corrupt, invalid, within};
 use crate::kept::Kept;
 
 /// How far from 0 any time may be, decode or presentation, in a track's units.
@@ -92,12 +92,8 @@ pub(super) struct Boxes<'a> {
     pub(super) stss: Option<&'a [u8]>,
 }
 
-fn version(fields: &mut Fields<'_>, most: u8) -> Result<u8, ReadError> {
-    let version = fields.version()?;
-    if version > most {
-        return not_yet(FORMAT, "version of a sample table", version);
-    }
-    Ok(version)
+fn table_version(fields: &mut Fields<'_>, name: &[u8; 4]) -> Result<u8, ReadError> {
+    super::boxes::version(b"stbl", name, fields.version()?, "version of a sample table")
 }
 
 /// The tables of a track with `descriptions` sample descriptions, and the bytes all its samples come to.
@@ -129,7 +125,7 @@ pub(super) fn tables(
 
 fn sizes(stsz: &[u8], limits: &Mp4Limits, core: &Limits, kept: &mut Kept) -> Result<(u64, Sizes), ReadError> {
     let mut fields = Fields::new(stsz, "table of sample sizes");
-    version(&mut fields, 0)?;
+    table_version(&mut fields, b"stsz")?;
     let uniform = fields.u32()?;
     let count = within("frames", Some(u64::from(fields.u32()?)), core.frames)?;
     if uniform != 0 {
@@ -161,7 +157,7 @@ fn sizes(stsz: &[u8], limits: &Mp4Limits, core: &Limits, kept: &mut Kept) -> Res
 
 fn chunks((body, wide): (&[u8], bool), kept: &mut Kept) -> Result<Vec<u64>, ReadError> {
     let mut fields = Fields::new(body, "table of chunk offsets");
-    version(&mut fields, 0)?;
+    table_version(&mut fields, if wide { b"co64" } else { b"stco" })?;
     let each = if wide { 8 } else { 4 };
     let count = fields.count(each)?;
     kept.list::<u64>(u64::from(count))?;
@@ -175,7 +171,7 @@ fn chunks((body, wide): (&[u8], bool), kept: &mut Kept) -> Result<Vec<u64>, Read
 
 fn runs(stsc: &[u8], count: u64, chunks: u64, descriptions: u32, kept: &mut Kept) -> Result<Vec<Run>, ReadError> {
     let mut fields = Fields::new(stsc, "table of samples to chunks");
-    version(&mut fields, 0)?;
+    table_version(&mut fields, b"stsc")?;
     let entries = fields.count(12)?;
     kept.list::<Run>(u64::from(entries))?;
     let mut runs: Vec<Run> = Vec::with_capacity(entries as usize);
@@ -221,7 +217,7 @@ fn runs(stsc: &[u8], count: u64, chunks: u64, descriptions: u32, kept: &mut Kept
 
 fn times(stts: &[u8], count: u64, kept: &mut Kept) -> Result<(Vec<Time>, u64), ReadError> {
     let mut fields = Fields::new(stts, "table of decode times");
-    version(&mut fields, 0)?;
+    table_version(&mut fields, b"stts")?;
     let entries = fields.count(8)?;
     kept.list::<Time>(u64::from(entries))?;
     let mut times = Vec::with_capacity(entries as usize);
@@ -254,7 +250,7 @@ fn times(stts: &[u8], count: u64, kept: &mut Kept) -> Result<(Vec<Time>, u64), R
 
 fn offsets(ctts: &[u8], count: u64, kept: &mut Kept) -> Result<Vec<Offset>, ReadError> {
     let mut fields = Fields::new(ctts, "table of presentation offsets");
-    let signed = version(&mut fields, 1)? == 1;
+    let signed = table_version(&mut fields, b"ctts")? == 1;
     let entries = fields.count(8)?;
     kept.list::<Offset>(u64::from(entries))?;
     let mut offsets = Vec::with_capacity(entries as usize);
@@ -285,7 +281,7 @@ fn offsets(ctts: &[u8], count: u64, kept: &mut Kept) -> Result<Vec<Offset>, Read
 
 fn sync(stss: &[u8], count: u64, kept: &mut Kept) -> Result<Vec<u32>, ReadError> {
     let mut fields = Fields::new(stss, "table of sync samples");
-    version(&mut fields, 0)?;
+    table_version(&mut fields, b"stss")?;
     let entries = fields.count(4)?;
     kept.list::<u32>(u64::from(entries))?;
     let mut sync: Vec<u32> = Vec::with_capacity(entries as usize);
@@ -378,6 +374,55 @@ impl Tables {
         Ok(all)
     }
 
+    /// Each cursor advances at most once per sample. A new chunk resets the running byte position.
+    pub(super) fn walk(&self) -> impl Iterator<Item = Sample> + '_ {
+        let (mut run, mut time, mut offset, mut sync) = (0, 0, 0, 0);
+        let mut position = 0;
+        (0..self.count).map(move |n| {
+            if self.runs.get(run + 1).is_some_and(|r| u64::from(r.sample) == n) {
+                run += 1;
+            }
+            if self.times.get(time + 1).is_some_and(|t| u64::from(t.first) == n) {
+                time += 1;
+            }
+            if self.offsets.get(offset + 1).is_some_and(|o| u64::from(o.first) == n) {
+                offset += 1;
+            }
+            let r = self.runs[run];
+            let into = n - u64::from(r.sample);
+            if into.is_multiple_of(u64::from(r.per)) {
+                let chunk = u64::from(r.chunk) - 1 + into / u64::from(r.per);
+                position = self.chunks[chunk as usize];
+            }
+            let size = self.size(n);
+            let start = position;
+            position += u64::from(size);
+            let t = self.times[time];
+            let decode = t.time + (n - u64::from(t.first)) * u64::from(t.delta);
+            let shift = self.offsets.get(offset).map_or(0, |o| o.offset);
+            let key = self.sync.as_ref().is_none_or(|keys| {
+                let hit = keys.get(sync).is_some_and(|&sample| u64::from(sample) == n + 1);
+                sync += usize::from(hit);
+                hit
+            });
+            Sample {
+                offset: start,
+                size,
+                decode,
+                presentation: decode as i64 + i64::from(shift),
+                description: r.description,
+                sync: key,
+            }
+        })
+    }
+
+    fn size(&self, n: u64) -> u32 {
+        match &self.sizes {
+            Sizes::Uniform(size) => *size,
+            Sizes::Table { sizes, .. } => sizes[n as usize],
+        }
+    }
+
     pub(super) fn sample(&self, n: u64) -> Option<Sample> {
         if n >= self.count {
             return None;
@@ -386,10 +431,7 @@ impl Tables {
         let into = (n - u64::from(run.sample)) / u64::from(run.per);
         let first = u64::from(run.sample) + into * u64::from(run.per);
         let chunk = self.chunks[(u64::from(run.chunk) - 1 + into) as usize];
-        let size = match &self.sizes {
-            Sizes::Uniform(size) => *size,
-            Sizes::Table { sizes, .. } => sizes[n as usize],
-        };
+        let size = self.size(n);
         let time = self.times[self.times.partition_point(|it| u64::from(it.first) <= n) - 1];
         let decode = time.time + (n - u64::from(time.first)) * u64::from(time.delta);
         let offset = match self.offsets.partition_point(|it| u64::from(it.first) <= n) {

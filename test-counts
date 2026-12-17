@@ -49,7 +49,7 @@ native rocketfactory-formats lib              1
 native rocketfactory-formats test:formats    49
 native rocketfactory-formats example:write    0
 native rocketfactory-formats doc              0
-native rocketfactory-readers lib              41
+native rocketfactory-readers lib              44
 native rocketfactory-readers test:conformance 18
 native rocketfactory-readers test:fuzz       10
 native rocketfactory-readers test:readers   158
@@ -102,7 +102,7 @@ wasm   rocketfactory-vector example:stroke    0
 wasm   rocketfactory-formats lib              1
 wasm   rocketfactory-formats test:formats    49
 wasm   rocketfactory-formats example:write    0
-wasm   rocketfactory-readers lib              41
+wasm   rocketfactory-readers lib              44
 wasm   rocketfactory-readers test:conformance 18
 wasm   rocketfactory-readers test:fuzz       10
 wasm   rocketfactory-readers test:readers   158
