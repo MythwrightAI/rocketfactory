@@ -212,6 +212,30 @@ fn colours_are_read_in_every_way_css_writes_them() {
     let Item::Shape(shape) = &ggg.drawing.items[0] else { panic!("a shape") };
     assert_eq!(shape.fill.expect("a fill").colour, Rgba::BLACK);
     assert_eq!(filled("<g color='lime'><rect width='1' height='1' fill='currentColor'/></g>").g, 1.0);
+    // Each of CSS's two ways whole, never the two mixed (rocketfactory-100, found by the conformance gate of
+    // rocketfactory-96): with commas, the channels all numbers or all percentages, and no slash; with spaces, three, and
+    // the alpha after a slash.
+    for (written, is) in [
+        ("rgba(0, 127, 0, 50%)", [0.0, linear(127.0 / 255.0), 0.0, 0.5]),
+        ("rgb(0 50% 0 / 0.5)", [0.0, linear(0.5), 0.0, 0.5]),
+        ("rgb( 0 , 0 , 255 )", [0.0, 0.0, 1.0, 1.0]),
+        ("hsl(120 100 50)", [0.0, 1.0, 0.0, 1.0]),
+    ] {
+        let colour = filled(&format!("<rect width='1' height='1' fill='{written}'/>"));
+        assert!(near(colour, is), "{written} is {colour:?}");
+    }
+    for refused in [
+        "rgba(0, 50%, 0, 0.5)",
+        "rgb(0, 0 0)",
+        "rgb(0, 0, 0 / 1)",
+        "rgb(0 0 0, 1)",
+        "rgb(0 0 / 0 1)",
+        "rgb(0 0 0 0)",
+        "hsl(120, 100, 50)",
+    ] {
+        let read = svg(&format!("<rect width='1' height='1' fill='{refused}'/>"));
+        assert_eq!(read.left_out[0].what, "a value of fill that cannot be read", "{refused}");
+    }
 }
 
 #[test]

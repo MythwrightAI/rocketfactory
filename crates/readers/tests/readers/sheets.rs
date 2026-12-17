@@ -192,3 +192,37 @@ fn a_link_to_a_sheet_is_named_and_a_display_css_drops_is_not_taken() {
         assert_eq!(drawing("", &format!("display:{value}")).drawing.items.len(), 1, "{value}");
     }
 }
+
+/// The council's last three of round four (rocketfactory-100). `url(` opens an address only where `url` is a name of its
+/// own once its escapes are read: not after `@` or `#`, nor where an escape makes it another name. A rule in a `style`
+/// attribute, which CSS passes over and then reads on, is named. A `;` left over after the last rule changes nothing.
+#[test]
+fn the_start_of_an_address_a_block_in_a_style_and_a_last_semicolon_are_read_as_css_reads_them() {
+    // An address holds a quote as any other character; anything else opens a string to the sheet's end.
+    for (word, address) in [
+        ("url", true),
+        ("URL", true),
+        ("\\75 rl", true),
+        ("\\url", true),
+        ("@url", false),
+        ("#url", false),
+        ("\\;url", false),
+        ("\\40url", false),
+        ("xurl", false),
+        ("urlx", false),
+        ("ur\\6c x", false),
+        ("1url", false),
+    ] {
+        let sheet = format!(".x{{a:{word}(it's)}} rect{{fill:#f00}}");
+        let wanted = if address { (true, vec![]) } else { (false, vec![LEFT_OPEN.to_owned()]) };
+        assert_eq!(seen(&drawing(&sheet, "")), wanted, "{sheet}");
+    }
+    let rule = "a style rule of a kind not read here".to_owned();
+    for style in ["@x{a:b}fill:#f00", "@x{a:b}fill:#f00;", "a{b:c}fill:#f00"] {
+        assert_eq!(seen(&drawing("", style)), (false, vec![rule.clone()]), "{style}");
+    }
+    for sheet in ["rect{fill:#f00};", "rect{fill:#f00} ; ;\n", "rect{fill:#f00};/* a */"] {
+        assert_eq!(seen(&drawing(sheet, "")), (true, vec![]), "{sheet:?}");
+    }
+    assert_eq!(seen(&drawing("rect{fill:#f00};x", "")), (true, vec![LEFT_OPEN.to_owned()]), "what is more is named");
+}

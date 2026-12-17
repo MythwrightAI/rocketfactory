@@ -257,11 +257,11 @@ pub(super) fn classes<'c>(class: Option<&'c str>, kept: &mut Kept) -> Result<Vec
 
 /// `text` (a `style` attribute) with its comments taken out, each a space; charged at the length of `text`, which it is
 /// no longer than. Says too whether it was whole, and how many declarations it parts into.
-pub(super) fn uncommented(text: &str, kept: &mut Kept) -> Result<(String, bool, u32), ReadError> {
+pub(super) fn uncommented(text: &str, kept: &mut Kept) -> Result<(String, bool, u32, bool), ReadError> {
     kept.block(text.len())?;
     let mut plain = String::with_capacity(text.len());
-    let (whole, parts) = css::uncomment(text, &mut plain);
-    Ok((plain, whole, parts))
+    let (whole, parts, block) = css::uncomment(text, &mut plain);
+    Ok((plain, whole, parts, block))
 }
 
 /// `name`, `.class`, `#id`, `*` or these run together: its name, its id, its run of classes and id as written, and how

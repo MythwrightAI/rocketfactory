@@ -105,10 +105,14 @@ impl<'a> Draw<'a> {
         // Its own style is read at 16 bytes more for each declaration, as each rule's block is; one left open is named.
         let own_style = match element.get("style") {
             Some(text) => {
-                let (plain, whole, parts) = uncommented(text, &mut book.kept)?;
+                let (plain, whole, parts, block) = uncommented(text, &mut book.kept)?;
                 self.read(16 * u64::from(parts))?;
                 if !whole {
                     book.leave_out(Said::plain(super::SHEET_LEFT_OPEN), true)?;
+                }
+                // CSS passes over a rule in a style and reads on after it, which this reader does not.
+                if block {
+                    book.leave_out(Said::plain(super::RULE_NOT_READ), true)?;
                 }
                 Some(plain)
             }

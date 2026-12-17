@@ -469,7 +469,7 @@ impl File {
         }
         file.rules.finish(&mut file.book.kept)?;
         if !whole {
-            file.book.leave_out(Said::plain("a style rule of a kind not read here"), true)?;
+            file.book.leave_out(Said::plain(RULE_NOT_READ), true)?;
         }
         if !closed {
             file.book.leave_out(Said::plain(SHEET_LEFT_OPEN), true)?;
@@ -657,6 +657,8 @@ const STYLE_NOT_READ: &str = "a style element of other names, or within an eleme
 
 /// Said of a link of other names than SVG's (XHTML's), or within an element passed over: it may load a style sheet.
 const LINK_NOT_READ: &str = "a link of other names, or within an element not read, which may load a style sheet";
+/// Said of a style rule of a kind not read, in a sheet or in a `style` attribute.
+pub(super) const RULE_NOT_READ: &str = "a style rule of a kind not read here";
 /// Said of a style sheet or a `style` attribute that ends with something left open, or with text that makes no rule.
 pub(super) const SHEET_LEFT_OPEN: &str = "a style sheet or style left open, or with text that makes no rule";
 

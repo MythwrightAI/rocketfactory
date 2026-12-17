@@ -38,6 +38,10 @@ pub(super) struct Scan {
     depth: usize,
     past: usize,
     broken: bool,
+    /// Where the name being gone over in plain text begins, with its escapes, if one is.
+    name: Option<usize>,
+    /// The hexadecimal digits of an escape read so far, up to six; the one space after them is the escape's too.
+    hex: u8,
 }
 
 /// What a step went over.
@@ -53,7 +57,16 @@ pub(super) enum Went {
 
 impl Scan {
     pub(super) const fn new() -> Self {
-        Self { within: In::Text, escaped: false, open: [0; MOST_OPEN], depth: 0, past: 0, broken: false }
+        Self {
+            within: In::Text,
+            escaped: false,
+            open: [0; MOST_OPEN],
+            depth: 0,
+            past: 0,
+            broken: false,
+            name: None,
+            hex: 0,
+        }
     }
 
     /// How many brackets are open about the next byte.
@@ -64,6 +77,11 @@ impl Scan {
     /// Whether the next byte stands in plain text: in no string, address, comment or escape.
     pub(super) fn plain(&self) -> bool {
         self.within == In::Text && !self.escaped
+    }
+
+    /// Whether the next byte follows an escape's hexadecimal digits, whose one space after them is the escape's own.
+    pub(super) const fn after_hex(&self) -> bool {
+        self.hex > 0
     }
 
     /// Whether all gone over was whole: nothing left open, no string ended at a line's end, no brackets past the most.
@@ -77,7 +95,32 @@ impl Scan {
         let two = text.get(at + 1).copied();
         if self.escaped {
             self.escaped = false;
+            if self.within == In::Text && b.is_ascii_hexdigit() {
+                self.hex = 1;
+            }
+            // A `\` before a line's end escapes nothing, as CSS has it: the name it began ends there.
+            if self.within == In::Text && matches!(b, b'\n' | b'\r' | 0x0c) {
+                self.name = None;
+            }
             return (1, Went::Kept);
+        }
+        if self.hex > 0 {
+            // An escape's digits, and the one space that ends them, are of the name.
+            if b.is_ascii_hexdigit() && self.hex < 6 {
+                self.hex += 1;
+                return (1, Went::Kept);
+            }
+            self.hex = 0;
+            if SPACES.contains(&char::from(b)) {
+                return (1, Went::Kept);
+            }
+        }
+        if self.within != In::Text || !(is_name(b) || b == b'\\') {
+            if b != b'(' {
+                self.name = None;
+            }
+        } else if self.name.is_none() {
+            self.name = Some(at);
         }
         match self.within {
             In::Comment => {
@@ -109,8 +152,11 @@ impl Scan {
                     return (2, Went::Comment);
                 }
                 b'"' | b'\'' => self.within = In::Quoted(b),
-                b'(' if address(text, at) => self.within = In::Address,
-                b'(' => self.push(b')'),
+                b'(' if self.name.take().is_some_and(|from| address(text, from, at)) => self.within = In::Address,
+                b'(' => {
+                    self.name = None;
+                    self.push(b')');
+                }
                 b'[' => self.push(b']'),
                 b'{' => self.push(b'}'),
                 b')' | b']' | b'}' => self.close(b),
@@ -140,15 +186,55 @@ impl Scan {
     }
 }
 
-/// Whether the `(` at `at` opens an address written without quotes: `url` just before it, as a word of its own, and no
-/// quote after it but spaces.
-fn address(text: &[u8], at: usize) -> bool {
-    let named = at >= 3 && text[at - 3..at].eq_ignore_ascii_case(b"url");
-    let word = |b: &u8| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'\\') || *b >= 0x80;
-    if !named || (at > 3 && word(&text[at - 4])) {
+/// What a comment is written as: one space, as CSS's tokens part words at one; or two after an escape's hexadecimal
+/// digits, which would take one space as their own and join the words the comment parted.
+const fn space(after_hex: bool) -> &'static str {
+    if after_hex { "  " } else { " " }
+}
+
+/// Whether `b` is of a name in CSS: a letter, a digit, `-`, `_`, or any byte of a character past ASCII.
+const fn is_name(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_') || b >= 0x80
+}
+
+/// Whether the `(` at `at` opens an address written without quotes, as CSS's tokens have it: the name before it, from
+/// `from`, is `url` in any capitals once its escapes are read, and is a name of its own, not an at-rule's (`@url`), a
+/// hash's (`#url`) or more of a name or a number; and no quote follows it but spaces.
+fn address(text: &[u8], from: usize, at: usize) -> bool {
+    if from > 0 && matches!(text[from - 1], b'@' | b'#') {
         return false;
     }
-    let after = text[at + 1..].iter().find(|b| !matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0c));
+    let (mut read, mut n, mut i) = ([0u8; 3], 0, from);
+    while i < at {
+        let mut c = u32::from(text[i]);
+        i += 1;
+        if c == u32::from(b'\\') {
+            let Some(&first) = text.get(i).filter(|_| i < at) else { return false };
+            if first.is_ascii_hexdigit() {
+                c = 0;
+                let mut digits = 0;
+                while digits < 6 && i < at && text[i].is_ascii_hexdigit() {
+                    c = c * 16 + char::from(text[i]).to_digit(16).unwrap_or(0);
+                    (i, digits) = (i + 1, digits + 1);
+                }
+                if i < at && SPACES.contains(&char::from(text[i])) {
+                    i += 1;
+                }
+            } else {
+                c = u32::from(first);
+                i += 1;
+            }
+        }
+        if n == read.len() || c >= 0x80 {
+            return false;
+        }
+        read[n] = (c as u8).to_ascii_lowercase();
+        n += 1;
+    }
+    if &read[..n] != b"url" {
+        return false;
+    }
+    let after = text[at + 1..].iter().find(|b| !SPACES.contains(&char::from(**b)));
     !matches!(after, Some(b'"' | b'\''))
 }
 
@@ -164,20 +250,23 @@ pub(super) fn find(text: &str, stops: &[u8]) -> Option<usize> {
     None
 }
 
-/// `text` without its comments, each a space, put after what `out` holds; whether it was whole, and how many
-/// declarations it parts into: one more than the `;` outside every bracket.
-pub(super) fn uncomment(text: &str, out: &mut String) -> (bool, u32) {
-    let (bytes, mut scan, mut at, mut run, mut parts) = (text.as_bytes(), Scan::new(), 0, 0, 1u32);
+/// `text` without its comments, each a space, put after what `out` holds; whether it was whole, how many declarations it
+/// parts into (one more than the `;` outside every bracket), and whether it holds a block outside every bracket, a rule
+/// within a list of declarations, which CSS reads and passes over, and then reads on.
+pub(super) fn uncomment(text: &str, out: &mut String) -> (bool, u32, bool) {
+    let (bytes, mut scan, mut at, mut run, mut parts, mut block) = (text.as_bytes(), Scan::new(), 0, 0, 1u32, false);
     while at < bytes.len() {
         if scan.plain() && scan.depth() == 0 && bytes[at] == b';' {
             parts = parts.saturating_add(1);
         }
+        block |= scan.plain() && scan.depth() == 0 && bytes[at] == b'{';
+        let hex = scan.after_hex();
         let (took, went) = scan.step(bytes, at);
         match went {
             Went::Kept => {}
             Went::Comment => {
                 out.push_str(&text[run..at]);
-                out.push(' ');
+                out.push_str(space(hex));
             }
             Went::Dropped => run = at + took,
         }
@@ -186,7 +275,7 @@ pub(super) fn uncomment(text: &str, out: &mut String) -> (bool, u32) {
     if scan.plain() || scan.within != In::Comment {
         out.push_str(&text[run.min(text.len())..]);
     }
-    (scan.whole(), parts)
+    (scan.whole(), parts, block)
 }
 
 /// A piece of a sheet, by its places in the text without comments.
@@ -216,12 +305,13 @@ pub(super) fn part<E>(
     while at < bytes.len() {
         let (plain, depth, b) = (scan.plain(), scan.depth(), bytes[at]);
         let here = place(out, run, at);
+        let hex = scan.after_hex();
         let (took, went) = scan.step(bytes, at);
         match went {
             Went::Kept => {}
             Went::Comment => {
                 out.push_str(&sheet[run..at]);
-                out.push(' ');
+                out.push_str(space(hex));
             }
             Went::Dropped => run = at + took,
         }
@@ -265,8 +355,12 @@ pub(super) fn part<E>(
         out.push_str(&sheet[run.min(sheet.len())..]);
     }
     let end = out.len();
-    // A block left open ends with its sheet, as CSS has it; and so does all else, which is not whole.
-    let whole = scan.whole() && start.is_none();
+    // A block left open ends with its sheet, as CSS has it; and so does all else, which is not whole. Only `;` left over
+    // after the last rule makes a rule of nothing that CSS drops, and changes nothing.
+    let stray = start.is_some_and(|from| {
+        brace.is_none() && out[from..].bytes().all(|b| b == b';' || SPACES.contains(&char::from(b)))
+    });
+    let whole = scan.whole() && (start.is_none() || stray);
     if let (Some(from), Some(open)) = (start, brace) {
         let at_rule = out.as_bytes().get(from) == Some(&b'@');
         let piece = if at_rule {

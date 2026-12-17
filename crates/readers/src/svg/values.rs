@@ -209,16 +209,29 @@ pub(super) fn colour(text: &str) -> Option<[f32; 4]> {
             Some(percent) => Some((number(percent)? / 100.0).clamp(0.0, 1.0) as f32),
             None => Some((number(part)? / 255.0).clamp(0.0, 1.0) as f32),
         };
-        return match parts(inner)? {
-            ([r, g, b, _], 3) => Some([channel(r)?, channel(g)?, channel(b)?, 1.0]),
-            ([r, g, b, a], 4) => Some([channel(r)?, channel(g)?, channel(b)?, fraction(a)?]),
+        let (all, count, commas) = parts(inner)?;
+        let [r, g, b, a] = all;
+        // With commas, CSS takes the three as all numbers or all percentages, never the two mixed.
+        if commas && !(r.ends_with('%') == g.ends_with('%') && g.ends_with('%') == b.ends_with('%')) {
+            return None;
+        }
+        return match count {
+            3 => Some([channel(r)?, channel(g)?, channel(b)?, 1.0]),
+            4 => Some([channel(r)?, channel(g)?, channel(b)?, fraction(a)?]),
             _ => None,
         };
     }
     if let Some(inner) = within("hsla(").or_else(|| within("hsl(")) {
-        // Saturation and lightness as percentages, or as the numbers of them.
-        let part = |part: &str| Some((number(part.strip_suffix('%').unwrap_or(part))? / 100.0).clamp(0.0, 1.0));
-        let (all, count) = parts(inner)?;
+        let (all, count, commas) = parts(inner)?;
+        // Saturation and lightness as percentages, or, without commas, as the numbers of them.
+        let part = |part: &str| {
+            let number = match part.strip_suffix('%') {
+                Some(percent) => number(percent)?,
+                None if !commas => number(part)?,
+                None => return None,
+            };
+            Some((number / 100.0).clamp(0.0, 1.0))
+        };
         let [h, s, l, a] = all;
         let alpha = match count {
             3 => 1.0,
@@ -235,15 +248,41 @@ pub(super) fn colour(text: &str) -> Option<[f32; 4]> {
     Some([16, 8, 0, 32].map(|shift| if shift == 32 { 1.0 } else { (value >> shift & 0xff) as f32 / 255.0 }))
 }
 
-/// The parts of a colour's function, four at the most, parted by spaces, commas and a slash; nothing is made for them.
-fn parts(inner: &str) -> Option<([&str; 4], usize)> {
-    let mut all = [""; 4];
-    let mut count = 0;
-    for part in inner.split([' ', ',', '/', '\t']).filter(|part| !part.is_empty()) {
-        *all.get_mut(count)? = part;
-        count += 1;
+/// The parts of a colour's function, in either of CSS's ways of writing them: three or four parted by commas, or three
+/// parted by spaces and a fourth after a slash. Whether commas parted them; nothing is made for them. A part is read
+/// whole as a number afterwards, so one holding a space or a slash is refused there.
+fn parts(inner: &str) -> Option<([&str; 4], usize, bool)> {
+    /// One part more.
+    fn put<'a>(part: &'a str, all: &mut [&'a str; 4], count: &mut usize) -> Option<()> {
+        let part = css::trim(part);
+        if part.is_empty() {
+            return None;
+        }
+        *all.get_mut(*count)? = part;
+        *count += 1;
+        Some(())
     }
-    Some((all, count))
+    let (mut all, mut count) = ([""; 4], 0);
+    let commas = inner.contains(',');
+    if commas {
+        for part in inner.split(',') {
+            put(part, &mut all, &mut count)?;
+        }
+    } else {
+        let (channels, alpha) = inner.split_once('/').map_or((inner, None), |(c, a)| (c, Some(a)));
+        let mut three = 0;
+        for part in channels.split(css::SPACES).filter(|part| !part.is_empty()) {
+            put(part, &mut all, &mut count)?;
+            three += 1;
+        }
+        if three != 3 {
+            return None;
+        }
+        if let Some(alpha) = alpha {
+            put(alpha, &mut all, &mut count)?;
+        }
+    }
+    Some((all, count, commas))
 }
 
 /// A hue in degrees, of an angle in any of CSS's units; `None` where it is past what a number holds.
