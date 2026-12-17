@@ -61,6 +61,20 @@ pub enum ReadError {
     },
     /// A drawing read could not be drawn.
     Drawing(FillError),
+    /// A box its format names by four letters is where it may not be, twice where it may be once, or missing.
+    Named {
+        /// The format.
+        format: &'static str,
+        /// The box's name.
+        name: [u8; 4],
+        /// What is wrong with it, as the end of a sentence.
+        what: &'static str,
+    },
+    /// The file's source ended, or could not be read, at a byte it was asked for.
+    Source {
+        /// The first byte asked for.
+        at: u64,
+    },
     /// The stack refused what the file asked of it.
     Stack(StackError),
     /// What the file says is no timeline there may be.
@@ -85,6 +99,10 @@ impl fmt::Display for ReadError {
             Self::Text { format, line, what } => {
                 write!(f, "The file was not read: in {format}, on line {line}, {what}.")
             }
+            Self::Named { format, name, what } => {
+                write!(f, "The file was not read: in {format}, the box \"{}\" {what}.", name.escape_ascii())
+            }
+            Self::Source { at } => write!(f, "The file was not read: it ended, or could not be read, at byte {at}."),
             Self::Timeline(error) => write!(f, "The file was not read: {error}"),
             Self::LeftOut { format, what } => write!(
                 f,

@@ -22,6 +22,8 @@ mod built;
 mod carried;
 mod held;
 mod loss;
+mod movies;
+mod mp4;
 mod omitted;
 mod oracle;
 mod otio;

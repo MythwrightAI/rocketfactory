@@ -40,9 +40,9 @@ impl<'a> Json<'a> {
         Ok(Self { text, at: 0, format, kept: Kept::new(most.kept, "bytes of what it says"), most })
     }
 
-    /// Charges a block about to be kept, of a thing and `more` bytes beside it, with its rounding ([`Json::block`]).
+    /// Charges a block about to be kept, of a thing and `more` bytes beside it ([`Kept::keeps`]).
     pub(crate) fn keeps<T>(&mut self, more: usize) -> Result<(), ReadError> {
-        self.block(size_of::<T>().saturating_add(more))
+        self.kept.keeps::<T>(more)
     }
 
     /// Charges a block of `bytes` about to be kept, and what the allocator may round it up to: every block kept is

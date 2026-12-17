@@ -42,3 +42,4 @@ gives it the next free number as the lane lands (decision 0016).
 | [0032](0032-layers-masks-and-adjustment-layers-are-session-handles.md) | Layers, masks and adjustment layers are session handles, each a step, the chosen layer their default | proposed | 2026-12-16 |
 | [0033](0033-levels-at-gamma-one-and-the-identity-curve-are-not-evaluated.md) | Levels at a gamma of 1 and the identity curve are not evaluated, so an identity channel gives its input back to the bit | proposed | 2026-12-16 |
 | [0034](0034-svg-read-by-an-allowlist.md) | SVG is read by an allowlist into shapes and groups, and joins the formats told by their first bytes | proposed | 2026-12-16 |
+| [next](next-the-mp4-container-read-by-its-tables.md) | An MP4 is read as its container only, by its tables, through a source of bytes, known by a signature with bytes that may be any | proposed | 2026-12-16 |

@@ -1,24 +1,50 @@
 //! What a reader keeps, charged before it is kept against a most of its own: each block with what the allocator may
 //! round it up to, and each list's room as it grows, the whole of each new room, so what is let go of on the way is
-//! counted too. The JSON reader and the SVG reader charge through this one helper.
+//! counted too. Every reader that holds what a file says beside its pixels (a document, an interchange, a drawing, a
+//! movie's tables) charges each block through this one helper, so none is charged another way.
 
 use rocketfactory_timeline::BLOCK;
 
 use crate::ReadError;
 use crate::error::within;
 
-/// The bytes charged so far, and the most there may be.
+/// The bytes charged so far, and the most there may be; and the steps a reader has taken, which a test holds to the
+/// bytes.
 #[derive(Debug)]
 pub(crate) struct Kept {
     kept: u64,
     most: u64,
     /// What the most is of, as a refusal says it.
     what: &'static str,
+    steps: u64,
 }
 
 impl Kept {
     pub(crate) const fn new(most: u64, what: &'static str) -> Self {
-        Self { kept: 0, most, what }
+        Self { kept: 0, most, what, steps: 0 }
+    }
+
+    /// Charges a block about to be kept, of a thing and `more` bytes beside it, with its rounding ([`Kept::block`]).
+    pub(crate) fn keeps<T>(&mut self, more: usize) -> Result<(), ReadError> {
+        self.block(size_of::<T>().saturating_add(more))
+    }
+
+    /// Charges a list of `len` things of `T` made at exactly that room, as one block. It is counted in 64 bits on every
+    /// target, so a list too long for a 32-bit address space is charged what it asks there too, never 4 GiB.
+    pub(crate) fn list<T>(&mut self, len: u64) -> Result<(), ReadError> {
+        let bytes = len.checked_mul(size_of::<T>() as u64).and_then(|it| it.checked_add(BLOCK as u64));
+        self.kept = within(self.what, bytes.and_then(|it| self.kept.checked_add(it)), self.most)?;
+        Ok(())
+    }
+
+    /// Counts `steps` taken: an entry read, a box visited, a chunk held to the media, a probe of a search.
+    pub(crate) const fn step(&mut self, steps: u64) {
+        self.steps = self.steps.saturating_add(steps);
+    }
+
+    /// The steps counted so far.
+    pub(crate) const fn steps(&self) -> u64 {
+        self.steps
     }
 
     /// The bytes charged so far.
@@ -88,4 +114,22 @@ const fn grown(room: usize, need: usize) -> usize {
     let twice = room.saturating_mul(2);
     let room = if twice > need { twice } else { need };
     if room > 4 { room } else { 4 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A list is counted in 64 bits on every target: one of 2^30 things of 8 bytes is charged 8 GiB in WebAssembly as
+    /// natively, and refused below that; one past any address space is refused, never charged less.
+    #[test]
+    fn a_list_is_counted_in_64_bits_on_every_target() {
+        let mut kept = Kept::new(u64::MAX, "bytes of what it says");
+        kept.list::<u64>(1 << 30).expect("charged");
+        assert_eq!(kept.kept(), (8 << 30) + BLOCK as u64);
+        let mut kept = Kept::new(8 << 30, "bytes of what it says");
+        assert!(kept.list::<u64>(1 << 30).is_err(), "8 GiB and a block, past 8 GiB");
+        let mut kept = Kept::new(u64::MAX, "bytes of what it says");
+        assert!(kept.list::<u64>(u64::MAX / 4).is_err(), "past what 64 bits count");
+    }
 }

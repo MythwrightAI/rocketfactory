@@ -16,6 +16,7 @@ mod mutate;
 use rocketfactory_core::{Format, Limits, identify};
 use rocketfactory_formats::limits::{PngLimits, PsdLimits, TiffLimits};
 use rocketfactory_raster::Memory;
+use rocketfactory_readers::mp4::{self, Mp4Limits};
 use rocketfactory_readers::otio;
 use rocketfactory_readers::svg::{SvgLimits, read as read_drawing};
 use rocketfactory_readers::timeline::{TimelineLimits, read_within};
@@ -173,6 +174,76 @@ fn interchanges(bytes: &[u8]) -> Verdict {
         Some(why) => Verdict::Broken(why),
         None => Verdict::Read,
     }
+}
+
+/// The verdict on a movie. One that is read is asked for a bounded set of its samples, the ends of every run of its
+/// tables and of every chunk and 64 more by the input: each of a byte or more lies within an mdat's payload, found here
+/// apart from the reader; decode times rise; presentation times are within 2^62 of 0; each description is one there
+/// is; and the sync sample at or before each is a sync sample, and the last.
+fn movies(bytes: &[u8]) -> Verdict {
+    let limits = Mp4Limits { kept: 16 << 20, moov: 4 << 20, ..Mp4Limits::DEFAULT };
+    let movie = match mp4::read_within(bytes, &limits, &rocketfactory_core::Format::Mp4.limits()) {
+        Ok(movie) => movie,
+        Err(error) => return sentence(&error),
+    };
+    let mut payloads = Vec::new();
+    let mut at = 0usize;
+    while at + 8 <= bytes.len() {
+        let small = u32::from_be_bytes(bytes[at..at + 4].try_into().expect("four")) as usize;
+        let (size, header) = match small {
+            0 => (bytes.len() - at, 8),
+            1 => (u64::from_be_bytes(bytes[at + 8..at + 16].try_into().expect("eight")) as usize, 16),
+            small => (small, 8),
+        };
+        if &bytes[at + 4..at + 8] == b"mdat" {
+            payloads.push(((at + header) as u64, (at + size) as u64));
+        }
+        at += size;
+    }
+    let seed = bytes.iter().fold(bytes.len() as u64, |seed, &b| seed.wrapping_mul(31).wrapping_add(b.into()));
+    let mut random = mutate::Random::new(seed);
+    for track in &movie.tracks {
+        let count = track.samples();
+        let mut asked = track.edges(4_096);
+        if count > 0 {
+            asked.extend((0..64).map(|_| random.next() % count));
+        }
+        asked.sort_unstable();
+        asked.dedup();
+        let mut before: Option<u64> = None;
+        for n in asked {
+            let Some(sample) = track.sample(n) else {
+                return Verdict::Broken(format!("sample {n} of {count} is not given"));
+            };
+            let end = sample.offset.checked_add(u64::from(sample.size));
+            if sample.size > 0
+                && !payloads.iter().any(|&(from, to)| sample.offset >= from && end.is_some_and(|end| end <= to))
+            {
+                return Verdict::Broken(format!("sample {n} is not within the media"));
+            }
+            if before.is_some_and(|decode| sample.decode <= decode) {
+                return Verdict::Broken(format!("decode times do not rise at sample {n}"));
+            }
+            before = Some(sample.decode);
+            if sample.decode > 1 << 62 || sample.presentation.unsigned_abs() > 1 << 62 {
+                return Verdict::Broken(format!("sample {n} is past 2^62"));
+            }
+            if sample.description == 0 || sample.description as usize > track.descriptions.len() {
+                return Verdict::Broken(format!("sample {n} is of no description there is"));
+            }
+            let sync = match track.sync_before(n) {
+                Some(m) => m <= n && track.sample(m).is_some_and(|it| it.sync) && (!sample.sync || m == n),
+                None => !sample.sync && track.sample(0).is_some_and(|it| !it.sync),
+            };
+            if !sync {
+                return Verdict::Broken(format!("the sync sample at or before {n} is not"));
+            }
+        }
+        if track.sample(count).is_some() {
+            return Verdict::Broken("a sample past the last is given".to_owned());
+        }
+    }
+    Verdict::Read
 }
 
 fn sentence(error: &ReadError) -> Verdict {
@@ -346,6 +417,16 @@ fn the_interchange_reader_reads_or_refuses_every_seed_crash_and_mutation_in_its_
 }
 
 #[test]
+fn the_mp4_reader_reads_or_refuses_every_seed_crash_and_mutation_in_its_budget() {
+    let (budget, seed) = budget(0x6d70_3466);
+    let run = fuzz(corpus::MP4, corpus::MP4_CRASHES, budget, seed, mutate::mp4, &movies);
+    held("mp4", &run);
+    assert_eq!(run.read + run.refused, corpus::MP4.len() + corpus::MP4_CRASHES.len() + budget);
+    assert!(run.read > budget / 20, "only {} were read, so what comes after reading was hardly tried", run.read);
+    eprintln!("mp4: {} read, {} refused", run.read, run.refused);
+}
+
+#[test]
 fn the_fuzzer_finds_a_fault_planted_past_a_png_headers_checksum_within_its_budget() {
     // Broken where IHDR, its checksum whole, says grey: past the check a mutation of bytes alone would stop at.
     let planted = |bytes: &[u8]| {
@@ -372,5 +453,8 @@ fn every_kept_seed_is_a_file_its_reader_reads() {
     }
     for (i, seed) in corpus::OTIO.iter().enumerate() {
         assert_eq!(interchanges(seed), Verdict::Read, "otio seed {i}");
+    }
+    for (i, seed) in corpus::MP4.iter().enumerate() {
+        assert_eq!(movies(seed), Verdict::Read, "mp4 seed {i}");
     }
 }

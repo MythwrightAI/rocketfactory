@@ -246,7 +246,7 @@ gate_unsafe() {
 # (tests/fuzz/main.rs) with a fixed budget of mutations a format (`const BUDGET: usize`, 1,000 at least) that names
 # every kept file, so none is kept and left out of the run. The test and wasm-test steps run that binary natively and
 # in WebAssembly, held to its counts like any other. The canaries hold each part of this rule.
-FUZZ_FORMATS="png tiff psd timeline font svg otio"
+FUZZ_FORMATS="png tiff psd timeline font svg otio mp4"
 # fuzz_problems <crate folder> <name>: what keeps a parser crate out, a line each; nothing when it is let in.
 fuzz_problems() {
   local dir=$1 name=$2 reads f file rel budget

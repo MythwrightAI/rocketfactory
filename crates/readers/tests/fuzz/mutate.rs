@@ -597,3 +597,107 @@ pub(crate) fn svg(data: &mut Vec<u8>, random: &mut Random) {
         _ => havoc(data, random),
     }
 }
+
+/// A box of a movie: where it begins, its header's length, its size, and the boxes it is within.
+#[derive(Clone, Debug)]
+struct Boxed {
+    at: usize,
+    header: usize,
+    size: usize,
+    within: Vec<usize>,
+}
+
+/// What comes before the boxes within a box of each name, for those that hold boxes.
+fn holds(name: &[u8]) -> Option<usize> {
+    match name {
+        b"moov" | b"trak" | b"mdia" | b"minf" | b"dinf" | b"stbl" | b"edts" | b"udta" | b"mvex" => Some(0),
+        b"stsd" | b"dref" => Some(8),
+        b"avc1" | b"hvc1" | b"av01" | b"encv" => Some(78),
+        b"mp4a" | b"enca" => Some(28),
+        _ => None,
+    }
+}
+
+/// A movie's boxes, as far as they are whole, each with the boxes it is within.
+fn movie_boxes(data: &[u8]) -> Vec<Boxed> {
+    fn walk(data: &[u8], from: usize, to: usize, within: &[usize], out: &mut Vec<Boxed>) {
+        let mut at = from;
+        while at + 8 <= to && out.len() < 4_096 {
+            let small = u32::from_be_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]]) as usize;
+            let (size, header) = match small {
+                0 => (to - at, 8),
+                1 if at + 16 <= to => {
+                    (u64::from_be_bytes(data[at + 8..at + 16].try_into().unwrap_or([0; 8])) as usize, 16)
+                }
+                small => (small, 8),
+            };
+            if size < header || at.saturating_add(size) > to {
+                return;
+            }
+            let me = out.len();
+            out.push(Boxed { at, header, size, within: within.to_vec() });
+            if let Some(before) = holds(&data[at + 4..at + 8]) {
+                let inner = [within, &[me]].concat();
+                walk(data, at + header + before, at + size, &inner, out);
+            }
+            at += size;
+        }
+    }
+    let mut out = Vec::new();
+    walk(data, 0, data.len(), &[], &mut out);
+    out
+}
+
+/// The sizes of `boxes` changed by `by`, as each says its size in 32 bits.
+fn resize(data: &mut [u8], boxes: &[Boxed], within: &[usize], by: isize) {
+    for &n in within {
+        let at = boxes[n].at;
+        let small = u32::from_be_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]]);
+        if small > 1 {
+            let new = (small as isize + by).max(0) as u32;
+            data[at..at + 4].copy_from_slice(&new.to_be_bytes());
+        }
+    }
+}
+
+/// A mutation of a movie that keeps its boxes, mostly: a size, a count or an entry set to an edge value, and a box
+/// given twice, taken out, or moved past the one after it, the boxes it is within made to hold it.
+pub(crate) fn mp4(data: &mut Vec<u8>, random: &mut Random) {
+    let boxes = movie_boxes(data);
+    if boxes.is_empty() {
+        havoc(data, random);
+        return;
+    }
+    let pick = boxes[random.below(boxes.len())].clone();
+    match random.below(10) {
+        // Its size, or any number it holds: a leaf's every word.
+        0..=4 => {
+            let leaf = holds(&data[pick.at + 4..pick.at + 8]).is_none();
+            let mut fields = vec![Field { at: pick.at, bytes: 4, big: true }];
+            if leaf {
+                let body = pick.at + pick.header;
+                fields.extend((body..pick.at + pick.size - 3).step_by(4).map(|at| Field { at, bytes: 4, big: true }));
+                fields.extend((body..pick.at + pick.size - 7).step_by(8).map(|at| Field { at, bytes: 8, big: true }));
+            }
+            field(data, &fields, random);
+        }
+        5 => {
+            let again = data[pick.at..pick.at + pick.size].to_vec();
+            let end = pick.at + pick.size;
+            resize(data, &boxes, &pick.within, pick.size as isize);
+            data.splice(end..end, again);
+        }
+        6 => {
+            resize(data, &boxes, &pick.within, -(pick.size as isize));
+            data.drain(pick.at..pick.at + pick.size);
+        }
+        7 => {
+            let next = boxes.iter().find(|it| it.at == pick.at + pick.size && it.within == pick.within);
+            if let Some(next) = next {
+                let (a, b) = (data[pick.at..pick.at + pick.size].to_vec(), data[next.at..next.at + next.size].to_vec());
+                data.splice(pick.at..next.at + next.size, [b, a].concat());
+            }
+        }
+        _ => havoc(data, random),
+    }
+}

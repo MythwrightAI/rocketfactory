@@ -7,7 +7,7 @@
 #
 # <native|wasm|browser> <package> <target: lib, doc or kind:name> <count>
 
-native rocketfactory-core   lib              99
+native rocketfactory-core   lib              101
 native rocketfactory-core   test:time_map     8
 native rocketfactory-core   doc               0
 native rocketfactory-colour lib              42
@@ -46,10 +46,10 @@ native rocketfactory-formats lib              1
 native rocketfactory-formats test:formats    49
 native rocketfactory-formats example:write    0
 native rocketfactory-formats doc              0
-native rocketfactory-readers lib              36
+native rocketfactory-readers lib              41
 native rocketfactory-readers test:conformance 18
-native rocketfactory-readers test:fuzz        9
-native rocketfactory-readers test:readers   125
+native rocketfactory-readers test:fuzz       10
+native rocketfactory-readers test:readers   158
 native rocketfactory-readers doc              0
 native rocketfactory-session lib              0
 native rocketfactory-session test:session    37
@@ -68,7 +68,7 @@ native rocketfactory-cli    lib               4
 native rocketfactory-cli    bin:rocketfactory 0
 native rocketfactory-cli    doc               0
 
-wasm   rocketfactory-core   lib              99
+wasm   rocketfactory-core   lib              101
 wasm   rocketfactory-core   test:time_map     8
 wasm   rocketfactory-colour lib              42
 wasm   rocketfactory-colour test:colour      37
@@ -97,10 +97,10 @@ wasm   rocketfactory-vector example:stroke    0
 wasm   rocketfactory-formats lib              1
 wasm   rocketfactory-formats test:formats    49
 wasm   rocketfactory-formats example:write    0
-wasm   rocketfactory-readers lib              36
+wasm   rocketfactory-readers lib              41
 wasm   rocketfactory-readers test:conformance 18
-wasm   rocketfactory-readers test:fuzz        9
-wasm   rocketfactory-readers test:readers   125
+wasm   rocketfactory-readers test:fuzz       10
+wasm   rocketfactory-readers test:readers   158
 wasm   rocketfactory-session lib              0
 wasm   rocketfactory-session test:session    37
 wasm   rocketfactory-wasm    lib              9

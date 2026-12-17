@@ -34,6 +34,9 @@
 //! - **A timeline in OpenTimelineIO's shape** ([`otio`]), as the timeline crate or another tool writes one, with what was
 //!   not read or was rounded said ([`otio::read`]).
 //!
+//! - **A movie** ([`mp4`]): an MP4's container, its tracks and the tables that find each sample, read through a source
+//!   of bytes with no byte of its media read; nothing is decoded.
+//!
 //! The deflate streams are inflated here ([`inflate`]), held to the bytes their headers say they hold.
 
 mod bytes;
@@ -42,6 +45,7 @@ mod error;
 pub mod inflate;
 mod json;
 mod kept;
+pub mod mp4;
 pub mod otio;
 mod place;
 pub mod png;
@@ -128,7 +132,9 @@ pub fn read_sized(bytes: &[u8], options: &ReadOptions) -> Result<Opened, ReadErr
         Format::Png => png::read_sized(bytes, options),
         Format::Tiff => tiff::read_sized(bytes, options),
         Format::Psd => psd::read_sized(bytes, options),
-        Format::Timeline | Format::Font | Format::Interchange => Err(ReadError::NotOfKind { wanted: "a picture" }),
+        Format::Timeline | Format::Font | Format::Interchange | Format::Mp4 => {
+            Err(ReadError::NotOfKind { wanted: "a picture" })
+        }
         Format::Svg => svg::picture_sized(bytes, options),
     }
 }

@@ -71,3 +71,13 @@ pub(crate) const OTIO_CRASHES: &[&[u8]] = &[
     include_bytes!("../../fuzz/crashes/otio/a-first-frame-of-minus-two-to-the-60-at-three-a-second.otio"),
     include_bytes!("../../fuzz/crashes/otio/a-start-written-at-its-own-rate-past-two-to-the-36.otio"),
 ];
+/// The seeds of a movie, written by the readers' tests from values (`tests/readers/movies.rs`).
+pub(crate) const MP4: &[&[u8]] = &[
+    include_bytes!("../../fuzz/corpus/mp4/b-frames-sync-and-an-edit.mp4"),
+    include_bytes!("../../fuzz/corpus/mp4/sound-of-one-size.mp4"),
+    include_bytes!("../../fuzz/corpus/mp4/co64-and-moov-after-mdat.mp4"),
+    include_bytes!("../../fuzz/corpus/mp4/all-intra-and-mdat-to-the-end.mp4"),
+    include_bytes!("../../fuzz/corpus/mp4/b-frames-of-signed-offsets.mp4"),
+];
+/// The kept crashes of a movie: none yet.
+pub(crate) const MP4_CRASHES: &[&[u8]] = &[];
