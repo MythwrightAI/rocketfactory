@@ -71,19 +71,38 @@ impl Block {
         &mut self.samples[index * self.frames..(index + 1) * self.frames]
     }
 
-    /// The first sample that is not a finite number of at most [`limits::SAMPLE`] in magnitude, if any.
+    /// The first sample that is not a finite number of at most [`limits::SAMPLE`] in magnitude, if any: what a source's
+    /// samples are held to.
     ///
     /// # Errors
     ///
     /// [`AudioError::Sample`], naming it.
     pub fn check_samples(&self) -> Result<(), AudioError> {
-        for channel in 0..self.channels {
-            let samples = self.channel(channel);
-            if let Some(frame) = samples.iter().position(|it| !it.is_finite() || it.abs() > limits::SAMPLE) {
-                return Err(AudioError::Sample { channel, frame, value: samples[frame] });
-            }
+        match self.first(|it| !it.is_finite() || it.abs() > limits::SAMPLE) {
+            Some((channel, frame, value)) => Err(AudioError::Sample { channel, frame, value }),
+            None => Ok(()),
         }
-        Ok(())
+    }
+
+    /// The first sample that is not a finite number, if any: what a meter takes is any finite sample, `f32::MAX` among
+    /// them.
+    ///
+    /// # Errors
+    ///
+    /// [`AudioError::NotFinite`], naming it.
+    pub fn check_finite(&self) -> Result<(), AudioError> {
+        match self.first(|it| !it.is_finite()) {
+            Some((channel, frame, value)) => Err(AudioError::NotFinite { channel, frame, value }),
+            None => Ok(()),
+        }
+    }
+
+    /// The first sample `bad` says is, by its channel and frame.
+    fn first(&self, bad: impl Fn(f32) -> bool) -> Option<(usize, usize, f32)> {
+        (0..self.channels).find_map(|channel| {
+            let samples = self.channel(channel);
+            samples.iter().position(|it| bad(*it)).map(|frame| (channel, frame, samples[frame]))
+        })
     }
 }
 

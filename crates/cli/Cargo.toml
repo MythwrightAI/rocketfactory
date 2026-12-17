@@ -17,6 +17,7 @@ path = "src/main.rs"
 
 [dependencies]
 rocketfactory-core = { workspace = true }
+rocketfactory-mix = { workspace = true }
 rocketfactory-raster = { workspace = true }
 rocketfactory-session = { workspace = true }
 

@@ -1,7 +1,7 @@
 //! What a call may spend, and what each kind of work costs, in units.
 //!
-//! The units are decision 0031's. A filter's taps are counted by the resampler itself ([`rocketfactory_audio::units`]);
-//! the rest are here. Each is charged before a call is mixed, and counted as it is done ([`Counts`]), so a test holds
+//! The units are decision 0031's. A filter's taps are counted by the resampler itself ([`rocketfactory_audio::units`]),
+//! and a meter's by the meter ([`rocketfactory_audio::Loudness::units`]); the rest are here. Each is charged before a call is mixed, and counted as it is done ([`Counts`]), so a test holds
 //! what was done to what was charged, to the unit.
 
 use rocketfactory_timeline::Prices;
@@ -29,13 +29,19 @@ pub const ENTRY: u64 = 64;
 /// what is asked, samples that are not finite numbers, and samples past the limit.
 pub const RESERVED: u64 = 3 * ENTRY;
 
+/// A strip heard, each time a piece opens it, where a desk or a strip's meter is lent: paid before its fader and its
+/// meter are looked up.
+pub const STRIP: u64 = 64;
+/// A frame of a strip through its fader, and a frame of the mix through the master's: its two sides.
+pub const FADED: u64 = 2;
+
 /// The prices of the timeline's questions.
 pub const PRICES: Prices = Prices { track: TRACK, place: PLACE, key: KEY, search: SEARCH };
 
 /// How much of each kind of work was done.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Counts {
-    /// Tracks stepped over by `heard_until`.
+    /// Tracks stepped over: by `heard_until`, and once each by a call lent strips' meters, to find their tracks.
     pub tracks: u64,
     /// Places and motions asked: by `heard_until`, and by the bound of a voice's ratio over an interval.
     pub places: u64,
@@ -55,6 +61,12 @@ pub struct Counts {
     pub taps: u64,
     /// Report entries made.
     pub entries: u64,
+    /// Strips opened, a piece at a time, where a desk or a strip's meter is lent.
+    pub strips: u64,
+    /// Units of frames through faders: two a frame a strip heard, and two a frame for the master.
+    pub faded: u64,
+    /// Units of the taps of the meters lent.
+    pub metered: u64,
 }
 
 impl Counts {
@@ -72,6 +84,9 @@ impl Counts {
             settings: 0,
             taps: 0,
             entries: 0,
+            strips: 0,
+            faded: 0,
+            metered: 0,
         }
     }
 
@@ -87,6 +102,9 @@ impl Counts {
             + self.settings * SETTING
             + self.taps
             + self.entries * ENTRY
+            + self.strips * STRIP
+            + self.faded
+            + self.metered
     }
 
     pub(crate) fn and(self, other: Self) -> Self {
@@ -101,6 +119,9 @@ impl Counts {
             settings: self.settings + other.settings,
             taps: self.taps + other.taps,
             entries: self.entries + other.entries,
+            strips: self.strips + other.strips,
+            faded: self.faded + other.faded,
+            metered: self.metered + other.metered,
         }
     }
 }

@@ -43,8 +43,9 @@ meters and R128 loudness, plus resampling and output to an AudioWorklet.
   from −70 to +10 LUFS, with one open bin above, each keeping its count and the sum of its powers.
   - So memory stays the same over any length. The absolute gate falls on the bins' floor, so it is exact.
   - The bins are public. A value is given as its power alone, its loudness worked out from it, and a power past that
-    of +100 LUFS is refused, so no sum can leave `f64`'s range. A meter's samples, held to 256, read at most about
-    +69 LUFS (the council, on 732b780).
+    of +820 LUFS is refused, so no sum can leave `f64`'s range: `u64::MAX` values at the cap sum to about 2 × 10¹⁰¹.
+    A meter takes any finite sample (amended for commit 4, A): eight channels at `f32::MAX` read at most +791.2 LUFS,
+    and samples held to 256, a source's limit, +68.7 (the council, on 732b780, at a cap of +100).
   - The relative gate falls inside one bin. The integrated loudness is given twice: `lufs` counts every block of that
     bin, and `without` counts none.
   - BS.1770-4 counts the blocks strictly above each gate, as the council's seats and this lane recall it. Its text
@@ -67,8 +68,9 @@ meters and R128 loudness, plus resampling and output to an AudioWorklet.
   is finished as if silence followed once the programme has ended.
 - The true peak oversamples four times below 96,000 and twice below 192,000. It uses our own Kaiser-windowed sinc
   of 32 taps a phase, each phase summing to one.
-- A block holding a sample that is not finite, or past 256 in magnitude, is refused whole before any state takes it
-  in. Filter states below 1e−30 are set to zero after every 4,096th sample of the whole, so silence runs into no
+- A block holding a sample that is not a finite number is refused whole before any state takes it in; any finite
+  sample is measured, since a mix passes the 256 a source is held to (amended for commit 4, A). Filter states below
+  1e−30 are set to zero after every 4,096th sample of the whole, so silence runs into no
   subnormal number, and any cut into blocks gives the same bits.
 
 **Sources.** A source is read a channel and a window at a time, silent where it has no sample, and keeps no place of
@@ -178,6 +180,60 @@ a design note before any code. Each is held by a test, and its condition by a pl
   pays 64 units a level before anything of it is looked up. The settings a known effect does not have are found once,
   as the revision is handed over; a call reads a known effect's one setting by its name, and says the unknown ones once,
   each entry paid. A place's magnitude is taken unsigned, so `i64::MIN` is past every limit.
+- **The desk, the meters and the handles, as built** (commit 4b):
+  - **A meter takes any finite `f32`** (A). `Loudness::push` refuses a block for a sample that is not a finite
+    number and for nothing else; `limits::SAMPLE` stays 256 for sources, and `Block::check_samples` still holds it.
+    `Bins`' cap is +820 LUFS. A square wave between the largest finite samples, turning every sample, on eight
+    channels at 48,000, reads +783.4 LUFS, under the bound of +791.0 there.
+  - **The desk is a value** (`Desk`): a strip by its track (gain, pan, mute, solo), at most 1,000, and the master's
+    gain. Each value is checked as it is set, and one past its range refused. A track with no strip is the default
+    strip, and is silenced while another strip is soloed. A muted strip is not heard, soloed or not. Its content
+    hash names it: the master's gain and every strip that is not the default one.
+  - **A generation** (`Playing`) is the desk from a seek to the next. A change starts at the first frame mixed after
+    it and runs `⌊rate/100⌋` samples from the value there, one in the middle of a ramp among them. What runs is a
+    strip's whole left and right factors, its gain and its balance together, and nothing where it is not heard, as E
+    interpolates a voice's. A seek begins a generation with the desk as it is and no ramp. A render or a measurement
+    begins one of its own and changes nothing in it.
+  - **A call is lent the desk and meters** (`Lent`, `Mixer::mix_with`), and reads the desk at the frames of its
+    generation from those already mixed on; the player says what it mixed. So a sample is still a function of what
+    the call is given and its index. `Mixer::mix` is the call lent nothing: the bits and the charge of commit 4a.
+  - **The order.** A strip is summed alone, goes through its fader, is read by its meter, and is added to the mix. The
+    mix goes through the master's gain, is checked finite, and is read by its meter. A strip's meter is of left and
+    right; the mix's of left and right, or mono where the call asks one channel. A metered strip nothing is heard on
+    is read as silence, every frame.
+  - **Checked before any sample is pushed**: the desk's rate, at most 64 strips metered, a track metered once, each
+    meter's rate and channels in their order. Whether each metered track is the sequence's is found by the first
+    pass, which pays 16 units a track of the sequence before it looks. A call refused, for a meter or its budget, has
+    pushed nothing. A fault of the mixer's own (a value not finite) may come after some frames were pushed.
+  - **What it charges**, each paid before it is taken and counted as it is done:
+
+    | Work | Units |
+    |---|---|
+    | A strip heard, each time a piece opens it, in both passes, before its fader and its meter are looked up | 64 |
+    | A frame of a strip through its fader, and of the mix through the master's | 2 |
+    | A frame of a meter, a channel: the K-weighting's two biquads | 10 |
+    | A frame of a meter, a channel: the true peak, 32 taps a phase, three phases below 96,000 and one below 192,000 | 96, 32 or none |
+    | A track of the sequence stepped over to find the metered strips' own, once a call | 16 |
+
+    The first two rows are paid only where a desk or a strip's meter is lent. A meter of two channels with the true
+    peak at 48,000 is 212 units a frame. So 64 strips metered so, and the mix, are 13,780 units a frame, and the
+    budget holds 9,740 such frames before any voice is counted (worked out, not run).
+  - **The report names the desk**: its content hash, its generation, the frame of it the call began at, and whether no
+    fader moved in the call.
+  - **The handles** are registered in core's registry and listed by `rocketfactory handles`: `audio.clip.gain`,
+    `audio.clip.pan`, `audio.transition.crossfade`, `audio.desk.gain`, `.pan`, `.mute`, `.solo`, and
+    `audio.master.gain`, each on the CPU and by the sample. `Desk::command` runs the desk's, written as a session's
+    commands are, and `Playing::command` on a desk that is playing.
+  - **Where it departs from the approved text**, and why:
+    - A strip taken off the desk is the default strip at once, with no ramp. Keeping every fader that ever moved
+      would let a desk grow without bound; a strip is taken off for a track that is gone.
+    - A solo on a strip of no track of the sequence still silences the rest. The desk is the player's, to keep to its
+      tracks; the mixer does not look each strip up in the sequence, which no step would pay for.
+    - The check of the mix for values not finite moved from the call's end into each chunk, before the mix's meter.
+    - The mix's meter is lent as a strip's is, so its taps are charged. The third design metered what is sent to the
+      worklet, after the player's conversion to the device's rate; that meter is commit 5's.
+    - `audio.loudness.measure` is commit 5's, with the host's requests. No handle names a golden case under `cases/`:
+      nothing in the repository reads one yet, and the session's handles name none.
 - **The oracle's tolerance**, summed over the path: each level's rounding, `2⁻⁵⁰ · (|p_k| + 2)`, `p_k` the place it
   gives, times the product of the read ratios below it. The steep line is held within 1/64 of a sample beside it.
 
@@ -200,7 +256,8 @@ a design note before any code. Each is held by a test, and its condition by a pl
 **Built so far**: the `rocketfactory-audio` crate's blocks, `math`, loudness and meters (commit 1); its sources, the
 resampler, the gain and pan laws and the desk's ramp (commit 2); and in `rocketfactory-timeline`, a clip's exact
 place for sound, its motion at a tick, what is heard until when through every nested sequence, and the freeze side
-worked out once (commit 3); and `rocketfactory-mix`, with the timeline's questions paid a step at a time (commit 4a).
+worked out once (commit 3); `rocketfactory-mix`, with the timeline's questions paid a step at a time (commit 4a);
+and its desk, the meters a call is lent, and its handles, with meters taking any finite sample (commit 4b).
 
 **Tested** natively and in WebAssembly, every signal made by the tests:
 - the arithmetic against the standard library, exact at whole and half arguments, and one hash on both targets;
@@ -239,7 +296,19 @@ worked out once (commit 3); and `rocketfactory-mix`, with the timeline's questio
   gaps paid; nothing fitting refused on its own;
 - strips first, at every cut of a call; a call cut away from the grid, a ramp and a keyed gain in it, the whole's bits;
   the laws, crossfades nested and not, and every entry of the report, each to its
-  clip; every factor at its bound at once.
+  clip; every factor at its bound at once;
+- a meter at `f32::MAX` on eight channels reading a finite loudness under its bound and the cap, and the bound at nine
+  rates (council condition);
+- the desk's values at their edges; solo with mute; a mute to the sample, its first frame the value there and its
+  last nothing; a change in the middle of a ramp; a seek's generation with no ramp; the master, a track with no
+  strip, and a strip's two sides; any cut into calls the same bits;
+- the mix's bits and each meter's figures the same with no strip metered, either, both, and the mix, on codex's case
+  and on noise (council condition); a strip's meter held to the mix with that strip soloed; any cut the same figures;
+- each refusal of what is lent leaving every meter as it was, a call past its budget among them;
+- the meters' taps, the strips opened and the tracks stepped over to the unit, `work + unspent = charge` with meters
+  on (council condition), and the charge after every `k` frames that of a call of `k` with a desk and meters lent;
+- a strip at 64,000 and a mix at a million, every gain of the desk at its bound, measured and not refused;
+- the handles in the registry, each range what the mixer holds a value to, and each of the desk's commands.
 
 ## Alternatives that lost
 

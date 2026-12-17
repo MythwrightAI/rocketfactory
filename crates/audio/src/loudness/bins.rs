@@ -80,7 +80,7 @@ impl Bins {
         if index >= BINS as f64 { BINS } else { index as usize }
     }
 
-    /// The power of the loudest value counted, [`limits::LOUDNESS`]: `10^((100 + 0.691)/10)`.
+    /// The power of the loudest value counted, [`limits::LOUDNESS`]: `10^((820 + 0.691)/10)`, about 1.2e82.
     #[must_use]
     pub fn cap() -> f64 {
         pow10((limits::LOUDNESS + 0.691) / 10.0)

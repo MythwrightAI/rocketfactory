@@ -11,6 +11,10 @@
 //!   loudness with no block above -70 LUFS is `None`.
 //! - Filter states below 1e-30 are set to zero after every 4,096th sample of the whole, wherever a block ends, so the
 //!   same samples give the same bits however they are cut into blocks.
+//! - A meter takes any finite sample, `f32::MAX` among them: a mix of many voices passes what a source's samples are
+//!   held to, and a meter is there to say how far. Everything it keeps is `f64`, and the loudest it can read is under
+//!   the bins' cap ([`limits::LOUDNESS`]). A sample that is not a finite number is refused with its whole block.
+//! - Its work is counted in units a frame ([`Loudness::units`]), for whoever charges it to a budget.
 
 mod bins;
 mod peak;
@@ -20,7 +24,7 @@ use std::collections::VecDeque;
 
 use crate::{AudioError, Block, limits};
 use bins::loudness;
-use peak::TruePeak;
+use peak::{HALF, TruePeak};
 
 pub use bins::{Bins, Integrated, Range};
 pub use peak::oversampling;
@@ -49,6 +53,7 @@ pub struct Edge {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Loudness {
     rate: u32,
+    layout: Vec<Channel>,
     weights: Vec<f64>,
     weighting: KWeighting,
     states: Vec<weighting::State>,
@@ -101,6 +106,7 @@ impl Loudness {
         let channels = layout.len();
         Ok(Self {
             rate,
+            layout: layout.to_vec(),
             weights: layout.iter().map(|it| it.weight()).collect(),
             weighting,
             states: vec![weighting::State::default(); channels],
@@ -134,8 +140,8 @@ impl Loudness {
     /// # Errors
     ///
     /// [`AudioError::OtherRate`] and [`AudioError::OtherChannels`] for a block unlike the meter, and
-    /// [`AudioError::Sample`] for a sample that is not finite or past [`limits::SAMPLE`]. A block refused changes
-    /// nothing: it is checked whole before any sample is measured.
+    /// [`AudioError::NotFinite`] for a sample that is not a finite number; any finite sample is measured. A block
+    /// refused changes nothing: it is checked whole before any sample is measured.
     pub fn push_with(&mut self, block: &Block, mut on_edge: impl FnMut(Edge)) -> Result<(), AudioError> {
         if block.rate() != self.rate {
             return Err(AudioError::OtherRate { block: block.rate(), meter: self.rate });
@@ -143,7 +149,7 @@ impl Loudness {
         if block.channels() != self.weights.len() {
             return Err(AudioError::OtherChannels { block: block.channels(), meter: self.weights.len() });
         }
-        block.check_samples()?;
+        block.check_finite()?;
         let channels: Vec<&[f32]> = (0..block.channels()).map(|it| block.channel(it)).collect();
         for frame in 0..block.frames() {
             for (index, samples) in channels.iter().enumerate() {
@@ -193,12 +199,12 @@ impl Loudness {
         self.short_term_max = max(self.short_term_max, self.short_term);
         // Every tenth sub-block ends a gating block of 400 ms, and a short-term value for the range.
         if (self.sub_block + 1).is_multiple_of(10) {
-            // Samples held to 256 read at most about +69 LUFS, under the bins' cap of +100 (tested).
+            // Samples at `f32::MAX` read at most about +791 LUFS, under the bins' cap of +820 (tested).
             if let Some(power) = momentary {
-                self.blocks.add(power).expect("a block's power is under the bins' cap, its samples held to 256");
+                self.blocks.add(power).expect("a block's power is under the bins' cap, its samples finite `f32`s");
             }
             if let Some(power) = short_term {
-                self.shorts.add(power).expect("a short-term power is under the bins' cap, its samples held to 256");
+                self.shorts.add(power).expect("a short-term power is under the bins' cap, its samples finite `f32`s");
             }
         }
         let said = Edge { sample: self.end, momentary: self.momentary, short_term: self.short_term };
@@ -211,6 +217,21 @@ impl Loudness {
     #[must_use]
     pub const fn rate(&self) -> u32 {
         self.rate
+    }
+
+    /// Its channels, in the order a block gives them.
+    #[must_use]
+    pub fn layout(&self) -> &[Channel] {
+        &self.layout
+    }
+
+    /// The units of work a frame costs it, a unit a filter tap: the K-weighting's ten a channel
+    /// ([`limits::WEIGHTING_TAPS`]), and the true peak's, each phase between two samples a filter of 32 taps a channel,
+    /// where it is kept. At 48,000 in two channels that is 212 with the true peak and 20 without.
+    #[must_use]
+    pub fn units(&self) -> u64 {
+        let peak = if self.true_peak.is_some() { (oversampling(self.rate) as u64 - 1) * 2 * HALF as u64 } else { 0 };
+        self.layout.len() as u64 * (limits::WEIGHTING_TAPS + peak)
     }
 
     /// Frames given so far.

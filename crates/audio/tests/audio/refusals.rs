@@ -40,20 +40,38 @@ fn a_block_unlike_the_meter_or_holding_a_bad_sample_is_refused_and_changes_nothi
         meter.push(&Block::silent(48_000, 1, 10).unwrap()),
         Err(AudioError::OtherChannels { block: 1, meter: 2 })
     );
-    for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 256.001, -257.0, f32::MAX] {
+    for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
         let left = [0.1, 0.2, bad, 0.3];
         let block = Block::from_channels(48_000, &[&[0.0; 4], &left]).unwrap();
         match meter.push(&block) {
-            Err(AudioError::Sample { channel: 1, frame: 2, value }) => {
+            Err(AudioError::NotFinite { channel: 1, frame: 2, value }) => {
                 assert!(value.to_bits() == bad.to_bits(), "{value}");
             }
             other => panic!("{bad}: {other:?}"),
         }
     }
     assert_eq!(meter, before);
-    // The limit itself is a sample.
-    let edge = [limits::SAMPLE, -limits::SAMPLE];
-    assert!(meter.push(&Block::from_channels(48_000, &[&edge, &edge]).unwrap()).is_ok());
+}
+
+/// A meter takes any finite sample: a mix of many voices passes the 256 a source's samples are held to, and a meter is
+/// there to say how far. A source's own check still refuses what is past 256.
+#[test]
+fn a_meter_takes_any_finite_sample_and_a_sources_check_still_holds_256() {
+    let mut meter = Loudness::new(48_000, &[Channel::Left, Channel::Right]).unwrap();
+    for loud in [limits::SAMPLE, 256.001, -257.0, 1e30, f32::MAX, f32::MIN] {
+        let left = [0.1, 0.2, loud, 0.3];
+        let block = Block::from_channels(48_000, &[&[0.0; 4], &left]).unwrap();
+        assert_eq!(block.check_finite(), Ok(()));
+        assert_eq!(meter.push(&block), Ok(()), "{loud}");
+        let within = loud.abs() <= limits::SAMPLE;
+        let held = block.check_samples();
+        assert_eq!(held.is_ok(), within, "{loud}");
+        if !within {
+            assert_eq!(held, Err(AudioError::Sample { channel: 1, frame: 2, value: loud }));
+        }
+    }
+    assert_eq!(meter.given(), 24);
+    assert_eq!(meter.sample_peak(), [0.0, f32::MAX]);
 }
 
 #[test]
@@ -69,6 +87,7 @@ fn every_refusal_is_one_sentence_naming_its_number() {
         (AudioError::OtherRate { block: 44_100, meter: 48_000 }, "44100"),
         (AudioError::OtherChannels { block: 1, meter: 2 }, "1"),
         (AudioError::Sample { channel: 1, frame: 2, value: f32::NAN }, "NaN"),
+        (AudioError::NotFinite { channel: 1, frame: 2, value: f32::INFINITY }, "inf"),
         (AudioError::BinPower(-1.0), "-1"),
         (AudioError::SoundRate(7_999), "7999"),
         (AudioError::SoundChannels(9), "9"),

@@ -19,6 +19,7 @@
 //! - [`laws`]: the gain and pan laws, and the desk's [`Ramp`](laws::Ramp).
 //!
 //! Every number is held to [`limits`] as it comes in, and what passes one is refused in a sentence ([`AudioError`]).
+//! A source's samples are held to 256 and a meter's to any finite number: a mix of many voices passes 256.
 //! It reads no file and opens nothing.
 
 mod block;

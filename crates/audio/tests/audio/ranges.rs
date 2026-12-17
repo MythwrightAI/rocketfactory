@@ -113,39 +113,86 @@ fn a_power_that_is_not_a_loudness_or_is_past_the_cap_is_refused_and_counts_nothi
     // Silence is below the absolute gate, not refused, and counts nothing.
     assert!(bins.add(0.0).is_ok());
     assert_eq!(bins, Bins::new());
-    // A value at the cap, +100 LUFS, is counted, in the open bin.
+    // A value at the cap, +820 LUFS, is counted, in the open bin.
     bins.add(Bins::cap()).unwrap();
     assert_eq!(bins.above(), 1);
     let integrated = bins.integrated(10.0).unwrap();
     assert!((integrated.lufs - limits::LOUDNESS).abs() < 1e-9, "{integrated:?}");
 }
 
-/// The loudest a meter can read, samples held to 256: each channel's K-weighted output is at most 256 times the sum of
-/// the magnitudes of the filter's impulse response, and eight channels at the surrounds' weight sum their squares.
-/// It stays well under the bins' cap of +100 LUFS, so the meter's own counting never meets the cap.
+/// The K-weighting's impulse response at `rate`, its magnitudes summed over a second: the most one sample of a channel
+/// can come to, for samples of at most one in magnitude. The slowest pole, the high-pass's at 384,000, falls below
+/// 1e-16 of its start in about 60,000 samples.
+fn most_of_a_sample(rate: u32) -> f64 {
+    let weighting = KWeighting::at(rate).unwrap();
+    let mut stages = [[0.0f64; 4]; 2];
+    let mut sum = 0.0;
+    for n in 0..rate as usize {
+        let mut value = if n == 0 { 1.0 } else { 0.0 };
+        for (stage, filter) in stages.iter_mut().zip([&weighting.shelf, &weighting.high_pass]) {
+            let [x1, x2, y1, y2] = *stage;
+            let y = filter.b[0] * value + filter.b[1] * x1 + filter.b[2] * x2 - filter.a[0] * y1 - filter.a[1] * y2;
+            *stage = [value, x1, y, y1];
+            value = y;
+        }
+        sum += value.abs();
+    }
+    sum
+}
+
+/// The loudest a meter can read, its samples any finite `f32`: each channel's K-weighted output is at most `f32::MAX`
+/// times the sum of the magnitudes of the filter's impulse response, and eight channels at the surrounds' weight sum
+/// their squares. It stays under the bins' cap of +820 LUFS at every rate, so the meter's own counting never meets
+/// the cap; samples held to 256, a source's limit, read at most about +69 LUFS.
 #[test]
 fn the_loudest_a_meter_can_read_is_under_the_bins_cap() {
-    let mut loudest = f64::NEG_INFINITY;
+    let (mut loudest, mut held) = (f64::NEG_INFINITY, f64::NEG_INFINITY);
     for rate in [8_000, 11_025, 22_050, 32_000, 44_100, 48_000, 96_000, 192_000, 384_000] {
-        let weighting = KWeighting::at(rate).unwrap();
-        let mut stages = [[0.0f64; 4]; 2];
-        let mut sum = 0.0;
-        // A second of the impulse response: the slowest pole, the high-pass's at 384,000, falls below 1e-16 of its
-        // start in about 60,000 samples.
-        for n in 0..rate as usize {
-            let mut value = if n == 0 { 1.0 } else { 0.0 };
-            for (stage, filter) in stages.iter_mut().zip([&weighting.shelf, &weighting.high_pass]) {
-                let [x1, x2, y1, y2] = *stage;
-                let y = filter.b[0] * value + filter.b[1] * x1 + filter.b[2] * x2 - filter.a[0] * y1 - filter.a[1] * y2;
-                *stage = [value, x1, y, y1];
-                value = y;
-            }
-            sum += value.abs();
-        }
-        let most = f64::from(limits::SAMPLE) * sum;
-        loudest = loudest.max(-0.691 + 10.0 * log10(8.0 * 1.41 * most * most));
+        let sum = most_of_a_sample(rate);
+        let reads = |most: f64| -0.691 + 10.0 * log10(8.0 * 1.41 * most * most);
+        loudest = loudest.max(reads(f64::from(f32::MAX) * sum));
+        held = held.max(reads(f64::from(limits::SAMPLE) * sum));
     }
-    assert!(loudest < limits::LOUDNESS - 25.0, "{loudest} LUFS");
+    assert!(loudest > 780.0 && loudest < limits::LOUDNESS - 25.0, "{loudest} LUFS");
+    assert!(held < 75.0, "{held} LUFS");
+    // The cap's power is a finite number, and so is `u64::MAX` values of it summed.
+    assert!((Bins::cap() * u64::MAX as f64).is_finite() && Bins::cap() > 1e82);
+}
+
+/// A meter at `f32::MAX`: eight channels of a square wave between the largest finite samples, turning every sample,
+/// where the K-weighting lifts most. It reads a finite loudness, about +783 LUFS, under the bound above and the cap;
+/// every gating block is counted, in the open bin; its peaks are finite; and nothing it says is not a number.
+#[test]
+fn a_meter_at_the_largest_finite_samples_reads_a_finite_loudness_under_the_cap() {
+    let rate = 48_000;
+    let layout = [
+        Channel::Left,
+        Channel::Right,
+        Channel::Centre,
+        Channel::Mono,
+        Channel::LeftSurround,
+        Channel::RightSurround,
+        Channel::LeftBack,
+        Channel::RightBack,
+    ];
+    let square: Vec<f32> = (0..rate as usize * 4).map(|n| if n % 2 == 0 { f32::MAX } else { f32::MIN }).collect();
+    let channels = [&square[..]; 8];
+    let meter = measured(rate, &layout, &channels, 4_800, true);
+    let bound = -0.691 + 10.0 * log10(8.0 * 1.41 * (f64::from(f32::MAX) * most_of_a_sample(rate)).powi(2));
+    let integrated = meter.integrated().unwrap();
+    assert!(integrated.lufs > 780.0 && integrated.lufs < bound, "{integrated:?} under {bound}");
+    assert!(bound < limits::LOUDNESS);
+    assert_eq!(integrated.without, None, "the gate is in the open bin");
+    for reading in [meter.momentary(), meter.short_term(), meter.momentary_max(), meter.short_term_max()] {
+        let reading = reading.unwrap();
+        assert!(reading > 780.0 && reading < bound, "{reading}");
+    }
+    // 4 s is 37 gating blocks, each 400 ms and 100 ms on from the last.
+    assert_eq!(meter.above_bins(), 37);
+    assert_eq!(meter.range(), None);
+    assert!(meter.sample_peak().iter().all(|peak| *peak == f32::MAX));
+    let peaks = meter.true_peak_ended().unwrap();
+    assert!(peaks.iter().all(|peak| peak.is_finite() && *peak >= f64::from(f32::MAX)), "{peaks:?}");
 }
 
 /// A ±256 square wave reads about +49 LUFS: the range's gate, 20 LU under, falls in the open bin, and there is no
