@@ -23,7 +23,9 @@ pub struct FontLimits {
     /// The steps any read may take, however large its file.
     pub steps: u64,
     /// The steps one glyph's outline may take to draw, its components and subroutines included: a point, a contour, a
-    /// component, and each number and operator of a charstring, a step each.
+    /// component, and each number and operator of a charstring, a step each. Each TrueType tuple also costs
+    /// one step plus its point count including phantoms and three times the axis count. CFF2 blends add a
+    /// step per region axis and per delta.
     pub glyph_steps: u64,
 }
 

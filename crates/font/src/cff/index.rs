@@ -17,8 +17,15 @@ pub(crate) struct Index {
 impl Index {
     /// The INDEX at `at`, the cursor left after it, a step for each of its offsets.
     pub(crate) fn read(at: &mut Cursor<'_>, steps: &mut Steps, what: &'static str) -> Result<Self, FontError> {
+        let count = u32::from(at.u16(what)?);
+        Self::body(at, steps, count)
+    }
+    pub(super) fn two(at: &mut Cursor<'_>, steps: &mut Steps) -> Result<Self, FontError> {
+        let count = at.u32("CFF2 INDEX count")?;
+        Self::body(at, steps, count)
+    }
+    fn body(at: &mut Cursor<'_>, steps: &mut Steps, count: u32) -> Result<Self, FontError> {
         let place = at.place();
-        let count = at.u16(what)?;
         if count == 0 {
             return Ok(Self::default());
         }
@@ -40,7 +47,7 @@ impl Index {
         }
         let data = at.position() - 1;
         at.skip((before - 1) as usize, "the data of an INDEX")?;
-        Ok(Self { count: count.into(), size, offsets, data })
+        Ok(Self { count, size, offsets, data })
     }
 
     /// Where item `i` begins and ends in the file, of an INDEX the read checked.

@@ -11,6 +11,7 @@
 use crate::cursor::Cursor;
 use crate::error::{FontError, Where, invalid};
 use crate::fixed::{MOST_UNITS, Matrix, ONE, Point};
+use crate::gvar::{Glyph, Reader};
 use crate::kept::{Kept, Steps};
 use crate::pen::Pen;
 use crate::{FontLimits, Tag};
@@ -61,15 +62,20 @@ const SEEING: u8 = 1;
 const SEEN: u8 = 2;
 
 /// Reads `loca` and every glyph of `glyf`.
-pub(crate) fn read(
-    loca: Cursor<'_>,
-    glyf: Cursor<'_>,
+pub(crate) fn read<'a>(
+    tables: (Cursor<'a>, Cursor<'a>, Option<Reader<'a>>),
     long: bool,
     glyphs: u16,
     limits: &FontLimits,
     kept: &mut Kept,
     steps: &mut Steps,
-) -> Result<(Glyf, Passed), FontError> {
+) -> Result<(Glyf, Passed, Vec<Glyph>), FontError> {
+    let (loca, glyf, reader) = tables;
+    let mut variations = vec![];
+    if reader.is_some() {
+        kept.things::<Glyph>(glyphs.into())?;
+        variations = vec![Glyph::default(); glyphs.into()];
+    }
     let size = if long { 4 } else { 2 };
     let entries = loca.len() as u64 / size;
     if entries != u64::from(glyphs) + 1 {
@@ -90,18 +96,32 @@ pub(crate) fn read(
     }
     kept.things::<Found>(glyphs.into())?;
     let mut found = vec![Found::default(); glyphs.into()];
-    let mut reading =
-        Reading { place, glyf, loca, glyphs, limits, steps, found: &mut found, passed: Passed::default() };
+    let mut reading = Reading {
+        reader,
+        kept,
+        variations: &mut variations,
+        place,
+        glyf,
+        loca,
+        glyphs,
+        limits,
+        steps,
+        found: &mut found,
+        passed: Passed::default(),
+    };
     for glyph in 0..glyphs {
         reading.visit(glyph, 0, glyph)?;
     }
     let passed = reading.passed;
     drop(found);
     kept.release(u64::from(glyphs) * size_of::<Found>() as u64);
-    Ok((place, passed))
+    Ok((place, passed, variations))
 }
 
 struct Reading<'a, 'b> {
+    reader: Option<Reader<'a>>,
+    kept: &'b mut Kept,
+    variations: &'b mut [Glyph],
     place: Glyf,
     glyf: Cursor<'a>,
     loca: Cursor<'a>,
@@ -124,7 +144,32 @@ impl Reading<'_, '_> {
         }
         self.found[usize::from(glyph)].state = SEEING;
         let mut at = self.place.glyph(self.glyf, self.loca, glyph)?;
-        let found = if at.len() == 0 {
+        if let Some(reader) = &self.reader {
+            let mut scan = at;
+            let n = if scan.len() == 0 {
+                0
+            } else {
+                let contours = scan.i16("contours")?;
+                scan.skip(8, "box")?;
+                if contours < 0 {
+                    let mut n = 0;
+                    loop {
+                        self.steps.take(1, here)?;
+                        n += 1;
+                        if Component::read(&mut scan, here, self.glyphs)?.flags & MORE == 0 {
+                            break n;
+                        }
+                    }
+                } else if contours == 0 {
+                    0
+                } else {
+                    scan.skip((contours as usize - 1) * 2, "endpoints")?;
+                    usize::from(scan.u16("last point")?) + 1
+                }
+            };
+            self.variations[glyph as usize] = reader.glyph(glyph, n, self.kept, self.steps)?;
+        }
+        let mut found = if at.len() == 0 {
             self.steps.take(1, self.glyf.place())?;
             Found { steps: 1, ..Found::default() }
         } else {
@@ -146,6 +191,15 @@ impl Reading<'_, '_> {
                 self.composite(&mut at, glyph, level, root)?
             }
         };
+        if let Some(v) = self.variations.get(glyph as usize) {
+            found.steps += v.work;
+            if found.depth == 0 {
+                found.reach += v.bound;
+            }
+            if found.reach > MOST_UNITS * ONE {
+                return invalid(here, "varied point reach", (found.reach >> 16) as u64);
+            }
+        }
         if found.steps > self.limits.glyph_steps {
             return Err(FontError::Work { place: here, limit: self.limits.glyph_steps });
         }
@@ -168,7 +222,8 @@ impl Reading<'_, '_> {
             let turned = component.matrix.reach(child.reach);
             let reach = match component.placed {
                 Placed::By(offset) => {
-                    let along = if component.scaled { component.matrix.reach(offset.reach()) } else { offset.reach() };
+                    let distance = offset.reach() + self.variations.get(glyph as usize).map_or(0, |v| v.bound);
+                    let along = if component.scaled { component.matrix.reach(distance) } else { distance };
                     turned + along
                 }
                 Placed::Matching(parent, own) => {
@@ -396,13 +451,19 @@ impl Glyf {
     }
 
     /// Draws `glyph` through `pen`, of the file `bytes` the read checked.
-    pub(crate) fn draw(self, bytes: &[u8], glyph: u16, pen: &mut impl Pen) -> Result<(), FontError> {
+    pub(crate) fn draw(
+        self,
+        bytes: &[u8],
+        glyph: u16,
+        var: (&[Glyph], &[i16]),
+        pen: &mut impl Pen,
+    ) -> Result<(), FontError> {
         let table = |(start, len): (usize, usize), tag: &[u8; 4]| {
             Cursor::new(bytes, start as u64, len as u64, Where::Table(Tag(*tag)), "a table the read checked")
         };
         let (loca, glyf) = (table(self.loca, b"loca")?, table(self.glyf, b"glyf")?);
         let mut points = Points::default();
-        self.gather(loca, glyf, glyph, 0, &mut points)?;
+        self.gather(loca, glyf, glyph, 0, var, &mut points)?;
         let mut start = 0;
         for &end in &points.ends {
             contour(&points.points[start..end], pen);
@@ -418,6 +479,7 @@ impl Glyf {
         glyf: Cursor<'_>,
         glyph: u16,
         level: u32,
+        var: (&[Glyph], &[i16]),
         out: &mut Points,
     ) -> Result<(), FontError> {
         let here = Where::Glyph(GLYF, glyph);
@@ -434,23 +496,32 @@ impl Glyf {
                     out.ends.push(out.points.len());
                 }
             })?;
+            if let Some(v) = var.0.get(glyph as usize) {
+                let deltas = v.shifts(var.1, &out.points, &out.ends);
+                for ((p, _), d) in out.points.iter_mut().zip(deltas) {
+                    *p = p.plus(d);
+                }
+            }
             return Ok(());
         }
+        let shifts = var.0.get(glyph as usize).map(|v| v.shifts(var.1, &[], &[])).unwrap_or_default();
+        let mut shifts = shifts.into_iter();
         if level >= COMPONENT_DEPTH {
             return Err(depth(glyph));
         }
         loop {
             let component = Component::read(&mut at, here, u16::MAX)?;
             let mut child = Points::default();
-            self.gather(loca, glyf, component.glyph, level + 1, &mut child)?;
+            self.gather(loca, glyf, component.glyph, level + 1, var, &mut child)?;
             if component.matrix != Matrix::IDENTITY {
                 for (point, _) in &mut child.points {
                     *point = component.matrix.apply(*point);
                 }
             }
+            let shift = shifts.next().unwrap_or_default();
             let offset = match component.placed {
-                Placed::By(offset) if component.scaled => component.matrix.apply(offset),
-                Placed::By(offset) => offset,
+                Placed::By(offset) if component.scaled => component.matrix.apply(offset.plus(shift)),
+                Placed::By(offset) => offset.plus(shift),
                 Placed::Matching(parent, own) => {
                     let parent = out.points.get(usize::from(parent)).map(|it| it.0);
                     let own = child.points.get(usize::from(own)).map(|it| it.0);

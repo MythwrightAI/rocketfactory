@@ -36,11 +36,11 @@ pub enum Unread {
 /// What a table not read is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
-    /// The glyphs' outlines, read by a later commit of this card.
+    /// The glyph outlines.
     Outlines,
     /// Which glyphs a text takes and where they go: substitution and positioning, read by a later commit.
     Layout,
-    /// How the font varies along its axes, read by a later commit.
+    /// Variation data, including style attributes and hint adjustments.
     Variations,
     /// Hinting, for small sizes on a pixel grid: outlines are drawn unhinted, as a design tool draws them.
     Hinting,

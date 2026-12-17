@@ -190,14 +190,8 @@ fn only_a_font_on_the_allowlist_is_read() {
     for head in [&b"true\0\x0b\0\0"[..], b"wOFF\0\x01\0\0", b"\0\x01\0", b""] {
         assert_eq!(refused(head), FontError::NotAllowed(Refusal::NotAllowed), "{head:?}");
     }
-    // CFF2's outlines are read by a later part of this reader: until then the face is read, says so, and draws nothing.
     let cff2 = with(write::without(write::without(plain(), b"glyf"), b"loca"), Table(*b"CFF2", vec![2, 0, 5, 0, 0]));
-    let font = read(&write::sfnt(u32::from_be_bytes(*b"OTTO"), &cff2)).expect("read");
-    assert_eq!(font.outlines(), Outlines::Cff2);
-    assert_eq!(font.unread()[0], unread_table(b"CFF2", Kind::Outlines));
-    let mut pen = super::glyphs::Drawing::default();
-    font.outline(1, &mut pen).expect("drawn");
-    assert!(pen.0.is_empty());
+    assert!(read(&write::sfnt(u32::from_be_bytes(*b"OTTO"), &cff2)).is_err());
 }
 
 #[test]

@@ -117,6 +117,8 @@ fn asked(font: &Font, seed: u64) -> Option<String> {
             }
         }
     }
+    let settings: Vec<_> = font.axes().iter().map(|a| (a.tag, a.max.to_f64())).collect();
+    let coords = font.coords(&settings).expect("the axes of a checked font");
     for glyph in 0..glyphs {
         let answers = [
             font.advance(glyph, Axis::Horizontal).map(|_| ()),
@@ -129,6 +131,14 @@ fn asked(font: &Font, seed: u64) -> Option<String> {
         let mut pen = Held::default();
         if let Err(error) = font.outline(glyph, &mut pen) {
             return Some(format!("a read font did not draw glyph {glyph}: {error}"));
+        }
+        if !settings.is_empty() {
+            font.outline_at(glyph, &coords, &mut pen).expect("varied outline");
+            font.vertical_origin_at(glyph, &coords).expect("varied origin");
+            for axis in [Axis::Horizontal, Axis::Vertical] {
+                font.advance_at(glyph, axis, &coords).expect("varied advance");
+            }
+            font.metric_delta(rocketfactory_font::Tag(*b"hasc"), &coords).expect("metric");
         }
         if pen.open {
             pen.broken.get_or_insert_with(|| "a contour left open".to_owned());

@@ -14,6 +14,8 @@ pub(crate) const FONT: &[&[u8]] = &[
     include_bytes!("../../fuzz/corpus/font/roman.ttf"),
     include_bytes!("../../fuzz/corpus/font/vertical.ttf"),
     include_bytes!("../../fuzz/corpus/font/wide.ttf"),
+    include_bytes!("../../fuzz/corpus/font/variable.ttf"),
+    include_bytes!("../../fuzz/corpus/font/blend.otf"),
 ];
 
 /// The real seeds: the two smallest of the five real fonts.

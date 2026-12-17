@@ -1,13 +1,17 @@
 //! Type 2 charstrings, run through a pen: every number and operator a step, held to the glyph's steps and to what the
-//! read has left, at most 48 operands, subroutines at most [`SUBROUTINE_DEPTH`] deep, each called by a number held to
+//! read has left, at most 48 operands (513 in CFF2), subroutines at most [`SUBROUTINE_DEPTH`] deep, each called by a number held to
 //! its INDEX after the bias. Hints are read and passed over, since outlines are drawn unhinted. The arithmetic and
 //! storage operators are refused as not read yet, and `seac` is one level deep, its two glyphs found by the caller.
 
-use super::dict::MOST_OPERANDS;
+use crate::{
+    fixed::{MOST_UNITS, ONE, Point},
+    store::Store,
+    variation::{mul, scalar},
+};
+
 use super::index::Index;
 use crate::cursor::Cursor;
 use crate::error::{FontError, Where, invalid, not_yet};
-use crate::fixed::Point;
 use crate::pen::Pen;
 
 /// The most levels of subroutines a charstring may call into: 10, as the format's own limit.
@@ -67,7 +71,7 @@ pub(crate) struct Context<'a> {
 }
 
 /// One charstring's run: its stack, its place, and what it has drawn.
-pub(crate) struct Machine<'a, 'p, P: Pen> {
+pub(crate) struct Machine<'a, 'p, P: Pen, const N: usize> {
     bytes: &'a [u8],
     global: Index,
     local: Option<Index>,
@@ -77,7 +81,12 @@ pub(crate) struct Machine<'a, 'p, P: Pen> {
     offset: Point,
     seac: bool,
     pub(crate) hints: bool,
-    stack: [i64; MOST_OPERANDS],
+    variation: Option<(&'a Store, &'a [i16])>,
+    vs: usize,
+    blended: [bool; N],
+    reach: i64,
+    used_vs: bool,
+    stack: [i64; N],
     len: usize,
     at: Point,
     start: Option<Point>,
@@ -97,7 +106,7 @@ const fn bias(count: u32) -> i64 {
     }
 }
 
-impl<'a, 'p, P: Pen> Machine<'a, 'p, P> {
+impl<'a, 'p, P: Pen, const N: usize> Machine<'a, 'p, P, N> {
     /// A run in `context` through `pen`, its points moved by `offset`, which may end in a `seac` where `seac` says so.
     pub(crate) const fn new(
         context: Context<'a>,
@@ -116,7 +125,12 @@ impl<'a, 'p, P: Pen> Machine<'a, 'p, P> {
             offset,
             seac,
             hints: false,
-            stack: [0; MOST_OPERANDS],
+            variation: None,
+            vs: 0,
+            blended: [false; N],
+            reach: 0,
+            used_vs: false,
+            stack: [0; N],
             len: 0,
             at: Point::new(0, 0),
             start: None,
@@ -134,20 +148,80 @@ impl<'a, 'p, P: Pen> Machine<'a, 'p, P> {
         }
     }
 
-    fn push(&mut self, value: i64) -> Result<(), FontError> {
-        if self.len == MOST_OPERANDS {
-            return invalid(self.here, "a charstring's count of operands", MOST_OPERANDS as u64 + 1);
+    pub(super) fn configure(&mut self, store: &'a Store, coords: &'a [i16], index: usize) {
+        self.width = false;
+        self.variation = Some((store, coords));
+        self.vs = index;
+    }
+    fn variation_op(&mut self, op: u8) -> Result<(), FontError> {
+        let Some((store, coords)) = self.variation else { return invalid(self.here, "variation operator", op.into()) };
+        if self.len == 0 {
+            return invalid(self.here, "missing variation operand", op.into());
         }
+        self.len -= 1;
+        let a = self.stack[self.len];
+        if self.blended[self.len] {
+            return invalid(self.here, "blended vsindex or blend count", op.into());
+        }
+        if a < 0 || a % ONE != 0 {
+            return invalid(self.here, "variation operand", a as u64);
+        }
+        let n = (a / ONE) as usize;
+        if op == 15 {
+            if self.used_vs || store.regions(n).is_none() {
+                return invalid(self.here, "vsindex", n as u64);
+            }
+            self.used_vs = true;
+            self.vs = n;
+            return Ok(());
+        }
+        self.used_vs = true;
+        let Some(regions) = store.regions(self.vs) else { return invalid(self.here, "vsindex", self.vs as u64) };
+        let count = regions.len();
+        if n == 0 || n > self.len / (count + 1) {
+            return invalid(self.here, "blend count", n as u64);
+        }
+        let start = self.len - n * (count + 1);
+        let mut weights = [0; N];
+        for (slot, region) in weights.iter_mut().zip(regions) {
+            for _ in region {
+                self.budget.step()?;
+            }
+            *slot = scalar(region, coords);
+        }
+        for i in 0..n {
+            for (j, &weight) in weights[..count].iter().enumerate() {
+                self.budget.step()?;
+                self.stack[start + i] += mul(self.stack[start + n + i * count + j], weight);
+            }
+            self.blended[start + i] = true;
+        }
+        self.len = start + n;
+        Ok(())
+    }
+    fn push(&mut self, value: i64) -> Result<(), FontError> {
+        if self.len == N {
+            return invalid(self.here, "a charstring's count of operands", N as u64 + 1);
+        }
+        if self.variation.is_some() {
+            // Every input enters at most one accumulated displacement. Flex can undo a displacement,
+            // which returns to an earlier coordinate. Count even hints and inactive deltas.
+            self.reach += value.abs();
+            if self.reach > MOST_UNITS * ONE {
+                return invalid(self.here, "CFF2 operand sum", (self.reach >> 16) as u64);
+            }
+        }
+        self.blended[self.len] = false;
         self.stack[self.len] = value;
         self.len += 1;
         Ok(())
     }
 
     /// The operands, less a width where this is the first operator that may carry one and `extra` says it does.
-    fn operands(&mut self, extra: bool) -> ([i64; MOST_OPERANDS], usize) {
+    fn operands(&mut self, extra: bool) -> ([i64; N], usize) {
         let skip = usize::from(self.width && extra);
         self.width = false;
-        let mut out = [0; MOST_OPERANDS];
+        let mut out = [0; N];
         let n = self.len - skip;
         out[..n].copy_from_slice(&self.stack[skip..self.len]);
         self.len = 0;
@@ -155,7 +229,7 @@ impl<'a, 'p, P: Pen> Machine<'a, 'p, P> {
     }
 
     /// The operands of a drawing operator, which carries no width, held to the counts `fits` allows.
-    fn drawing(&mut self, fits: impl Fn(usize) -> bool) -> Result<([i64; MOST_OPERANDS], usize), FontError> {
+    fn drawing(&mut self, fits: impl Fn(usize) -> bool) -> Result<([i64; N], usize), FontError> {
         let n = self.len;
         self.len = 0;
         if !fits(n) {
@@ -218,6 +292,9 @@ impl<'a, 'p, P: Pen> Machine<'a, 'p, P> {
             return invalid(self.here, "a count of operands its operator does not take", 0);
         }
         self.len -= 1;
+        if self.blended[self.len] {
+            return invalid(self.here, "a blended subroutine number", 0);
+        }
         let number = self.stack[self.len];
         if number & 0xFFFF != 0 {
             return invalid(self.here, "a subroutine's number, not whole", number as u64);
@@ -244,6 +321,8 @@ impl<'a, 'p, P: Pen> Machine<'a, 'p, P> {
             self.budget.step()?;
             let b0 = code.u8("an operator or operand")?;
             match b0 {
+                15 | 16 if self.variation.is_some() => self.variation_op(b0)?,
+                11 | 14 if self.variation.is_some() => return invalid(self.here, "explicit end in CFF2", b0.into()),
                 28 => self.push(i64::from(code.i16("an operand")?) << 16)?,
                 32..=246 => self.push((i64::from(b0) - 139) << 16)?,
                 247..=250 => {
@@ -264,82 +343,6 @@ impl<'a, 'p, P: Pen> Machine<'a, 'p, P> {
                     self.hints = true;
                     code.skip(self.stems.div_ceil(8) as usize, "a hint's mask")?;
                 }
-                21 | 22 | 4 => {
-                    let wanted = if b0 == 21 { 2 } else { 1 };
-                    let (a, n) = self.operands(self.len == wanted + 1);
-                    if n != wanted {
-                        return invalid(self.here, "a count of operands its operator does not take", n as u64);
-                    }
-                    let by = match b0 {
-                        21 => Point::new(a[0], a[1]),
-                        22 => Point::new(a[0], 0),
-                        _ => Point::new(0, a[0]),
-                    };
-                    self.moved(by);
-                }
-                5 => {
-                    let (a, n) = self.drawing(|n| n >= 2 && n % 2 == 0)?;
-                    for pair in a[..n].chunks(2) {
-                        self.line(pair[0], pair[1])?;
-                    }
-                }
-                6 | 7 => {
-                    let (a, n) = self.drawing(|n| n >= 1)?;
-                    for (i, d) in a[..n].iter().enumerate() {
-                        if (i % 2 == 0) == (b0 == 6) { self.line(*d, 0)? } else { self.line(0, *d)? }
-                    }
-                }
-                8 => {
-                    let (a, n) = self.drawing(|n| n >= 6 && n % 6 == 0)?;
-                    for six in a[..n].chunks(6) {
-                        self.curve([six[0], six[1], six[2], six[3], six[4], six[5]])?;
-                    }
-                }
-                24 => {
-                    let (a, n) = self.drawing(|n| n >= 8 && (n - 2) % 6 == 0)?;
-                    for six in a[..n - 2].chunks(6) {
-                        self.curve([six[0], six[1], six[2], six[3], six[4], six[5]])?;
-                    }
-                    self.line(a[n - 2], a[n - 1])?;
-                }
-                25 => {
-                    let (a, n) = self.drawing(|n| n >= 8 && n % 2 == 0)?;
-                    for pair in a[..n - 6].chunks(2) {
-                        self.line(pair[0], pair[1])?;
-                    }
-                    let c = &a[n - 6..n];
-                    self.curve([c[0], c[1], c[2], c[3], c[4], c[5]])?;
-                }
-                26 | 27 => {
-                    let (a, n) = self.drawing(|n| n >= 4 && n % 4 <= 1)?;
-                    let (mut across, mut first) = (if n % 4 == 1 { a[0] } else { 0 }, n % 4);
-                    while first < n {
-                        let c = &a[first..first + 4];
-                        if b0 == 26 {
-                            self.curve([across, c[0], c[1], c[2], 0, c[3]])?;
-                        } else {
-                            self.curve([c[0], across, c[1], c[2], c[3], 0])?;
-                        }
-                        across = 0;
-                        first += 4;
-                    }
-                }
-                30 | 31 => {
-                    let (a, n) = self.drawing(|n| n >= 4 && n % 4 <= 1)?;
-                    let mut horizontal = b0 == 31;
-                    let mut first = 0;
-                    while first + 4 <= n {
-                        let c = &a[first..first + 4];
-                        let last = if first + 4 == n - 1 { a[n - 1] } else { 0 };
-                        if horizontal {
-                            self.curve([c[0], 0, c[1], c[2], last, c[3]])?;
-                        } else {
-                            self.curve([0, c[0], c[1], c[2], c[3], last])?;
-                        }
-                        horizontal = !horizontal;
-                        first += 4;
-                    }
-                }
                 10 | 29 => {
                     if let Some(end) = self.call(b0 == 29, level)? {
                         return Ok(end);
@@ -349,13 +352,107 @@ impl<'a, 'p, P: Pen> Machine<'a, 'p, P> {
                 11 => return invalid(self.here, "a return outside any subroutine", 11),
                 14 => return self.end().map(End::Char),
                 12 => self.escaped(code.u8("an escaped operator")?)?,
-                _ => return invalid(self.here, "an operator CFF does not have", b0.into()),
+                _ => self.geometry(b0)?,
             }
+        }
+        if self.variation.is_some() {
+            if level > 0 {
+                return Ok(End::Return);
+            }
+            if self.len != 0 {
+                return invalid(self.here, "unused CFF2 operands", self.len as u64);
+            }
+            self.finish();
+            return Ok(End::Char(None));
         }
         let what = if level == 0 { "a charstring, with no endchar" } else { "a subroutine, with no return" };
         Err(FontError::Truncated { place: self.here, what })
     }
 
+    // Keep operand copies off the recursive subroutine stack, including in debug wasm.
+    #[inline(never)]
+    fn geometry(&mut self, b0: u8) -> Result<(), FontError> {
+        match b0 {
+            21 | 22 | 4 => {
+                let wanted = if b0 == 21 { 2 } else { 1 };
+                let (a, n) = self.operands(self.len == wanted + 1);
+                if n != wanted {
+                    return invalid(self.here, "a count of operands its operator does not take", n as u64);
+                }
+                let by = match b0 {
+                    21 => Point::new(a[0], a[1]),
+                    22 => Point::new(a[0], 0),
+                    _ => Point::new(0, a[0]),
+                };
+                self.moved(by);
+            }
+            5 => {
+                let (a, n) = self.drawing(|n| n >= 2 && n % 2 == 0)?;
+                for pair in a[..n].chunks(2) {
+                    self.line(pair[0], pair[1])?;
+                }
+            }
+            6 | 7 => {
+                let (a, n) = self.drawing(|n| n >= 1)?;
+                for (i, d) in a[..n].iter().enumerate() {
+                    if (i % 2 == 0) == (b0 == 6) { self.line(*d, 0)? } else { self.line(0, *d)? }
+                }
+            }
+            8 => {
+                let (a, n) = self.drawing(|n| n >= 6 && n % 6 == 0)?;
+                for six in a[..n].chunks(6) {
+                    self.curve([six[0], six[1], six[2], six[3], six[4], six[5]])?;
+                }
+            }
+            24 => {
+                let (a, n) = self.drawing(|n| n >= 8 && (n - 2) % 6 == 0)?;
+                for six in a[..n - 2].chunks(6) {
+                    self.curve([six[0], six[1], six[2], six[3], six[4], six[5]])?;
+                }
+                self.line(a[n - 2], a[n - 1])?;
+            }
+            25 => {
+                let (a, n) = self.drawing(|n| n >= 8 && n % 2 == 0)?;
+                for pair in a[..n - 6].chunks(2) {
+                    self.line(pair[0], pair[1])?;
+                }
+                let c = &a[n - 6..n];
+                self.curve([c[0], c[1], c[2], c[3], c[4], c[5]])?;
+            }
+            26 | 27 => {
+                let (a, n) = self.drawing(|n| n >= 4 && n % 4 <= 1)?;
+                let (mut across, mut first) = (if n % 4 == 1 { a[0] } else { 0 }, n % 4);
+                while first < n {
+                    let c = &a[first..first + 4];
+                    if b0 == 26 {
+                        self.curve([across, c[0], c[1], c[2], 0, c[3]])?;
+                    } else {
+                        self.curve([c[0], across, c[1], c[2], c[3], 0])?;
+                    }
+                    across = 0;
+                    first += 4;
+                }
+            }
+            30 | 31 => {
+                let (a, n) = self.drawing(|n| n >= 4 && n % 4 <= 1)?;
+                let mut horizontal = b0 == 31;
+                let mut first = 0;
+                while first + 4 <= n {
+                    let c = &a[first..first + 4];
+                    let last = if first + 4 == n - 1 { a[n - 1] } else { 0 };
+                    if horizontal {
+                        self.curve([c[0], 0, c[1], c[2], last, c[3]])?;
+                    } else {
+                        self.curve([0, c[0], c[1], c[2], c[3], last])?;
+                    }
+                    horizontal = !horizontal;
+                    first += 4;
+                }
+            }
+            _ => return invalid(self.here, "an operator CFF does not have", b0.into()),
+        }
+        Ok(())
+    }
     fn end(&mut self) -> Result<Option<Seac>, FontError> {
         let (a, n) = self.operands(self.len == 1 || self.len == 5);
         self.finish();

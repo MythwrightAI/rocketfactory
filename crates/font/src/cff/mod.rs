@@ -27,6 +27,8 @@ use crate::kept::{Kept, Steps};
 use crate::pen::{Counting, Pen};
 use crate::{FontLimits, Tag};
 
+mod two;
+pub(crate) use two::Two;
 const CFF: Tag = Tag(*b"CFF ");
 const TABLE: Where = Where::Table(CFF);
 
@@ -49,6 +51,7 @@ pub(crate) struct Cff {
 enum Select {
     Bytes(usize),
     Ranges { start: usize, count: u16 },
+    Wide { start: usize, count: usize },
 }
 
 /// A `charset`.
@@ -61,6 +64,8 @@ enum Charset {
 /// What a DICT says that is read.
 #[derive(Clone, Copy, Debug, Default)]
 struct Said {
+    store: Option<i32>,
+    vs: Option<i32>,
     charset: Option<i32>,
     charstrings: Option<i32>,
     private: Option<(i32, i32)>,
@@ -88,11 +93,17 @@ fn whole<const N: usize>(operands: &[Operand], place: Where) -> Result<[i32; N],
 
 /// What a DICT says, each operator read once.
 fn said(at: Cursor<'_>, steps: &mut Steps) -> Result<Said, FontError> {
+    read_dict(at, steps, None)
+}
+fn read_dict(at: Cursor<'_>, steps: &mut Steps, store: Option<&crate::store::Store>) -> Result<Said, FontError> {
     let place = at.place();
     let mut said = Said::default();
-    let mut seen = [false; 8];
-    dict::walk(at, steps, |op, operands| {
+    let mut seen = [false; 10];
+    dict::walk(at, steps, store, |op, operands| {
         let key = match op {
+            22 => 8,
+            24 => 9,
+            23 => return not_yet(place, "a blended Private DICT hint", 23),
             15 => 0,
             17 => 1,
             18 => 2,
@@ -114,6 +125,8 @@ fn said(at: Cursor<'_>, steps: &mut Steps) -> Result<Said, FontError> {
             return invalid(place, "an operator a DICT gives twice", op.into());
         }
         match op {
+            22 => said.vs = Some(whole::<1>(operands, place)?[0]),
+            24 => said.store = Some(whole::<1>(operands, place)?[0]),
             15 => said.charset = Some(whole::<1>(operands, place)?[0]),
             17 => said.charstrings = Some(whole::<1>(operands, place)?[0]),
             18 => said.private = Some(whole::<2>(operands, place)?.into()),
@@ -391,14 +404,14 @@ fn select_read(at: Cursor<'_>, place: u64, glyphs: u16, fonts: u32, steps: &mut 
     let start = select.position();
     let font = |fd: u8| -> Result<(), FontError> {
         if u32::from(fd) >= fonts {
-            return invalid(TABLE, "a glyph's Font DICT, past those the font has", fd.into());
+            return invalid(at.place(), "a glyph's Font DICT, past those the font has", fd.into());
         }
         Ok(())
     };
     match format {
         0 => {
             select.holds(glyphs.into(), 1, "its FDSelect")?;
-            steps.take(glyphs.into(), TABLE)?;
+            steps.take(glyphs.into(), at.place())?;
             for _ in 0..glyphs {
                 font(select.u8("a glyph's Font DICT")?)?;
             }
@@ -407,13 +420,13 @@ fn select_read(at: Cursor<'_>, place: u64, glyphs: u16, fonts: u32, steps: &mut 
         3 => {
             let count = select.u16("its FDSelect's count of ranges")?;
             select.holds(u64::from(count) * 3 + 2, 1, "its FDSelect's ranges")?;
-            steps.take(count.into(), TABLE)?;
+            steps.take(count.into(), at.place())?;
             let mut before: Option<u16> = None;
             for _ in 0..count {
                 let first = select.u16("a range's first glyph")?;
                 if before.map_or(first != 0, |before| first <= before) {
                     return invalid(
-                        TABLE,
+                        at.place(),
                         "a range's first glyph, not 0 first or not past the one before",
                         first.into(),
                     );
@@ -423,11 +436,33 @@ fn select_read(at: Cursor<'_>, place: u64, glyphs: u16, fonts: u32, steps: &mut 
             }
             let sentinel = select.u16("its FDSelect's last glyph")?;
             if count == 0 || sentinel != glyphs || before.is_some_and(|before| before >= sentinel) {
-                return invalid(TABLE, "the count of glyphs its FDSelect gives", sentinel.into());
+                return invalid(at.place(), "the count of glyphs its FDSelect gives", sentinel.into());
             }
             Ok(Select::Ranges { start: start + 2, count })
         }
-        _ => not_yet(TABLE, "its FDSelect's format", format.into()),
+        4 if at.place() == Where::Table(Tag(*b"CFF2")) => {
+            let count = select.u32("FDSelect ranges")?;
+            select.holds(u64::from(count) * 6 + 4, 1, "FDSelect ranges")?;
+            steps.take(count.into(), at.place())?;
+            let mut previous = None;
+            for _ in 0..count {
+                let first = select.u32("first glyph")?;
+                let fd = select.u16("Font DICT")?;
+                if previous.map_or(first != 0, |p| first <= p) || first >= u32::from(glyphs) {
+                    return invalid(at.place(), "FDSelect range", first.into());
+                }
+                if u32::from(fd) >= fonts {
+                    return invalid(at.place(), "Font DICT index", fd.into());
+                }
+                previous = Some(first);
+            }
+            let end = select.u32("sentinel")?;
+            if count == 0 || end != u32::from(glyphs) {
+                return invalid(at.place(), "FDSelect sentinel", end.into());
+            }
+            Ok(Select::Wide { start: start + 4, count: count as usize })
+        }
+        _ => not_yet(at.place(), "its FDSelect's format", format.into()),
     }
 }
 
@@ -439,6 +474,16 @@ impl Cff {
         match self.select {
             None => 0,
             Some(Select::Bytes(start)) => byte(start + usize::from(glyph)),
+            Some(Select::Wide { start, count }) => {
+                // Range starts were checked below the 16-bit glyph count.
+                let mut lo = 0;
+                let mut hi = count;
+                while hi - lo > 1 {
+                    let mid = (lo + hi) / 2;
+                    if u16_at(start + 6 * mid + 2) <= glyph { lo = mid } else { hi = mid }
+                }
+                u16_at(start + 6 * lo + 4) as usize
+            }
             Some(Select::Ranges { start, count }) => {
                 let (mut low, mut high) = (0, usize::from(count));
                 while high - low > 1 {
@@ -468,7 +513,7 @@ impl Cff {
             .item(bytes, glyph.into())
             .ok_or(FontError::Truncated { place: here, what: "a charstring the read checked" })?;
         let code = Cursor::new(bytes, start as u64, (end - start) as u64, here, "its charstring")?;
-        let mut machine = Machine::new(context, pen, budget, offset, seac);
+        let mut machine = Machine::<_, { dict::MOST_OPERANDS }>::new(context, pen, budget, offset, seac);
         let out = machine.glyph(code);
         let hints = machine.hints;
         budget.hints |= hints;

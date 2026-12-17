@@ -16,12 +16,12 @@ use crate::names::{self, KEPT, Names};
 use crate::pen::Pen;
 use crate::tables::{self, Advances, Metrics, Origins};
 use crate::unread::{Kind, Unread};
-use crate::{FontLimits, Source, Tag};
+use crate::{Coords, Fixed, FontLimits, Source, Tag, gvar, store, variation::Design};
 
 /// The tables this read reads.
-const READ: [&[u8; 4]; 14] = [
-    b"head", b"maxp", b"hhea", b"hmtx", b"vhea", b"vmtx", b"VORG", b"OS/2", b"post", b"name", b"cmap", b"loca",
-    b"glyf", b"CFF ",
+const READ: [&[u8; 4]; 21] = [
+    b"fvar", b"avar", b"gvar", b"HVAR", b"VVAR", b"MVAR", b"CFF2", b"head", b"maxp", b"hhea", b"hmtx", b"vhea",
+    b"vmtx", b"VORG", b"OS/2", b"post", b"name", b"cmap", b"loca", b"glyf", b"CFF ",
 ];
 
 /// A face's identity: the hash of its file's bytes and its place in the file. Two faces of one collection are two
@@ -50,9 +50,7 @@ pub enum Outlines {
 enum Drawn {
     TrueType(Glyf),
     Cff(Cff),
-    /// CFF2's outlines, which a later part of this reader reads: until then its glyphs draw nothing, and the font says
-    /// so.
-    Not,
+    Two(cff::Two),
 }
 
 /// Which way an advance runs.
@@ -78,6 +76,11 @@ pub struct Font {
     metrics: Metrics,
     names: Names,
     cmap: Cmap,
+    design: Design,
+    variations: Vec<gvar::Glyph>,
+    hvar: Option<store::Metrics>,
+    vvar: Option<store::Metrics>,
+    mvar: store::Metrics,
     drawn: Drawn,
     unread: Box<[Unread]>,
     kept: u64,
@@ -147,10 +150,29 @@ impl Font {
             None => (Names::default(), [false; 6]),
         };
         let cmap = cmap::read(need(b"cmap")?, glyphs, &mut kept, &mut steps)?;
+        let design = match find(b"fvar")? {
+            Some(c) => Design::read(c, find(b"avar")?, &mut kept, &mut steps)?,
+            None => {
+                for t in [b"avar", b"gvar", b"HVAR", b"VVAR", b"MVAR"] {
+                    if find(t)?.is_some() {
+                        return Err(FontError::Missing { table: Tag(*b"fvar") });
+                    }
+                }
+                Design::default()
+            }
+        };
+        let axes = design.axes.len();
+        let reader = find(b"gvar")?.map(|c| gvar::Reader::new(c, axes, glyphs)).transpose()?;
+        if reader.is_some() && outlines != Outlines::TrueType {
+            return invalid(Where::Directory, "gvar without glyf", 0);
+        }
+        let mut variations = vec![];
         let (drawn, passed) = match outlines {
             Outlines::TrueType => {
                 let (loca, glyf) = (need(b"loca")?, need(b"glyf")?);
-                let (drawn, passed) = glyf::read(loca, glyf, head.long, glyphs, limits, &mut kept, &mut steps)?;
+                let (drawn, passed, v) =
+                    glyf::read((loca, glyf, reader), head.long, glyphs, limits, &mut kept, &mut steps)?;
+                variations = v;
                 (Drawn::TrueType(drawn), Passed { hints: passed.instructions, grid: passed.grid })
             }
             Outlines::Cff => {
@@ -158,9 +180,21 @@ impl Font {
                 let (drawn, hints) = cff::read(at, glyphs, head.units_per_em, limits, &mut kept, &mut steps)?;
                 (Drawn::Cff(drawn), Passed { hints, grid: false })
             }
-            Outlines::Cff2 => (Drawn::Not, Passed::default()),
+            Outlines::Cff2 => {
+                let (drawn, hints) =
+                    cff::Two::read(need(b"CFF2")?, axes, glyphs, head.units_per_em, limits, &mut kept, &mut steps)?;
+                (Drawn::Two(drawn), Passed { hints, grid: false })
+            }
         };
 
+        let hvar =
+            find(b"HVAR")?.map(|c| store::Metrics::read(c, axes, glyphs, false, &mut kept, &mut steps)).transpose()?;
+        let vvar =
+            find(b"VVAR")?.map(|c| store::Metrics::read(c, axes, glyphs, true, &mut kept, &mut steps)).transpose()?;
+        let mvar = find(b"MVAR")?
+            .map(|c| store::Metrics::global(c, axes, &mut kept, &mut steps))
+            .transpose()?
+            .unwrap_or_default();
         let typo = os2.filter(|os2| os2.use_typo).map(|os2| os2.typo);
         let (ascender, descender, line_gap) = typo.unwrap_or((hhea.ascender, hhea.descender, hhea.line_gap));
         let metrics = Metrics {
@@ -191,12 +225,71 @@ impl Font {
             metrics,
             names,
             cmap,
+            design,
+            variations,
+            hvar,
+            vvar,
+            mvar,
             drawn,
             unread,
             kept: kept.now(),
             peak: kept.peak(),
             steps: steps.used(),
         })
+    }
+
+    /// Variation axes in file order.
+    pub fn axes(&self) -> &[crate::VariationAxis] {
+        &self.design.axes
+    }
+
+    /// Named instances.
+    pub fn instances(&self) -> &[crate::Instance] {
+        &self.design.instances
+    }
+
+    /// Normalise and clamp design values. The last setting for an axis wins.
+    /// # Errors
+    /// Unknown axes, nonfinite values or more than 64 settings.
+    pub fn coords(&self, input: &[(Tag, f64)]) -> Result<Coords, FontError> {
+        self.design.coords(self.id, input)
+    }
+
+    fn same(&self, c: &Coords) -> Result<(), FontError> {
+        if self.id == c.face { Ok(()) } else { Err(FontError::OtherFace) }
+    }
+
+    /// A global MVAR adjustment by value tag. Absent tags give zero.
+    /// # Errors
+    /// Coordinates of another face.
+    pub fn metric_delta(&self, tag: Tag, c: &Coords) -> Result<Fixed, FontError> {
+        self.same(c)?;
+        Ok(Fixed(self.mvar.metric(tag, c.values())))
+    }
+
+    /// Vertical origin from VORG with VVAR adjustment.
+    /// # Errors
+    /// Unknown glyph or coordinates of another face.
+    pub fn vertical_origin_at(&self, g: u16, c: &Coords) -> Result<Option<Fixed>, FontError> {
+        self.same(c)?;
+        Ok(self
+            .vertical_origin(g)?
+            .map(|v| Fixed(Fixed::units(v.into()).0 + self.vvar.as_ref().map_or(0, |m| m.get(3, g, c.values())))))
+    }
+
+    /// Advance from the metric store, falling back to varied phantom points.
+    /// # Errors
+    /// Unknown glyph or coordinates of another face.
+    pub fn advance_at(&self, g: u16, axis: Axis, c: &Coords) -> Result<Option<Fixed>, FontError> {
+        self.same(c)?;
+        let Some(base) = self.advance(g, axis)? else { return Ok(None) };
+        let vertical = axis == Axis::Vertical;
+        let table = if vertical { &self.vvar } else { &self.hvar };
+        let d = match table {
+            Some(m) => m.get(0, g, c.values()),
+            None => self.variations.get(g as usize).map_or(0, |v| v.advance(vertical, c.values())),
+        };
+        Ok(Some(Fixed(Fixed::units(base.into()).0 + d)))
     }
 
     /// Its identity.
@@ -311,8 +404,7 @@ impl Font {
             .ok_or(FontError::Truncated { place, what: "a part the read checked" })
     }
 
-    /// Draws `glyph`'s outline through `pen`, in its font units, y up. A glyph with no outline, as a space, draws nothing;
-    /// so does every glyph of a face whose outlines are CFF2's, which [`Font::unread`] says are not read yet.
+    /// Draws `glyph`'s outline through `pen`, in its font units, y up. A glyph with no outline, as a space, draws nothing.
     ///
     /// # Errors
     ///
@@ -320,10 +412,23 @@ impl Font {
     /// sentence.
     pub fn outline(&self, glyph: u16, pen: &mut impl Pen) -> Result<(), FontError> {
         self.has(glyph)?;
+        self.draw(glyph, &[], pen)
+    }
+
+    /// Draw a glyph at normalised coordinates.
+    /// # Errors
+    /// Unknown glyph or coordinates of another face.
+    pub fn outline_at(&self, glyph: u16, c: &Coords, pen: &mut impl Pen) -> Result<(), FontError> {
+        self.same(c)?;
+        self.has(glyph)?;
+        self.draw(glyph, c.values(), pen)
+    }
+
+    fn draw(&self, glyph: u16, coords: &[i16], pen: &mut impl Pen) -> Result<(), FontError> {
         match &self.drawn {
-            Drawn::TrueType(glyf) => glyf.draw(&self.bytes, glyph, pen),
+            Drawn::TrueType(glyf) => glyf.draw(&self.bytes, glyph, (&self.variations, coords), pen),
             Drawn::Cff(cff) => cff.draw(&self.bytes, glyph, pen),
-            Drawn::Not => Ok(()),
+            Drawn::Two(two) => two.draw(&self.bytes, glyph, coords, pen),
         }
     }
 

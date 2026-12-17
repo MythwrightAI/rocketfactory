@@ -37,6 +37,8 @@ impl fmt::Display for Where {
 /// Why a font was not read. Its [`Display`](fmt::Display) is one sentence, for a person.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FontError {
+    /// Coordinates belong to a different face.
+    OtherFace,
     /// The file begins with no signature on the allowlist.
     NotAllowed(Refusal),
     /// The file is on the allowlist, and is not a font.
@@ -176,6 +178,7 @@ impl fmt::Display for FontError {
             Self::Depth { place, what, limit } => {
                 write!(f, "The font was not read: {place} nests its {what} more than {limit} deep, the most allowed.")
             }
+            Self::OtherFace => f.write_str("These coordinates belong to another face."),
             Self::NoSuchFace { face, faces } => {
                 write!(f, "The file has no face {face}: it has {faces}, counted from 0.")
             }

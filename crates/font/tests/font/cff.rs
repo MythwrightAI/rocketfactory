@@ -328,3 +328,16 @@ fn a_private_dict_many_font_dicts_name_is_refused_at_the_cff_tables_work_limit()
     assert!(read_with(&bytes, &held(most)).is_ok());
     assert_eq!(read_with(&bytes, &held(most - 1)).unwrap_err(), FontError::Work { place: TABLE, limit: most - 1 });
 }
+
+#[test]
+fn cff_private_dict_keeps_its_48_operand_limit() {
+    let mut font = named(&["endchar"]);
+    font.private = vec![139; 48];
+    font.private.push(6);
+    read(&opentype(&font, 1000)).expect("48 operands");
+    font.private.insert(0, 139);
+    assert_eq!(
+        refused(&opentype(&font, 1000)),
+        FontError::Invalid { place: TABLE, what: "a DICT's count of operands to one operator", value: 49 }
+    );
+}

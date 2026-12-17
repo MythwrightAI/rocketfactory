@@ -18,9 +18,10 @@
 //!
 //! It reads the directory and what a font says of its glyphs: `head`, `maxp`, the metrics of both directions (`hhea`,
 //! `hmtx`, `vhea`, `vmtx`, `VORG`), `OS/2`, `post`, `name` and `cmap`, and their outlines, TrueType's (`loca` and
-//! `glyf`) or CFF's (`CFF `, named or CID-keyed), every glyph drawn at read through a pen that keeps nothing. An outline
+//! `glyf`) or CFF and CFF2, every glyph drawn at read through a pen that keeps nothing. An outline
 //! is drawn through a [`Pen`] in 16.16 fixed ([`Fixed`], [`Point`]), each product rounded once, so every target draws
-//! the same bits. Variations, CFF2 and the layout tables are held whole by the directory and named as not yet read.
+//! the same bits. The reader checks variation data at read, including every inactive region.
+//! The layout tables are still unread.
 
 mod cff;
 mod cmap;
@@ -30,14 +31,17 @@ mod error;
 mod fixed;
 mod font;
 mod glyf;
+mod gvar;
 mod kept;
 mod limits;
 mod names;
 mod pen;
 mod source;
+mod store;
 mod tables;
 mod tag;
 mod unread;
+mod variation;
 
 pub use cff::SUBROUTINE_DEPTH;
 pub use cmap::CmapUsed;
@@ -53,3 +57,4 @@ pub use source::{HASHED_A_STEP, Source};
 pub use tables::{Metrics, UNITS_PER_EM};
 pub use tag::Tag;
 pub use unread::{Kind, Unread};
+pub use variation::{Coords, Instance, VariationAxis};

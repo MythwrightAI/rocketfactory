@@ -1,13 +1,14 @@
 # Real fonts the font reader's tests read
 
-Five fonts, committed as test data so the reader is held to real files from its first commit and no test depends on
-the fonts a machine has. They came from the tests of the owner's earlier project Argo, without its history, on the
+Six fonts, committed as test data so the reader is held to real files from its first commit and no test depends on
+the fonts a machine has. Five came from the tests of the owner's earlier project Argo, without its history, on the
 owner's word (2026-12-16, card rocketfactory-92). Each licence is the file beside its font. None of them ships: they
 are read by `tests/font` and two of them by `tests/fuzz` as seeds.
 
 | Font | Licence, beside it | Where it comes from | SHA-256 |
 |---|---|---|---|
 | `LiberationSans-Regular.ttf` | SIL Open Font Licence 1.1, `LIBERATION-LICENSE.txt` | Debian's `fonts-liberation` package | `bade59d822652f76e6941aa87b40a87c13d1cc70db98ededb5011127efafd1d3` |
+| `Ubuntu[wdth,wght].ttf` | Ubuntu Font Licence 1.0, `Ubuntu-LICENCE.txt` | Unmodified variable face from `fonts-ubuntu`, approved by the owner for variation tests on 2026-12-16 (card rocketfactory-92) | `28c4c189a44803b1986fd16074187034dc6d94ad35f5e87de13dd0e786b70b73` |
 | `Tuffy.ttf` | Public domain, `TUFFY-LICENSE.txt` | the test fonts of fontdb 0.23.0 | `b97cd5005278b24aabb69b8b6ead98860955599558f6e8119483b575a5fdce98` |
 | `NotoSansArabic-Regular.ttf` | SIL Open Font Licence 1.1, `NotoSansArabic-OFL.txt` | Noto Sans Arabic 2.013, unhinted, from the notofonts release `NotoSansArabic-v2.013` | `bd86ca02f087d7f3c3788ba458fb6b73744c7639ed276b8d870dba6def6c40d0` |
 | `NotoSansDevanagari-Regular.ttf` | SIL Open Font Licence 1.1, `NotoSansDevanagari-OFL.txt` | Noto Sans Devanagari 2.007, unhinted, from the notofonts release `NotoSansDevanagari-v2.007` | `9c7d935139ea6a1e6ad9dbac4f6d27ece1e04bca8123c8888d00a0f9df4724cd` |

@@ -4,7 +4,9 @@
 use super::glyphs;
 use super::write::{self, font, plain};
 
-const KEPT: [(&str, &[u8]); 9] = [
+const KEPT: [(&str, &[u8]); 11] = [
+    ("variable.ttf", include_bytes!("../../fuzz/corpus/font/variable.ttf")),
+    ("blend.otf", include_bytes!("../../fuzz/corpus/font/blend.otf")),
     ("plain.ttf", include_bytes!("../../fuzz/corpus/font/plain.ttf")),
     ("latin.ttf", include_bytes!("../../fuzz/corpus/font/latin.ttf")),
     ("wide.ttf", include_bytes!("../../fuzz/corpus/font/wide.ttf")),
@@ -18,6 +20,8 @@ const KEPT: [(&str, &[u8]); 9] = [
 
 fn written(name: &str) -> Vec<u8> {
     match name {
+        "variable.ttf" => super::variations::seed(),
+        "blend.otf" => super::variations::cubic(),
         "plain.ttf" => font(&plain()),
         "latin.ttf" => write::latin(),
         "wide.ttf" => write::wide(),

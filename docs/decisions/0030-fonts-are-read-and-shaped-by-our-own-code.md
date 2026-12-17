@@ -133,6 +133,38 @@ WebAssembly (the second commit's ballot holds the table):
 | A point's reach | 2^24 units | Every value stays under 2^40 in 16.16 |
 | What is kept | 32 MiB, as before | A read keeps at most 2 MiB more while it reads, for 65,535 glyphs made of components, and 256 KiB for a font with `seac` |
 
+**Variations, the third commit.** A face exposes the axes and named instances of `fvar`. Up to 64 settings are
+clamped to the design range and normalised once, through `avar` version 1 where present. Unknown axes and nonfinite
+values are refused. The last setting for an axis wins. Every query taking `Coords` checks the file hash and face
+number, even when the requested metric has no variation data.
+
+- The reader holds a face to 64 axes. Every `gvar` tuple is charged for the full point count including four phantoms,
+  three coordinates per axis and one header step. A composite counts its components here and includes each child's
+  full work in its own 65,536 steps. A tuple's largest absolute delta bounds interpolation on either axis.
+  The sum across tuples is added to the default reach before a component is transformed. Point matching uses
+  the varied points. Interpolation walks each contour cyclically, uses the original coordinates on each axis and
+  rounds the change once, ties away from zero. Advances use phantom differences where the metric store is absent.
+- Every region and item row is read, including unused rows. A row reserves 65,535 units for the base metric and
+  adds every absolute delta. A single adjustment takes at most 65,536 region and axis steps. An omitted advance
+  map must cover every glyph through data set zero. The pair of all-ones indices means no adjustment in maps
+  and `MVAR`. `metric_delta` gives the adjustment by tag, and `vertical_origin_at` adjusts a `VORG` origin.
+- CFF2 permits 513 operands in DICTs and charstrings, with implicit returns in charstrings. Each Private DICT and charstring `vsindex` must select an
+  existing data set. A blended operand cannot select a subroutine, a data set or a blend count. Every region axis
+  and every blend delta costs a step. A conservative bound sums the absolute values of all source operands in
+  the glyph, including hints and inactive deltas. This can refuse a long path that doubles back within the box.
+  The same 2^24 units hold throughout. The drawing operators have a separate stack frame so ten nested calls
+  also fit the WebAssembly stack. The reader checks the stack effect of Private DICT blends and discards
+  their defaults and deltas because it draws without hints.
+- The reader refuses even harmless departures such as an empty `avar` map, a single-valued axis or a CFF2
+  variation store with a nonzero `itemCount` or `wordDeltaCount` in any data set.
+- CFF2 has been tested only with synthetic fonts and remains untested against a real CFF2 font.
+- The two new written fuzz seeds exercise both outline formats at nondefault coordinates. The Ubuntu variable
+  face in the tests takes 302,100 steps and peaks below 3 MiB on the native test build. The axes, named instances, maps,
+  tuple regions, point lists, deltas and metric stores together cost about 8.5 times the size of Ubuntu's
+  `gvar` table, with a smaller charge in WebAssembly because point indices and vector lengths use 32-bit
+  `usize` there, so a face near the 32 MiB limit may pass there and fail on a 64-bit target.
+  The existing read limits stand. The variation tests pin a digest of every glyph and horizontal advance at width 87.5 and weight 500.
+
 ## Alternatives that lost
 
 - **Admitting read-fonts, skrifa and harfrust, and four Unicode crates** (in the cargo cache: read-fonts 45,529 lines,
