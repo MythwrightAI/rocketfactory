@@ -592,3 +592,24 @@ fn an_svg_opened_has_its_drawings_size_rounded_up_as_its_canvas() {
         assert_eq!(pixels(&opened.stack), pixels(&alone), "{attributes}: read gives the same picture");
     }
 }
+
+/// A side that follows by the box's shape from the one given can underflow to 0, and a canvas is a pixel a side at
+/// least: such a file is refused in a sentence, as a drawing and as a picture (the fuzzer's kept crash
+/// `a-height-of-its-box-shape-underflowing-to-nothing.svg` is the first).
+#[test]
+fn an_svg_whose_side_comes_to_nothing_by_its_boxs_shape_is_refused_in_a_sentence() {
+    for (attributes, side) in [
+        ("width='10' viewBox='0 0 1e300 1e-300'", "10 × 0"),
+        ("height='10' viewBox='0 0 1e-300 1e300'", "0 × 10"),
+        ("width='2000000000' viewBox='0 0 1e300 1e-300'", "2000000000 × 0"),
+    ] {
+        let file = format!("<svg xmlns='http://www.w3.org/2000/svg' {attributes}><rect width='1' height='1'/></svg>");
+        let said = "The file was not read: in SVG, its width or height is not finite or not above 0.";
+        let drawing = read_drawing(file.as_bytes(), LINEAR, &SvgLimits::DEFAULT).expect_err(side);
+        assert_eq!(drawing.to_string(), said, "{side}: as a drawing");
+        let opened = rocketfactory_readers::read_sized(file.as_bytes(), &ReadOptions::default()).expect_err(side);
+        assert_eq!(opened.to_string(), said, "{side}: opened");
+        let picture = read(file.as_bytes(), &ReadOptions::default()).expect_err(side);
+        assert_eq!(picture.to_string(), said, "{side}: as a picture");
+    }
+}

@@ -605,8 +605,10 @@ impl File {
             // What a browser gives one that says nothing.
             (w, h, None) => (w.unwrap_or(300.0), h.unwrap_or(150.0)),
         };
-        if !(size.0.is_finite() && size.1.is_finite()) {
-            return corrupt(SVG, "its width or height is not finite");
+        // A side given is above 0 and a box's sides are, so only one that follows by the box's shape can come to 0: it
+        // underflows (`width='10' viewBox='0 0 1e300 1e-300'`), and a canvas is a pixel a side at least.
+        if !(size.0.is_finite() && size.1.is_finite() && size.0 > 0.0 && size.1 > 0.0) {
+            return corrupt(SVG, "its width or height is not finite or not above 0");
         }
         let place = view.map_or(Affine::IDENTITY, |view| into_box(view, (0.0, 0.0), size, fit));
         let viewport = view.map_or(size, |v| (v[2], v[3]));

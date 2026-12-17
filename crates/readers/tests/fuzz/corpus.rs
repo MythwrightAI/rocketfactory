@@ -52,4 +52,7 @@ pub(crate) const SVG: &[&[u8]] = &[
     include_bytes!("../../fuzz/corpus/svg/uses.svg"),
 ];
 /// SVG's kept crashes.
-pub(crate) const SVG_CRASHES: &[&[u8]] = &[include_bytes!("../../fuzz/crashes/svg/symbol-view-box-past-a-number.svg")];
+pub(crate) const SVG_CRASHES: &[&[u8]] = &[
+    include_bytes!("../../fuzz/crashes/svg/symbol-view-box-past-a-number.svg"),
+    include_bytes!("../../fuzz/crashes/svg/a-height-of-its-box-shape-underflowing-to-nothing.svg"),
+];
