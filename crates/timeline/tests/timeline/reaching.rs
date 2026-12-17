@@ -292,9 +292,9 @@ fn heard_until_gives_each_cut_and_each_transitions_edges_exactly() {
         assert_eq!(next(at), want, "at {at}");
     }
     assert_eq!(next(450), i64::MAX);
-    // One track visited, and no place asked: nothing is nested.
+    // One track stepped over in each of the two walks, and the one clip's place asked by the first: nothing is nested.
     let until = timeline.heard_until(id, 10).expect("heard");
-    assert_eq!((until.visits, until.asked), (1, 0));
+    assert_eq!((until.visits, until.asked), (2, 1));
 }
 
 #[test]
@@ -319,7 +319,7 @@ fn heard_until_finds_where_a_nested_clip_leaves_what_it_hears_through_a_turn() {
     let next = |n| timeline.heard_until(outer, n).expect("heard").next;
     assert_eq!([next(0), next(49), next(50), next(200), next(349), next(350)], [50, 50, 350, 350, 350, 400]);
     let until = timeline.heard_until(outer, 100).expect("heard");
-    assert!(until.visits == 2 && until.asked > 0, "{until:?}");
+    assert!(until.visits == 4 && until.asked > 2, "{until:?}");
     let _ = Rate::ONE;
 }
 

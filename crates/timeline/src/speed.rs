@@ -6,7 +6,7 @@ use rocketfactory_core::RationalTime;
 use rocketfactory_core::time::{FrameRate, Rate};
 
 use crate::exact::Split;
-use crate::{TimelineError, limits};
+use crate::{Meter, TimelineError, limits};
 
 /// How fast a clip runs: source seconds a second of the sequence.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -189,16 +189,68 @@ impl Ramp {
     /// The places the direction may turn or the speed change within `from..to`, `from` among them, for finding how far
     /// a clip reaches. A crossing of nothing is put on the tick it falls in, so one within the tick `from` begins is at
     /// `from`, and is kept: the place may rise and fall again within that one tick.
+    ///
+    /// The walk begins at the segment that holds `from`, not at the first speed at or after it: a segment that began
+    /// earlier may cross nothing within the range.
     fn turns(&self, from: i64, to: i64) -> impl Iterator<Item = i64> + '_ {
-        (0..self.keys.len())
-            .flat_map(|i| {
-                let (a, b, ticks) = self.ends(i);
-                let crosses = (a.signum() * b.signum() < 0)
-                    .then(|| self.keys[i].at + (a.abs() * i128::from(ticks) / (a.abs() + b.abs())) as i64);
-                [Some(self.keys[i].at), crosses]
-            })
+        (self.segment(from)..self.keys.len())
+            .take_while(move |&i| self.keys[i].at < to)
+            .flat_map(|i| self.turns_of(i))
             .flatten()
             .filter(move |&at| at >= from && at < to)
+    }
+
+    /// Segment `i`'s speed, and where it crosses nothing, put on the tick it falls in.
+    fn turns_of(&self, i: usize) -> [Option<i64>; 2] {
+        let (a, b, ticks) = self.ends(i);
+        let crosses = (a.signum() * b.signum() < 0)
+            .then(|| self.keys[i].at + (a.abs() * i128::from(ticks) / (a.abs() + b.abs())) as i64);
+        [Some(self.keys[i].at), crosses]
+    }
+
+    /// [`Ramp::turns`], paid for: the search for the segment that holds `from` at its fixed price, and each speed read
+    /// in the range.
+    fn turns_paid(&self, from: i64, to: i64, meter: &mut Meter) -> Result<Vec<i64>, TimelineError> {
+        meter.search()?;
+        let mut turns = Vec::new();
+        for i in self.segment(from)..self.keys.len() {
+            if self.keys[i].at >= to {
+                break;
+            }
+            meter.key()?;
+            turns.extend(self.turns_of(i).into_iter().flatten().filter(|&at| at >= from && at < to));
+        }
+        Ok(turns)
+    }
+
+    /// The largest magnitude of the speed over the ticks `from..=to`, in thousandths, as a numerator over a positive
+    /// denominator: at the two ends, and at each speed between them. Between two speeds it is straight or held, so it is
+    /// largest at one of them. Paid for as [`Ramp::turns_paid`] is.
+    fn fastest(&self, from: i64, to: i64, meter: &mut Meter) -> Result<(i128, i128), TimelineError> {
+        meter.search()?;
+        let at = |tick: i64| {
+            let (now, _, ticks) = self.speed_at(tick);
+            (now.abs(), ticks)
+        };
+        let mut most = at(from);
+        let mut more = |(p, q): (i128, i128)| {
+            if p * most.1 > most.0 * q {
+                most = (p, q);
+            }
+        };
+        more(at(to));
+        for i in self.segment(from) + 1..self.keys.len() {
+            if self.keys[i].at > to {
+                break;
+            }
+            meter.key()?;
+            more((i128::from(self.keys[i].speed).abs(), 1));
+            // A straight segment comes to the speed of the key it ends at; a held one keeps its own up to it.
+            if !self.keys[i - 1].straight {
+                more((i128::from(self.keys[i - 1].speed).abs(), 1));
+            }
+        }
+        Ok(most)
     }
 }
 
@@ -309,11 +361,40 @@ impl Speed {
     /// Ticks of the clip's own time within `from..to`, `from` among them, at which which way it runs, or how fast, may
     /// change, and the tick after each: between two of them its place only rises, only falls, or stands. A turn on
     /// `from` itself is kept, with the tick after it, since the place may turn within that first tick.
-    pub(crate) fn breaks(&self, from: i64, to: i64) -> Vec<i64> {
+    /// Paid for at `meter`: nothing for a constant speed, which has none.
+    pub(crate) fn breaks(&self, from: i64, to: i64, meter: &mut Meter) -> Result<Vec<i64>, TimelineError> {
         match self {
-            Self::Constant(_) => Vec::new(),
-            Self::Ramp(ramp) => ramp.turns(from, to).flat_map(|at| [at, at + 1]).collect(),
+            Self::Constant(_) => Ok(Vec::new()),
+            Self::Ramp(ramp) => Ok(ramp.turns_paid(from, to, meter)?.into_iter().flat_map(|at| [at, at + 1]).collect()),
         }
+    }
+
+    /// The turns of [`Ramp::turns`] within `from..to`, paid for at `meter`; none for a constant speed.
+    pub(crate) fn turns_paid(&self, from: i64, to: i64, meter: &mut Meter) -> Result<Vec<i64>, TimelineError> {
+        match self {
+            Self::Constant(_) => Ok(Vec::new()),
+            Self::Ramp(ramp) => ramp.turns_paid(from, to, meter),
+        }
+    }
+
+    /// The largest magnitude of the speed over the ticks `from..=to`, counted at `asked` a tick of a clock of `hz`, as a
+    /// numerator over a positive denominator: an upper bound, since a straight ramp's speed at the ends of a tick is
+    /// taken for the whole tick.
+    pub(crate) fn fastest(
+        &self,
+        hz: i64,
+        (from, to): (i64, i64),
+        asked: FrameRate,
+        meter: &mut Meter,
+    ) -> Result<(i128, i128), TimelineError> {
+        let (frames, over, hz) = (i128::from(asked.num()), i128::from(asked.den()), i128::from(hz));
+        Ok(match self {
+            Self::Constant(rate) => (frames * i128::from(rate.num()).abs(), over * i128::from(rate.den()) * hz),
+            Self::Ramp(ramp) => {
+                let (most, ticks) = ramp.fastest(from, to, meter)?;
+                (frames * most, over * 1000 * hz * ticks)
+            }
+        })
     }
 
     /// Which way it runs just after `at`: 1, -1, or 0 where it stands still.
@@ -415,6 +496,12 @@ mod tests {
         }
     }
 
+    impl Speed {
+        fn breaks_counted(&self, from: i64, to: i64) -> Vec<i64> {
+            self.breaks(from, to, &mut Meter::counting()).expect("counted")
+        }
+    }
+
     /// A ramp whose speed crosses nothing exactly on `from`, and one that crosses it within the tick `from` begins: each
     /// turn there is a break, with the tick after it, as is one past `from`; `to` itself is not.
     #[test]
@@ -431,14 +518,58 @@ mod tests {
         };
         // Straight from 1 to −1 over 100 ticks: it crosses nothing at tick 50, exactly.
         let even = Speed::Ramp(ramp(&[(0, 1_000, true), (100, -1_000, false)]));
-        assert_eq!(sorted(even.breaks(50, 100)), [50, 51]);
-        assert_eq!(sorted(even.breaks(49, 100)), [50, 51]);
-        assert_eq!(sorted(even.breaks(51, 100)), Vec::<i64>::new());
-        assert_eq!(sorted(even.breaks(0, 100)), [0, 1, 50, 51]);
-        assert_eq!(sorted(even.breaks(0, 101)), [0, 1, 50, 51, 100, 101]);
+        assert_eq!(sorted(even.breaks_counted(50, 100)), [50, 51]);
+        assert_eq!(sorted(even.breaks_counted(49, 100)), [50, 51]);
+        assert_eq!(sorted(even.breaks_counted(51, 100)), Vec::<i64>::new());
+        assert_eq!(sorted(even.breaks_counted(0, 100)), [0, 1, 50, 51]);
+        assert_eq!(sorted(even.breaks_counted(0, 101)), [0, 1, 50, 51, 100, 101]);
         // From 9 down to −91 over 10 ticks: it crosses nothing 0.9 of a tick in, put on tick 0, where it is asked from.
         let steep = ramp(&[(0, 9_000, true), (10, -91_000, false)]);
         assert_eq!(steep.turns(0, 12).filter(|&at| at == 0).count(), 2, "the first key and the crossing, both on 0");
-        assert_eq!(sorted(Speed::Ramp(steep).breaks(0, 12)), [0, 1, 10, 11]);
+        assert_eq!(sorted(Speed::Ramp(steep).breaks_counted(0, 12)), [0, 1, 10, 11]);
+    }
+
+    /// The walk over every speed that `Ramp::turns` once was.
+    fn every_turn(ramp: &Ramp, from: i64, to: i64) -> Vec<i64> {
+        (0..ramp.keys.len()).flat_map(|i| ramp.turns_of(i)).flatten().filter(|&at| at >= from && at < to).collect()
+    }
+
+    /// Turns found from the segment that holds `from` are those of the walk over every speed, on random ramps and
+    /// ranges, a range that begins inside a segment crossing nothing among them; and what finding them is paid is the
+    /// one search and each speed read in the range, an empty range paying the search.
+    #[test]
+    fn turns_from_the_segment_that_holds_from_are_those_of_the_walk_over_every_speed() {
+        let mut state: u64 = 0x9e37_79b9_7f4a_7c15;
+        let mut next = |below: u64| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state % below
+        };
+        let mut began_inside = 0;
+        for _ in 0..2_000 {
+            let mut keys = Vec::new();
+            let mut at = 0;
+            for _ in 0..=next(12) {
+                let speed = next(8_001) as i32 - 4_000;
+                keys.push(SpeedKey { at, speed, straight: next(3) > 0 });
+                at += 1 + next(60) as i64;
+            }
+            let ramp = Ramp::new(&keys).expect("a ramp");
+            let from = next(at as u64 + 40) as i64 - 20;
+            let to = from + next(80) as i64;
+            let found: Vec<i64> = ramp.turns(from, to).collect();
+            assert_eq!(found, every_turn(&ramp, from, to), "from {from} to {to} of {keys:?}");
+            let mut meter = Meter::counting();
+            assert_eq!(ramp.turns_paid(from, to, &mut meter).expect("counted"), found);
+            let read = keys.iter().enumerate().filter(|(i, key)| *i >= ramp.segment(from) && key.at < to).count();
+            assert_eq!((meter.steps().searches, meter.steps().keys), (1, read as u64));
+            // A crossing in the segment that holds `from`, which began before it: what a walk from `from`'s next speed
+            // would lose.
+            let here = ramp.segment(from);
+            began_inside +=
+                usize::from(ramp.keys[here].at < from && found.iter().any(|&turn| ramp.segment(turn) == here));
+        }
+        assert!(began_inside > 100, "{began_inside} ranges began inside a segment that turns within them");
     }
 }

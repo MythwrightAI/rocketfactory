@@ -5,8 +5,8 @@ use std::sync::Arc;
 use rocketfactory_core::time::FrameRate;
 
 use crate::{
-    Clip, Clock, Effect, Item, Kind, Media, MediaId, Sequence, SequenceId, Setting, Source, Timeline, TimelineError,
-    TrackId, Within,
+    Clip, Clock, Effect, Item, Kind, Media, MediaId, Meter, Sequence, SequenceId, Setting, Source, Timeline,
+    TimelineError, TrackId, Within,
 };
 
 /// One clip on screen, or heard, at the moment asked about.
@@ -90,7 +90,7 @@ impl Timeline {
     ///
     /// [`TimelineError::NoSuchSequence`].
     pub fn shown(&self, sequence: SequenceId, frame: i64) -> Result<Vec<Layer<'_>>, TimelineError> {
-        self.layers_at(sequence, Kind::Pictures, frame)
+        self.layers_at(sequence, Kind::Pictures, frame, &mut Meter::counting())
     }
 
     /// What is heard at sample `sample` of a sequence, for each track of sound that is on.
@@ -99,23 +99,34 @@ impl Timeline {
     ///
     /// [`TimelineError::NoSuchSequence`].
     pub fn heard(&self, sequence: SequenceId, sample: i64) -> Result<Vec<Layer<'_>>, TimelineError> {
-        self.layers_at(sequence, Kind::Sound, sample)
+        self.layers_at(sequence, Kind::Sound, sample, &mut Meter::counting())
     }
 
-    /// Nested sequences are walked by recursion, held by the nesting a timeline was checked for as it was made.
-    fn layers_at<'a>(&'a self, id: SequenceId, kind: Kind, n: i64) -> Result<Vec<Layer<'a>>, TimelineError> {
+    /// Nested sequences are walked by recursion, held by the nesting a timeline was checked for as it was made. Each
+    /// track is paid for at `meter` as it is stepped over, heard or not, and each place as it is asked.
+    pub(crate) fn layers_at<'a>(
+        &'a self,
+        id: SequenceId,
+        kind: Kind,
+        n: i64,
+        meter: &mut Meter,
+    ) -> Result<Vec<Layer<'a>>, TimelineError> {
         let sequence = self.sequence(id).ok_or(TimelineError::NoSuchSequence(id))?;
         let clock = sequence.clock;
         let ticks = n.saturating_mul(kind.unit(clock));
         let mut layers = Vec::new();
-        for track in sequence.tracks.iter().filter(|track| track.enabled && track.kind == kind) {
+        for track in &sequence.tracks {
+            meter.track()?;
+            if !track.enabled || track.kind != kind {
+                continue;
+            }
             let Some((index, start, Item::Clip(clip))) = track.items.at(ticks) else { continue };
             let into = ticks - start;
             let beside = |index: Option<usize>| track.items.item(index?)?.clip().map(Arc::as_ref);
             // What is on: the clip there, and in a transition the one it comes from or goes to, each in its own ticks.
             let mut on = |clip: &'a Clip, into: i64, within: Option<Within<'a>>| -> Result<(), TimelineError> {
                 if clip.enabled {
-                    layers.push(self.layer(track.id, (clock, kind), clip, into, within)?);
+                    layers.push(self.layer(track.id, (clock, kind), clip, into, within, meter)?);
                 }
                 Ok(())
             };
@@ -146,7 +157,9 @@ impl Timeline {
         clip: &'a Clip,
         into: i64,
         within: Option<Within<'a>>,
+        meter: &mut Meter,
     ) -> Result<Layer<'a>, TimelineError> {
+        meter.place()?;
         let frame = clip.place(clock, into, self.own_rate(kind, clip.source)?)?;
         let shows = match clip.source {
             Source::Media(id) => {
@@ -154,7 +167,7 @@ impl Timeline {
             }
             Source::Sequence(id) => {
                 let sequence = self.sequence(id).ok_or(TimelineError::NoSuchSequence(id))?;
-                Shows::Sequence { sequence, frame, layers: self.layers_at(id, kind, frame)? }
+                Shows::Sequence { sequence, frame, layers: self.layers_at(id, kind, frame, meter)? }
             }
         };
         Ok(Layer { track, clip, into, shows, within, clock })

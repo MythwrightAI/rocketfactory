@@ -143,18 +143,64 @@ balance, and the fold to mono. The desk's ramp runs `⌊rate/100⌋` samples, it
 - Natively, the host mixes a range and measures loudness in bounded steps. No native device output is built: it would
   need `unsafe` or an outside crate, and so the owner's word.
 
+**Amended for commit 4** (2026-12-16): six choices this entry left open, and a split, settled by the council 3 of 3 on
+a design note before any code. Each is held by a test, and its condition by a planted fault.
+- **Commit 4 is two.** 4a is the `mix` crate: the revision's check, flattening, the voices and their laws, the report,
+  the budget, and the two questions below in the timeline. 4b is the desk, strips and meters, and the handles.
+- **A, the meters** (4b). A meter takes any finite `f32`: the mix may pass 256 (a filter's overshoot of a source at
+  256 reaches 681 at `Final` and 600 at `Interactive`; 300 voices at full scale sum to 300). `Bins`' cap rises to
+  about +820 LUFS, which `f64` holds, and the loudest reading is tested at `f32::MAX`. `limits::SAMPLE` stays 256 for
+  sources.
+- **B, `heard_until` paid a step at a time.** It takes a meter and pays each step before taking it: a track stepped
+  over, in both of its walks, heard or not (16 units); a place asked, the heard walk's and a nested clip's entry among
+  them (64); a search of a ramp's speeds for a range, at its worst of ten probes whatever it finds, an empty range
+  among them (160); each speed read in the range (16). It stops at the step that would pass its budget. A ramp's turns
+  are walked from the segment that holds the range's start. The outermost sequence's walk back is not taken.
+- **C, the ratio's bound over an interval.** Each level hands down the lowest and highest place the interval reaches,
+  its turns included (a turn's furthest place from the motion at its tick, `v²/(2|a|)` on), as places are handed down:
+  a whole sample and a fraction. Only a copy, rounded out to whole ticks, is searched for the level's fastest speed and
+  its turns. The product of each level's fastest is a bound, never less than the read ratio; the products below each
+  level are bounds too. A bound within 2⁻⁴⁰ of a limit is within it, so a ratio of exactly 16 is heard. The whole
+  absolute interval is judged on the same path of clips, even before a call's first frame or a voice's start.
+- **D, strips first.** Each strip, a track of the outermost sequence, is summed alone, its voices in order, then added
+  to the mix in the order of the tracks, over each steady stretch, in one strip-sized buffer. A meter is lent by the
+  caller, after the fader, and checked before any sample is pushed (4b).
+- **E, factors between grid points.** At each end of a 32-sample interval the voice's whole left and right factors,
+  gains and pans together, are worked out, and interpolated a sample at a time. A crossfade's law is taken at every
+  sample, from where the sample's middle stands in it, the fraction carried down counted: `(2·into + unit) / (2·length)`.
+- **F, two passes, both charged by the first.** The first pass asks every question and opens every piece, paying for
+  them twice, once for the second pass, and for every frame's work. No charge depends on where a call ends: an interval
+  cut by its edge is charged whole as it is opened, a voice's reservations as it first appears, and `heard_until` is
+  never told the call's end. So what the first pass has charged after `k` frames is what a call of `k` frames is
+  charged, and a refusal's frames that fit are the most whose charge fits. The rest of a call refused is assessed on
+  its own.
+- **Every step paid, the second round** (the council on 4f57e31). Each time a piece opens a voice, silent or not, it
+  pays 64 units a level before anything of it is looked up. The settings a known effect does not have are found once,
+  as the revision is handed over; a call reads a known effect's one setting by its name, and says the unknown ones once,
+  each entry paid. A place's magnitude is taken unsigned, so `i64::MIN` is past every limit.
+- **The oracle's tolerance**, summed over the path: each level's rounding, `2⁻⁵⁰ · (|p_k| + 2)`, `p_k` the place it
+  gives, times the product of the read ratios below it. The steep line is held within 1/64 of a sample beside it.
+
 **Conditions recorded with the approval**, each on the commit that carries it, with its test:
 - commit 1: whether BS.1770-4 counts blocks at the gate;
 - commit 2: dividing by the tap sum at r > 1, charged; the line's tolerance kept; the ratios named;
 - commit 3: the freeze side worked out once in `Ramp::new`, a long freeze tested both ways with its visits counted;
 - commit 4: the 2³² product judged on the 32-sample grid; the oracle's tolerance as a sum over the path;
   `work + unspent = charge`; tracks in gaps built through nesting;
+- commit 4a: `heard_until`'s place in `shown.rs` and the tracks it steps over paid; a search paid at its worst, an
+  empty range too; codex's turning case (+2 to −2 over 32 samples), with the ends alone planted; the fifteen-level
+  case, a range far under a tick handed down unrounded; codex's sum of 1, −1 and 2⁻²⁵, strips first; the charge after
+  `k` frames that of a call of `k`, at every `k` of a call, and a refused call's prefix retried; each opening of a voice
+  paid a level at a time, a silent one beside a track that changes every sample among them; unknown settings costing a
+  call their entries alone; `i64::MIN` refused at a call's first frame and at a leaf's place;
+- commit 4b: the meters at `f32::MAX`; a meter's figures the same whichever strips are metered; `work + unspent =
+  charge` again with meters on;
 - commit 6: the scale figures counting 64 units a position, and the tap sum in the cost table.
 
 **Built so far**: the `rocketfactory-audio` crate's blocks, `math`, loudness and meters (commit 1); its sources, the
 resampler, the gain and pan laws and the desk's ramp (commit 2); and in `rocketfactory-timeline`, a clip's exact
 place for sound, its motion at a tick, what is heard until when through every nested sequence, and the freeze side
-worked out once (commit 3).
+worked out once (commit 3); and `rocketfactory-mix`, with the timeline's questions paid a step at a time (commit 4a).
 
 **Tested** natively and in WebAssembly, every signal made by the tests:
 - the arithmetic against the standard library, exact at whole and half arguments, and one hash on both targets;
@@ -180,7 +226,20 @@ worked out once (commit 3).
 - a clip's exact place held to a walk from its start, a tick at a time by its motion, and to `place` at every tick;
 - what is heard held the same at every sample `heard_until` says nothing changes over, on random sequences of every
   kind of speed, with transitions and nesting three deep; and each cut and transition's edge given exactly;
-- a freeze of 998 speeds read in one visit, entered forwards and backwards (council condition).
+- a freeze of 998 speeds read in one visit, entered forwards and backwards (council condition);
+- each step of `heard_until` paid, both walks' tracks, heard or not, and every place among them, and the question
+  stopped at exactly its budget, at a thousand tracks and sixteen levels of thousand-speed ramps; a ramp's turns from
+  the segment that holds a range's start, held to the walk over every speed;
+- the mix through three levels of every kind of speed held to the exact oracle by the steep line, codex's chord case,
+  a key and a jump inside a nested sample, and one-sample clips either way among them; a path of speeds of one copied
+  bit for bit;
+- the bound through a level that turns, and through fifteen levels; a thousand speeds in one sample costing a voice's
+  places nothing more;
+- the charge after every `k` frames that of a call of `k`; refused calls retried to the whole call's bits; tracks in
+  gaps paid; nothing fitting refused on its own;
+- strips first, at every cut of a call; a call cut away from the grid, a ramp and a keyed gain in it, the whole's bits;
+  the laws, crossfades nested and not, and every entry of the report, each to its
+  clip; every factor at its bound at once.
 
 ## Alternatives that lost
 

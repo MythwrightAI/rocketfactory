@@ -654,6 +654,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rocketfactory-mix"
+version = "0.1.0"
+dependencies = [
+ "rocketfactory-audio",
+ "rocketfactory-core",
+ "rocketfactory-timeline",
+]
+
+[[package]]
 name = "rocketfactory-paint"
 version = "0.1.0"
 dependencies = [

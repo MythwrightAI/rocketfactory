@@ -11,7 +11,7 @@ use rocketfactory_core::time::FrameRate;
 use std::cmp::Ordering;
 
 use crate::exact::{Split, compare};
-use crate::{Clip, Clock, TimelineError, limits};
+use crate::{Clip, Clock, Meter, TimelineError, limits};
 
 /// A place in a source: a whole sample (or frame) and the fraction past it, kept exactly as two fractions whose sum it
 /// is. Added over one denominator, a ramp's would pass 128 bits.
@@ -112,6 +112,44 @@ impl Clip {
         let reach = self.reach(clock, into, asked)?;
         let (speed, change) = self.speed.motion(clock.hz(), self.head + into, asked);
         Ok(Motion { reach, speed, change })
+    }
+
+    /// The largest magnitude of the clip's speed over `from..=to` ticks after it starts, in what it is counted at
+    /// (`asked`) a tick, as a numerator over a positive denominator: an upper bound, paid for at `meter` (a search of
+    /// a ramp's speeds and each speed read between the two).
+    ///
+    /// # Errors
+    ///
+    /// What [`Clip::place`] refuses, at either end, and [`TimelineError::PastBudget`].
+    pub fn fastest(
+        &self,
+        clock: Clock,
+        (from, to): (i64, i64),
+        asked: FrameRate,
+        meter: &mut Meter,
+    ) -> Result<(i128, i128), TimelineError> {
+        self.check_place(from, asked)?;
+        self.check_place(to, asked)?;
+        self.speed.fastest(clock.hz(), (self.head + from, self.head + to), asked, meter)
+    }
+
+    /// Where within `from..to` ticks after it starts the clip's speed is set by a key, or crosses nothing (put on the
+    /// tick it falls in), in ticks after it starts, in order: between two of them its place only rises, only falls, or
+    /// stands. A turn within the tick `from` begins is among them. Paid for at `meter`; a constant speed has none.
+    ///
+    /// # Errors
+    ///
+    /// What [`Clip::place`] refuses, at either end, and [`TimelineError::PastBudget`].
+    pub fn turns(&self, (from, to): (i64, i64), meter: &mut Meter) -> Result<Vec<i64>, TimelineError> {
+        if self.head.saturating_abs() > limits::TICKS
+            || from.saturating_abs() > limits::TICKS
+            || to.saturating_abs() > limits::TICKS
+        {
+            return Err(TimelineError::Length);
+        }
+        let mut turns = self.speed.turns_paid(self.head + from, self.head + to, meter)?;
+        turns.iter_mut().for_each(|at| *at -= self.head);
+        Ok(turns)
     }
 
     /// Holds what [`Clip::place`] holds.

@@ -13,6 +13,7 @@ mod clock;
 mod editing;
 mod keying;
 mod laws;
+mod metering;
 mod reaching;
 mod reclocking;
 mod refusing;

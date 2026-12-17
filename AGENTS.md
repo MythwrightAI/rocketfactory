@@ -17,7 +17,7 @@ Text M1 has begun with `rocketfactory-font`, a parser of our own that reads a fo
 TrueType and CFF outlines drawn at read, fuzzed by the gate; the design of text M1, its three crates and the council's
 conditions, is decision 0030.
 Audio M1 has begun with `rocketfactory-audio`, its blocks, its own arithmetic, loudness after BS.1770-4, its sources
-and its resampler; its whole design, the mixer of a later crate among it, is in
+and its resampler, and `rocketfactory-mix`, the mixer of a timeline's sequence; their whole design is in
 docs/decisions/0031-audio-mixed-flat-from-a-stateless-mixer-measured-in-bins.md.
 
 ## The workspace and its gate

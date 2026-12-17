@@ -7,11 +7,14 @@
 //! first sample of the sequence outside at which the clip's place leaves them. A clip's place only rises, only falls,
 //! or stands between two of its speed's turns, so that is a search of each such stretch from the one asked about: two
 //! places asked a stretch, and halving within the one it leaves in. The whole tree is walked, as [`Timeline::heard`]
-//! walks it, and what it costs is counted: each track visited, at any depth, and each place asked.
+//! walks it, and every step of both walks is paid for before it is taken, at a [`Meter`]: each track stepped over, at
+//! any depth, heard or not; each place asked, the one a nested clip is entered at among them; each search of a ramp's
+//! speeds for a range, and each speed read in it. The first sample at which a change begins is all a mixer needs of
+//! the outermost sequence, so the walk back from the sample asked is taken only inside nested ones.
 
 use std::sync::Arc;
 
-use crate::{Clip, Item, Kind, Layer, SequenceId, Source, Timeline, TimelineError};
+use crate::{Clip, Item, Kind, Layer, Meter, SequenceId, Source, Timeline, TimelineError};
 
 /// What is heard at a sample of a sequence, and until when.
 #[derive(Clone, Debug, PartialEq)]
@@ -21,16 +24,10 @@ pub struct Until<'a> {
     /// The first later sample at which what is heard may differ: the clips, and the transitions, at any depth.
     /// `i64::MAX` where nothing ever changes.
     pub next: i64,
-    /// The tracks visited to find it, at every depth.
+    /// The tracks stepped over to find it, in both walks, at every depth, heard or not.
     pub visits: u64,
-    /// The places of clips asked to find it.
+    /// The places of clips asked to find it, in both walks.
     pub asked: u64,
-}
-
-#[derive(Default)]
-struct Cost {
-    visits: u64,
-    asked: u64,
 }
 
 impl Timeline {
@@ -42,15 +39,39 @@ impl Timeline {
     ///
     /// [`TimelineError::NoSuchSequence`], and what a clip's place refuses.
     pub fn heard_until(&self, sequence: SequenceId, sample: i64) -> Result<Until<'_>, TimelineError> {
-        let layers = self.heard(sequence, sample)?;
-        let mut cost = Cost::default();
-        let (_, next) = self.steady(sequence, Kind::Sound, sample, &mut cost)?;
-        Ok(Until { layers, next, visits: cost.visits, asked: cost.asked })
+        self.heard_until_paid(sequence, sample, &mut Meter::counting())
     }
 
-    /// The samples `lo..hi` around `n` of a sequence over which what is on stays the same. Nested sequences are walked
-    /// by recursion, held by the nesting a timeline was checked for as it was made.
-    fn steady(&self, id: SequenceId, kind: Kind, n: i64, cost: &mut Cost) -> Result<(i64, i64), TimelineError> {
+    /// [`Timeline::heard_until`], each step paid for at `meter` before it is taken. [`Until::visits`] and
+    /// [`Until::asked`] are the steps this question took.
+    ///
+    /// # Errors
+    ///
+    /// What [`Timeline::heard_until`] refuses, and [`TimelineError::PastBudget`] at the first step that would pass what
+    /// `meter` may spend.
+    pub fn heard_until_paid(
+        &self,
+        sequence: SequenceId,
+        sample: i64,
+        meter: &mut Meter,
+    ) -> Result<Until<'_>, TimelineError> {
+        let before = meter.steps();
+        let layers = self.layers_at(sequence, Kind::Sound, sample, meter)?;
+        let (_, next) = self.steady(sequence, Kind::Sound, sample, meter, false)?;
+        let after = meter.steps();
+        Ok(Until { layers, next, visits: after.tracks - before.tracks, asked: after.places - before.places })
+    }
+
+    /// The samples `lo..hi` around `n` of a sequence over which what is on stays the same; `lo` is `n` where `back` is
+    /// false. Nested sequences are walked by recursion, held by the nesting a timeline was checked for as it was made.
+    fn steady(
+        &self,
+        id: SequenceId,
+        kind: Kind,
+        n: i64,
+        meter: &mut Meter,
+        back: bool,
+    ) -> Result<(i64, i64), TimelineError> {
         let sequence = self.sequence(id).ok_or(TimelineError::NoSuchSequence(id))?;
         let (clock, unit) = (sequence.clock, kind.unit(sequence.clock));
         let ticks = n.saturating_mul(unit);
@@ -68,8 +89,11 @@ impl Timeline {
         fn heard(clip: &Clip, starts: i64) -> Option<(&Clip, i64)> {
             clip.enabled.then_some((clip, starts))
         }
-        for track in sequence.tracks.iter().filter(|track| track.enabled && track.kind == kind) {
-            cost.visits += 1;
+        for track in &sequence.tracks {
+            meter.track()?;
+            if !track.enabled || track.kind != kind {
+                continue;
+            }
             let Some((index, start, item)) = track.items.at(ticks) else {
                 // Before the first item nothing is on until the track begins; from its end on, nothing ever is.
                 split(if ticks < 0 { 0 } else { track.items.length() });
@@ -107,22 +131,29 @@ impl Timeline {
             let Source::Sequence(inner) = clip.source else { continue };
             let rate = self.own_rate(kind, clip.source)?;
             let place = |m: i64| clip.place(clock, m * unit - starts, rate);
-            let (inner_lo, inner_hi) = self.steady(inner, kind, place(n)?, cost)?;
+            meter.place()?;
+            let (inner_lo, inner_hi) = self.steady(inner, kind, place(n)?, meter, true)?;
             // Where the clip's place may turn, as samples of this sequence, in order.
             let own = |m: i64| clip.head + m * unit - starts;
-            let mut breaks: Vec<i64> =
-                clip.speed.breaks(own(lo), own(hi)).into_iter().map(|at| up(at - clip.head + starts, unit)).collect();
+            let mut breaks: Vec<i64> = clip
+                .speed
+                .breaks(own(if back { lo } else { n }), own(hi), meter)?
+                .into_iter()
+                .map(|at| up(at - clip.head + starts, unit))
+                .collect();
             breaks.sort_unstable();
             breaks.dedup();
             let mut inside = |m: i64| -> Result<bool, TimelineError> {
-                cost.asked += 1;
+                meter.place()?;
                 let at = place(m)?;
                 Ok(inner_lo <= at && at < inner_hi)
             };
             hi = leaves_after(n, hi, &breaks, &mut inside)?;
-            lo = leaves_before(n, lo, &breaks, &mut inside)?;
+            if back {
+                lo = leaves_before(n, lo, &breaks, &mut inside)?;
+            }
         }
-        Ok((lo, hi))
+        Ok((if back { lo } else { n }, hi))
     }
 }
 
