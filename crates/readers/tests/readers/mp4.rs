@@ -1,5 +1,5 @@
 //! The MP4 reader: what a movie's tables say is what each sample is found to be; every rule the council's design
-//! (decision next-the-mp4-container-read-by-its-tables) and its corrections set is broken on purpose and refused for
+//! (decision 0035) and its corrections set is broken on purpose and refused for
 //! its own reason; every prefix of a movie is refused or read as the whole; and the file is read in few reads, none of
 //! them into a media payload.
 

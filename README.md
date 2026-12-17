@@ -68,7 +68,7 @@ and every refusal a sentence, fuzzed in the gate by a fuzzer of its own (decisio
 0022). It reads a timeline's own document too (decision 0026); SVG, by an allowlist, into a vector drawing or its
 picture, naming what it leaves out ([its decision](docs/decisions/0034-svg-read-by-an-allowlist.md)); and an MP4's
 container: its tracks and the tables that find each sample, through a source of bytes, no byte of its media read
-(decision next-the-mp4-container-read-by-its-tables).
+(decision 0035).
 
 Host M1 puts the engines where people use them. A document's session (`rocketfactory-session`) answers
 commands as data, each a handle of the manifest, and draws frames from kept tiles. In a browser it runs as WebAssembly
