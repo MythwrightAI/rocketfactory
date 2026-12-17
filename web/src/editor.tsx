@@ -3,7 +3,8 @@
 // palette and, with its keys, in the `?` sheet and a menu; the Layers and History panels show the session's state.
 // The photo editor's tools (card rocketfactory-49) are moon glass's tools, each keyed, in the rail down the left,
 // their settings in the options bar; a tool's handle, run from the palette, chooses the tool. A click on a layer
-// chooses the one strokes paint.
+// chooses the one strokes paint. File > Open opens a file in a worker of its own, and the Export panel exports the
+// picture, its one press asking where to save (card rocketfactory-91).
 
 import { dock, group, split } from 'moonglass/src/core/dock.ts';
 import type { MoonGlass } from 'moonglass/src/core/app.ts';
@@ -15,6 +16,7 @@ import { CanvasView } from './canvas.tsx';
 import type { RfEngine } from './engine.ts';
 import { OptionsBar, ToolsRail } from './options.tsx';
 import type { HandleInfo } from './protocol.ts';
+import { ExportView, pickAndOpen } from './files.tsx';
 import { AdjustmentsView, LayersView } from './layers.tsx';
 import { Transforming } from './selection.tsx';
 import { gesture, Settings, TOOLS } from './tools.ts';
@@ -22,6 +24,8 @@ import { gesture, Settings, TOOLS } from './tools.ts';
 /** The keys each handle the page knows is given, as image editors key them; a handle not here is palette-only. */
 export const HANDLE_KEYS: Record<string, string> = {
   'raster.document.open-test-image': 'mod+alt+o',
+  // The Export panel, whose press asks where to save: a key alone cannot open a save dialog after a long wait.
+  'raster.document.export': 'mod+shift+e',
   'raster.history.undo': 'mod+z',
   'raster.history.redo': 'mod+shift+z',
   // Not Ctrl+Shift+N, which a browser keeps for its own new window.
@@ -63,9 +67,9 @@ export function editorTemplate(engine: RfEngine): Template<ImageOptions> {
   return {
     ...imageInfo,
     description: 'An image editor on rocketfactory: the document drawn by the engine in a worker, every handle a command.',
-    panels: imageInfo.panels.filter((one) => ['canvas', 'layers', 'adjustments', 'history'].includes(one.id)),
+    panels: [...imageInfo.panels.filter((one) => ['canvas', 'layers', 'adjustments', 'history'].includes(one.id)), { id: 'export', title: 'Export', kind: 'props', home: 'lower' }],
     chrome: { bar: true, tools: true, options: true },
-    dock: () => dock(split('s-main', 'row', { secondPx: 280 }, group('main', ['canvas']), split('s-side', 'column', { ratio: 0.36 }, group('upper', ['layers']), split('s-low', 'column', { ratio: 0.6 }, group('middle', ['adjustments']), group('lower', ['history']))))),
+    dock: () => dock(split('s-main', 'row', { secondPx: 280 }, group('main', ['canvas']), split('s-side', 'column', { ratio: 0.36 }, group('upper', ['layers']), split('s-low', 'column', { ratio: 0.6 }, group('middle', ['adjustments']), group('lower', ['history', 'export']))))),
     parts: (app: MoonGlass, _options: ImageOptions, kit: Kit): Parts => parts(app, kit, engine),
   };
 }
@@ -77,9 +81,12 @@ function parts(app: MoonGlass, kit: Kit, engine: RfEngine): Parts {
   app.views.add({ id: 'layers', title: 'Layers', home: 'upper', body: { kind: 'custom', component: () => <LayersView engine={engine} say={kit.say} /> } });
   app.views.add({ id: 'adjustments', title: 'Adjustments', home: 'middle', body: { kind: 'custom', component: () => <AdjustmentsView engine={engine} say={kit.say} /> } });
   app.views.add({ id: 'history', title: 'History', home: 'lower', body: { kind: 'custom', component: () => <HistoryView engine={engine} /> } });
+  app.views.add({ id: 'export', title: 'Export', home: 'lower', body: { kind: 'custom', component: () => <ExportView engine={engine} say={kit.say} /> } });
   for (const tool of TOOLS) app.tools.add({ id: tool.id, name: tool.name, key: tool.key });
   app.useTool('brush');
-  const menus = new Map<string, string[]>([['File', []], ['Edit', []], ['Select', []], ['Layer', []]]);
+  const menus = new Map<string, string[]>([['File', ['rf.document.open']], ['Edit', []], ['Select', []], ['Layer', []]]);
+  app.commands.add({ id: 'rf.document.open', name: 'Open…', run: () => void pickAndOpen(engine, kit.say) });
+  kit.bind({ 'mod+o': 'rf.document.open' }, 'not-typing');
   for (const handle of engine.handles) {
     const key = HANDLE_KEYS[handle.id];
     const tool = TOOLS.find((one) => one.handle === handle.id);
@@ -89,7 +96,7 @@ function parts(app: MoonGlass, kit: Kit, engine: RfEngine): Parts {
       if (!bounds) return void kit.say('Nothing is selected to transform: select something first.');
       transform.begin({ x0: bounds[0], y0: bounds[1], x1: bounds[2], y1: bounds[3] });
     };
-    const runs = tool ? () => app.useTool(tool.id) : handle.id === 'raster.select.transform' ? begin : () => void run(engine, handle, kit, settings);
+    const runs = tool ? () => app.useTool(tool.id) : handle.id === 'raster.select.transform' ? begin : handle.id === 'raster.document.export' ? () => app.openView('export') : () => void run(engine, handle, kit, settings);
     app.commands.add({ id: handle.id, name: handle.title, run: runs, paletteOnly: !key });
     if (key) kit.bind({ [key]: handle.id }, 'not-typing');
     if (!tool) menus.get(MENUS[handle.id.split('.')[1] ?? ''] ?? 'Edit')?.push(handle.id);

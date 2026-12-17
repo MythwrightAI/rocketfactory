@@ -194,6 +194,20 @@ export function attachTools(host: ToolsHost): () => void {
     },
   };
   Object.assign(gesture, owned);
+  // Another file opened makes the canvas another document's: a polygon or a drag begun on the one before is let go,
+  // its mark with it, so that nothing of it reaches the new one. An open that is refused changes nothing, and keeps
+  // them. A stroke needs nothing here: the new worker never took its number, and drops the rest of it.
+  const adoptions = () => engine.generation;
+  let adopted = adoptions();
+  const unadopted = engine.listen(() => {
+    if (adoptions() === adopted) return;
+    adopted = adoptions();
+    owned.cancel();
+    if (drag) {
+      drag = null;
+      host.drag(null);
+    }
+  });
   // Another tool chosen lets an unfinished polygon go: it would otherwise take that tool's moves as its own.
   const unchosen = app.listen(() => {
     if (polygon && app.tool !== 'polygon') owned.cancel();
@@ -315,6 +329,7 @@ export function attachTools(host: ToolsHost): () => void {
     // The canvas closed with the pointer down: no pointer is heard from here on, so its stroke ends where it is.
     endStroke();
     unchosen();
+    unadopted();
     if (gesture.apply === owned.apply) Object.assign(gesture, { apply: null, cancel: null, back: null });
     element.removeEventListener('pointerdown', onDown);
     element.removeEventListener('pointermove', onMove);

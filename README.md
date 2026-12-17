@@ -117,4 +117,6 @@ The editor's page is built and checked apart from `./check`, whose browser step 
 lock's version), and the page bundled by esbuild after a type check. It needs moon glass beside this repository, and
 borrows esbuild, preact and TypeScript read only from the `node_modules` moon glass's build borrows; nothing is
 fetched. `web/check.mjs` runs the end to end in headless Chromium (`--webgpu`, or `--gpu webgl2` or `canvas2d`), and
-`web/serve` serves the page on `127.0.0.1:7795`, where `?measure` measures it in any browser.
+`web/serve` serves the page on `127.0.0.1:7795`, where `?measure` measures it in any browser. `web/check-files.mjs` checks
+opening and exporting alone, with files it makes from the readers' seeds; given `--cost DIR`, it times each file in DIR
+opened and the largest exports, with the memory each took.

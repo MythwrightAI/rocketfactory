@@ -43,6 +43,8 @@ pub struct Engine {
     said: String,
     /// Whether a read may be asked to trap, for the page's check: an engine of a shipped page never is.
     faults: bool,
+    /// The most an export may be, lowered for the page's check ([`Self::faults_most`]); [`MOST_EXPORT`] where `None`.
+    most: Option<u64>,
 }
 
 #[wasm_bindgen]
@@ -51,12 +53,26 @@ impl Engine {
     #[wasm_bindgen(constructor)]
     #[must_use]
     pub fn new(kept: u32) -> Self {
-        Self { session: Session::new(kept as usize), stats: FrameStats::default(), said: String::new(), faults: false }
+        Self {
+            session: Session::new(kept as usize),
+            stats: FrameStats::default(),
+            said: String::new(),
+            faults: false,
+            most: None,
+        }
     }
 
     /// Lets [`Self::read`] be asked to trap: called only by a page started with its faults on.
     pub fn faults_on(&mut self) {
         self.faults = true;
+    }
+
+    /// Holds every export after this to `bytes`, as if that were the most an export may be, so the page's check can see
+    /// a file passing it come to no file without writing 1 GiB. Heeded only once [`Self::faults_on`] was called.
+    pub fn faults_most(&mut self, bytes: u32) {
+        if self.faults {
+            self.most = Some(u64::from(bytes));
+        }
     }
 
     /// Reads a file's bytes, named `name`, under the worker's own limits, and makes it the document. `trap` asks the
@@ -105,7 +121,8 @@ impl Engine {
                 std::io::Error::other(said)
             })
         };
-        match exporting::export(&self.session, &plan, PART, MOST_EXPORT, hand, &mut |done, all| sink.rows(done, all)) {
+        let most = self.most.unwrap_or(MOST_EXPORT);
+        match exporting::export(&self.session, &plan, PART, most, hand, &mut |done, all| sink.rows(done, all)) {
             Ok(made) => format!(
                 "{{\"ok\":true,\"said\":{},\"bytes\":{},\"clipped\":{},\"parts\":{}}}",
                 quoted(&made.said),
