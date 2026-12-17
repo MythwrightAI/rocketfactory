@@ -4,13 +4,16 @@
 //! to an inflater written apart from it; `png`, `tiff` and `layered` hold each writer's files byte by byte where they
 //! can be worked by hand, and read back by `read`'s readers, which are the tests' alone, otherwise; `limits` holds the
 //! reading limits to their tables of cases, and to the files the writers make; `destination` holds every writer to
-//! leaving its destination empty when it refuses, and to stopping when its destination fails.
+//! leaving its destination empty when it refuses, and to stopping when its destination fails; `parted` holds what an
+//! export to an editor's page asks: a file in numbered parts, each row told, the clipped pixels counted, and a raw
+//! TIFF's size and a PNG's header known before a byte is written.
 
 mod checksums;
 mod deflate;
 mod destination;
 mod layered;
 mod limits;
+mod parted;
 mod png;
 mod read;
 mod svg;

@@ -79,4 +79,14 @@ impl Steps {
     pub(crate) const fn used(&self) -> u64 {
         self.used
     }
+
+    /// The steps left.
+    pub(crate) const fn left(&self) -> u64 {
+        self.most - self.used
+    }
+
+    /// The most steps allowed.
+    pub(crate) const fn most(&self) -> u64 {
+        self.most
+    }
 }

@@ -4,8 +4,8 @@ use rocketfactory_colour::half;
 use rocketfactory_core::Limits;
 use rocketfactory_core::Rect;
 use rocketfactory_raster::view::{
-    MOST_SCALE, MOST_VIEW_PIXELS, MOST_VIEW_SIDE, TILE_BYTES, TileKey, VIEW_TILE, View, composite_tile, downsample,
-    quantize, render,
+    MOST_SCALE, MOST_VIEW_PIXELS, MOST_VIEW_SIDE, TILE_BYTES, TileKey, VIEW_TILE, View, composite_tile,
+    composite_tile_in, downsample, quantize, remake_region, remake_region_in, render,
 };
 use rocketfactory_raster::{Format, StackError, composite};
 
@@ -162,6 +162,67 @@ fn a_tile_cut_where_the_canvas_ends_keeps_each_pixel_at_its_place() {
                 quantize(one[0]).map(half::decode)
             };
             assert_eq!(*pixel, expected, "column {column}, row {row}");
+        }
+    }
+}
+
+/// A block cut at the canvas is held to the limits whole, as compositing it whole would be, before anything is
+/// allocated. The council's case: a 33 × 33 canvas, whose block at level 5 is 64 × 64, under 40,000 bytes. The inside
+/// alone is 21,780 bytes at 20 a pixel and fits; the block at 8 a pixel, 32,768, would fit too; at the 20 a pixel
+/// compositing it asks, 81,920, it does not. It is refused as `remake_region` refuses it, and the tile is left as it was.
+#[test]
+fn a_block_cut_at_the_canvas_is_held_to_the_limits_whole_before_anything_is_allocated() {
+    let canvas = Rect::new(0, 0, 33, 33);
+    let mut stack = stack(Format::F16, 32);
+    let layer = stack.insert(0, "layer").expect("inserted");
+    stack.fill_region(layer, Rect::new(-5, -5, 50, 50), rgba(0.25, 0.5, 0.75, 1.0)).expect("filled");
+    let tight = stack.clone().with_limits(Limits { decompressed_bytes: 40_000, ..Limits::DEFAULT });
+    let key = TileKey { level: 5, x: 0, y: 0 };
+    let block = Rect::new(0, 0, 64, 64);
+    // The charges by hand, one buffer of 16 bytes a pixel and the mask a run reads beside it, 4: the inside 21,780, the
+    // block 81,920 at 20 a pixel and 32,768 at 8, against 40,000.
+    assert!(composite(&tight, canvas).is_ok(), "the inside alone fits");
+    let whole = composite(&tight, block).expect_err("the block whole does not");
+    assert!(matches!(whole, StackError::PastLimit(_)), "{whole}");
+    // Refused, as the block made with no canvas is, and the tile untouched.
+    let before = vec![[7u16; 4]; (VIEW_TILE * VIEW_TILE) as usize];
+    let mut tile = before.clone();
+    assert_eq!(remake_region_in(&tight, key, &mut tile, canvas, canvas), Err(whole.clone()));
+    assert_eq!(remake_region(&tight, key, &mut tile, canvas), Err(whole));
+    assert!(tile == before, "a refused block leaves the tile as it was");
+    // Within the stack's own limits it is made, to the word the tile made from level 0 cut to the canvas and halved.
+    let mut made = composite_tile_in(&stack, TileKey { level: 0, x: 0, y: 0 }, canvas).expect("level 0");
+    for _ in 1..=5 {
+        made = downsample([Some(&made), None, None, None]);
+    }
+    let mut tile = vec![[0u16; 4]; (VIEW_TILE * VIEW_TILE) as usize];
+    assert_eq!(remake_region_in(&stack, key, &mut tile, canvas, canvas), Ok(block));
+    assert!(tile == made, "the block made again is the tile made whole");
+}
+
+/// A block that the canvas misses, its corner at the edge of `i32` in x and again in y: it is made transparent in the
+/// tile, the rest of the tile left as it was, and the block given back, with no offset of it overflowing.
+#[test]
+fn a_block_the_canvas_misses_at_the_edge_of_i32_is_made_transparent_and_the_rest_of_its_tile_left_as_it_was() {
+    let canvas = Rect::new(0, 0, 301, 203);
+    let mut stack = stack(Format::F16, 64);
+    let layer = stack.insert(0, "layer").expect("inserted");
+    stack.fill_region(layer, Rect::new(0, 0, 301, 203), rgba(0.25, 0.5, 0.75, 1.0)).expect("filled");
+    let side = VIEW_TILE as usize;
+    for (key, region) in [
+        (TileKey { level: 0, x: i32::MIN / 256, y: 0 }, Rect::new(i32::MIN, 3, i32::MIN + 10, 12)),
+        (TileKey { level: 0, x: 0, y: i32::MIN / 256 }, Rect::new(5, i32::MIN, 17, i32::MIN + 7)),
+    ] {
+        let mut tile = vec![[7u16; 4]; side * side];
+        assert_eq!(remake_region_in(&stack, key, &mut tile, region, canvas), Ok(region), "{region:?}");
+        let (ox, oy) = key.origin();
+        for (i, word) in tile.iter().enumerate() {
+            let (x, y) = (ox + (i % side) as i64, oy + (i / side) as i64);
+            let inside = x >= i64::from(region.x0)
+                && x < i64::from(region.x1)
+                && y >= i64::from(region.y0)
+                && y < i64::from(region.y1);
+            assert_eq!(*word, if inside { [0; 4] } else { [7; 4] }, "{region:?}: ({x}, {y})");
         }
     }
 }

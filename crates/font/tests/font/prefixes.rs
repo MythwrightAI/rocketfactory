@@ -58,7 +58,8 @@ fn last_end(bytes: &[u8]) -> usize {
 }
 
 #[test]
-fn every_prefix_of_a_real_font_at_its_tables_edges_and_at_cuts_by_seed_is_refused_or_read_the_same() {
+fn every_prefix_of_a_real_font_two_either_side_of_its_tables_edges_and_at_256_cuts_by_seed_is_refused_or_read_the_same()
+{
     for (name, bytes) in FONTS {
         let source = Source::new(Arc::from(bytes), &FontLimits::DEFAULT).expect("read");
         let font = Font::read(&source, 0, &FontLimits::DEFAULT).expect("read");
@@ -67,11 +68,11 @@ fn every_prefix_of_a_real_font_at_its_tables_edges_and_at_cuts_by_seed_is_refuse
             .iter()
             .flat_map(|record| {
                 let (start, end) = (record.offset as usize, (record.offset + record.length) as usize);
-                [start.saturating_sub(1), start, start + 1, end.saturating_sub(1), end, end + 1]
+                (0..=4).flat_map(move |k| [(start + k).saturating_sub(2), (end + k).saturating_sub(2)])
             })
             .collect();
         let mut state = bytes.len() as u64;
-        for _ in 0..32 {
+        for _ in 0..256 {
             state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
             cuts.push((state >> 33) as usize % bytes.len());
         }

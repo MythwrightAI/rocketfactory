@@ -46,6 +46,15 @@ impl Depth {
         }
     }
 
+    /// Whether `value` is clipped by [`Depth::quantise`]: its nearest sample would be below 0 or past the most, so
+    /// below −½ or past the most and ½ of a step, or it is not a number. Float noise at black and white rounds to them,
+    /// and is not counted.
+    #[must_use]
+    pub fn clips(self, value: f32) -> bool {
+        let most = f32::from(self.most());
+        !(value * most >= -0.5 && value * most < most + 0.5)
+    }
+
     /// `value`, held to 0 to 1 (not a number is 0), as the nearest sample.
     #[must_use]
     pub fn quantise(self, value: f32) -> u16 {
@@ -97,31 +106,43 @@ impl Encoder {
 
     /// A straight-alpha colour as four samples.
     pub(crate) fn straight(&self, colour: Rgba) -> [u16; 4] {
-        let c = self.conversion.apply(colour);
-        let q = |v: f32| self.depth.quantise(self.transfer.from_linear(v));
-        [q(c.r), q(c.g), q(c.b), self.depth.quantise(colour.a)]
+        self.straight_seen(colour, &mut false)
     }
 
-    /// A composited colour as four samples, its alpha as [`Alpha`] says.
-    pub(crate) fn composited(&self, colour: Premultiplied) -> [u16; 4] {
+    /// [`Encoder::straight`], setting `clipped` where a sample is clipped ([`Depth::clips`]).
+    fn straight_seen(&self, colour: Rgba, clipped: &mut bool) -> [u16; 4] {
+        let c = self.conversion.apply(colour);
+        let q = |v: f32, clipped: &mut bool| {
+            *clipped |= self.depth.clips(v);
+            self.depth.quantise(v)
+        };
+        let t = |v: f32| self.transfer.from_linear(v);
+        [q(t(c.r), clipped), q(t(c.g), clipped), q(t(c.b), clipped), q(colour.a, clipped)]
+    }
+
+    /// A composited colour as four samples, its alpha as [`Alpha`] says, setting `clipped` where a sample is clipped.
+    pub(crate) fn composited(&self, colour: Premultiplied, clipped: &mut bool) -> [u16; 4] {
         match self.alpha {
-            Alpha::Straight => self.straight(colour.unpremultiply()),
+            Alpha::Straight => self.straight_seen(colour.unpremultiply(), clipped),
             Alpha::Dropped => {
                 let under = 1.0 - colour.a.clamp(0.0, 1.0);
-                self.straight(Rgba { r: colour.r + under, g: colour.g + under, b: colour.b + under, a: 1.0 })
+                let over = Rgba { r: colour.r + under, g: colour.g + under, b: colour.b + under, a: 1.0 };
+                self.straight_seen(over, clipped)
             }
-            Alpha::Matted => self.matted(colour.unpremultiply()),
+            Alpha::Matted => self.matted(colour.unpremultiply(), clipped),
         }
     }
 
     /// A straight colour laid over white in the file's encoded values, by the alpha as the file holds it, so that a
     /// reader which takes the white out by that alpha has the colour back.
-    fn matted(&self, colour: Rgba) -> [u16; 4] {
+    fn matted(&self, colour: Rgba, clipped: &mut bool) -> [u16; 4] {
         let c = self.conversion.apply(colour);
+        *clipped |= self.depth.clips(colour.a);
         let alpha = self.depth.quantise(colour.a);
         let cover = f32::from(alpha) / f32::from(self.depth.most());
-        let over = |v: f32| {
+        let mut over = |v: f32| {
             let encoded = self.transfer.from_linear(v);
+            *clipped |= self.depth.clips(encoded);
             let encoded = if encoded.is_nan() { 0.0 } else { encoded.clamp(0.0, 1.0) };
             self.depth.quantise(encoded * cover + (1.0 - cover))
         };
@@ -177,16 +198,31 @@ pub(crate) fn fits(stack: &Stack, rect: Rect, beside: Option<u64>) -> Result<(),
     Ok(())
 }
 
+/// What a writer tells as it writes: each row done, of how many. The page shows an export's progress from it.
+pub type Progress<'a> = &'a mut dyn FnMut(u32, u32);
+
+/// What a writer did: the bytes it wrote, and how many pixels had a sample clipped ([`Depth::clips`]): colours past
+/// the file's gamut or past white (an `Add` blend can pass 1), held to what its samples can say.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Written {
+    /// The file's bytes.
+    pub bytes: u64,
+    /// Pixels with at least one sample clipped.
+    pub clipped: u64,
+}
+
 /// Composites `rect` of `stack` a band of rows at a time and hands each row's samples to `row`, top first, stopping at
 /// the first row it fails on. A band is as tall as a tile, so what is held at once is the stack's own bound on a
-/// composite.
+/// composite. Once each row is taken, `progress` is told it and the rows in all. Gives the pixels with a sample clipped.
 pub(crate) fn rows(
     stack: &Stack,
     rect: Rect,
     encoder: &Encoder,
+    progress: Progress<'_>,
     mut row: impl FnMut(&[[u16; 4]]) -> Result<(), WriteError>,
-) -> Result<(), WriteError> {
+) -> Result<u64, WriteError> {
     let width = rect.width() as usize;
+    let (height, mut done, mut clipped) = (rect.height(), 0u32, 0u64);
     let mut samples = Vec::with_capacity(width);
     let mut y = rect.y0;
     while y < rect.y1 {
@@ -194,12 +230,19 @@ pub(crate) fn rows(
         let colours = composite(stack, part)?;
         for line in colours.chunks_exact(width) {
             samples.clear();
-            samples.extend(line.iter().map(|c| encoder.composited(*c)));
+            samples.extend(line.iter().map(|c| {
+                let mut seen = false;
+                let made = encoder.composited(*c, &mut seen);
+                clipped += u64::from(seen);
+                made
+            }));
             row(&samples)?;
+            done += 1;
+            progress(done, height);
         }
         y = part.y1;
     }
-    Ok(())
+    Ok(clipped)
 }
 
 /// That a file of at most `asked` bytes stays within the bytes `limits` allow at once.

@@ -323,9 +323,10 @@ fn item(json: &mut Json<'_>) -> Result<Item, ReadError> {
             }
             "ramp" => {
                 let keys = json.list(limits::RAMP_KEYS, speed_key)?;
-                // Copied into the ramp, beside what it has run through at each.
-                json.block(keys.len().saturating_mul(size_of::<SpeedKey>()) + SHARED)?;
-                json.block(keys.len().saturating_mul(size_of::<i128>()) + SHARED)?;
+                // Copied into the ramp, beside what it has run through at each and the side a freeze in each shows.
+                for bytes in Ramp::blocks(keys.len()) {
+                    json.block(bytes + SHARED)?;
+                }
                 speed = Some(Speed::Ramp(held(Ramp::new(&keys))?));
             }
             "enabled" => clip.enabled = json.flag()?,
@@ -553,6 +554,23 @@ mod tests {
 
     fn charged(text: &str) -> (Parts, u64) {
         parts(text.as_bytes(), &TimelineLimits::DEFAULT).unwrap_or_else(|why| panic!("{why}"))
+    }
+
+    /// A ramp is charged the room its list of speeds grew into, and each of the three blocks the ramp keeps, to the byte:
+    /// what is kept beyond the same clip at a constant speed.
+    #[test]
+    fn a_ramp_is_charged_each_block_it_keeps() {
+        let clip = |speed: &str| {
+            let clip = format!("{{\"id\":10,\"sequence\":2,\"start\":\"0/1\",\"length\":2000,{speed}}}");
+            charged(&format!("{GAPS}{clip}]}}]}}]}}").replace("\"next\":9", "\"next\":2000")).1
+        };
+        let keys: Vec<String> = (0..5).map(|i| format!("{{\"at\":{},\"speed\":1000}}", 10 * i)).collect();
+        let ramp = clip(&format!("\"ramp\":[{}]", keys.join(",")));
+        let constant = clip("\"speed\":\"1/1\"");
+        let grown = [4, 8].map(|room| room * size_of::<SpeedKey>() + BLOCK);
+        let kept = Ramp::blocks(5).map(|bytes| bytes + SHARED + BLOCK);
+        assert_eq!(Ramp::blocks(5), [5 * size_of::<SpeedKey>(), 5 * 16, 5]);
+        assert_eq!(ramp - constant, (grown.iter().sum::<usize>() + kept.iter().sum::<usize>()) as u64);
     }
 
     /// A track's items are charged again as they are made into runs: tidied, then copied beside their ids and links.

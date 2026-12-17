@@ -13,6 +13,8 @@ pub const UNITS_PER_EM: std::ops::RangeInclusive<u16> = 16..=16_384;
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Head {
     pub(crate) units_per_em: u16,
+    /// Whether `loca` gives its places in four bytes each, not two.
+    pub(crate) long: bool,
 }
 
 pub(crate) fn head(mut at: Cursor<'_>) -> Result<Head, FontError> {
@@ -40,7 +42,7 @@ pub(crate) fn head(mut at: Cursor<'_>) -> Result<Head, FontError> {
     if data != 0 {
         return invalid(place, "the form of its glyphs' data", data.into());
     }
-    Ok(Head { units_per_em })
+    Ok(Head { units_per_em, long: index_to_loc == 1 })
 }
 
 /// `maxp`'s count of glyphs, at least 1, glyph 0 being the one drawn for a character the font lacks.

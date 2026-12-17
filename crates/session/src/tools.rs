@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use rocketfactory_core::Rect;
 use rocketfactory_paint::{Brush, Painting, Response, Sample, Stroke, Tool};
-use rocketfactory_raster::view::{VIEW_TILE, remake_region};
+use rocketfactory_raster::view::{VIEW_TILE, remake_region_in};
 use rocketfactory_raster::{Affine, Combine, Entry, LayerId, Sample as WandSample, Shape, Stack, Wand};
 
 use crate::handles::{
@@ -43,12 +43,13 @@ impl Stroking {
 }
 
 impl Session {
-    /// The layer strokes paint on: the one last added, else the top pixel layer.
+    /// The chosen layer, which strokes paint on and the layer commands change: the one last chosen or added, of any
+    /// kind, else the top pixel layer.
     #[must_use]
     pub fn active_layer(&self) -> Option<LayerId> {
         let stack = self.document.as_ref()?.stack();
         if let Some(id) = self.active
-            && stack.layer(id).is_some()
+            && stack.entry(id).is_some()
         {
             return Some(id);
         }
@@ -132,8 +133,12 @@ impl Session {
             let stack =
                 self.document.as_ref().ok_or_else(|| "No document is open: open one first.".to_owned())?.stack();
             let chosen = LayerId(params.scalar("layer") as u64);
-            let layer = stack.layer(chosen).ok_or_else(|| format!("There is no pixel layer {}.", chosen.0))?;
-            let said = format!("Strokes paint {}.", layer.name());
+            let entry = stack.entry(chosen).ok_or_else(|| format!("There is no layer {}.", chosen.0))?;
+            let said = if entry.as_layer().is_some() {
+                format!("Strokes paint {}.", entry.name())
+            } else {
+                format!("Chose {}.", entry.name())
+            };
             self.active = Some(chosen);
             return Ok(Reply { said, changed: Rect::EMPTY, selection: false });
         }
@@ -226,6 +231,14 @@ impl Session {
             .ok_or_else(|| format!("{id:?} is not a brush: a stroke is of {BRUSH}, {ERASER} or {SMUDGE}."))?;
         let params = Params::parse(handle, words)?;
         let layer = self.active_layer().ok_or_else(|| "There is no pixel layer to paint on.".to_owned())?;
+        if let Some(entry) = self.document.as_ref().and_then(|d| d.stack().entry(layer))
+            && entry.as_layer().is_none()
+        {
+            return Err(format!(
+                "{} is no pixel layer, so a stroke has nothing to paint: choose a pixel layer first.",
+                entry.name()
+            ));
+        }
         if self.selection_bounds().is_none() && self.document.as_ref().is_some_and(|d| !d.selection().is_none()) {
             return Err("Nothing in the picture is selected, so a stroke would change nothing: let the selection go (Ctrl+D) or select inside the picture.".to_owned());
         }
@@ -303,11 +316,12 @@ impl Session {
 
     /// Makes again, in place, the part of every kept tile a stroke's samples reached, from the stack as it shows now:
     /// no tile is let go or made whole again, and none waits for the finer tiles under it (raster's
-    /// `remake_region`, to the word what a full make gives). A tile already stale stays so.
+    /// `remake_region_in`, cut to the canvas, to the word what a full make gives). A tile already stale stays so.
     fn remade(&mut self, region: Rect) {
         if region.is_empty() {
             return;
         }
+        let canvas = self.canvas();
         let Some(stroking) = self.stroke.as_ref() else { return };
         let live = &stroking.live;
         for (key, kept) in &mut self.tiles {
@@ -315,7 +329,7 @@ impl Session {
                 continue;
             }
             let words = Arc::make_mut(&mut kept.words);
-            let Ok(block) = remake_region(live, *key, words, region) else {
+            let Ok(block) = remake_region_in(live, *key, words, region, canvas) else {
                 // Past the stack's limits for one composite: the tile is made again whole, a piece at a time.
                 kept.stale = true;
                 continue;

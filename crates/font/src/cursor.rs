@@ -29,6 +29,11 @@ impl<'a> Cursor<'a> {
         }
     }
 
+    /// The whole file the part is of.
+    pub(crate) const fn file(&self) -> &'a [u8] {
+        self.bytes
+    }
+
     pub(crate) const fn place(&self) -> Where {
         self.place
     }

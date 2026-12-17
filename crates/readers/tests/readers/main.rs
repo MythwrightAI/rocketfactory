@@ -7,10 +7,15 @@
 //! `loss` holds that what would change the picture is never passed over: files `built` by hand, each with one thing the
 //! readers do not read, refused by its name. `work` holds the work a file can ask for to the file's size, counted and
 //! not timed. `timeline` holds a timeline's document to its bytes, its lines and the timeline's own checks, and `otio` the
-//! interchange in OpenTimelineIO's shape to what a sequence shows.
+//! interchange in OpenTimelineIO's shape to what a sequence shows. `held` holds what a read keeps: the canvas it gives,
+//! its buffers reserved once and within what the file can fill, and streams one after another inflated into one buffer,
+//! each checked from its own start. `again` holds whether a file about to be written will be read here, asked of the
+//! readers' own limits, to what reading it once written says.
 
+mod again;
 mod built;
 mod carried;
+mod held;
 mod loss;
 mod otio;
 mod refused;

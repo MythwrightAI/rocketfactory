@@ -160,6 +160,13 @@ pub enum TimelineError {
         /// The most there may be.
         limit: u64,
     },
+    /// A question that would pass the units its [`Meter`](crate::Meter) may spend: it stops before the step that would.
+    PastBudget {
+        /// The units it may spend.
+        most: u64,
+        /// The units spent when it stopped.
+        spent: u64,
+    },
 }
 
 /// A track with too little room for an edit, and the ways out.
@@ -298,6 +305,10 @@ impl fmt::Display for TimelineError {
             Self::NotANumber => f.write_str("A setting's numbers must be finite."),
             Self::Keys(why) => f.write_str(why),
             Self::TooMany { what, limit } => write!(f, "There may be at most {limit} {what}."),
+            Self::PastBudget { most, spent } => write!(
+                f,
+                "The question would pass the {most} units it may spend; it stopped at {spent}, before the step past them."
+            ),
             Self::Unwritable(clip) => write!(
                 f,
                 "Where the {clip} starts in its source is, at its nearest frame, more than {} seconds into it, so it \

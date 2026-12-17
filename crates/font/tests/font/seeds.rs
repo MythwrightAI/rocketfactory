@@ -1,15 +1,19 @@
 //! The fuzzer's kept seeds are what the writer makes now. A change to the writer that changes a seed fails here until
 //! the seed is written again, natively, with `WRITE_SEEDS=1 cargo test -p rocketfactory-font --test font seeds`.
 
+use super::glyphs;
 use super::write::{self, font, plain};
 
-const KEPT: [(&str, &[u8]); 6] = [
+const KEPT: [(&str, &[u8]); 9] = [
     ("plain.ttf", include_bytes!("../../fuzz/corpus/font/plain.ttf")),
     ("latin.ttf", include_bytes!("../../fuzz/corpus/font/latin.ttf")),
     ("wide.ttf", include_bytes!("../../fuzz/corpus/font/wide.ttf")),
     ("roman.ttf", include_bytes!("../../fuzz/corpus/font/roman.ttf")),
     ("vertical.ttf", include_bytes!("../../fuzz/corpus/font/vertical.ttf")),
     ("collection.ttc", include_bytes!("../../fuzz/corpus/font/collection.ttc")),
+    ("composite.ttf", include_bytes!("../../fuzz/corpus/font/composite.ttf")),
+    ("cff.otf", include_bytes!("../../fuzz/corpus/font/cff.otf")),
+    ("cid.otf", include_bytes!("../../fuzz/corpus/font/cid.otf")),
 ];
 
 fn written(name: &str) -> Vec<u8> {
@@ -19,6 +23,9 @@ fn written(name: &str) -> Vec<u8> {
         "wide.ttf" => write::wide(),
         "roman.ttf" => write::roman(),
         "vertical.ttf" => write::vertical(),
+        "composite.ttf" => glyphs::composite_seed(),
+        "cff.otf" => glyphs::cff_seed(),
+        "cid.otf" => glyphs::cid_seed(),
         _ => write::pair(),
     }
 }

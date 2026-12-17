@@ -49,8 +49,8 @@ pub mod timeline;
 pub use error::ReadError;
 
 use rocketfactory_colour::WorkingSpace;
-use rocketfactory_core::{Format, Limits, identify};
-use rocketfactory_formats::limits::{PngLimits, PsdLimits, TiffLimits};
+use rocketfactory_core::{Format, Limits, Rect, identify};
+use rocketfactory_formats::limits::{PngHeader, PngLimits, PsdLimits, TiffImage, TiffLimits};
 use rocketfactory_raster::{Stack, TileSize};
 
 /// What a read makes and what it is held to.
@@ -88,16 +88,73 @@ impl Default for ReadOptions {
     }
 }
 
-/// The file `bytes` as a stack, its format told by its first bytes.
+/// A picture read, with its canvas: the width and height its file's header gives. The stack's layers may reach past
+/// it (a layered document's layer may hang over the edge), so what is shown and exported is the canvas, not the stack's
+/// content.
+#[derive(Debug)]
+pub struct Opened {
+    /// The picture.
+    pub stack: Stack,
+    /// The canvas's width, as the header gives it.
+    pub width: u32,
+    /// The canvas's height, as the header gives it.
+    pub height: u32,
+}
+
+/// The file `bytes` as a stack, its format told by its first bytes. The stack of [`read_sized`], by the same path.
 ///
 /// # Errors
 ///
 /// [`ReadError::NotAllowed`] for a file on no signature of the allowlist, and whatever its reader refuses.
 pub fn read(bytes: &[u8], options: &ReadOptions) -> Result<Stack, ReadError> {
+    read_sized(bytes, options).map(|opened| opened.stack)
+}
+
+/// The file `bytes` as a stack with its canvas, its format told by its first bytes.
+///
+/// # Errors
+///
+/// As [`read`].
+pub fn read_sized(bytes: &[u8], options: &ReadOptions) -> Result<Opened, ReadError> {
     match identify(bytes).map_err(ReadError::NotAllowed)? {
-        Format::Png => png::read(bytes, options),
-        Format::Tiff => tiff::read(bytes, options),
-        Format::Psd => psd::read(bytes, options),
+        Format::Png => png::read_sized(bytes, options),
+        Format::Tiff => tiff::read_sized(bytes, options),
+        Format::Psd => psd::read_sized(bytes, options),
         Format::Timeline | Format::Font | Format::Interchange => Err(ReadError::NotOfKind { wanted: "a picture" }),
     }
+}
+
+/// What a writer is about to write, as a reader is asked of it before any sample is read: a PNG's header, or a TIFF's
+/// fields that decide how it is read (`rocketfactory_formats::png_header` and `tiff_image` give each as the writers
+/// write it).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Header {
+    /// A PNG's.
+    Png(PngHeader),
+    /// A TIFF's.
+    Tiff(TiffImage),
+}
+
+/// Whether a file of `header` would be read here under `options`, asked before it is written: the readers' own limits,
+/// asked of it as reading it asks them (a PNG's header, a TIFF's image), and the bytes of tiles its one layer takes,
+/// each tile counted whole, against [`ReadOptions::stack_bytes`]. What a refusal says is what reading the file would
+/// say. A file's own size, and anything decided by its bytes past the header, are not asked.
+///
+/// # Errors
+///
+/// The [`ReadError`] reading such a file would refuse it with, for its header or its tiles.
+pub fn reads_back(header: &Header, options: &ReadOptions) -> Result<(), ReadError> {
+    let (width, height) = match header {
+        Header::Png(h) => {
+            options.png.header(*h)?;
+            (h.width, h.height)
+        }
+        Header::Tiff(image) => {
+            let rows_per_strip = image.rows_per_strip.min(image.height);
+            options.tiff.image(&TiffImage { rows_per_strip, ..image.clone() })?;
+            (image.width, image.height)
+        }
+    };
+    let rect = Rect::new(0, 0, i32::try_from(width).unwrap_or(i32::MAX), i32::try_from(height).unwrap_or(i32::MAX));
+    place::Room(options.stack_bytes).take(options.tile, rect, 8)
 }

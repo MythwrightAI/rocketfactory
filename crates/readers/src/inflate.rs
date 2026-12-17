@@ -37,6 +37,45 @@ pub struct Inflated {
 /// what was made, and a stream that makes more or fewer bytes than expected; [`ReadError::Truncated`] where `data`
 /// ends within it; a preset dictionary, which nothing here holds, is refused as not allowed.
 pub fn zlib(data: &[u8], expected: usize, format: &'static str) -> Result<Inflated, ReadError> {
+    let mut bytes = Vec::new();
+    let (taken, laid) = zlib_into(data, &mut bytes, expected, format)?;
+    Ok(Inflated { bytes, taken, laid })
+}
+
+/// The zlib stream at the start of `data`, inflated onto the end of `out`, as [`zlib`] does it, so that streams one
+/// after another (a file's strips) are put in one buffer and none is held twice. Gives the bytes it took and the code
+/// lengths it laid.
+///
+/// Every check counts from where this stream begins in `out`, never from `out`'s start: a distance may reach back only
+/// into what this stream made, the room left and the final length are this stream's against `expected`, and the
+/// checksum is over this stream's bytes. So a stream that reaches back into the one before it is refused, as it is
+/// alone. `out` is reserved no more than [`zlib`] reserves; a caller that reserved it whole is not regrown. On a
+/// refusal, `out` is cut back to where it stood.
+///
+/// # Errors
+///
+/// As [`zlib`].
+pub fn zlib_into(
+    data: &[u8],
+    out: &mut Vec<u8>,
+    expected: usize,
+    format: &'static str,
+) -> Result<(usize, u64), ReadError> {
+    let begin = out.len();
+    let made = inflate_onto(data, out, begin, expected, format);
+    if made.is_err() {
+        out.truncate(begin);
+    }
+    made
+}
+
+fn inflate_onto(
+    data: &[u8],
+    out: &mut Vec<u8>,
+    begin: usize,
+    expected: usize,
+    format: &'static str,
+) -> Result<(usize, u64), ReadError> {
     let [cmf, flg] = match data {
         [cmf, flg, ..] => [*cmf, *flg],
         _ => return Err(ReadError::Truncated { format, what: "compressed data's header" }),
@@ -47,10 +86,10 @@ pub fn zlib(data: &[u8], expected: usize, format: &'static str) -> Result<Inflat
     if flg & 0x20 != 0 {
         return invalid(format, "compressed data's preset dictionary", 1u8);
     }
-    let mut state =
-        State { bits: Bits { data, at: 2, held: 0, count: 0, format }, out: Vec::new(), laid: 0, expected, format };
     // Room for what is expected, but no more than the stream could make: deflate makes at most 1,032 bytes a byte.
-    state.out.reserve(expected.min(data.len().saturating_mul(1032)));
+    out.reserve(expected.min(data.len().saturating_mul(1032)));
+    let mut state =
+        State { bits: Bits { data, at: 2, held: 0, count: 0, format }, out, begin, laid: 0, expected, format };
     loop {
         let last = state.bits.take(1)?;
         match state.bits.take(2)? {
@@ -66,16 +105,16 @@ pub fn zlib(data: &[u8], expected: usize, format: &'static str) -> Result<Inflat
             break;
         }
     }
-    if state.out.len() != expected {
+    if state.made() != expected {
         return corrupt(format, "compressed data inflates to fewer bytes than its header says it holds");
     }
     // The checksum begins on the next whole byte.
     let at = state.bits.at;
     let sum = data.get(at..at + 4).ok_or(ReadError::Truncated { format, what: "compressed data's checksum" })?;
-    if u32::from_be_bytes([sum[0], sum[1], sum[2], sum[3]]) != Adler32::new().update(&state.out).value() {
+    if u32::from_be_bytes([sum[0], sum[1], sum[2], sum[3]]) != Adler32::new().update(&state.out[begin..]).value() {
         return corrupt(format, "compressed data's checksum does not match what it inflates to");
     }
-    Ok(Inflated { bytes: state.out, taken: at + 4, laid: state.laid })
+    Ok((at + 4, state.laid))
 }
 
 /// Bits taken from bytes, the lowest first. The bytes it holds are counted back when it is aligned.
@@ -239,15 +278,22 @@ static FIXED: LazyLock<(Code, Code)> = LazyLock::new(|| {
     (code(&lengths), code(&[5; 30]))
 });
 
-struct State<'a> {
+struct State<'a, 'o> {
     bits: Bits<'a>,
-    out: Vec<u8>,
+    /// Where the stream is put, from `begin`: what is before it is another stream's, and never read.
+    out: &'o mut Vec<u8>,
+    begin: usize,
     laid: u64,
     expected: usize,
     format: &'static str,
 }
 
-impl State<'_> {
+impl State<'_, '_> {
+    /// What this stream has made so far.
+    fn made(&self) -> usize {
+        self.out.len() - self.begin
+    }
+
     /// The code of `lengths`, counted.
     fn code(&mut self, lengths: &[u8]) -> Result<Code, ReadError> {
         self.laid += lengths.len() as u64;
@@ -256,7 +302,7 @@ impl State<'_> {
 
     /// That `n` more bytes stay within what is expected.
     fn room(&self, n: usize) -> Result<(), ReadError> {
-        if self.out.len() + n > self.expected {
+        if self.made() + n > self.expected {
             return corrupt(self.format, "compressed data inflates to more bytes than its header says it holds");
         }
         Ok(())
@@ -340,7 +386,7 @@ impl State<'_> {
                         what: "compressed data has a distance symbol deflate does not have",
                     })?;
                     let distance = usize::from(base) + self.bits.take(extra)? as usize;
-                    if distance > self.out.len() {
+                    if distance > self.made() {
                         return corrupt(format, "compressed data reaches back past its start");
                     }
                     self.room(length)?;

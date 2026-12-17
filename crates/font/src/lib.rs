@@ -1,5 +1,4 @@
-//! Fonts, read whole and checked before any query (card rocketfactory-92, text M1; decision draft
-//! 0030).
+//! Fonts, read whole and checked before any query (card rocketfactory-92, text M1; decision 0030).
 //!
 //! A font file is hostile input. So, as every reader here:
 //!
@@ -17,29 +16,39 @@
 //! - **Each refusal is a sentence of where it comes from** ([`FontError`], [`Where`]).
 //! - **What is not read is said** ([`Font::unread`]), never passed over in silence.
 //!
-//! This first part reads the directory and what a font says of its glyphs but their shapes: `head`, `maxp`, the
-//! metrics of both directions (`hhea`, `hmtx`, `vhea`, `vmtx`, `VORG`), `OS/2`, `post`, `name` and `cmap`. The
-//! outlines, variations and layout tables are held whole by the directory and named as not yet read.
+//! It reads the directory and what a font says of its glyphs: `head`, `maxp`, the metrics of both directions (`hhea`,
+//! `hmtx`, `vhea`, `vmtx`, `VORG`), `OS/2`, `post`, `name` and `cmap`, and their outlines, TrueType's (`loca` and
+//! `glyf`) or CFF's (`CFF `, named or CID-keyed), every glyph drawn at read through a pen that keeps nothing. An outline
+//! is drawn through a [`Pen`] in 16.16 fixed ([`Fixed`], [`Point`]), each product rounded once, so every target draws
+//! the same bits. Variations, CFF2 and the layout tables are held whole by the directory and named as not yet read.
 
+mod cff;
 mod cmap;
 mod cursor;
 mod directory;
 mod error;
+mod fixed;
 mod font;
+mod glyf;
 mod kept;
 mod limits;
 mod names;
+mod pen;
 mod source;
 mod tables;
 mod tag;
 mod unread;
 
+pub use cff::SUBROUTINE_DEPTH;
 pub use cmap::CmapUsed;
 pub use directory::TableRecord;
 pub use error::{FontError, Where};
+pub use fixed::{Fixed, MOST_UNITS, Point};
 pub use font::{Axis, FaceId, Font, Outlines};
+pub use glyf::COMPONENT_DEPTH;
 pub use limits::FontLimits;
 pub use names::Names;
+pub use pen::Pen;
 pub use source::{HASHED_A_STEP, Source};
 pub use tables::{Metrics, UNITS_PER_EM};
 pub use tag::Tag;

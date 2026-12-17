@@ -1,12 +1,22 @@
 //! The session's handles: each command a host may send, as the manifest lists it (docs/spec.md, How agents see the
 //! handles).
 
-use rocketfactory_core::Rgba;
 use rocketfactory_core::handle::{Cost, Handle, Kind, Param, Rung, Undo};
+use rocketfactory_core::{Curve, Rgba};
 
 pub(crate) const OPEN_TEST: &str = "raster.document.open-test-image";
 pub(crate) const LAYER_ADD: &str = "raster.layer.add";
 pub(crate) const LAYER_CHOOSE: &str = "raster.layer.choose";
+pub(crate) const LAYER_BLEND: &str = "raster.layer.blend";
+pub(crate) const LAYER_OPACITY: &str = "raster.layer.opacity";
+pub(crate) const LAYER_VISIBLE: &str = "raster.layer.visible";
+pub(crate) const LAYER_REMOVE: &str = "raster.layer.remove";
+pub(crate) const LAYER_MOVE: &str = "raster.layer.move";
+pub(crate) const MASK: &str = "raster.layer.mask";
+pub(crate) const MASK_REMOVE: &str = "raster.layer.mask-remove";
+pub(crate) const LEVELS: &str = "raster.adjust.levels";
+pub(crate) const CURVES: &str = "raster.adjust.curves";
+pub(crate) const HUE_SATURATION: &str = "raster.adjust.hue-saturation";
 pub(crate) const UNDO: &str = "raster.history.undo";
 pub(crate) const REDO: &str = "raster.history.redo";
 pub(crate) const BRUSH: &str = "paint.brush";
@@ -30,6 +40,44 @@ const RADIUS: Param = Param::scalar("radius", "Size (radius)", 0.5, 1000.0, 0.5,
 const HARDNESS: Param = Param::scalar("hardness", "Hardness", 0.0, 1.0, 0.01, 0.6);
 const PRESSURE: Param = Param::bool("pressure", "Size follows pressure", true);
 const TILT: Param = Param::scalar("tilt", "Tilt flattens", 0.0, 1.0, 0.01, 0.5);
+
+/// The entry a layer's command changes, by its id: 0, the default, is the chosen one.
+const LAYER: Param = Param::scalar("layer", "Layer (0: the chosen one)", 0.0, 4_294_967_295.0, 1.0, 0.0);
+/// The adjustment layer an adjustment's command changes, by its id: 0, the default, adds a new one.
+const ADJUSTED: Param = Param::scalar("layer", "Adjustment layer (0: a new one)", 0.0, 4_294_967_295.0, 1.0, 0.0);
+/// Which channel levels and curves change: all three together, or one.
+const CHANNEL: Param = Param::choice("channel", "Channel", &["rgb", "r", "g", "b"], 0);
+/// The blend modes, as raster names them (`BlendMode::name`), in the order a picker shows them.
+pub(crate) const BLENDS: &[&str] = &[
+    "normal",
+    "multiply",
+    "screen",
+    "overlay",
+    "hard-light",
+    "soft-light",
+    "darken",
+    "lighten",
+    "colour-burn",
+    "colour-dodge",
+    "difference",
+    "exclusion",
+    "hue",
+    "saturation",
+    "colour",
+    "luminosity",
+    "add",
+];
+
+/// A change to the layers or an adjustment: one undo step, costing nothing until the picture is composited again.
+const fn layered(
+    id: &'static str,
+    kind: Kind,
+    title: &'static str,
+    summary: &'static str,
+    params: &'static [Param],
+) -> Handle {
+    Handle { cost: Cost::Constant, ..handle(id, kind, title, summary, params) }
+}
 
 /// A tool, a command or a filter of the session's: the fields every one of its handles shares.
 const fn handle(
@@ -94,6 +142,40 @@ pub const HANDLES: &[Handle] = &[
             &[RADIUS, HARDNESS, Param::scalar("strength", "Strength", 0.0, 1.0, 0.01, 0.6), PRESSURE, TILT],
         )
     },
+    handle(
+        CURVES,
+        Kind::Adjustment,
+        "Curves",
+        "Remaps each channel's tones through a curve of 2 to 16 points within 0 to 1, as an adjustment layer above the chosen layer (masked by the selection) or the one named.",
+        &[ADJUSTED, Param::curve("points", "Points (x,y;x,y;…)", Curve::IDENTITY), CHANNEL],
+    ),
+    handle(
+        HUE_SATURATION,
+        Kind::Adjustment,
+        "Hue/Saturation",
+        "Turns the hue and moves the saturation and lightness, as an adjustment layer above the chosen layer (masked by the selection) or the one named.",
+        &[
+            ADJUSTED,
+            Param::scalar("hue", "Hue (degrees)", -180.0, 180.0, 1.0, 0.0),
+            Param::scalar("saturation", "Saturation", -1.0, 1.0, 0.01, 0.0),
+            Param::scalar("lightness", "Lightness", -1.0, 1.0, 0.01, 0.0),
+        ],
+    ),
+    handle(
+        LEVELS,
+        Kind::Adjustment,
+        "Levels",
+        "Sets the input black and white points, the midtones' gamma and the output range of a channel, as an adjustment layer above the chosen layer (masked by the selection) or the one named.",
+        &[
+            ADJUSTED,
+            CHANNEL,
+            Param::scalar("input_black", "Input black", 0.0, 1.0, 0.001, 0.0),
+            Param::scalar("input_white", "Input white", 0.0, 1.0, 0.001, 1.0),
+            Param::scalar("gamma", "Gamma", 0.1, 10.0, 0.01, 1.0),
+            Param::scalar("output_black", "Output black", 0.0, 1.0, 0.001, 0.0),
+            Param::scalar("output_white", "Output white", 0.0, 1.0, 0.001, 1.0),
+        ],
+    ),
     Handle {
         id: OPEN_TEST,
         kind: Kind::Command,
@@ -150,6 +232,13 @@ pub const HANDLES: &[Handle] = &[
         undo: Undo::Step,
         cases: &[],
     },
+    layered(
+        LAYER_BLEND,
+        Kind::Command,
+        "Blend mode",
+        "Sets how a layer mixes with what is below it: one of the 17 blend modes.",
+        &[LAYER, Param::choice("mode", "Mode", BLENDS, 0)],
+    ),
     Handle {
         cost: Cost::Constant,
         undo: Undo::None,
@@ -157,10 +246,46 @@ pub const HANDLES: &[Handle] = &[
             LAYER_CHOOSE,
             Kind::Command,
             "Choose the layer",
-            "Chooses the pixel layer strokes paint on, by its id; it is no step of the history.",
+            "Chooses the layer strokes paint on and the layer commands change, by its id; it is no step of the history.",
             &[Param::scalar("layer", "Layer", 1.0, 4_294_967_295.0, 1.0, 1.0)],
         )
     },
+    layered(
+        MASK,
+        Kind::Command,
+        "Add a layer mask",
+        "Gives a layer a mask that shows all of it, hides all of it, or shows what is selected, in place of any it had.",
+        &[LAYER, Param::choice("from", "From", &["reveal", "hide", "selection"], 0)],
+    ),
+    layered(
+        MASK_REMOVE,
+        Kind::Command,
+        "Delete the layer mask",
+        "Takes a layer's mask away, showing all of it.",
+        &[LAYER],
+    ),
+    layered(
+        LAYER_MOVE,
+        Kind::Command,
+        "Move the layer",
+        "Moves a layer up or down one place, or to the top or the bottom of the layers.",
+        &[LAYER, Param::choice("to", "To", &["up", "down", "top", "bottom"], 0)],
+    ),
+    layered(
+        LAYER_OPACITY,
+        Kind::Command,
+        "Layer opacity",
+        "Sets how much of a layer shows over what is below it, 0 to 1.",
+        &[LAYER, Param::scalar("opacity", "Opacity", 0.0, 1.0, 0.01, 1.0)],
+    ),
+    layered(LAYER_REMOVE, Kind::Command, "Delete the layer", "Takes a layer out of the document.", &[LAYER]),
+    layered(
+        LAYER_VISIBLE,
+        Kind::Command,
+        "Show or hide the layer",
+        "Shows a layer, or hides it so that it changes nothing in the picture.",
+        &[LAYER, Param::bool("visible", "Visible", true)],
+    ),
     handle(ALL, Kind::Command, "Select all", "Selects every pixel of the document.", &[]),
     handle(
         FEATHER,

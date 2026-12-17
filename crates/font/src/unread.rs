@@ -25,6 +25,12 @@ pub enum Unread {
     },
     /// The digital signature in a collection's header, which is not checked.
     Signature,
+    /// The outlines' hints: a TrueType glyph's instructions, or a CFF charstring's stems and masks. Outlines are drawn
+    /// unhinted, as a design tool draws them.
+    Hints,
+    /// A TrueType component's rounding of its offset to the grid, which is for hinting: rounding to whole units would
+    /// make an accent jump as an axis moves.
+    GridRounding,
 }
 
 /// What a table not read is for.
@@ -83,6 +89,10 @@ impl fmt::Display for Unread {
             Self::GlyphNames => f.write_str("The glyphs' names are not read: they change nothing drawn."),
             Self::Name { id } => write!(f, "Name {id} is left out: its record is not whole UTF-16."),
             Self::Signature => f.write_str("The collection's digital signature is not checked."),
+            Self::Hints => f.write_str("The outlines' hints are not used: outlines are drawn unhinted."),
+            Self::GridRounding => f.write_str(
+                "A component's offset is not rounded to the grid: that is for hinting, and outlines are drawn unhinted.",
+            ),
         }
     }
 }

@@ -11,11 +11,13 @@ pub(crate) struct Layer {
     pub(crate) channels: Option<Vec<i16>>,
     /// Tagged blocks: each key, its data and how many zeros pad it, which its length does not count.
     pub(crate) blocks: Vec<([u8; 4], Vec<u8>, usize)>,
+    /// The red channel's data whole, its compression word first, in place of its two raw bytes.
+    pub(crate) red: Option<Vec<u8>>,
 }
 
 impl Layer {
     pub(crate) fn plain() -> Self {
-        Self { flags: 8, mask: Vec::new(), ranges: Vec::new(), channels: None, blocks: Vec::new() }
+        Self { flags: 8, mask: Vec::new(), ranges: Vec::new(), channels: None, blocks: Vec::new(), red: None }
     }
 
     /// With one tagged block.
@@ -66,11 +68,15 @@ pub(crate) fn information(layer: &Layer, count: i16) -> Vec<u8> {
     };
     let mask: &[i16] = if layer.mask.is_empty() { &[] } else { &[-2] };
     let ids = layer.channels.clone().unwrap_or_else(|| [&[-1, 0, 1, 2], mask].concat());
-    let channels: Vec<(i16, [u8; 2])> = ids.into_iter().map(|id| (id, held(id))).collect();
+    let data = |id: i16| match (&layer.red, id) {
+        (Some(red), 0) => red.clone(),
+        _ => [[0, 0], held(id)].concat(),
+    };
+    let channels: Vec<(i16, Vec<u8>)> = ids.into_iter().map(|id| (id, data(id))).collect();
     out.extend((channels.len() as u16).to_be_bytes());
     for (id, data) in &channels {
         out.extend(id.to_be_bytes());
-        out.extend((2 + data.len() as u32).to_be_bytes());
+        out.extend((data.len() as u32).to_be_bytes());
     }
     out.extend(b"8BIMnorm");
     out.extend([255, 0, layer.flags, 0]);
@@ -81,7 +87,6 @@ pub(crate) fn information(layer: &Layer, count: i16) -> Vec<u8> {
     blocks(&mut extra, &layer.blocks);
     section(&mut out, &extra);
     for (_, data) in &channels {
-        out.extend([0, 0]);
         out.extend(data);
     }
     out.extend(vec![0; out.len() % 2]);

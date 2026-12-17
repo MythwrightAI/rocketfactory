@@ -32,10 +32,7 @@ fn a_plain_face_reads_what_it_was_written_with() {
         (font.names().family(), font.names().subfamily(), font.names().full()),
         (Some("Plain"), Some("Regular"), None)
     );
-    assert_eq!(
-        font.unread(),
-        [unread_table(b"glyf", Kind::Outlines), unread_table(b"loca", Kind::Outlines), Unread::Checksums]
-    );
+    assert_eq!(font.unread(), [Unread::Checksums]);
 }
 
 #[test]
@@ -94,9 +91,7 @@ fn the_latin_seed_maps_by_delta_and_by_the_glyph_array_and_names_what_it_does_no
         [
             unread_table(b"COLR", Kind::Colour),
             unread_table(b"fpgm", Kind::Hinting),
-            unread_table(b"glyf", Kind::Outlines),
             unread_table(b"kern", Kind::Layout),
-            unread_table(b"loca", Kind::Outlines),
             unread_table(b"morx", Kind::Apple),
             Unread::Checksums,
             Unread::GlyphNames,
@@ -195,10 +190,14 @@ fn only_a_font_on_the_allowlist_is_read() {
     for head in [&b"true\0\x0b\0\0"[..], b"wOFF\0\x01\0\0", b"\0\x01\0", b""] {
         assert_eq!(refused(head), FontError::NotAllowed(Refusal::NotAllowed), "{head:?}");
     }
-    let cff = with(write::without(write::without(plain(), b"glyf"), b"loca"), Table(*b"CFF ", vec![1, 0, 4, 1]));
-    let font = read(&write::sfnt(u32::from_be_bytes(*b"OTTO"), &cff)).expect("read");
-    assert_eq!(font.outlines(), Outlines::Cff);
-    assert_eq!(font.unread()[0], unread_table(b"CFF ", Kind::Outlines));
+    // CFF2's outlines are read by a later part of this reader: until then the face is read, says so, and draws nothing.
+    let cff2 = with(write::without(write::without(plain(), b"glyf"), b"loca"), Table(*b"CFF2", vec![2, 0, 5, 0, 0]));
+    let font = read(&write::sfnt(u32::from_be_bytes(*b"OTTO"), &cff2)).expect("read");
+    assert_eq!(font.outlines(), Outlines::Cff2);
+    assert_eq!(font.unread()[0], unread_table(b"CFF2", Kind::Outlines));
+    let mut pen = super::glyphs::Drawing::default();
+    font.outline(1, &mut pen).expect("drawn");
+    assert!(pen.0.is_empty());
 }
 
 #[test]
@@ -207,8 +206,5 @@ fn a_name_only_in_macintosh_roman_is_decoded_by_its_own_table() {
     let font = read(&font(&with(plain(), roman))).expect("read");
     assert_eq!(font.names().family(), Some("Caf\u{e9} \u{a5} \u{20ac} \u{f8ff}"));
     assert_eq!(font.names().subfamily(), Some(""), "an empty name is a name");
-    assert_eq!(
-        font.unread(),
-        [unread_table(b"glyf", Kind::Outlines), unread_table(b"loca", Kind::Outlines), Unread::Checksums]
-    );
+    assert_eq!(font.unread(), [Unread::Checksums]);
 }

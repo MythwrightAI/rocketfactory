@@ -15,6 +15,7 @@ import { CanvasView } from './canvas.tsx';
 import type { RfEngine } from './engine.ts';
 import { OptionsBar, ToolsRail } from './options.tsx';
 import type { HandleInfo } from './protocol.ts';
+import { AdjustmentsView, LayersView } from './layers.tsx';
 import { Transforming } from './selection.tsx';
 import { gesture, Settings, TOOLS } from './tools.ts';
 
@@ -35,25 +36,7 @@ export const HANDLE_KEYS: Record<string, string> = {
 };
 
 /** Which menu each handle is in, by the first word after the engine's; a tool's handle is in none, the rail has it. */
-const MENUS: Record<string, string> = { document: 'File', history: 'Edit', layer: 'Layer', select: 'Select' };
-
-function LayersView({ engine }: { engine: RfEngine }) {
-  useHeard((heard) => engine.listen(heard));
-  const layers = engine.state.layers;
-  return (
-    <ul class="rf-list" aria-label="Layers">
-      {layers.length ? (
-        layers.map((one) => (
-          <li key={one.id} data-layer={one.id} aria-current={one.id === engine.state.active ? 'true' : undefined} class={one.id === engine.state.active ? 'rf-active' : undefined} onClick={() => void engine.command(`raster.layer.choose layer=${one.id}`)}>
-            {one.name}
-          </li>
-        ))
-      ) : (
-        <li class="rf-none">No document open</li>
-      )}
-    </ul>
-  );
-}
+const MENUS: Record<string, string> = { document: 'File', history: 'Edit', layer: 'Layer', adjust: 'Layer', select: 'Select' };
 
 function HistoryView({ engine }: { engine: RfEngine }) {
   useHeard((heard) => engine.listen(heard));
@@ -80,9 +63,9 @@ export function editorTemplate(engine: RfEngine): Template<ImageOptions> {
   return {
     ...imageInfo,
     description: 'An image editor on rocketfactory: the document drawn by the engine in a worker, every handle a command.',
-    panels: imageInfo.panels.filter((one) => ['canvas', 'layers', 'history'].includes(one.id)),
+    panels: imageInfo.panels.filter((one) => ['canvas', 'layers', 'adjustments', 'history'].includes(one.id)),
     chrome: { bar: true, tools: true, options: true },
-    dock: () => dock(split('s-main', 'row', { secondPx: 280 }, group('main', ['canvas']), split('s-side', 'column', { ratio: 0.5 }, group('upper', ['layers']), group('lower', ['history'])))),
+    dock: () => dock(split('s-main', 'row', { secondPx: 280 }, group('main', ['canvas']), split('s-side', 'column', { ratio: 0.36 }, group('upper', ['layers']), split('s-low', 'column', { ratio: 0.6 }, group('middle', ['adjustments']), group('lower', ['history']))))),
     parts: (app: MoonGlass, _options: ImageOptions, kit: Kit): Parts => parts(app, kit, engine),
   };
 }
@@ -91,7 +74,8 @@ function parts(app: MoonGlass, kit: Kit, engine: RfEngine): Parts {
   const settings = new Settings();
   const transform = new Transforming();
   app.views.add({ id: 'canvas', title: 'Canvas', home: 'main', body: { kind: 'custom', component: () => <CanvasView app={app} engine={engine} settings={settings} transform={transform} say={kit.say} /> } });
-  app.views.add({ id: 'layers', title: 'Layers', home: 'upper', body: { kind: 'custom', component: () => <LayersView engine={engine} /> } });
+  app.views.add({ id: 'layers', title: 'Layers', home: 'upper', body: { kind: 'custom', component: () => <LayersView engine={engine} say={kit.say} /> } });
+  app.views.add({ id: 'adjustments', title: 'Adjustments', home: 'middle', body: { kind: 'custom', component: () => <AdjustmentsView engine={engine} say={kit.say} /> } });
   app.views.add({ id: 'history', title: 'History', home: 'lower', body: { kind: 'custom', component: () => <HistoryView engine={engine} /> } });
   for (const tool of TOOLS) app.tools.add({ id: tool.id, name: tool.name, key: tool.key });
   app.useTool('brush');
@@ -150,6 +134,9 @@ function parts(app: MoonGlass, kit: Kit, engine: RfEngine): Parts {
   app.commands.add({ id: 'rf.selection.mask', name: 'Show the selection as a tinted mask, or as marching ants', run: () => ((settings.mask = !settings.mask), settings.tell()) });
   kit.bind({ enter: 'rf.apply', escape: 'rf.cancel', backspace: 'rf.back', q: 'rf.selection.mask' }, 'not-typing');
   menus.get('Select')?.push('-', 'rf.selection.mask');
+  // A mask from the selection, beside the mask handle the palette runs with its default (showing all).
+  app.commands.add({ id: 'rf.mask.selection', name: 'Add a layer mask from the selection', run: () => void engine.command('raster.layer.mask from=selection').then((done) => kit.say(done.said)), paletteOnly: true });
+  menus.get('Layer')?.push('-', 'rf.mask.selection');
   return {
     menus: [...menus].map(([name, items]) => ({ name, items })),
     tools: () => <ToolsRail app={app} />,

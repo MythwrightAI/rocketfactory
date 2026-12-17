@@ -6,13 +6,16 @@
 //! read the same as the whole; `real` reads the five real fonts and says their figures; `seeds` holds the fuzzer's kept
 //! seeds to what `write` makes now.
 
+mod cff;
 mod charged;
+mod glyphs;
 mod prefixes;
 mod reading;
 mod real;
 mod refused;
 mod seeds;
 mod steps;
+mod truetype;
 mod write;
 
 use std::sync::Arc;

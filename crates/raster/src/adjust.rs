@@ -42,7 +42,17 @@ impl LevelsChannel {
     #[must_use]
     pub fn apply(&self, x: f32) -> f32 {
         let t = ((x - self.input_black) / (self.input_white - self.input_black)).clamp(0.0, 1.0);
-        let bent = if t <= 0.0 { 0.0 } else { (t.log2() / self.gamma).exp2() };
+        // At a gamma of 1 the midtones are not bent: `t` as it is, not `exp2(log2(t))`, which was not `t` at 17% of the
+        // inputs tested and up to 11 ulp off it near black. An identity channel then gives its input back to the bit, and
+        // one that moves only its black and white costs no `log2` or `exp2` (way 1 of the compositing design; the
+        // decision beside 0009).
+        let bent = if t <= 0.0 {
+            0.0
+        } else if self.gamma == 1.0 {
+            t
+        } else {
+            (t.log2() / self.gamma).exp2()
+        };
         self.output_black + bent * (self.output_white - self.output_black)
     }
 
@@ -158,6 +168,14 @@ impl Spline {
         Self { x, y, m }
     }
 
+    /// Whether it is the identity: exactly the two points (0, 0) and (1, 1), each with a slope of 1, as
+    /// [`Spline::through`] makes them. The slopes are public, so two points alone do not make it the identity: with
+    /// slopes of 0 the same two points are a curve below the line.
+    #[must_use]
+    pub fn is_identity(&self) -> bool {
+        self.x == [0.0, 1.0] && self.y == [0.0, 1.0] && self.m == [1.0, 1.0]
+    }
+
     /// Its value at `x`.
     #[must_use]
     pub fn at(&self, x: f32) -> f32 {
@@ -167,6 +185,11 @@ impl Spline {
         }
         if x >= self.x[last] {
             return self.y[last];
+        }
+        // The identity curve, exactly (0, 0) to (1, 1) with slopes of 1, is `x` itself: no span is found or evaluated,
+        // and its input comes back to the bit (way 1 of the compositing design).
+        if self.is_identity() {
+            return x;
         }
         let mut i = 0;
         while i + 1 < last && x >= self.x[i + 1] {
@@ -347,7 +370,9 @@ impl Adjustment {
 fn rocketfactory_levels(x: f32, input_black: f32, input_white: f32, gamma: f32, output_black: f32, output_white: f32) -> f32 {
     let t = clamp((x - input_black) / (input_white - input_black), 0.0, 1.0);
     var bent = 0.0;
-    if t > 0.0 {
+    if t > 0.0 && gamma == 1.0 {
+        bent = t;
+    } else if t > 0.0 {
         bent = exp2(log2(t) / gamma);
     }
     return output_black + bent * (output_white - output_black);

@@ -16,7 +16,7 @@ use rocketfactory_raster::{Format as Words, Stack};
 use crate::bytes::{Cursor, Order};
 use crate::decode::Decoder;
 use crate::error::{corrupt, not_yet, unread};
-use crate::{ReadError, ReadOptions, inflate, place};
+use crate::{Opened, ReadError, ReadOptions, inflate, place};
 
 const PNG: &str = "PNG";
 
@@ -29,6 +29,15 @@ const SRGB_CHROMATICITIES: [u32; 8] = [31_270, 32_900, 64_000, 33_000, 30_000, 6
 ///
 /// [`ReadError::NotAllowed`] for a file that is no PNG, and [`ReadError`]'s others for what the file breaks.
 pub fn read(bytes: &[u8], options: &ReadOptions) -> Result<Stack, ReadError> {
+    read_sized(bytes, options).map(|opened| opened.stack)
+}
+
+/// The PNG `bytes` as [`read`] makes it, with its canvas: the header's width and height.
+///
+/// # Errors
+///
+/// As [`read`].
+pub fn read_sized(bytes: &[u8], options: &ReadOptions) -> Result<Opened, ReadError> {
     if identify(bytes).map_err(ReadError::NotAllowed)? != Format::Png {
         return Err(ReadError::NotAllowed(rocketfactory_core::Refusal::NotAllowed));
     }
@@ -51,7 +60,7 @@ pub fn read(bytes: &[u8], options: &ReadOptions) -> Result<Stack, ReadError> {
             _ => [s(0), s(1), s(2), s(3)],
         })
     })?;
-    Ok(stack)
+    Ok(Opened { stack, width, height })
 }
 
 /// A PNG's header and its rows, unfiltered, each still led by its filter byte.
@@ -124,6 +133,11 @@ fn image(bytes: &[u8], limits: &PngLimits) -> Result<Image, ReadError> {
             b"IDAT" => {
                 if stage == 2 {
                     return corrupt(PNG, "image data comes in chunks that are not one after another");
+                }
+                // Reserved once, at the first: this chunk and every byte after it, which holds every chunk still to
+                // come and is never more than the file. So the joined data is never regrown, its old and new both held.
+                if stage == 0 {
+                    data.reserve_exact(body.len() + cursor.remaining());
                 }
                 data.extend_from_slice(body);
                 stage = 1;

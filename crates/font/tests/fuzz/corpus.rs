@@ -5,7 +5,10 @@
 
 /// The written seeds.
 pub(crate) const FONT: &[&[u8]] = &[
+    include_bytes!("../../fuzz/corpus/font/cff.otf"),
+    include_bytes!("../../fuzz/corpus/font/cid.otf"),
     include_bytes!("../../fuzz/corpus/font/collection.ttc"),
+    include_bytes!("../../fuzz/corpus/font/composite.ttf"),
     include_bytes!("../../fuzz/corpus/font/latin.ttf"),
     include_bytes!("../../fuzz/corpus/font/plain.ttf"),
     include_bytes!("../../fuzz/corpus/font/roman.ttf"),

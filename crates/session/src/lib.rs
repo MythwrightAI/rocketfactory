@@ -9,11 +9,16 @@
 //!   it, each pixel 8-bit sRGB with straight alpha, for a canvas. A tile not made yet is drawn from the nearest coarser
 //!   level made, or left transparent; [`Session::make`] makes a few more of what a view wants, nearest its centre
 //!   first, so a host makes tiles between frames and draws whatever is made.
+//! - **The canvas bounds what is shown**: a document's size, which a layer may hang over (a file's may). Pixels past it
+//!   are cut at level 0, before a coarser tile averages them in, and from what a stroke makes again, so a frame shows
+//!   what an export writes.
 //! - **Tiles are kept** up to a number of them, the least lately used let go first and the children of a tile made
 //!   from them before any (decision 0014). Where a change reaches, a kept tile is marked stale, not let go: it is
 //!   drawn, standing in, until its replacement is made, so an edit never shows a hole.
 
+mod adopted;
 mod handles;
+mod layers;
 mod outline;
 mod picture;
 mod tools;
@@ -26,10 +31,11 @@ use rocketfactory_core::handle::{Handle, ParamKind};
 use rocketfactory_core::{HandleError, HandleRegistry, Rect, Value};
 
 use rocketfactory_raster::view::{
-    MOST_LEVEL, TileKey, TileWords, VIEW_TILE, View, composite_tile, content, downsample,
+    MOST_LEVEL, TileKey, TileWords, VIEW_TILE, View, composite_tile_in, content, downsample,
 };
 use rocketfactory_raster::{Document, Format, Stack, StackError, TileSize};
 
+pub use adopted::{Line, MOST_NAME, shown_name};
 pub use handles::HANDLES;
 pub use outline::{MOST_CELLS, MOST_RUNS, Picture};
 pub use picture::{display_word, test_picture};
@@ -149,7 +155,8 @@ impl Session {
         self.tiles.len()
     }
 
-    /// The session as JSON, for a host's panels: the document's size, its layers top first, the layer strokes paint,
+    /// The session as JSON, for a host's panels: the document's size, its layers top first (each its id, name, kind,
+    /// blend mode, opacity, whether it shows and has a mask, and an adjustment layer's parameters), the chosen layer,
     /// whether a selection stands (`selected`) and the bounds of what of the document it selects (`selection`, `null`
     /// where none of it), whether a stroke is being drawn, and what undo and redo would do.
     #[must_use]
@@ -172,13 +179,7 @@ impl Session {
             return r#"{"open":false,"width":0,"height":0,"layers":[],"active":null,"selected":false,"selection":null,"stroking":false,"undo":[],"redo":[]}"#
                 .to_owned();
         };
-        let layers = document
-            .stack()
-            .entries()
-            .iter()
-            .rev()
-            .map(|entry| format!("{{\"id\":{},\"name\":{}}}", entry.id().0, quote(entry.name())))
-            .collect();
+        let layers = document.stack().entries().iter().rev().map(|entry| layers::entry_json(entry, &quote)).collect();
         let undo = document.undo_labels().map(quote).collect();
         let redo = document.redo_labels().map(quote).collect();
         let active = self.active_layer().map_or_else(|| "null".to_owned(), |id| id.0.to_string());
@@ -255,6 +256,16 @@ impl Session {
                     self.changed(redone.dirty, &said)
                 })
             }
+            handles::LAYER_BLEND
+            | handles::LAYER_OPACITY
+            | handles::LAYER_VISIBLE
+            | handles::LAYER_REMOVE
+            | handles::LAYER_MOVE
+            | handles::MASK
+            | handles::MASK_REMOVE
+            | handles::LEVELS
+            | handles::CURVES
+            | handles::HUE_SATURATION => self.layered(id, &params),
             _ => self.tool(id, &params),
         }
     }
@@ -287,6 +298,19 @@ impl Session {
     #[must_use]
     pub const fn selection_picture(&self) -> Option<&Picture> {
         self.drawn.as_ref()
+    }
+
+    /// The document's canvas: what is shown, made and exported. A layer may hang over its edge (a layered document's
+    /// may), and nothing past the edge is drawn at any level: level-0 tiles are cut to it before any coarser tile is
+    /// made from them, and so is what a stroke makes again (card rocketfactory-91, the open-and-export design).
+    pub(crate) fn canvas(&self) -> Rect {
+        Rect::new(0, 0, self.size.0 as i32, self.size.1 as i32)
+    }
+
+    /// Where `stack` has anything to show within the canvas: a tile outside it is transparent, and is neither made nor
+    /// drawn.
+    fn bounds(&self, stack: &Stack) -> Rect {
+        content(stack).intersect(self.canvas())
     }
 
     /// The stack a frame shows: the document's, or the stroke being drawn on it.
@@ -329,12 +353,12 @@ impl Session {
     ///
     /// # Errors
     ///
-    /// As [`View::check`], and as [`composite_tile`].
+    /// As [`View::check`], and as [`composite_tile_in`].
     pub fn make(&mut self, view: &View, most: usize) -> Result<usize, StackError> {
         let Some(stack) = self.shown_stack().cloned() else { return Ok(0) };
         view.check()?;
         let (keys, _) = self.fitted(view, &stack);
-        let bounds = content(&stack);
+        let bounds = self.bounds(&stack);
         let started = self.tick;
         let mut made = 0;
         for key in by_nearness(view, keys.first().map_or(0, |key| key.level), keys) {
@@ -355,7 +379,7 @@ impl Session {
     /// so none of the view's tiles is left without one to stand in for it. At the coarsest level a view of any size
     /// [`View::check`] passes holds a few tiles.
     fn fitted(&self, view: &View, stack: &Stack) -> (Vec<TileKey>, u32) {
-        let bounds = content(stack);
+        let bounds = self.bounds(stack);
         let own: Vec<TileKey> =
             view.tiles().into_iter().filter(|key| !key.rect().intersect(bounds).is_empty()).collect();
         let level = view.level();
@@ -388,11 +412,11 @@ impl Session {
     /// Makes `key`, whose children are kept or empty, and keeps it, letting go of what it must to make room.
     fn make_one(&mut self, stack: &Stack, key: TileKey, started: u64) -> Result<(), StackError> {
         let made = match key.children() {
-            None => composite_tile(stack, key)?,
+            None => composite_tile_in(stack, key, self.canvas())?,
             Some(children) => {
                 // A child outside what the stack holds is nothing, whatever an old tile of it still says: the rule
                 // `next_piece` makes by, so an erased edge never comes back in a coarser tile.
-                let bounds = content(stack);
+                let bounds = self.bounds(stack);
                 let made = children.map(|child| {
                     if child.rect().intersect(bounds).is_empty() {
                         None
@@ -444,7 +468,7 @@ impl Session {
         out.clear();
         out.resize(width * height, 0);
         let Some(stack) = self.shown_stack() else { return Ok(FrameStats { sharp: true, ..FrameStats::default() }) };
-        let bounds = content(stack);
+        let bounds = self.bounds(stack);
         let (_, coarser) = self.fitted(view, stack);
         let level = view.level();
         let side = VIEW_TILE as i32;
@@ -543,7 +567,7 @@ pub(crate) struct Params<'h> {
 
 impl<'h> Params<'h> {
     /// `words`, each `name=value`, read against `handle`'s parameters.
-    fn parse<'w>(handle: &'h Handle, words: impl Iterator<Item = &'w str>) -> Result<Self, String> {
+    pub(crate) fn parse<'w>(handle: &'h Handle, words: impl Iterator<Item = &'w str>) -> Result<Self, String> {
         let id = handle.id;
         let mut values: Vec<Value> = handle.params.iter().map(|param| param.default_value()).collect();
         let mut given = vec![false; values.len()];
@@ -566,9 +590,13 @@ impl<'h> Params<'h> {
                     .filter(|v| step < 1.0 || step.fract() != 0.0 || (v / step).fract() == 0.0)
                     .map(Value::Scalar),
                 ParamKind::Bool { .. } => text.parse::<bool>().ok().map(Value::Bool),
-                ParamKind::Text { .. } if text.len() > rocketfactory_core::handle::MOST_TEXT => {
+                ParamKind::Text { .. } | ParamKind::Curve { .. }
+                    if text.len() > rocketfactory_core::handle::MOST_TEXT =>
+                {
                     let most = rocketfactory_core::handle::MOST_TEXT;
-                    let what = if name == "points" {
+                    let what = if matches!(param.kind, ParamKind::Curve { .. }) {
+                        "a curve holds at most 16 points"
+                    } else if name == "points" {
                         "draw it with fewer turns, or in parts, adding each with Shift"
                     } else {
                         "give a shorter one"
@@ -580,6 +608,7 @@ impl<'h> Params<'h> {
                 }
                 ParamKind::Text { .. } | ParamKind::Choice { .. } => Some(Value::Text(text.into())),
                 ParamKind::Colour { .. } => picture::colour(text).map(Value::Colour),
+                ParamKind::Curve { .. } => Some(Value::Curve(layers::parse_curve(id, name, text)?)),
                 _ => None,
             };
             match value {
@@ -608,6 +637,11 @@ impl<'h> Params<'h> {
             Value::Text(text) => text,
             _ => "",
         }
+    }
+
+    /// A curve parameter's points, as raster's curves hold them.
+    pub(crate) fn curve(&self, name: &str) -> Vec<(f32, f32)> {
+        layers::curve_points(self.at(name))
     }
 
     pub(crate) fn colour(&self, name: &str) -> rocketfactory_core::Rgba {
