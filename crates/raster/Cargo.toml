@@ -11,6 +11,10 @@ publish.workspace = true
 [package.metadata.rocketfactory]
 role = "engine"
 
+[features]
+# Enabled by the GPU integration tests alone to bound the sparse viewer walk.
+count-tile-visits = []
+
 [dependencies]
 rocketfactory-core = { workspace = true }
 rocketfactory-colour = { workspace = true }

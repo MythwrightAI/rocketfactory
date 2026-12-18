@@ -73,6 +73,17 @@ pub struct TileKey {
     pub y: i32,
 }
 
+#[cfg(feature = "count-tile-visits")]
+std::thread_local! {
+    static VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Returns and resets the number of calls to [`TileKey::children`] on this test thread.
+#[cfg(feature = "count-tile-visits")]
+pub fn take_tile_visits() -> usize {
+    VISITS.replace(0)
+}
+
 impl TileKey {
     /// The document rect it covers, cut where the canvas ends.
     #[must_use]
@@ -98,6 +109,8 @@ impl TileKey {
     /// The four tiles of the level below it, top-left, top-right, bottom-left, bottom-right; `None` at level 0.
     #[must_use]
     pub fn children(&self) -> Option<[Self; 4]> {
+        #[cfg(feature = "count-tile-visits")]
+        VISITS.set(VISITS.get() + 1);
         let level = self.level.checked_sub(1)?;
         let (x, y) = (self.x * 2, self.y * 2);
         Some([(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)].map(|(x, y)| Self { level, x, y }))
