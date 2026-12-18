@@ -42,6 +42,13 @@ fn frozen() {
             layout.glyphs().iter().map(|g| (g.id, g.bytes.clone(), g.advance, g.offset)).collect::<Vec<_>>()
         );
         compare(json, &layout, &list, style.size);
+        if field(json, "case") == "arabic-mixed-bidi" {
+            let p = lay_out(text, &fonts, &style, &limits, POINT, Align::Start).unwrap();
+            compare(json, &p, &list, style.size);
+            assert_eq!(p.lines().len(), 1);
+            assert_eq!(p.lines()[0].base, 0);
+            assert_eq!((p.lines()[0].width * 1024. / style.size).round(), 6989.);
+        }
         assert_eq!(layout.outlines(&fonts).unwrap().len(), layout.glyphs().len());
     }
 }
@@ -108,6 +115,7 @@ fn budgets() {
     assert!(Fonts::new(&refs, &TextLimits { font_bytes: fonts.bytes() - 1, ..limits }).is_err());
     let run = |limits: TextLimits| shape("AV", &fonts, &Style::default(), &limits);
     let l = run(limits).unwrap();
+    let work: u64 = l.glyphs().iter().map(|g| t.outline_work(g.id, l.coordinates(g.face).unwrap()).unwrap()).sum();
     let exact = TextLimits { bytes: 2, memory: l.peak, glyphs: 2, steps: l.steps, ..limits };
     run(exact).unwrap();
     for x in [
@@ -118,12 +126,10 @@ fn budgets() {
     ] {
         assert!(run(x).is_err())
     }
-    for x in
-        [TextLimits { outline_steps: 2 * t.glyph_budget() - 1, ..limits }, TextLimits { outline_bytes: 1, ..limits }]
-    {
+    for x in [TextLimits { outline_steps: work - 1, ..limits }, TextLimits { outline_bytes: 1, ..limits }] {
         assert!(run(x).unwrap().outlines(&fonts).is_err())
     }
-    run(TextLimits { outline_steps: 2 * t.glyph_budget(), ..limits }).unwrap().outlines(&fonts).unwrap();
+    run(TextLimits { outline_steps: work, ..limits }).unwrap().outlines(&fonts).unwrap();
     assert!(l.outlines(&Fonts::new(&[&t], &limits).unwrap()).is_err());
 }
 #[test]
@@ -341,5 +347,407 @@ fn rtl_legacy_kern() {
         }
         assert_eq!(l.glyphs()[0].offset[0], 0.);
         assert_eq!(l.glyphs()[1].offset[0], delta[1]);
+    }
+}
+
+#[test]
+fn outline_work() {
+    use rocketfactory_font::{Pen, Point};
+    struct Count(u64);
+    impl Pen for Count {
+        fn move_to(&mut self, _: Point) {
+            self.0 += 1
+        }
+        fn line_to(&mut self, _: Point) {
+            self.0 += 1
+        }
+        fn quad_to(&mut self, _: Point, _: Point) {
+            self.0 += 1
+        }
+        fn cubic_to(&mut self, _: Point, _: Point, _: Point) {
+            self.0 += 1
+        }
+        fn close(&mut self) {
+            self.0 += 1
+        }
+    }
+    let t = real!("Tuffy.ttf");
+    let lim = TextLimits::default();
+    let refs = [&t];
+    let fonts = Fonts::new(&refs, &lim).unwrap();
+    for n in [1025, 4096] {
+        let l = shape(&"A".repeat(n), &fonts, &Style::default(), &lim).unwrap();
+        assert_eq!(l.outlines(&fonts).unwrap().len(), n);
+    }
+    for bytes in [
+        include_bytes!("../../font/fuzz/corpus/font/composite.ttf").as_slice(),
+        include_bytes!("../../font/fuzz/corpus/font/variable.ttf"),
+        include_bytes!("../../font/fuzz/corpus/font/cff.otf"),
+        include_bytes!("../../font/fuzz/corpus/font/cid.otf"),
+        include_bytes!("../../font/fuzz/corpus/font/blend.otf"),
+        include_bytes!("../../font/tests/fonts/Ubuntu[wdth,wght].ttf"),
+    ] {
+        let f = font(bytes);
+        assert!(f.outline_work(0, &t.coords(&[]).unwrap()).is_err());
+        for edge in [0, 1, 2] {
+            let axes: Vec<_> = f.axes().iter().map(|a| (a.tag, [a.min, a.default, a.max][edge].to_f64())).collect();
+            let coords = f.coords(&axes).unwrap();
+            assert!(f.outline_work(f.glyph_count(), &coords).is_err());
+            for id in 0..f.glyph_count() {
+                let work = f.outline_work(id, &coords).unwrap();
+                let mut pen = Count(0);
+                f.outline_at(id, &coords, &mut pen).unwrap();
+                assert!(work >= pen.0 && work > 0);
+            }
+        }
+    }
+}
+
+fn area(width: f64, height: f64) -> Frame {
+    Frame::Area { origin: [4., 9.], width, height }
+}
+const POINT: Frame = Frame::Point { origin: [3., 40.] };
+fn same(a: &Layout, b: &Layout) {
+    assert_eq!(a.frames(), b.frames());
+    assert_eq!(a.lines(), b.lines());
+    assert_eq!(a.carets(), b.carets());
+    assert_eq!(a.glyphs(), b.glyphs());
+    assert_eq!(a.notes(), b.notes());
+    assert_eq!(a.overflow(), b.overflow());
+}
+#[test]
+fn every_prefix() {
+    let a = real!("NotoSansArabic-Regular.ttf");
+    let t = real!("LiberationSans-Regular.ttf");
+    let l = TextLimits::default();
+    let list = [&a, &t];
+    let fonts = Fonts::new(&list, &l).unwrap();
+    for text in [
+        "",
+        "\r\n",
+        "A\n\n",
+        "ABC (سلام) 123",
+        "سلام \u{2066}hey 123\u{2069} (45)",
+        "\u{202b}\u{202c}",
+        "a \u{308}b\u{1c}c\u{2028}",
+        "אA ב 123\n\u{b}",
+    ] {
+        let s = Shaped::new(text, &fonts, &Style::default(), &l).unwrap();
+        let h = s.height();
+        let fs = [area(30., h.next_down()), area(12., h), area(24., h * 2.), area(0., h), POINT];
+        let whole = s.lay_out(&fs, Align::Start).unwrap();
+        assert!(whole.overflow().is_none());
+        assert_eq!(whole.frames()[0].bytes, 0..0);
+        assert_eq!(whole.frames()[0].lines, 0..0);
+        let mut cursor = 0;
+        for line in whole.lines() {
+            assert_eq!(line.bytes.start, cursor);
+            cursor = line.bytes.end;
+            assert!(!line.carets.is_empty());
+        }
+        assert_eq!(cursor, text.len());
+        for i in 0..=fs.len() {
+            let p = s.lay_out(&fs[..i], Align::Start).unwrap();
+            let q = s.resume(&p, &fs[i..]).unwrap();
+            same(&whole, &q);
+        }
+        same(&whole, &whole.aligned(Align::Center).unwrap().aligned(Align::Start).unwrap());
+    }
+}
+#[test]
+fn empty_tail() {
+    let f = mapped("A");
+    let l = TextLimits::default();
+    let list = [&f];
+    let fonts = Fonts::new(&list, &l).unwrap();
+    for text in ["A\r\n", "A\u{b}", "A\u{c}", "A\u{1e}", "A\u{2028}", "A\u{2029}"] {
+        let s = Shaped::new(text, &fonts, &Style::default(), &l).unwrap();
+        let first = s.lay_out(&[area(100., s.height())], Align::Left).unwrap();
+        assert_eq!(first.overflow(), Some(text.len()), "{text:?}");
+        assert_eq!(first.lines()[0].end, End::Hard);
+        let rest = s.resume(&first, &[POINT]).unwrap();
+        assert_eq!(rest.lines().len(), 2);
+        assert_eq!(rest.lines()[1].bytes, text.len()..text.len());
+        assert_eq!(rest.overflow(), None);
+        assert_eq!(rest.carets().last().unwrap().position, [3., 40.]);
+    }
+}
+#[test]
+fn frame_bounds() {
+    let f = mapped("A");
+    let l = TextLimits::default();
+    let list = [&f];
+    let fonts = Fonts::new(&list, &l).unwrap();
+    let make = || Shaped::new("AA", &fonts, &Style::default(), &l).unwrap();
+    let s = make();
+    let empty = area(1., 0.);
+    let prefix = s.lay_out(&[empty; 1024], Align::End).unwrap();
+    assert_eq!(prefix.overflow(), Some(0));
+    assert!(s.resume(&prefix, &[empty]).is_err());
+    assert!(make().resume(&prefix, &[]).is_err());
+    for bad in [
+        area(-1., 0.),
+        area(f64::NAN, 1.),
+        area(1., f64::INFINITY),
+        area(16777217., 1.),
+        Frame::Point { origin: [f64::NAN, 0.] },
+    ] {
+        assert!(s.lay_out(&[bad], Align::Center).is_err())
+    }
+    assert!(s.lay_out(&[POINT, empty], Align::End).is_err());
+    let done = s.lay_out(&[POINT], Align::End).unwrap();
+    assert!(s.resume(&done, &[empty]).is_err());
+    let narrow = s.lay_out(&[area(0., s.height())], Align::Right).unwrap();
+    assert_eq!(narrow.overflow(), Some(1));
+    assert!(narrow.notes().iter().any(|n| n.kind == Kind::Overwide));
+    assert_eq!(narrow.lines()[0].baseline[0] + narrow.lines()[0].width, 4.);
+}
+#[test]
+fn strut_and_carets() {
+    let f = real!("LiberationSans-Regular.ttf");
+    let l = TextLimits::default();
+    let list = [&f];
+    let fonts = Fonts::new(&list, &l).unwrap();
+    let s = Shaped::new("A\u{308}AV אב אב\nA", &fonts, &Style::default(), &l).unwrap();
+    let h = s.height();
+    let two = s.lay_out(&[area(19., h * 2.); 2], Align::Start).unwrap();
+    let tall = s.lay_out(&[area(19., h * 4.)], Align::Start).unwrap();
+    assert_eq!(two.overflow(), tall.overflow());
+    for (a, b) in two.lines().iter().zip(tall.lines()) {
+        assert_eq!(a.bytes, b.bytes);
+        assert_eq!(a.advance, b.advance);
+        assert_eq!(a.glyphs, b.glyphs);
+    }
+    assert!(two.carets().iter().all(|c| c.byte != 1));
+    let p = s.lay_out(&[POINT], Align::Left).unwrap();
+    assert_eq!(p.lines()[1].baseline[1], 40. + h);
+    assert!(
+        p.carets()
+            .iter()
+            .any(|c| p.carets().iter().any(|d| c.byte == d.byte && d.line == c.line && d.position != c.position))
+    );
+    let g = p.glyphs().last().unwrap();
+    assert_eq!(g.y, p.lines()[1].baseline[1]);
+    let paths = p.outlines(&fonts).unwrap();
+    let first = |i: usize| match paths[i].commands[0] {
+        Command::Move(pos) => pos,
+        _ => panic!(),
+    };
+    assert!(first(paths.len() - 1)[1].is_finite());
+}
+#[test]
+fn ligature_cuts() {
+    let f = lookup(4, &[1, 8, 1, 14, 1, 1, 1, 1, 4, 3, 2, 2]);
+    let l = TextLimits::default();
+    let list = [&f];
+    let fonts = Fonts::new(&list, &l).unwrap();
+    let wide = lay_out("AB", &fonts, &Style::default(), &l, POINT, Align::Left).unwrap();
+    assert_eq!(wide.glyphs().len(), 1);
+    assert_eq!(wide.carets().iter().filter(|c| c.approximate && c.byte == 1).count(), 2);
+    let narrow = lay_out("AB", &fonts, &Style::default(), &l, area(0., 100.), Align::Left).unwrap();
+    assert_eq!(narrow.glyphs().iter().map(|g| g.id).collect::<Vec<_>>(), [1, 2]);
+    assert_eq!(narrow.lines().len(), 2);
+}
+
+#[test]
+fn retreat_limit() {
+    // Six Bs collapse to a single narrow glyph. Five provisional shares fit.
+    let f = lookup(4, &[1, 8, 1, 14, 1, 1, 2, 1, 4, 3, 6, 2, 2, 2, 2, 2]);
+    let l = TextLimits::default();
+    let list = [&f];
+    let fonts = Fonts::new(&list, &l).unwrap();
+    let style = Style { size: 1000., ..Default::default() };
+    let s = Shaped::new("BBBBBB", &fonts, &style, &l).unwrap();
+    let full = s.lay_out(&[POINT], Align::Start).unwrap();
+    assert_eq!(full.glyphs().len(), 1);
+    let line = s.lay_out(&[area(full.lines()[0].width * 0.9, s.height())], Align::Start).unwrap();
+    assert_eq!(line.overflow(), Some(3));
+    assert_eq!(line.glyphs().len(), 3);
+    let n = line.notes().iter().find(|n| n.kind == Kind::Overwide).unwrap();
+    assert_eq!(n.bytes, 0..3);
+}
+
+#[test]
+fn thread_budgets() {
+    let f = real!("Tuffy.ttf");
+    let l = TextLimits::default();
+    let list = [&f];
+    let fonts = Fonts::new(&list, &l).unwrap();
+    let text = "AV".repeat(128);
+    let make = |lim| Shaped::new(&text, &fonts, &Style::default(), &lim);
+    let s = make(l).unwrap();
+    let fs = [area(1., s.height()); 256];
+    let p = s.lay_out(&fs, Align::Start).unwrap();
+    assert_eq!(p.lines().len(), 256);
+    assert!(p.steps > s.steps());
+    let exact = TextLimits { steps: p.steps, memory: p.peak, ..l };
+    same(&p, &make(exact).unwrap().lay_out(&fs, Align::Start).unwrap());
+    for lim in [TextLimits { steps: p.steps - 1, ..l }, TextLimits { memory: p.peak - 1, ..l }] {
+        let q = make(lim).unwrap();
+        assert!(q.lay_out(&fs, Align::Start).is_err());
+        let prefix = q.lay_out(&fs[..1], Align::Start).unwrap();
+        let old = prefix.overflow();
+        let _ = q.resume(&prefix, &fs[1..]);
+        assert_eq!(prefix.overflow(), old);
+    }
+    let p = s.lay_out(&fs[..20], Align::Start).unwrap();
+    let q = s.resume(&p, &[]).unwrap();
+    // Account the cloned buffers directly. Comparing peak and retained alone
+    // cannot detect the same erroneous charge in both.
+    let face_storage =
+        size_of::<(rocketfactory_font::FaceId, rocketfactory_font::Coords)>() + 2 * rocketfactory_core::BLOCK;
+    let mut own = size_of::<Layout>() + face_storage;
+    for bytes in [
+        size_of_val(p.lines()),
+        size_of_val(p.frames()),
+        size_of_val(p.glyphs()),
+        size_of_val(p.carets()),
+        size_of_val(p.notes()),
+    ] {
+        if bytes > 0 {
+            own += bytes + rocketfactory_core::BLOCK;
+        }
+    }
+    assert_eq!(q.kept(), s.kept() + own);
+    assert_eq!(q.peak, p.kept() + own);
+    assert_eq!(q.peak, q.kept() + p.kept() - s.kept());
+    same(&p, &q);
+    println!(
+        "20 short lines, held {} new {} work {} layout peak {} kept {} work {}",
+        s.kept(),
+        s.peak(),
+        s.steps(),
+        p.peak,
+        p.kept(),
+        p.steps
+    );
+}
+
+#[test]
+fn held_and_outline_limits() {
+    let t = real!("Tuffy.ttf");
+    let l = TextLimits::default();
+    let list = [&t];
+    let fonts = Fonts::new(&list, &l).unwrap();
+    let make = |limits| {
+        let s = Shaped::new(&String::from("A\nV"), &fonts, &Style::default(), &limits).unwrap();
+        s.lay_out(&[POINT], Align::Left).unwrap()
+    };
+    let a = make(l);
+    assert!(a.glyphs()[1].hidden);
+    let sum: u64 = a
+        .glyphs()
+        .iter()
+        .map(|g| if g.hidden { 1 } else { t.outline_work(g.id, a.coordinates(0).unwrap()).unwrap() })
+        .sum();
+    assert!(
+        matches!(make(TextLimits{outline_steps:sum-1,..l}).outlines(&fonts),Err(Error::Limit{what:"outline steps",bytes,..}) if bytes==(2..3))
+    );
+    let mut lo = 0;
+    let mut hi = l.outline_bytes;
+    while hi - lo > 1 {
+        let mid = (hi + lo) / 2;
+        if make(TextLimits { outline_bytes: mid, ..l }).outlines(&fonts).is_ok() { hi = mid } else { lo = mid }
+    }
+    assert!(make(TextLimits { outline_bytes: lo, ..l }).outlines(&fonts).is_err());
+    assert_eq!(make(TextLimits { outline_steps: sum, outline_bytes: hi, ..l }).outlines(&fonts).unwrap().len(), 3);
+}
+
+#[test]
+fn paragraph_survives_resume() {
+    let f = real!("LiberationSans-Regular.ttf");
+    let l = TextLimits::default();
+    let list = [&f];
+    let fonts = Fonts::new(&list, &l).unwrap();
+    // A fresh Auto paragraph starting at the digit would have a different base.
+    let s = Shaped::new("א123", &fonts, &Style::default(), &l).unwrap();
+    let p = s.lay_out(&[area(0., s.height())], Align::Start).unwrap();
+    assert_eq!(p.overflow(), Some(2));
+    let tail = s.resume(&p, &[area(100., s.height())]).unwrap();
+    let line = &tail.lines()[1];
+    assert_eq!(line.base, 1);
+    assert_eq!(line.bytes, 2..5);
+    assert_eq!(line.baseline[0] + line.width, 104.);
+    assert!(tail.glyphs()[line.glyphs.clone()].iter().all(|g| g.level == 2));
+    let end = tail.aligned(Align::End).unwrap();
+    assert_eq!(end.lines()[1].baseline[0], 4.);
+    let empty = Shaped::new("", &fonts, &Style::default(), &l).unwrap();
+    assert_eq!(empty.lay_out(&[], Align::Left).unwrap().overflow(), Some(0));
+    let p = empty.lay_out(&[POINT], Align::Left).unwrap();
+    assert_eq!(p.lines().len(), 1);
+    assert_eq!(p.overflow(), None);
+}
+
+#[test]
+fn summary_across_frames() {
+    let f = mapped("A");
+    let l = TextLimits::default();
+    let list = [&f];
+    let fonts = Fonts::new(&list, &l).unwrap();
+    let s = Shaped::new(&"A?".repeat(4200), &fonts, &Style::default(), &l).unwrap();
+    let fs = [area(0., s.height()); 2];
+    let p = s.lay_out(&fs[..1], Align::Left).unwrap();
+    let q = s.resume(&p, &fs[1..]).unwrap();
+    same(&s.lay_out(&fs, Align::Left).unwrap(), &q);
+    let Kind::Summary(counts) = q.notes().last().unwrap().kind else { panic!("expected summary") };
+    assert_eq!(counts[8], 2);
+    assert_eq!(counts[1], 104);
+}
+
+#[test]
+fn hanging_spaces_fit_align_and_resume() {
+    let face = real!("LiberationSans-Regular.ttf");
+    let limits = TextLimits::default();
+    let list = [&face];
+    let fonts = Fonts::new(&list, &limits).unwrap();
+    // Exact 16 px advances behind the probe's rounded 26.695 and 60.059.
+    for (text, width, expected) in [
+        ("aaa bbb ccc", 26.6953125, &["aaa ", "bbb ", "ccc"][..]),
+        ("aaa bbb ccc", 60.05859375, &["aaa bbb ", "ccc"]),
+        ("abc אבג דהו abc", 45., &["abc ", "אבג ", "דהו ", "abc"]),
+        ("אבג דהו זחט", 40., &["אבג ", "דהו ", "זחט"]),
+        ("a          b", 12., &["a          ", "b"]),
+        ("aaa   \nbbb", 32., &["aaa   \n", "bbb"]),
+    ] {
+        for direction in [Direction::Ltr, Direction::Rtl] {
+            let style = Style { size: 16., direction, ..Default::default() };
+            let s = Shaped::new(text, &fonts, &style, &limits).unwrap();
+            let frames = [area(width, s.height()), area(width, s.height() * 5.)];
+            for align in [Align::Right, Align::Center, Align::End, Align::Left] {
+                let l = s.lay_out(&frames, align).unwrap();
+                let parts: Vec<_> = l.lines().iter().map(|line| &text[line.bytes.clone()]).collect();
+                assert_eq!(parts, expected);
+                let prefix = s.lay_out(&frames[..1], align).unwrap();
+                assert_eq!(prefix.overflow(), Some(expected[0].len()));
+                same(&l, &s.resume(&prefix, &frames[1..]).unwrap());
+                same(&l, &s.lay_out(&frames, Align::Start).unwrap().aligned(align).unwrap());
+                for line in l.lines() {
+                    let glyphs = &l.glyphs()[line.glyphs.clone()];
+                    let stops = &l.carets()[line.carets.clone()];
+                    let end = line.bytes.start + text[line.bytes.clone()].trim_end().len();
+                    for byte in end..line.bytes.end {
+                        if text.as_bytes()[byte] == b' ' {
+                            assert!(glyphs.iter().any(|g| g.bytes == (byte..byte + 1) && g.advance > 0.));
+                            for at in [byte, byte + 1] {
+                                assert!(stops.iter().any(|c| c.byte == at));
+                            }
+                        }
+                    }
+                    let mut visible = glyphs.iter().filter(|g| g.bytes.start < end);
+                    let first = visible.next().unwrap();
+                    let last = visible.next_back().unwrap_or(first);
+                    let span = last.x + last.advance - first.x;
+                    assert_eq!(line.width, span);
+                    let slack = width - span;
+                    let shift = match align {
+                        Align::Right => slack,
+                        Align::Center => slack / 2.,
+                        Align::End if line.base == 0 => slack,
+                        _ => 0.,
+                    };
+                    assert_eq!(first.x, 4. + shift);
+                }
+            }
+        }
     }
 }

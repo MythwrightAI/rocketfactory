@@ -20,7 +20,8 @@ fn names(lengths: &[usize]) -> u64 {
 #[test]
 fn a_face_is_charged_its_own_place_its_records_its_names_and_what_it_did_not_read() {
     let font = read(&font(&plain())).expect("read");
-    let before = block(size_of::<Font>()) + block(8 * size_of::<TableRecord>()) + names(&[5, 7]);
+    let before =
+        block(size_of::<Font>()) + block(8 * size_of::<TableRecord>()) + names(&[5, 7]) + block(size_of::<[u32; 8]>());
     let kept = before + block(size_of::<Unread>());
     assert_eq!((font.kept(), font.peak()), (kept, before + block(8 * FOUND)));
 }
@@ -38,6 +39,7 @@ fn an_empty_name_is_charged_a_block_as_any_name_is() {
     let kept = block(size_of::<Font>())
         + block(8 * size_of::<TableRecord>())
         + names(&[family, 0])
+        + block(size_of::<[u32; 8]>())
         + block(size_of::<Unread>());
     assert_eq!(font.kept(), kept);
 }
@@ -47,9 +49,9 @@ fn the_tables_of_variation_sequences_are_charged_while_they_are_checked_and_let_
     let font = read(&write::latin()).expect("read");
     let before = block(size_of::<Font>()) + block(14 * size_of::<TableRecord>()) + names(&[8, 4, 10, 5]);
     let checking = block(4 * size_of::<(bool, u32)>());
-    let kept = before + block(7 * size_of::<Unread>());
+    let kept = before + block(7 * size_of::<Unread>()) + block(size_of::<[u32; 8]>());
     assert_eq!(font.kept(), kept);
-    assert_eq!(font.peak(), kept.max(before + checking).max(before + block(8 * FOUND)));
+    assert_eq!(font.peak(), kept.max(before + checking).max(before + block(size_of::<[u32; 8]>()) + block(8 * FOUND)));
 }
 
 #[test]
@@ -71,10 +73,14 @@ fn a_cff_face_is_charged_its_subroutines_places_for_each_font_dict_and_its_glyph
     assert!(place > 0);
     let before = block(size_of::<Font>()) + block(8 * size_of::<TableRecord>()) + names(&[5, 7]);
     let unread = block(size_of::<Unread>());
-    assert_eq!(one.kept(), before + place + BLOCK as u64 + unread, "and what is not read: the checksums");
+    assert_eq!(
+        one.kept(),
+        before + block(3 * size_of::<u32>()) + place + BLOCK as u64 + unread,
+        "and what is not read: the checksums"
+    );
     assert_eq!(with(0, false).kept(), one.kept(), "a name-keyed font keeps one place of subroutines, as one Font DICT");
     let seac = with(0, true);
-    assert_eq!(seac.kept(), before + place + BLOCK as u64 + block(4 * 4) + unread);
+    assert_eq!(seac.kept(), before + block(4 * size_of::<u32>()) + place + BLOCK as u64 + block(4 * 4) + unread);
     assert_eq!((one.peak(), seac.peak()), (one.kept(), seac.kept()));
 }
 

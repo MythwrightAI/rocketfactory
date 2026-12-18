@@ -270,14 +270,61 @@ attachment walks and reordering. Context depth is 64. Cursive links retain the l
 an older edge before closing a cycle. The host enforces the two-second CPU limit.
 
 `Layout::outlines` checks the entire ordered list of identities and reuses the saved coordinates. The whole
-call has 128 MiB for paths within the remaining storage budget and 2^26 steps. It reserves the checked
-per-glyph work ceiling before each draw, even for simple outlines. At default font limits this allows 1,024
-visible glyphs. Exhaustion returns a refusal with the face and byte range. No partial layout or paths escape.
-This ceiling can refuse ordinary text well below 1 MiB. Before threaded frames can land in commit 7,
-replace the per-glyph ceiling reservation with work accounting that reflects each glyph’s actual cost
-while retaining the whole-call work and storage bounds.
+call has 128 MiB for paths within the remaining storage budget and 2^26 steps. Exhaustion returns a refusal
+with the face and byte range. No partial layout or paths escape.
 The text fuzzer uses the font corpus, including its kept crashes. The gate checks the engine's `fuzzes`
 declaration and has a missing-binary canary.
+
+**The seventh commit, drawing first.** The old reservation spent a full face limit on every glyph.
+Each checked face now keeps one u32 per glyph plus the allocation charge. A draw debits a glyph-specific
+bound before entering the font. TrueType uses 40 times the checked steps including every repeated
+component, point, contour and gvar region, even inactive ones. This allows three passes per point per
+component level (eight levels) and sixteen for parsing, interpolation, traversal and pen emission. The
+draw checks its walk against the stored count in debug builds. Gather scratch reserves 320 bytes per
+checked step and 4 KiB for short vectors and block headers. Sibling prefixes are disjoint and a child
+can coexist with its copy in the growing parent. Type 2 reserves one plus four times the validated
+interpreter steps, including calls, both seac branches and blend work. Drawing uses that interpreter
+with the checked token budget. Hidden glyphs cost one. Scratch is released between glyphs. The same
+whole-call ceilings now allow 4,096 simple Tuffy As. Complex or variable paths can exhaust them sooner.
+
+**Horizontal frames.** Shaped borrows the checked font set. It shares immutable source, resolved settings,
+face coordinates, paragraph analysis, logical glyphs and grapheme boundaries with its layouts. A layout
+outlives the borrow. Resume requires identity of the shared allocation and copies the prefix unchanged.
+Edits require new preparation. A resize lays out again from the beginning. Prefix and replacement count
+together, shared state once. The 256 MiB limit includes growth overlap and scratch. Retained storage
+is distinct from peak. Each preparation, layout, resume or alignment gets its own work allowance at
+the sixth commit's rate. One meter covers all frames, Unicode line passes, rejected trials and retries.
+Hosts hold the two-second CPU ceiling. Unrelated layouts held by callers count against their host.
+
+An area uses the maximum scaled ascent, descent and gap across used faces and the primary, including
+global metric variations. The strut is at least one em. Extra leading is split evenly. Point text anchors
+the first baseline and can only end a thread. Up to 1,024 frames including empty ones, absolute origins
+and nonnegative extents at most 2^24, measured positions at most 2^48, all finite. An area too short
+consumes nothing. Overflow is the first unplaced byte, including the length while a trailing empty line
+is pending. Empty input has an insertion line. A hard break opens another line. A plain end does not.
+Equal widths give equal common lines across threads. Heights can be added without losing a line where
+the nonfinal frames end exactly on line boundaries.
+
+Greedy wrapping and alignment use the span between pen extremes of signed advances, excluding
+logical trailing whitespace. Interior spaces count. Trailing spaces keep their glyphs, bytes and
+carets on the line and can hang past either edge. The next line or resumed frame starts after them.
+Line width measures the shorter span, while advance includes the whole line. A whitespace-only
+line has zero width. A space with a visible combining mark stays in the measured span. Ligature
+shares are provisional. Each nonempty line takes at least one grapheme. Apply L1 and visual reordering
+to each trial within the original paragraph, retaining controls and taking the first retained level of
+each grapheme. Internal cuts in runs with lookups, joining or legacy kerning are conservatively unsafe,
+as are cuts through merged clusters. Reshape only the trial range with the original face choices if
+either edge is unsafe or levels change. After at most two retreats, accept excess with an overwide note.
+Alignment translates natural pen positions without shaping. Carets carry affinity at wraps and bidi
+boundaries. Positions inside a ligature divide its span evenly and are marked approximate.
+
+In the council's English sample with the variable Ubuntu face, one `outlines` call reaches its work
+limit at about 8,300 characters (bytes 8328..8329). Outlining a line or frame range has a separate
+follow-up card. For 1,024 frames the council measured 425 thousand steps, 0.007 s and 2.6 MB peak in
+one call and 9.85 million steps, 0.029 s and 5.4 MB peak resuming one frame at a time. That cost is
+acceptable. Keep copying the prefix for now, with no additional Arc sharing of lines.
+
+Vertical layout and Indic shaping remain the next two separate commits.
 
 ## Alternatives that lost
 

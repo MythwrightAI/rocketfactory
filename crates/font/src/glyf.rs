@@ -66,6 +66,7 @@ pub(crate) fn read<'a>(
     tables: (Cursor<'a>, Cursor<'a>, Option<Reader<'a>>),
     long: bool,
     glyphs: u16,
+    work: &mut [u32],
     limits: &FontLimits,
     kept: &mut Kept,
     steps: &mut Steps,
@@ -110,7 +111,9 @@ pub(crate) fn read<'a>(
         passed: Passed::default(),
     };
     for glyph in 0..glyphs {
-        reading.visit(glyph, 0, glyph)?;
+        let count = reading.visit(glyph, 0, glyph)?.steps;
+        work[glyph as usize] = u32::try_from(count)
+            .map_err(|_| FontError::Work { place: Where::Glyph(GLYF, glyph), limit: u32::MAX.into() })?;
     }
     let passed = reading.passed;
     drop(found);
@@ -455,6 +458,7 @@ impl Glyf {
         self,
         bytes: &[u8],
         glyph: u16,
+        bound: u32,
         var: (&[Glyph], &[i16]),
         pen: &mut impl Pen,
     ) -> Result<(), FontError> {
@@ -463,7 +467,8 @@ impl Glyf {
         };
         let (loca, glyf) = (table(self.loca, b"loca")?, table(self.glyf, b"glyf")?);
         let mut points = Points::default();
-        self.gather(loca, glyf, glyph, 0, var, &mut points)?;
+        let used = self.gather(loca, glyf, glyph, 0, var, &mut points)?;
+        debug_assert!(used <= u64::from(bound));
         let mut start = 0;
         for &end in &points.ends {
             contour(&points.points[start..end], pen);
@@ -481,28 +486,30 @@ impl Glyf {
         level: u32,
         var: (&[Glyph], &[i16]),
         out: &mut Points,
-    ) -> Result<(), FontError> {
+    ) -> Result<u64, FontError> {
         let here = Where::Glyph(GLYF, glyph);
+        let mut work = 1 + var.0.get(glyph as usize).map_or(0, |v| v.work);
         let mut at = self.glyph(glyf, loca, glyph)?;
         if at.len() == 0 {
-            return Ok(());
+            return Ok(work);
         }
         let contours = at.i16("a glyph's count of contours")?;
         at.skip(8, "a glyph's box")?;
         if contours >= 0 {
-            simple(&mut at, contours as u16, here, None, |point, on, ends| {
+            let (n, _) = simple(&mut at, contours as u16, here, None, |point, on, ends| {
                 out.points.push((point, on));
                 if ends {
                     out.ends.push(out.points.len());
                 }
             })?;
+            work += n + contours as u64;
             if let Some(v) = var.0.get(glyph as usize) {
                 let deltas = v.shifts(var.1, &out.points, &out.ends);
                 for ((p, _), d) in out.points.iter_mut().zip(deltas) {
                     *p = p.plus(d);
                 }
             }
-            return Ok(());
+            return Ok(work);
         }
         let shifts = var.0.get(glyph as usize).map(|v| v.shifts(var.1, &[], &[])).unwrap_or_default();
         let mut shifts = shifts.into_iter();
@@ -512,7 +519,7 @@ impl Glyf {
         loop {
             let component = Component::read(&mut at, here, u16::MAX)?;
             let mut child = Points::default();
-            self.gather(loca, glyf, component.glyph, level + 1, var, &mut child)?;
+            work += 1 + self.gather(loca, glyf, component.glyph, level + 1, var, &mut child)?;
             if component.matrix != Matrix::IDENTITY {
                 for (point, _) in &mut child.points {
                     *point = component.matrix.apply(*point);
@@ -535,7 +542,7 @@ impl Glyf {
             out.points.extend(child.points.iter().map(|(point, on)| (point.plus(offset), *on)));
             out.ends.extend(child.ends.iter().map(|end| base + end));
             if component.flags & MORE == 0 {
-                return Ok(());
+                return Ok(work);
             }
         }
     }

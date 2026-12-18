@@ -1,4 +1,4 @@
-//! Positioned unhinted paths. Reserve a whole checked glyph's work before entering the font.
+//! Positioned unhinted paths. Reserve the glyph-specific bound before entering the font.
 use super::*;
 use rocketfactory_font::{Pen, Point};
 /// Layout-space coordinates, positive y down.
@@ -36,7 +36,7 @@ impl Sink<'_> {
         let x = p.x.scaled(self.size, self.em);
         [
             self.g.x + self.g.offset[0] + if self.g.mirror { self.g.advance - x } else { x },
-            self.g.offset[1] - p.y.scaled(self.size, self.em),
+            self.g.y + self.g.offset[1] - p.y.scaled(self.size, self.em),
         ]
     }
     fn push(&mut self, cmd: Command) {
@@ -75,7 +75,7 @@ impl Layout {
                 .limits
                 .outline_bytes
                 .min(hard.outline_bytes)
-                .min(self.limits.memory.min(hard.memory).saturating_sub(self.peak)),
+                .min(self.limits.memory.min(hard.memory).saturating_sub(self.kept)),
             used: 0,
             peak: 0,
             face: 0,
@@ -87,11 +87,13 @@ impl Layout {
             b.face = g.face;
             b.bytes = g.bytes.clone();
             let f = fonts.faces[g.face];
-            let cost = if g.hidden { 1 } else { f.glyph_budget().max(1) };
+            let cost = if g.hidden { 1 } else { f.outline_work(g.id, &self.faces[g.face].1)? };
             b.left = b.left.checked_sub(cost).ok_or_else(|| b.err("outline steps"))?;
-            b.reserve(&mut paths, 1)?;
+            b.reserve(&mut paths, 1).map_err(|_| b.err("outline memory"))?;
             let mut commands = vec![];
             if !g.hidden {
+                let scratch = f.outline_scratch(g.id)?;
+                b.hold(scratch).map_err(|_| b.err("outline memory"))?;
                 let mut pen = Sink {
                     b: &mut b,
                     out: &mut commands,
@@ -104,6 +106,7 @@ impl Layout {
                 if pen.failed {
                     return Err(b.err("outline memory"));
                 }
+                b.used -= scratch;
             }
             paths.push(Outline { commands })
         }

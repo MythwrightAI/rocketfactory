@@ -55,6 +55,19 @@ fn seeded() {
             }
         }
         let style = Style { features: &features, ..Default::default() };
+        let shaped = Shaped::new(&text, &fonts, &style, &limits).unwrap();
+        let frames = [
+            Frame::Area { origin: [0.; 2], width: (i % 79) as f64, height: shaped.height() * (i % 4) as f64 },
+            Frame::Point { origin: [3., 5.] },
+        ];
+        let whole = shaped.lay_out(&frames, Align::Start).unwrap();
+        let prefix = shaped.lay_out(&frames[..1], Align::Start).unwrap();
+        let resumed = shaped.resume(&prefix, &frames[1..]).unwrap();
+        assert_eq!(whole.glyphs(), resumed.glyphs());
+        assert_eq!(whole.lines(), resumed.lines());
+        assert_eq!(whole.carets(), resumed.carets());
+        assert_eq!(whole.notes(), resumed.notes());
+        assert_eq!(whole.overflow(), None);
         match shape(&text, &fonts, &style, &limits) {
             Ok(l) => {
                 let mut spans: Vec<_> = l.glyphs().iter().map(|g| (g.bytes.start, g.bytes.end, g.face)).collect();

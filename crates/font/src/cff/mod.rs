@@ -35,6 +35,7 @@ const TABLE: Where = Where::Table(CFF);
 /// What drawing a CFF face's glyphs needs.
 #[derive(Clone, Debug)]
 pub(crate) struct Cff {
+    pub(crate) work: Vec<u32>,
     charstrings: Index,
     global: Index,
     /// A name-keyed font's subroutines, or each Font DICT's in a CID font.
@@ -273,7 +274,16 @@ pub(crate) fn read(
         (Box::from([local]), None)
     };
 
-    let mut cff = Cff { charstrings, global, locals, select, charset, names: Box::default() };
+    kept.things::<u32>(glyphs.into())?;
+    let mut cff = Cff {
+        work: Vec::with_capacity(glyphs.into()),
+        charstrings,
+        global,
+        locals,
+        select,
+        charset,
+        names: Box::default(),
+    };
     let mut hints = false;
     for glyph in 0..glyphs {
         let here = Where::Glyph(CFF, glyph);
@@ -293,6 +303,7 @@ pub(crate) fn read(
             return invalid(here, "a point's distance from the origin, in units", (pen.reach >> 16) as u64);
         }
         steps.take(budget.used, TABLE)?;
+        cff.work.push(u32::try_from(budget.used).map_err(|_| FontError::Work { place: here, limit: u32::MAX.into() })?);
         hints |= budget.hints;
     }
     Ok((cff, hints))
@@ -551,7 +562,7 @@ impl Cff {
     /// Draws `glyph` through `pen`, of the file `bytes` the read checked.
     pub(crate) fn draw(&self, bytes: &[u8], glyph: u16, pen: &mut impl Pen) -> Result<(), FontError> {
         let here = Where::Glyph(CFF, glyph);
-        let mut budget = Budget::new(u64::MAX, u64::MAX, u64::MAX, here, TABLE);
+        let mut budget = Budget::new(self.work[glyph as usize].into(), u64::MAX, u64::MAX, here, TABLE);
         if let Some(seac) = self.run(bytes, glyph, pen, &mut budget, Point::default(), true)? {
             self.seac(bytes, here, seac, pen, &mut budget)?;
         }

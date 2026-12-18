@@ -11,7 +11,7 @@ const P: Where = Where::Table(TAG);
 
 #[derive(Clone, Debug)]
 pub(crate) struct Two {
-    font: Cff,
+    pub(crate) font: Cff,
     store: Store,
     indices: Vec<usize>,
 }
@@ -76,7 +76,9 @@ impl Two {
             indices.push(vs);
             locals.push(local);
         }
+        k.things::<u32>(glyphs.into())?;
         let font = Cff {
+            work: Vec::with_capacity(glyphs.into()),
             charstrings,
             global,
             locals: locals.into_boxed_slice(),
@@ -84,12 +86,16 @@ impl Two {
             charset: Charset::IsoAdobe,
             names: Box::default(),
         };
-        let two = Self { font, store, indices };
+        let mut two = Self { font, store, indices };
         let mut hints = false;
         for g in 0..glyphs {
             let mut budget = Budget::new(limits.glyph_steps, s.left(), s.most(), Where::Glyph(TAG, g), P);
             two.run(at.file(), g, &[], &mut Counting::default(), &mut budget)?;
             s.take(budget.used, P)?;
+            two.font.work.push(
+                u32::try_from(budget.used)
+                    .map_err(|_| FontError::Work { place: Where::Glyph(TAG, g), limit: u32::MAX.into() })?,
+            );
             hints |= budget.hints;
         }
         Ok((two, hints))
@@ -120,6 +126,12 @@ impl Two {
     }
 
     pub(crate) fn draw(&self, bytes: &[u8], g: u16, coords: &[i16], pen: &mut impl Pen) -> Result<(), FontError> {
-        self.run(bytes, g, coords, pen, &mut Budget::new(u64::MAX, u64::MAX, u64::MAX, Where::Glyph(TAG, g), P))
+        self.run(
+            bytes,
+            g,
+            coords,
+            pen,
+            &mut Budget::new(self.font.work[g as usize].into(), u64::MAX, u64::MAX, Where::Glyph(TAG, g), P),
+        )
     }
 }

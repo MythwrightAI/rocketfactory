@@ -37,6 +37,8 @@ impl Default for Limits {
 /// Reason for a refused analysis or line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {
+    /// The line exceeded its caller’s remaining work.
+    Work,
     /// Input too long.
     Length,
     /// Allocation budget exceeded.
@@ -53,6 +55,7 @@ pub enum Error {
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
+            Self::Work => "Line exceeds the work limit.",
             Self::Length => "Text exceeds the byte limit.",
             Self::Memory => "Analysis exceeds the memory limit.",
             Self::Reversed => "The line runs backwards.",
@@ -283,11 +286,19 @@ impl Analysis {
     /// # Errors
     /// Rejects invalid ranges and exceeded limits.
     pub fn line(&self, r: Range<usize>, limits: &Limits) -> Result<Line, Error> {
+        self.line_with_budget(r, limits, u64::MAX)
+    }
+    /// As line, debiting each pass before walking it.
+    pub fn line_with_budget(&self, r: Range<usize>, limits: &Limits, budget: u64) -> Result<Line, Error> {
         if r.start > r.end {
             return Err(Error::Reversed);
         }
         let s = &self.s[self.index(r.start)?..self.index(r.end)?];
         let n = s.len();
+        let mut work = 3 * n as u64;
+        if work > budget {
+            return Err(Error::Work);
+        }
         if s[..n.saturating_sub(1)].iter().any(|x| x.paragraph_end) {
             return Err(Error::Paragraph);
         }
@@ -315,7 +326,7 @@ impl Analysis {
                 *v = Some(x.base)
             }
         }
-        let mut work = 3 * n as u64;
+
         let mut runs: Vec<Run> = Vec::with_capacity(n);
         let mut level = s.first().map_or(self.empty, |x| x.base);
         for (x, v) in s.iter().zip(&levels) {
@@ -334,24 +345,31 @@ impl Analysis {
                 order.push(i as u32)
             }
         }
-        reorder(&mut runs, |x| x.level, &mut work);
-        reorder(&mut order, |i| levels[*i as usize].unwrap(), &mut work);
+        reorder(&mut runs, |x| x.level, &mut work, budget)?;
+        reorder(&mut order, |i| levels[*i as usize].unwrap(), &mut work, budget)?;
         for i in &mut order {
             *i = s[*i as usize].start
         }
         Ok(Line { levels, order, runs, peak, work })
     }
 }
-fn reorder<T>(a: &mut [T], level: impl Fn(&T) -> u8, work: &mut u64) {
+fn reorder<T>(a: &mut [T], level: impl Fn(&T) -> u8, work: &mut u64, budget: u64) -> Result<(), Error> {
     let high = a.iter().map(&level).max().unwrap_or(0);
     let low = a.iter().map(&level).filter(|v| v % 2 == 1).min().unwrap_or(127);
     for k in (low..=high).rev() {
         *work += a.len() as u64;
+        if *work > budget {
+            return Err(Error::Work);
+        }
         for part in a.split_mut(|x| level(x) < k) {
-            part.reverse();
             *work += part.len() as u64;
+            if *work > budget {
+                return Err(Error::Work);
+            }
+            part.reverse();
         }
     }
+    Ok(())
 }
 // Japanese tailoring from the Argo vertical layout contract.
 const PROHIBITED_START: &str =

@@ -24,6 +24,7 @@ pub(super) fn paragraphs(
     style: &Style<'_>,
     l: &mut Layout,
     b: &mut Budget,
+    logical: bool,
 ) -> Result<(), Error> {
     let mut v = Vec::new();
     let mut scratch = Vec::new();
@@ -33,8 +34,13 @@ pub(super) fn paragraphs(
             continue;
         }
         let line = a
-            .line(range.clone(), &u::Limits { bytes: range.len(), memory: b.memory - b.used + a.kept })
+            .line_with_budget(
+                range.clone(),
+                &u::Limits { bytes: range.len(), memory: b.memory - b.used + a.kept },
+                b.left,
+            )
             .map_err(Error::Unicode)?;
+        b.left -= line.work;
         let cost = line.peak - a.kept;
         b.hold(cost)?;
         let start = l.glyphs.len();
@@ -48,7 +54,7 @@ pub(super) fn paragraphs(
                 pos += 1
             }
             let s = &a.scalars()[first..pos];
-            level = line.levels[first - base].unwrap_or(level);
+            level = line.levels[first - base..pos - base].iter().flatten().next().copied().unwrap_or(level);
             let bytes = s[0].start as usize..a.scalars().get(pos).map_or(range.end, |x| x.start as usize);
             b.bytes = bytes.clone();
             let mut face = 0;
@@ -60,6 +66,10 @@ pub(super) fn paragraphs(
                     missing = false;
                     break;
                 }
+            }
+            if logical {
+                b.reserve(&mut l.flow.clusters, 1)?;
+                l.flow.clusters.push(frames::Cluster::new(first, bytes.start, face, missing, level, base_level));
             }
             let next = (face, s[0].script, level);
             if let Some(old) = key
@@ -90,24 +100,31 @@ pub(super) fn paragraphs(
         if let Some(old) = key {
             flush(old, fonts, style, &mut v, l, b)?
         }
-        let out = &mut l.glyphs[start..];
-        let max = out.iter().map(|g| g.level).max().unwrap_or(0);
-        for level in (1..=max).rev() {
-            b.pay(out.len())?;
-            for segment in out.split_mut(|g| g.level < level) {
-                segment.reverse()
-            }
-        }
-        let mut x = 0.;
-        for g in out {
-            g.x = x;
-            x += g.advance
+        if !logical {
+            visual(&mut l.glyphs[start..], b)?;
         }
         b.used -= cost;
     }
+    b.used -= frames::storage(&v) + frames::storage(&scratch);
     Ok(())
 }
-fn map(s: &[u::Scalar], font: &Font, level: u8, v: &mut Vec<Slot>, b: &mut Budget) -> Result<bool, Error> {
+
+pub(super) fn visual(out: &mut [Glyph], b: &mut Budget) -> Result<(), Error> {
+    let max = out.iter().map(|g| g.level).max().unwrap_or(0);
+    for level in (1..=max).rev() {
+        b.pay(out.len())?;
+        for segment in out.split_mut(|g| g.level < level) {
+            segment.reverse()
+        }
+    }
+    let mut x = 0.;
+    for g in out {
+        g.x = x;
+        x += g.advance
+    }
+    Ok(())
+}
+pub(super) fn map(s: &[u::Scalar], font: &Font, level: u8, v: &mut Vec<Slot>, b: &mut Budget) -> Result<bool, Error> {
     v.clear();
     let mut scalars = s.iter().enumerate();
     while let Some((i, x)) = scalars.next() {
@@ -196,7 +213,7 @@ fn map(s: &[u::Scalar], font: &Font, level: u8, v: &mut Vec<Slot>, b: &mut Budge
     }
     Ok(true)
 }
-fn flush(
+pub(super) fn flush(
     (face, script, level): Key,
     fonts: &Fonts<'_>,
     style: &Style<'_>,
@@ -232,6 +249,7 @@ fn flush(
             bytes: g.bytes,
             level,
             x: 0.,
+            y: 0.,
             advance: scale(g.advance),
             offset: [scale(g.x), -scale(g.y)],
             hidden: g.hidden,

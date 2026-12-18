@@ -3,6 +3,8 @@ use rocketfactory_core::BLOCK;
 use rocketfactory_font::{Axis, Coords, FaceId, Font, Tag};
 use rocketfactory_unicode as u;
 use std::{ops::Range, sync::Arc};
+mod frames;
+pub use frames::*;
 mod lookup;
 mod outline;
 mod run;
@@ -39,6 +41,7 @@ impl<'a> Fonts<'a> {
     }
 }
 /// An OpenType feature setting. Last matching range wins.
+#[derive(Debug, Clone)]
 pub struct Feature {
     /// Printable feature identifier.
     pub tag: Tag,
@@ -99,6 +102,13 @@ impl Default for TextLimits {
 #[derive(Debug)]
 /// A failed call returns no partial layout.
 pub enum Error {
+    /// A frame failed without changing the supplied prefix.
+    Frame {
+        /// Index in the combined thread.
+        index: usize,
+        /// Resource or input that failed.
+        cause: Box<Error>,
+    },
     /// Invalid input or settings.
     Invalid(&'static str),
     /// Paragraph analysis failed.
@@ -118,6 +128,7 @@ pub enum Error {
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Frame { index, cause } => write!(f, "Frame {index} failed. {cause}"),
             Self::Invalid(s) => write!(f, "Text refused because of invalid {s}."),
             Self::Unicode(e) => e.fmt(f),
             Self::Font(e) => e.fmt(f),
@@ -151,9 +162,11 @@ pub enum Kind {
     /// Only monochrome outlines are used.
     Colour,
     /// Omitted notes by kind, in declaration order, covering all face slots.
-    Summary([usize; 8]),
+    Summary([usize; 9]),
+    /// A line is wider than its frame.
+    Overwide,
 }
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq)]
 /// Adjacent equivalent diagnostics share a range.
 pub struct Note {
     /// Reason for the diagnostic.
@@ -165,7 +178,7 @@ pub struct Note {
     /// Occurrences combined after the diagnostic limit.
     pub count: usize,
 }
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq)]
 /// One visual glyph on the horizontal baseline.
 pub struct Glyph {
     /// Face list index.
@@ -178,6 +191,8 @@ pub struct Glyph {
     pub level: u8,
     /// Pen location before placement.
     pub x: f64,
+    /// Baseline y in layout coordinates.
+    pub y: f64,
     /// Pen movement after this glyph.
     pub advance: f64,
     /// Placement relative to the pen, positive y down.
@@ -190,8 +205,10 @@ pub struct Glyph {
     pub unsafe_break: bool,
 }
 #[derive(Debug)]
-/// Unwrapped visual output and the corresponding face identities.
+/// Visual output and the corresponding face identities.
 pub struct Layout {
+    flow: frames::Flow,
+    kept: usize,
     glyphs: Vec<Glyph>,
     notes: Vec<Note>,
     faces: Vec<(FaceId, Coords)>,
@@ -272,11 +289,12 @@ impl Budget {
                 Kind::Feature(_) => 5,
                 Kind::Apple => 6,
                 Kind::Colour => 7,
+                Kind::Overwide => 8,
                 Kind::Summary(_) => return Err(Error::Invalid("nested summary")),
             };
             if l.notes.len() == 4096 {
                 self.reserve(&mut l.notes, 1)?;
-                l.notes.push(Note { kind: Kind::Summary([0; 8]), face: 0, bytes: self.bytes.clone(), count: 0 });
+                l.notes.push(Note { kind: Kind::Summary([0; 9]), face: 0, bytes: self.bytes.clone(), count: 0 });
             }
             let p = &mut l.notes[4096];
             if let Kind::Summary(counts) = &mut p.kind {
@@ -294,6 +312,15 @@ impl Budget {
 }
 /// Shape each paragraph on one unwrapped horizontal baseline.
 pub fn shape(text: &str, fonts: &Fonts<'_>, style: &Style<'_>, limits: &TextLimits) -> Result<Layout, Error> {
+    prepare(text, fonts, style, limits, false).map(|(l, _)| l)
+}
+fn prepare(
+    text: &str,
+    fonts: &Fonts<'_>,
+    style: &Style<'_>,
+    limits: &TextLimits,
+    logical: bool,
+) -> Result<(Layout, u::Analysis), Error> {
     let hard = TextLimits::default();
     let n = text.len();
     if n > limits.bytes.min(hard.bytes) {
@@ -333,8 +360,17 @@ pub fn shape(text: &str, fonts: &Fonts<'_>, style: &Style<'_>, limits: &TextLimi
         face: 0,
         max: limits.glyphs.min(hard.glyphs).min(count * 256),
     };
-    let mut l =
-        Layout { glyphs: vec![], notes: vec![], faces: vec![], size: style.size, limits: *limits, steps: 0, peak: 0 };
+    let mut l = Layout {
+        flow: Default::default(),
+        kept: 0,
+        glyphs: vec![],
+        notes: vec![],
+        faces: vec![],
+        size: style.size,
+        limits: *limits,
+        steps: 0,
+        peak: 0,
+    };
     b.hold(size_of::<Layout>())?;
     b.reserve(&mut l.faces, fonts.faces.len())?;
     for (i, f) in fonts.faces.iter().enumerate() {
@@ -359,8 +395,9 @@ pub fn shape(text: &str, fonts: &Fonts<'_>, style: &Style<'_>, limits: &TextLimi
         b.hold(f.axes().len() * 2 + BLOCK)?;
         l.faces.push((f.id(), f.coords(&input[..k])?));
     }
-    run::paragraphs(&a, fonts, style, &mut l, &mut b)?;
+    run::paragraphs(&a, fonts, style, &mut l, &mut b, logical)?;
+    l.kept = b.used - a.kept;
     l.steps = steps - b.left;
     l.peak = b.peak;
-    Ok(l)
+    Ok((l, a))
 }

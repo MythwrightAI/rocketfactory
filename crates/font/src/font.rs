@@ -48,7 +48,7 @@ pub enum Outlines {
 /// What drawing a face's glyphs needs.
 #[derive(Clone, Debug)]
 enum Drawn {
-    TrueType(Glyf),
+    TrueType(Glyf, Vec<u32>),
     Cff(Cff),
     Two(cff::Two),
 }
@@ -173,10 +173,12 @@ impl Font {
         let (drawn, passed) = match outlines {
             Outlines::TrueType => {
                 let (loca, glyf) = (need(b"loca")?, need(b"glyf")?);
+                kept.things::<u32>(glyphs.into())?;
+                let mut work = vec![0; glyphs.into()];
                 let (drawn, passed, v) =
-                    glyf::read((loca, glyf, reader), head.long, glyphs, limits, &mut kept, &mut steps)?;
+                    glyf::read((loca, glyf, reader), head.long, glyphs, &mut work, limits, &mut kept, &mut steps)?;
                 variations = v;
-                (Drawn::TrueType(drawn), Passed { hints: passed.instructions, grid: passed.grid })
+                (Drawn::TrueType(drawn, work), Passed { hints: passed.instructions, grid: passed.grid })
             }
             Outlines::Cff => {
                 let at = need(b"CFF ")?;
@@ -435,7 +437,9 @@ impl Font {
 
     fn draw(&self, glyph: u16, coords: &[i16], pen: &mut impl Pen) -> Result<(), FontError> {
         match &self.drawn {
-            Drawn::TrueType(glyf) => glyf.draw(&self.bytes, glyph, (&self.variations, coords), pen),
+            Drawn::TrueType(glyf, work) => {
+                glyf.draw(&self.bytes, glyph, work[glyph as usize], (&self.variations, coords), pen)
+            }
             Drawn::Cff(cff) => cff.draw(&self.bytes, glyph, pen),
             Drawn::Two(two) => two.draw(&self.bytes, glyph, coords, pen),
         }
@@ -605,8 +609,41 @@ impl Font {
     pub fn advance_steps(&self, g: u16) -> u64 {
         self.hvar.as_ref().map_or_else(|| self.variations.get(g as usize).map_or(0, |v| v.work), |m| m.cost() as u64)
     }
+    /// Region work for one global metric.
+    pub fn metric_steps(&self) -> usize {
+        self.mvar.cost()
+    }
     /// Region work for one adjustment coordinate in this face.
     pub fn adjustment_steps(&self) -> usize {
         self.layout_store.delta_steps
+    }
+}
+
+impl Font {
+    /// Per-glyph upper bound including traversal and pen emission at the checked coordinates.
+    pub fn outline_work(&self, glyph: u16, c: &Coords) -> Result<u64, FontError> {
+        self.same(c)?;
+        self.has(glyph)?;
+        let i = glyph as usize;
+        // Each TT point can be transformed and copied at eight component levels.
+        // Allow three visits per level and sixteen for decoding, variation passes,
+        // contour extraction and output. Repeated children are counted each time.
+        // Type 2 counts tokens and blend work, including calls and both seac paths.
+        Ok(match &self.drawn {
+            Drawn::TrueType(_, w) => 40 * u64::from(w[i]),
+            Drawn::Cff(f) => 1 + 4 * u64::from(f.work[i]),
+            Drawn::Two(f) => 1 + 4 * u64::from(f.font.work[i]),
+        })
+    }
+    /// Simultaneous heap storage for gathering a checked outline, excluding the pen.
+    pub fn outline_scratch(&self, glyph: u16) -> Result<usize, FontError> {
+        self.has(glyph)?;
+        // Live sibling prefixes are disjoint. Allow parent and child copies,
+        // spare capacity and growth overlap, gvar total and delta vectors,
+        // and small initial buffers at each of nine levels. Type 2 uses the stack.
+        Ok(match &self.drawn {
+            Drawn::TrueType(_, w) => (w[glyph as usize] as usize).saturating_mul(320).saturating_add(4096),
+            _ => 0,
+        })
     }
 }

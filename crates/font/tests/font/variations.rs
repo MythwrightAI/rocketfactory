@@ -72,17 +72,65 @@ fn base() -> Vec<Table> {
 }
 
 fn tuple(ids: &[u8], x: &[u8], y: &[u8]) -> Table {
+    leaf_tuple(2, ids, x, y)
+}
+
+fn leaf_tuple(count: u16, ids: &[u8], x: &[u8], y: &[u8]) -> Table {
     let mut data = vec![ids.len() as u8, ids.len() as u8 - 1];
     data.extend(ids);
     for values in [x, y] {
         data.push(values.len() as u8 - 1);
         data.extend(values);
     }
-    let mut b = words(&[1, 0, 1, 0, 0, 0, 2, 1, 0, 32]);
-    u32s(&mut b, &[0, 0, 10 + data.len() as u32]);
+    let mut b = words(&[1, 0, 1, 0, 0, 0, count, 1, 0, 24 + 4 * count]);
+    u32s(&mut b, &[0, 0]);
+    for _ in 1..count {
+        u32s(&mut b, &[10 + data.len() as u32]);
+    }
     u16s(&mut b, &[1, 10, data.len() as u16, 0xa000, 16384]);
     b.extend(data);
     Table(*b"gvar", b)
+}
+
+#[test]
+fn varied_leaf_at_component_depth() {
+    use super::glyphs::{Component, Place, Scale, composite};
+    use rocketfactory_core::BLOCK;
+    use rocketfactory_font::{COMPONENT_DEPTH, Point};
+
+    // One more point than a power of two forces a growth at the leaf.
+    let points: Vec<_> = (0..129).map(|x| (x, 0, true)).collect();
+    let mut chain = vec![vec![], simple(&[&points])];
+    let depth = COMPONENT_DEPTH as usize;
+    for id in 1..=depth {
+        let swap = Scale::Matrix(0, 0x4000, 0x4000, 0);
+        chain.push(composite(&[Component(id as u16, Place::By(1, 0), swap, 0)], &[]));
+    }
+    let mut tables = truetype(&chain, true);
+    tables.extend([axes(), leaf_tuple(chain.len() as u16, &[0], &[2], &[3])]);
+    let face = read(&font(&tables)).unwrap();
+    let root = face.glyph_count() - 1;
+    for (weight, start) in [(0., "M 4 4"), (1., "M 6 7")] {
+        let coords = face.coords(&[(WEIGHT, weight)]).unwrap();
+        let mut pen = Drawing::default();
+        face.outline_at(root, &coords, &mut pen).unwrap();
+        assert_eq!(pen.0[0], start);
+        let n = pen.0.len() - 1; // all on-curve, plus close
+        assert_eq!(n, points.len());
+        // Decode, apply shifts, transform and copy at every level, then emit.
+        // Count the total and delta initializations and the active tuple passes.
+        let slots = n + 4;
+        let variation = 2 * slots + if weight == 0. { 0 } else { 2 * slots + 1 + n };
+        let visits = variation + 2 * n + depth * (2 * n + 1) + pen.0.len();
+        assert!(face.outline_work(root, &coords).unwrap() >= visits as u64);
+
+        // The leaf's point and end buffers coexist with the variation arrays.
+        // During ascent only the child and its new parent coexist.
+        let buffers = |cap| cap * size_of::<(Point, bool)>() + 4 * size_of::<usize>() + 2 * BLOCK;
+        let shifts = slots * (size_of::<Point>() + size_of::<Option<Point>>()) + 2 * BLOCK;
+        let peak = buffers(n.next_power_of_two()) + shifts.max(buffers(n));
+        assert!(face.outline_scratch(root).unwrap() >= peak);
+    }
 }
 
 fn varied(table: Table) -> Vec<u8> {
