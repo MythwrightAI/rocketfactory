@@ -317,7 +317,7 @@ browser::tests! {
         let (mut made, mut needed) = (0, 0);
         for (n, scale) in scales.into_iter().enumerate() {
             let view = View { x: 1536.0 - 160.0 * scale, y: 1024.0 - 120.0 * scale, scale, width: 320, height: 240 };
-            let wanted = to_make(&viewer, &stack, &view);
+            let wanted = to_make(&viewer, &stack, &view, 1);
             let stats = viewer.draw(gpu, &stack, &view).await.expect("drawn");
             assert_eq!(stats.composited + stats.downsampled, wanted, "frame {n} at {scale}: {stats:?}");
             made += wanted;
@@ -350,6 +350,21 @@ fn cpu_tile(stack: &Stack, key: TileKey) -> Option<TileWords> {
 #[cfg(not(target_arch = "wasm32"))]
 const MOST_PIECES: usize = 256 / 4;
 
+/// One millisecond per submitted strip (including a batch) or downsample, independent
+/// of device contention. Keep the real GPU work, waits, cost estimator and cache.
+#[cfg(not(target_arch = "wasm32"))]
+fn frame_within(
+    viewer: &mut Viewer,
+    gpu: &Gpu,
+    stack: &Stack,
+    view: &View,
+    budget: Duration,
+) -> rocketfactory_gpu::FrameStats {
+    let stats = block_on(viewer.draw_timed(gpu, stack, view, budget, |_| Duration::from_millis(1))).expect("drawn");
+    assert_eq!(stats.work_ms, (stats.strips + stats.downsampled) as f64);
+    stats
+}
+
 /// Draws `view` within `budget` a frame until a frame is sharp; the frames it took.
 ///
 /// What it waits for is the pieces the view's tiles still lack, and nothing else: each frame with any budget makes one
@@ -357,10 +372,10 @@ const MOST_PIECES: usize = 256 / 4;
 /// counted before it begins, and a frame that makes no piece while the view is not sharp fails at once, saying so.
 #[cfg(not(target_arch = "wasm32"))]
 fn until_sharp(viewer: &mut Viewer, stack: &Stack, view: &View, budget: Duration) -> usize {
-    let most = to_make(viewer, stack, view) * MOST_PIECES;
+    let most = to_make(viewer, stack, view, MOST_PIECES);
     let mut pieces = 0;
     for frame in 1.. {
-        let stats = block_on(viewer.draw_within(gpu_now(), stack, view, budget)).expect("drawn");
+        let stats = frame_within(viewer, gpu_now(), stack, view, budget);
         if stats.sharp {
             return frame;
         }
@@ -379,14 +394,14 @@ fn a_budgeted_frame_draws_what_is_made_and_becomes_the_oracles_a_strip_at_a_time
     let mut viewer = block_on(Viewer::new(gpu, 128)).expect("a viewer");
     let view = View { x: -100.0, y: -70.0, scale: 1.0, width: 320, height: 240 };
     // No time at all: nothing is made, and every tile with anything in it is blank.
-    let none = block_on(viewer.draw_within(gpu, &stack, &view, Duration::ZERO)).expect("drawn");
+    let none = frame_within(&mut viewer, gpu, &stack, &view, Duration::ZERO);
     assert_eq!((none.strips, none.composited, none.sharp), (0, 0, false), "{none:?}");
     assert_eq!(none.blank, none.drawn, "{none:?}");
     // A little time each frame: tiles are composited a strip at a time, until the frame is the oracle's.
     let mut frames = 0;
     let (mut strips, mut composited) = (0, 0);
     loop {
-        let stats = block_on(viewer.draw_within(gpu, &stack, &view, Duration::from_millis(4))).expect("drawn");
+        let stats = frame_within(&mut viewer, gpu, &stack, &view, Duration::from_millis(4));
         (strips, composited) = (strips + stats.strips, composited + stats.composited);
         frames += 1;
         if stats.sharp {
@@ -412,7 +427,7 @@ fn a_coarser_level_made_stands_in_for_tiles_not_yet_made() {
         viewer.forget(key);
         viewer.forget(TileKey { level: 1, x: key.x >> 1, y: key.y >> 1 });
     }
-    let stats = block_on(viewer.draw_within(gpu, &stack, &view, Duration::ZERO)).expect("drawn");
+    let stats = frame_within(&mut viewer, gpu, &stack, &view, Duration::ZERO);
     assert_eq!((stats.stood_in, stats.blank, stats.sharp), (stats.drawn, 0, false), "{stats:?}");
     let frame = block_on(viewer.read_frame(gpu)).expect("read back");
     // Each pixel is level 2's, at the level-0 pixel shifted down two levels.
@@ -444,7 +459,7 @@ fn a_pan_makes_the_tiles_ahead_of_it_so_they_are_sharp_when_they_come_into_view(
     let mut blurred = 0;
     for _ in 0..12 {
         view.x += 40.0;
-        let stats = block_on(viewer.draw_within(gpu, &stack, &view, Duration::from_millis(500))).expect("drawn");
+        let stats = frame_within(&mut viewer, gpu, &stack, &view, Duration::from_millis(500));
         blurred += usize::from(!stats.sharp);
     }
     assert_eq!(blurred, 0, "a tile came into view before it was made");
@@ -458,7 +473,8 @@ fn a_change_while_a_tile_is_made_a_strip_at_a_time_starts_it_again_and_the_resul
     let view = View { x: 0.0, y: 0.0, scale: 1.0, width: 256, height: 256 };
     // Part of the one tile made, then a change across it.
     for _ in 0..3 {
-        block_on(viewer.draw_within(gpu, &stack, &view, Duration::from_millis(2))).expect("drawn");
+        let stats = frame_within(&mut viewer, gpu, &stack, &view, Duration::from_millis(1));
+        assert_eq!((stats.strips, stats.composited), (1, 0), "{stats:?}");
     }
     let photo = stack.layers()[0].id();
     let changed =
@@ -483,8 +499,7 @@ fn tiles_begun_and_left_by_a_pan_give_their_slots_back_and_the_view_still_become
     for frame in 0..120 {
         let x = -60.0 + 90.0 * f32::from(u8::try_from(frame % 10).expect("small"));
         let y = -40.0 + 80.0 * f32::from(u8::try_from(frame / 10 % 8).expect("small"));
-        block_on(viewer.draw_within(gpu, &stack, &View { x, y, scale: 1.0, width: 256, height: 256 }, tiny))
-            .expect("drawn");
+        frame_within(&mut viewer, gpu, &stack, &View { x, y, scale: 1.0, width: 256, height: 256 }, tiny);
     }
     let view = View { x: 300.0, y: 200.0, scale: 1.0, width: 256, height: 256 };
     until_sharp(&mut viewer, &stack, &view, Duration::from_secs(1));
@@ -561,8 +576,7 @@ fn tile_view(x: i32, y: i32) -> View {
 /// Begins tile `(x, y)` a strip at a time: one frame of a budget so small that it makes only its first piece.
 #[cfg(not(target_arch = "wasm32"))]
 fn begin(viewer: &mut Viewer, stack: &Stack, x: i32, y: i32) {
-    let stats =
-        block_on(viewer.draw_within(gpu_now(), stack, &tile_view(x, y), Duration::from_nanos(1))).expect("drawn");
+    let stats = frame_within(viewer, gpu_now(), stack, &tile_view(x, y), Duration::from_nanos(1));
     assert_eq!((stats.strips, stats.composited), (1, 0), "a strip begun at ({x}, {y}), not finished: {stats:?}");
 }
 
@@ -579,13 +593,13 @@ fn a_strip_left_inside_a_full_cache_gives_its_slot_up_in_its_turn_and_the_view_b
     // Four tiles in four slots: one begun, then the view panned a tile to the right and held there.
     let mut viewer = block_on(Viewer::new(gpu, 4)).expect("a viewer");
     let first = View { x: 0.0, y: 0.0, scale: 1.0, width: 512, height: 512 };
-    block_on(viewer.draw_within(gpu, &stack, &first, Duration::from_nanos(1))).expect("drawn");
+    frame_within(&mut viewer, gpu, &stack, &first, Duration::from_nanos(1));
     let panned = View { x: 256.0, ..first };
     until_sharp(&mut viewer, &stack, &panned, Duration::from_secs(1));
     oracle(&viewer, &stack, &panned, "after a one-tile pan in four slots");
     // At about one piece a frame, the fewest rows each, the same view in four slots still becomes sharp.
     let mut slow = block_on(Viewer::new(gpu, 4)).expect("a viewer");
-    block_on(slow.draw_within(gpu, &stack, &first, Duration::from_nanos(1))).expect("drawn");
+    frame_within(&mut slow, gpu, &stack, &first, Duration::from_nanos(1));
     until_sharp(&mut slow, &stack, &panned, Duration::from_nanos(1));
     oracle(&slow, &stack, &panned, "a piece a frame in four slots");
 }
@@ -599,7 +613,7 @@ fn a_pan_over_a_view_that_fills_its_cache_leaves_no_strip_holding_a_slot_it_need
     let mut viewer = block_on(Viewer::new(gpu, 24)).expect("a viewer");
     for step in [0, 1, 2, 1, 0, 1, 2, 2, 1, 0, 0, 1, 2, 1, 2, 0] {
         let view = View { x: (256 * step) as f32, y: 0.0, scale: 1.0, width: 1536, height: 1024 };
-        block_on(viewer.draw_within(gpu, &stack, &view, Duration::from_nanos(1))).expect("drawn");
+        frame_within(&mut viewer, gpu, &stack, &view, Duration::from_nanos(1));
     }
     // Two strips begun just outside the view held still, inside the level-1 tiles above it that a frame makes next:
     // raster 6 at first let them hold their slots, and one tile of the view stayed blank for good.
@@ -648,7 +662,7 @@ fn a_tile_finished_from_a_strip_is_never_made_over_by_its_parent_and_every_frame
         }
         for frame in 0..20 {
             let stats = if budgeted {
-                block_on(viewer.draw_within(gpu, &stack, &three, Duration::from_millis(200))).expect("drawn")
+                frame_within(&mut viewer, gpu, &stack, &three, Duration::from_millis(200))
             } else {
                 block_on(viewer.draw(gpu, &stack, &three)).expect("drawn")
             };
@@ -678,7 +692,7 @@ fn a_child_made_in_an_earlier_frame_is_held_until_its_parent_is_made_so_the_pare
     for budgeted in [false, true] {
         let mut viewer = block_on(Viewer::new(gpu, 6)).expect("a viewer");
         for frame in 0..8 {
-            let stats = block_on(viewer.draw_within(gpu, &stack, &still, Duration::from_millis(200))).expect("drawn");
+            let stats = frame_within(&mut viewer, gpu, &stack, &still, Duration::from_millis(200));
             if stats.sharp {
                 oracle(&viewer, &stack, &still, &format!("still frame {frame}"));
             }
@@ -711,7 +725,7 @@ fn a_still_view_whose_cache_cannot_make_the_level_above_stops_making_tiles_once_
     // pieces as a tile at most. Then it makes nothing, however long it is held.
     let (mut pieces, mut quiet) = (0, 0);
     while quiet < 8 {
-        let stats = block_on(viewer.draw_within(gpu, &stack, &still, budget)).expect("drawn");
+        let stats = frame_within(&mut viewer, gpu, &stack, &still, budget);
         assert!(stats.sharp, "{stats:?}");
         let made = stats.strips + stats.downsampled;
         assert!(made == 0 || quiet == 0, "a frame made a piece after one that had nothing to make: {stats:?}");
@@ -842,8 +856,9 @@ browser::tests! {
     }
 }
 
-/// The tiles a frame of `view` must make: those not cached that have something in them, and, under each, the same.
-fn to_make(viewer: &Viewer, stack: &Stack, view: &View) -> usize {
+/// Count uncached work in the view. A parent costs one downsample. A level-zero tile
+/// costs one whole composite or up to `strips` pieces when drawn within a budget.
+fn to_make(viewer: &Viewer, stack: &Stack, view: &View, strips: usize) -> usize {
     let bounds = content(stack);
     let mut walk = view.tiles();
     let mut count = 0;
@@ -851,7 +866,7 @@ fn to_make(viewer: &Viewer, stack: &Stack, view: &View) -> usize {
         if viewer.holds(at) || at.rect().intersect(bounds).is_empty() {
             continue;
         }
-        count += 1;
+        count += if at.level == 0 { strips } else { 1 };
         walk.extend(at.children().into_iter().flatten());
     }
     count
@@ -869,7 +884,10 @@ fn a_budgeted_frame_lets_go_of_children_made_into_their_parent_and_makes_a_zoome
     let slots = View::held_at_once(shown, view.level());
     assert_eq!((shown, slots), (2, 9));
     let mut viewer = block_on(Viewer::new(gpu, slots as u32)).expect("a viewer");
-    assert_eq!(until_sharp(&mut viewer, &stack, &view, Duration::from_secs(30)), 1);
+    // Allow one strip per four rows at worst and one downsample per parent.
+    let pieces = to_make(&viewer, &stack, &view, MOST_PIECES);
+    let stats = frame_within(&mut viewer, gpu, &stack, &view, Duration::from_millis(pieces as u64));
+    assert!(stats.sharp && stats.strips + stats.downsampled <= pieces, "{stats:?}");
     held(&block_on(viewer.read_frame(gpu)).expect("read"), &render(&stack, &view).expect("oracle"), "level 2");
 }
 

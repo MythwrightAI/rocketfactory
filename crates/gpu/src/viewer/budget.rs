@@ -46,6 +46,20 @@ impl Viewer {
         view: &View,
         budget: Duration,
     ) -> Result<FrameStats, GpuError> {
+        self.draw_timed(gpu, stack, view, budget, Instant::elapsed).await
+    }
+
+    /// The integration tests supply a fixed elapsed time per piece. Both the strip estimates
+    /// and the frame total must read the same clock, including when a parent is made.
+    #[doc(hidden)]
+    pub async fn draw_timed(
+        &mut self,
+        gpu: &Gpu,
+        stack: &Stack,
+        view: &View,
+        budget: Duration,
+        elapsed: impl Fn(&Instant) -> Duration,
+    ) -> Result<FrameStats, GpuError> {
         let bounds = content(stack);
         let keys = self.drawable(gpu, view, bounds)?;
         self.hold(&keys);
@@ -95,7 +109,7 @@ impl Viewer {
                         }
                         let made = self.strip(gpu, stack, &batch, rows).await?;
                         self.finish(gpu)?;
-                        let ms = started.elapsed().as_secs_f64() * 1000.0;
+                        let ms = elapsed(&started).as_secs_f64() * 1000.0;
                         let made_rows = rows * made as u32;
                         if begins {
                             self.strips.began(made as u32, made_rows, ms, rows == VIEW_TILE);
@@ -114,12 +128,12 @@ impl Viewer {
                         }
                         self.down_into(gpu, tile).await?;
                         self.finish(gpu)?;
-                        let ms = started.elapsed().as_secs_f64() * 1000.0;
+                        let ms = elapsed(&started).as_secs_f64() * 1000.0;
                         self.down_ms = Some(blend(self.down_ms, ms));
                         stats.downsampled += 1;
                     }
                 }
-                stats.work_ms += started.elapsed().as_secs_f64() * 1000.0;
+                stats.work_ms += elapsed(&started).as_secs_f64() * 1000.0;
             }
         }
         let mut table = Vec::with_capacity(keys.len() * 2);
