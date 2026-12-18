@@ -21,6 +21,7 @@ crate-type = ["cdylib", "rlib"]
 doctest = false
 
 [dependencies]
+rocketfactory-player = { workspace = true }
 rocketfactory-core = { workspace = true }
 rocketfactory-raster = { workspace = true }
 rocketfactory-session = { workspace = true }

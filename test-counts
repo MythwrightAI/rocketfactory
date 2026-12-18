@@ -72,7 +72,7 @@ native rocketfactory-gpu    test:shaders     25
 native rocketfactory-gpu    example:strokes   0
 native rocketfactory-gpu    example:feather   0
 native rocketfactory-gpu    doc               0
-native rocketfactory-host   test:host         3
+native rocketfactory-host   test:host         4
 native rocketfactory-host   example:through   0
 native rocketfactory-cli    lib               4
 native rocketfactory-cli    bin:rocketfactory 0
@@ -135,3 +135,10 @@ browser rocketfactory-gpu   test:viewer       9
 # The viewer's tests that draw within a budget run natively alone: a budget needs a clock and a wait on the device,
 # and here a browser's WebAssembly has no clock and its WebGPU cannot be waited on.
 native-only rocketfactory-gpu test:viewer    15 draw_within needs a clock and a wait on the device, which a browser has neither of here
+
+# Audio playback and the JS endpoints of the worker's port (0031).
+native rocketfactory-player lib 6
+native rocketfactory-player doc 0
+wasm rocketfactory-player lib 6
+node rocketfactory-player test:processor 5
+browser rocketfactory-player test:audio_output 1

@@ -1,0 +1,21 @@
+[package]
+name = "rocketfactory-player"
+description = "Bounded audio playback and stepped loudness on a sequence."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# What the crate is, for ./check: `boundary`, `engine`, `parser` (needs fuzz targets and a kept corpus), `simd`
+# (the one crate allowed `unsafe`), `host` (a program its starter speaks to), `wasm` or `cli`. It reads no file.
+[package.metadata.rocketfactory]
+role = "engine"
+
+[dependencies]
+rocketfactory-mix = { workspace = true }
+rocketfactory-core = { workspace = true }
+rocketfactory-audio = { workspace = true }
+rocketfactory-timeline = { workspace = true }
+
+[lints]
+workspace = true

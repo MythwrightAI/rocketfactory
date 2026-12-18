@@ -25,6 +25,7 @@ name = "host"
 path = "tests/host.rs"
 
 [dependencies]
+rocketfactory-player = { workspace = true }
 rocketfactory-core = { workspace = true }
 rocketfactory-raster = { workspace = true }
 rocketfactory-session = { workspace = true }

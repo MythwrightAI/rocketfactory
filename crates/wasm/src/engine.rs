@@ -259,3 +259,35 @@ fn quoted(text: &str) -> String {
     out.push('"');
     out
 }
+
+/// A dedicated audio worker owns one player.
+#[wasm_bindgen]
+#[derive(Default)]
+pub struct AudioPlayer(rocketfactory_player::Player);
+
+#[wasm_bindgen]
+impl AudioPlayer {
+    /// Start without an active revision.
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// One audio frame, without the pipe length.
+    pub fn answer(&mut self, frame: &[u8]) -> Vec<u8> {
+        self.0.answer(frame)
+    }
+
+    /// Supply the staged sequence from a document inside this disposable worker.
+    pub fn document(&mut self, id: u64, bytes: &[u8]) -> Result<(), String> {
+        use rocketfactory_readers::timeline::{TimelineLimits, read_within};
+        let limits = TimelineLimits { bytes: 1 << 24, kept: 1 << 27 };
+        match read_within(bytes, &limits) {
+            Ok(t) => self.0.document(id, t),
+            Err(e) => {
+                self.0.interrupt();
+                Err(format!("Sequence: {e}"))
+            }
+        }
+    }
+}

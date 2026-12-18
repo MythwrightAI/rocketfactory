@@ -16,6 +16,7 @@ name = "rocketfactory"
 path = "src/main.rs"
 
 [dependencies]
+rocketfactory-player = { workspace = true }
 rocketfactory-core = { workspace = true }
 rocketfactory-mix = { workspace = true }
 rocketfactory-raster = { workspace = true }

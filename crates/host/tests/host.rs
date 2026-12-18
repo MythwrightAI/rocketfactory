@@ -205,3 +205,23 @@ fn the_host_ends_when_its_starter_is_gone_and_opens_no_socket() {
     drop(starter);
     assert!(ended(host));
 }
+
+#[test]
+fn audio_replies_preserve_order_and_distinguish_binary_from_framing_errors() {
+    use rocketfactory_host::protocol::{receive, send_parts};
+    let mut input = vec![];
+    for (id, op) in [(9u64, 13), (7, 18)] {
+        send_parts(&mut input, &[&[0, 1, op], &id.to_le_bytes(), &[0; 8]]).unwrap();
+    }
+    send_parts(&mut input, &[&vec![0; MOST_REQUEST + 1]]).unwrap();
+    send_parts(&mut input, &[b"stop"]).unwrap();
+    let mut output = vec![];
+    rocketfactory_host::serve(&input[..], &mut output).unwrap();
+    let mut replies = &output[..];
+    let mut next = || receive(&mut replies).unwrap().unwrap();
+    assert_eq!(&next()[..10], &[1, 0, 9, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(&next()[..10], &[0, 0, 7, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(&next()[..2], &[1, b'A']);
+    assert_eq!(next(), b"\0stopping");
+    assert!(replies.is_empty());
+}

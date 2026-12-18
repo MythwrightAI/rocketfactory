@@ -28,6 +28,7 @@ cargo build --release --offline --locked -p rocketfactory-wasm --target wasm32-u
 mkdir -p "$here/dist"
 wasm-bindgen --target web --out-dir "$here/dist/pkg" "$root/target/wasm32-unknown-unknown/release/rocketfactory_wasm.wasm"
 cp "$here/index.html" "$here/dist/index.html"
+cp "$here"/audio-*.js "$here/dist/pkg/"
 
 # The type check, against moon glass's sources and preact.
 cat > "$here/dist/tsconfig.json" <<JSON

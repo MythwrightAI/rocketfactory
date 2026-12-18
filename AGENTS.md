@@ -17,8 +17,8 @@ Text M1 has begun with `rocketfactory-font`, a parser of our own that reads a fo
 TrueType and CFF outlines drawn at read, fuzzed by the gate; the design of text M1, its three crates and the council's
 conditions, is decision 0030.
 Audio M1 has begun with `rocketfactory-audio`, its blocks, its own arithmetic, loudness after BS.1770-4, its sources
-and its resampler, and `rocketfactory-mix`, the mixer of a timeline's sequence, its desk and the meters a call is
-lent; their whole design is in
+and its resampler, `rocketfactory-mix`, the mixer of a timeline's sequence, its desk and the meters a call is
+lent, and `rocketfactory-player`, the native and browser audio boundary. Their whole design is in
 docs/decisions/0031-audio-mixed-flat-from-a-stateless-mixer-measured-in-bins.md.
 
 ## The workspace and its gate
@@ -33,8 +33,9 @@ docs/decisions/0031-audio-mixed-flat-from-a-stateless-mixer-measured-in-bins.md.
   `jq`, Python 3.11 or later (its standard library alone: `tomllib`, which reads every `Cargo.toml` as TOML, and
   `tools/number-decisions`, which the ledger step runs; nothing is installed for it), and Node.js 22 or later
   (checked with 24.15.0). Node 22 is the oldest line still maintained, and the gate refuses an older one or none. Node
-  runs two things, and nothing is fetched for it (no npm, no package, no `node_modules`). It runs the WebAssembly test
-  binaries, each given an empty import object, so a binary reaches nothing. And it runs the browser step's runner,
+  runs three things, and nothing is fetched for it (no npm, no package, no `node_modules`). It runs the WebAssembly test
+  binaries, each given an empty import object, so a binary reaches nothing. It runs the audio processor tests in
+  `tools/audio-tests.mjs`. And it runs the browser step's runner,
   `tools/browser-tests.mjs`, which does use the network on the machine itself: it serves the tests on 127.0.0.1,
   starts a browser and speaks to it over a local WebSocket.
 - And a software GPU adapter, which the GPU tests run every shader on: on Linux, Mesa's llvmpipe through Vulkan
@@ -94,6 +95,8 @@ docs/decisions/0031-audio-mixed-flat-from-a-stateless-mixer-measured-in-bins.md.
   of `test-counts` counts and gives a reason for (`native-only <package> <target> <count> <why>`): a test left out of
   `tests!` would be skipped in the browser with no word, so the gate holds the two counts to each other. Today that is
   the viewer's 15 budgeted tests, which need a clock and a device wait a browser lacks here (card rocketfactory-51).
+- Decision 0031 adds two counted JavaScript suites, five Node processor cases and one browser-only audio output test.
+  Each runner must first catch a wrong sample. Rust parity remains unchanged.
 - Its last line but one is the build-times line, `build-times: fmt=0.1s ... total=0.8s`: each step's time and the
   whole, the same shape every run, for a pipeline step to read. Hand it back with the check's output.
 

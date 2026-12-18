@@ -35,4 +35,4 @@ pub use block::Block;
 pub use error::AudioError;
 pub use loudness::{Bins, Biquad, Channel, Edge, Integrated, KWeighting, Loudness, PUBLISHED_48K, Range, oversampling};
 pub use resample::{Heard, Kernel, Reach, Resampler, Weights, copy, taps, units};
-pub use sound::{Held, Noise, Pcm, Silence, Sound, Tone};
+pub use sound::{Charge, Held, Noise, Pcm, Silence, Sound, Tone};

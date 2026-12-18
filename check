@@ -46,7 +46,7 @@ declare -A LAYER=(
   [rocketfactory-raster]=3 [rocketfactory-text]=3 [rocketfactory-audio]=3
   [rocketfactory-vector]=4 [rocketfactory-paint]=4 [rocketfactory-timeline]=4
   [rocketfactory-media]=5 [rocketfactory-formats]=5 [rocketfactory-session]=5 [rocketfactory-mix]=5
-  [rocketfactory-gpu]=6 [rocketfactory-readers]=6
+  [rocketfactory-gpu]=6 [rocketfactory-readers]=6 [rocketfactory-player]=6
   [rocketfactory-wasm]=7 [rocketfactory-host]=7 [rocketfactory-cli]=7
 )
 ROLES="boundary engine parser simd host wasm cli"
@@ -1250,10 +1250,12 @@ gate_counts() {
       if (seen[$1 " " $2 " " $3]++) { print f ":" FNR ": a second count for " $1 " " $2 " " $3; bad = 1 }
       next }
     $1 == "native-only" { print f ":" FNR ": " $0 " (want native-only <package> <target> <count> <why>)"; bad = 1; next }
+    $1 == "node" && $2 == "rocketfactory-player" && $3 == "test:processor" && NF == 4 && $4 == 5 { processor++; next }
+    $1 == "browser" && $2 == "rocketfactory-player" && $3 == "test:audio_output" && NF == 4 && $4 == 1 { output++; next }
     NF != 4 || $1 !~ /^(native|wasm|browser)$/ || !($2 in member) || $3 !~ /^(lib|doc|[a-z-]+:[A-Za-z0-9_-]+)$/ || $4 !~ /^[0-9]+$/ {
       print f ":" FNR ": " $0 " (want <native|wasm|browser> <package> <target> <count>, the package a member)"; bad = 1; next }
     seen[$1 " " $2 " " $3]++ { print f ":" FNR ": a second count for " $1 " " $2 " " $3; bad = 1 }
-    END { exit bad }' "$COUNTS" || fail counts "$COUNTS is not well formed"
+    END { exit (bad || processor != 1 || output != 1) }' "$COUNTS" || fail counts "$COUNTS is not well formed"
   local problems
   problems=$(browser_count_problems "$COUNTS")
   [[ -z "$problems" ]] || { printf '%s\n' "$problems"; fail counts "a browser package's tests run natively and not in the browser, with no word in $COUNTS of how many or why"; }
@@ -1266,6 +1268,7 @@ browser_count_problems() {
   awk '
     /^[[:space:]]*(#|$)/ { next }
     $1 == "native" { native[$2 " " $3] = $4 }
+    $1 == "browser" && $2 == "rocketfactory-player" && $3 == "test:audio_output" { next }
     $1 == "browser" { browser[$2 " " $3] = $4 }
     $1 == "native-only" { only[$2 " " $3] = $4 }
     END {
@@ -1290,11 +1293,12 @@ browser_count_canaries() {
     problems=$(browser_count_problems <(printf '%b\n' "$lines"))
     [[ "$problems" == *"$want"* ]] || fail counts "the count check's canary '$name' was not refused ('$want')"
   done <<'CANARIES'
+unlisted|has no native count|browser rocketfactory-player test:other 1
 short-with-no-word|5 tests natively, 4 in the browser, and 0|native p t:a 5\nbrowser p t:a 4
 native-only-short|5 tests natively, 2 in the browser, and 2|native p t:a 5\nbrowser p t:a 2\nnative-only p t:a 2 no clock
 native-only-of-no-browser-binary|does not run in the browser|native p t:a 5\nnative-only p t:a 1 no clock
 CANARIES
-  (( ${#failures[@]} > before )) || printf '  ok each browser binary runs in the browser what it runs natively but what its native-only line says, and the 3 canaries were each refused\n'
+  (( ${#failures[@]} > before )) || printf '  ok each browser binary runs in the browser what it runs natively but what its native-only line says, and the 4 canaries were each refused\n'
 }
 
 # --all-targets leaves out a test whose manifest says `test = false`, so the wasm-test gate's canary is named too. The
@@ -1560,6 +1564,36 @@ gate_wasm_test() {
 # this one, and a canary asks it for another version and must see it refused so. `./check --fast` skips this step.
 BROWSER_CANARY_SAYS="the browser step's canary fails on purpose"
 BROWSER_CANARY_ENDED="the test the_canary_spins did not end within 4 s, held by the runner outside the page"
+gate_audio_node() {
+  local said status=0
+  said=$(node tools/audio-tests.mjs --canary 2>&1) || status=$?
+  [[ $status == 1 && "$said" == *"wrong process sample"* ]] ||
+    { fail audio-node 'the deliberately wrong sample was not caught'; return; }
+  said=$(node tools/audio-tests.mjs) || { fail audio-node 'processor test failed'; return; }
+  [[ "$said" == $'delayed\nstale\nflush\nunderflow\nteardown' ]] ||
+    { fail audio-node 'the processor suite changed or skipped a case'; return; }
+  printf '  ok processor canary and %s\n' "${said//$'\n'/ }"
+  printf 'rocketfactory-player test:processor 5\n' > "$TMP/counted-node"
+  hold_counts node "$TMP/counted-node"
+}
+
+audio_browser() {
+  local out bin said status=0
+  out=$("${CARGO[@]}" build "${OFFLINE[@]}" --target wasm32-unknown-unknown -p rocketfactory-wasm --message-format json) || return 1
+  bin=$(jq -r 'select(.target.name=="rocketfactory_wasm") | .filenames[] | select(endswith(".wasm"))' <<< "$out") || return 1
+  wasm-bindgen --target web --no-typescript --out-dir "$TMP/browser" "$bin" || return 1
+  cp web/audio-{worker,processor,page}.js tools/audio-output.js "$TMP/browser/" || return 1
+  cp tools/audio-output.js "$TMP/browser/audio-canary.js" || return 1
+  local runner=(node tools/browser-tests.mjs --browser-version "$BROWSER_VERSION" --timeout 20)
+  said=$("${runner[@]}" --counts "$TMP/browser/audio-bad" "$TMP/browser/audio-canary.js" 2>&1) || status=$?
+  printf '%s\n' "$said"
+  [[ $status == 1 && "$said" == *'wrong rendered sample'* && $(cat "$TMP/browser/audio-bad") == 'audio-canary 1 1' ]] || return 1
+  status=0
+  said=$("${runner[@]}" --counts "$TMP/browser/audio-good" "$TMP/browser/audio-output.js" 2>&1) || status=$?
+  printf '%s\n' "$said"
+  [[ $status == 0 && "$said" == *'ok audio-output audio_worker_offline_output '* && $(cat "$TMP/browser/audio-good") == 'audio-output 1 0' ]]
+}
+
 gate_browser() {
   local packages=() files=() package wanted have out bins bin target name status said ignored ran failed
   (( ${#BROWSER_PACKAGES[@]} )) || return 0
@@ -1590,6 +1624,7 @@ gate_browser() {
     wasm-bindgen --target web --no-typescript --out-dir "$TMP/browser" --out-name "$name" "$bin" ||
       { fail browser "wasm-bindgen could not make $(basename "$bin") a page's module"; return; }
   done <<< "$bins"
+  audio_browser || { fail browser "the audio output test or its canary failed"; return; }
   # The pin's canary: asked to hold the browser to a version it is not, the runner must refuse before any test, saying
   # the command that fetches the one asked for.
   status=0; said=$(node tools/browser-tests.mjs --browser-version 1.2.3.4 --timeout 2 --beyond 2 "$TMP/browser/rocketfactory-gpu__test__browser_canary.js" 2>&1) || status=$?
@@ -1627,6 +1662,7 @@ gate_browser() {
   esac
   awk '{ n = index($1, "__"); target = substr($1, n + 2); sub("__", ":", target); print substr($1, 1, n - 1), target, $2 }' \
     "$TMP/browser/counts" > "$TMP/counted-browser"
+  echo 'rocketfactory-player test:audio_output 1' >> "$TMP/counted-browser"
   hold_counts browser "$TMP/counted-browser"
 }
 
@@ -1717,6 +1753,7 @@ if (( ! FAST )); then
   step test gate_test
   step wasm gate_wasm
   step wasm-test gate_wasm_test
+  step audio-node gate_audio_node
   step browser gate_browser
 fi
 finish

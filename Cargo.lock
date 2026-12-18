@@ -600,6 +600,7 @@ version = "0.1.0"
 dependencies = [
  "rocketfactory-core",
  "rocketfactory-mix",
+ "rocketfactory-player",
  "rocketfactory-raster",
  "rocketfactory-session",
 ]
@@ -650,6 +651,7 @@ name = "rocketfactory-host"
 version = "0.1.0"
 dependencies = [
  "rocketfactory-core",
+ "rocketfactory-player",
  "rocketfactory-raster",
  "rocketfactory-session",
 ]
@@ -678,6 +680,16 @@ dependencies = [
  "rocketfactory-colour",
  "rocketfactory-core",
  "rocketfactory-raster",
+]
+
+[[package]]
+name = "rocketfactory-player"
+version = "0.1.0"
+dependencies = [
+ "rocketfactory-audio",
+ "rocketfactory-core",
+ "rocketfactory-mix",
+ "rocketfactory-timeline",
 ]
 
 [[package]]
@@ -750,6 +762,7 @@ dependencies = [
  "rocketfactory-colour",
  "rocketfactory-core",
  "rocketfactory-formats",
+ "rocketfactory-player",
  "rocketfactory-raster",
  "rocketfactory-readers",
  "rocketfactory-session",

@@ -118,7 +118,7 @@ for (const key of ['timeout', 'beyond']) if (!(options[key] > 0)) cannot(`--${ke
 const folder = dirname(files[0]);
 if (files.some((f) => dirname(f) !== folder || !f.endsWith('.js'))) cannot('every test binary is a .js file in one folder');
 const names = files.map((f) => basename(f, '.js'));
-for (const name of names) if (!existsSync(join(folder, `${name}_bg.wasm`))) cannot(`${name}.js has no ${name}_bg.wasm beside it`);
+for (const name of names) if (!["audio-output", "audio-canary"].includes(name) && !existsSync(join(folder, `${name}_bg.wasm`))) cannot(`${name}.js has no ${name}_bg.wasm beside it`);
 
 // The folder's files, and an empty page to load them in, on 127.0.0.1 alone.
 const TYPES = { '.js': 'text/javascript', '.wasm': 'application/wasm', '.html': 'text/html' };

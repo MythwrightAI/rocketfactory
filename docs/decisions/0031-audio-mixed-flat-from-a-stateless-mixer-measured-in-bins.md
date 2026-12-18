@@ -310,6 +310,70 @@ and its desk, the meters a call is lent, and its handles, with meters taking any
 - a strip at 64,000 and a mix at a million, every gain of the desk at its bound, measured and not refused;
 - the handles in the registry, each range what the mixer holds a value to, and each of the desk's commands.
 
+**Amended for commit 5** (2026-12-18). The council approved the consolidated
+design on card rocketfactory-93, three votes of three. Add a third crate,
+`rocketfactory-player`, engine layer 6 above mix, below host, wasm and CLI at 7.
+The session stays at 5. The worker loads the wasm-bindgen build of
+`rocketfactory_wasm.js`. The page owns the worker and node and can end both.
+
+**One player per endpoint.** The host reads typed commands on its pipes and constructs a
+Timeline from Parts. It takes no document, filename or codec input. The disposable
+worker can also use readers at 6 to check a timeline document before binding PCM.
+Only the worker reads that file. The browser document limits are 16 MiB input
+and 128 MiB kept by the reader. See [the wire format](../audio-player.md).
+
+- An open stages one replacement. Finish requires the exact edit and source counts,
+  verified PCM, valid timeline and root rate, all bindings, revision hash and mixer
+  check. An early play interrupts with OpenIncomplete. Abort, truncation or refusal
+  drops the stage. On a refused replacement the old cursor and measurement survive.
+  Stop releases both revisions. The host itself lasts until text stop or EOF.
+- One Held of 1,073,741,824 bytes covers active, staged and measured PCM together.
+  Each immutable allocation owns its charge. Reuse by verified core ContentHash
+  and matching dimensions shares one allocation. Two metadata allowances of
+  268,435,456 bytes put the combined source and revision ceiling at 1,610,612,736
+  bytes, excluding bounded player scratch, kernels, meters and output queues.
+  The native object limits reserve 3,072 bytes per edit and 1,024 per binding,
+  including construction and indexing. Control records together take at most
+  16 MiB. Every 16 KiB part fits even counting reads, hashing and copies separately.
+  Finish reserves 8,388,608 units plus 1,280 per edit and 512 per binding for
+  construction, canonical spelling, hashing and revision checks. At 65,536 of each
+  that is 125,829,120 of 134,217,728 units. Document finish reserves the whole
+  allowance. PCM is hashed incrementally and finish never scans it again.
+- Each accepted play continues the last acknowledged block. A seek begins a
+  generation. Mix sequence frames once in order through Playing, including seek
+  pre-roll, retaining only the kernel window (Final reaches at most 1,248 on each
+  side). Outside the sequence use silence. For output index n use quotient and
+  remainder of n times sequence rate divided by output rate, from scratch. Keep
+  finite mixed samples above 256. The source check stays at 256. Splits preserve
+  every output bit. A command changes the desk from the next unmixed frame with
+  4b's ramp in sequence frames. Return the contributing desk hashes.
+- Each call has 2^27 units. Reserve kernel and meter taps, storage and copies
+  before mixing the newly needed frames with the remainder. Return charge, work
+  and unspent. Native PastBudget commits nothing and says how many complete
+  output frames can be retried. The browser stops producing on this refusal.
+- The output meter sees committed converted frames once. The separate
+  `audio.loudness.measure` job pins the active revision and freezes its own desk,
+  cursor, tail and meter. Each step advances up to 65,536 output frames within
+  budget. Resume by job and step. A stale step cannot advance it. Play, commands
+  and seek leave it intact. Successful replacement retires it as MeasurementReplaced.
+- In output frames, request refill at floor(rate/10) and cap at floor(rate/5).
+  Reserve before production and count in-flight buffers until consumed or their
+  discard acknowledged. Flush on replacement, seek and stop. The processor
+  answers on its port even while suspended. In pinned Chrome 149.0.7827.55 all
+  12 suspended trials acknowledged within a 250 ms observation and all 24 renders
+  matched 512 samples exactly. Keep the five-second watchdog during suspension.
+  A missing flush, worker failure and processor failure each have their own
+  refusal and end the endpoint. Only consumed frames move the audible position,
+  excluding pre-roll and lookahead. Underflow gives silence and one report per
+  run. During staging suspend refill, count posted frames until consumed, and
+  report deliberate silence as held. Abort or failure resumes the surviving cursor.
+  Gapless replacement is later work.
+- The gate counts five Node cases and one browser-only JavaScript test.
+  Only `rocketfactory-player test:audio_output` is exempt from native parity.
+  Each runner must first catch an intentionally wrong sample. The browser uses
+  the actual worker, wasm, MessagePort and AudioWorklet in OfflineAudioContext.
+  No shared memory, network input, native device, latency or real-time promise.
+
 ## Alternatives that lost
 
 - **One crate moved to layer 5.** Media could not hand it samples, and loudness would stand above everything below 5.

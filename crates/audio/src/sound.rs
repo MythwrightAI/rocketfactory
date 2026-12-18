@@ -70,7 +70,7 @@ impl Held {
     /// # Errors
     ///
     /// [`AudioError::Held`] where they would pass what may be kept; nothing is charged then.
-    fn charge(&self, bytes: u64) -> Result<Charge, AudioError> {
+    pub fn charge(&self, bytes: u64) -> Result<Charge, AudioError> {
         let mut kept = self.kept();
         loop {
             let left = self.most.saturating_sub(kept);
@@ -104,7 +104,7 @@ impl Default for Held {
 
 /// Bytes charged to one holder, given back to it, once, as this is dropped.
 #[derive(Debug)]
-struct Charge {
+pub struct Charge {
     bytes: u64,
     to: Arc<AtomicU64>,
 }

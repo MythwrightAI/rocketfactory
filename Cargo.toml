@@ -29,6 +29,7 @@ rocketfactory-font = { path = "crates/font" }
 rocketfactory-text = { path = "crates/text" }
 rocketfactory-audio = { path = "crates/audio" }
 rocketfactory-mix = { path = "crates/mix" }
+rocketfactory-player = { path = "crates/player" }
 
 # Outside crates, each admitted by the owner's word (decision 0004) and written in docs/dependencies.md with what it
 # brings into the lock. wgpu (card rocketfactory-31): its default set off, so every feature is named. `std` and

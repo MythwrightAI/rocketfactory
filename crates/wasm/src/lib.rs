@@ -24,7 +24,7 @@ pub mod opening;
 mod engine;
 
 #[cfg(all(target_arch = "wasm32", not(test)))]
-pub use engine::{Engine, Sink, manifest};
+pub use engine::{AudioPlayer, Engine, Sink, manifest};
 
 #[cfg(test)]
 mod tests;

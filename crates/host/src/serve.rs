@@ -18,6 +18,7 @@ use crate::protocol::{MOST_REQUEST, Request, send_parts};
 /// Where `input` or `output` fails: the starter is gone.
 pub fn serve(mut input: impl Read, mut output: impl Write) -> io::Result<()> {
     let mut session = Session::default();
+    let mut audio = rocketfactory_player::Player::default();
     let mut message = Vec::new();
     loop {
         let mut length = [0u8; 4];
@@ -28,6 +29,7 @@ pub fn serve(mut input: impl Read, mut output: impl Write) -> io::Result<()> {
         }
         let length = u32::from_le_bytes(length) as usize;
         if length > MOST_REQUEST {
+            audio.interrupt();
             // Passed over a piece at a time, so it is never held, and the next request is read where it begins.
             let skipped = io::copy(&mut (&mut input).take(length as u64), &mut io::sink())?;
             if skipped < length as u64 {
@@ -44,6 +46,14 @@ pub fn serve(mut input: impl Read, mut output: impl Write) -> io::Result<()> {
             Ok(()) => {}
             Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => return Ok(()),
             Err(error) => return Err(error),
+        }
+        if message.first() == Some(&0) {
+            send_parts(&mut output, &[&audio.answer(&message)])?;
+            continue;
+        }
+        if audio.interrupt() && message != b"stop" {
+            reply(&mut output, Err("OpenIncomplete: transfer interrupted.".into()))?;
+            continue;
         }
         let line = String::from_utf8_lossy(&message).into_owned();
         let request = match Request::parse(&line) {
@@ -67,7 +77,10 @@ fn answer(session: &mut Session, request: Request) -> Result<Vec<u8>, String> {
         Request::Stop => Ok(b"stopping".to_vec()),
         Request::Manifest => {
             let mut registry = HandleRegistry::new();
-            register(&mut registry).map(|()| registry.manifest().to_json().into_bytes()).map_err(|e| e.to_string())
+            register(&mut registry)
+                .and_then(|_| rocketfactory_player::register(&mut registry))
+                .map(|()| registry.manifest().to_json().into_bytes())
+                .map_err(|e| e.to_string())
         }
         Request::State => Ok(session.state_json().into_bytes()),
         Request::Command(line) => session.command(&line).map(|done| done.said.into_bytes()),
