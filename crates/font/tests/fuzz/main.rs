@@ -119,6 +119,7 @@ fn asked(font: &Font, seed: u64) -> Option<String> {
     }
     let settings: Vec<_> = font.axes().iter().map(|a| (a.tag, a.max.to_f64())).collect();
     let coords = font.coords(&settings).expect("the axes of a checked font");
+    ask_layout(font, &coords, (seed as u16) % font.glyph_count());
     for glyph in 0..glyphs {
         let answers = [
             font.advance(glyph, Axis::Horizontal).map(|_| ()),
@@ -304,5 +305,41 @@ fn the_fuzzer_finds_a_fault_planted_past_heads_checks_within_its_budget() {
 fn every_kept_seed_is_a_font_its_reader_reads() {
     for (i, seed) in corpus::FONT.iter().chain(corpus::REAL).enumerate() {
         assert_eq!(fonts(seed), Verdict::Read, "seed {i}");
+    }
+}
+
+fn ask_layout(font: &Font, c: &rocketfactory_font::Coords, g: u16) {
+    let l = font.layout();
+    let _ = (
+        l.glyph_class(g),
+        l.mark_class(g),
+        l.in_mark_set(0, g),
+        l.attachment_points(g).next(),
+        l.carets(g, c).unwrap().next(),
+    );
+    for table in [l.substitutions(c).unwrap(), l.positioning(c).unwrap()] {
+        for script in table.scripts().take(2) {
+            for f in table.features(script, None).take(3) {
+                let _ = (f.lookups().next(), f.stylistic_name());
+            }
+        }
+        for i in 0..table.lookup_count().min(8) {
+            let lookup = table.lookup(i).unwrap();
+            let _ = lookup.mark_set();
+            for s in lookup.subtables().take(3) {
+                let _ = (
+                    s.replacement(g),
+                    s.sequence(g).and_then(|mut a| a.next()),
+                    s.ligatures(g).next(),
+                    s.single(g),
+                    s.pair(g, g),
+                    s.mark(g, g, 0),
+                    s.cursive(g),
+                );
+                if let Some(r) = s.rules(g).next() {
+                    let _ = (r.actions().next(), r.matches(rocketfactory_font::layout::Part::Input, 0, g));
+                }
+            }
+        }
     }
 }

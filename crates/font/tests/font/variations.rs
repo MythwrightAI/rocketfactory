@@ -54,7 +54,7 @@ fn words(w: &[u16]) -> Vec<u8> {
     b
 }
 
-fn axes() -> Table {
+pub(super) fn axes() -> Table {
     let mut b = words(&[1, 0, 16, 2, 1, 20, 1, 8]);
     b.extend(b"wght");
     u32s(&mut b, &[0, 0, 65536]);
@@ -151,7 +151,7 @@ fn point_and_count_limits_apply_at_the_default() {
     assert!(matches!(super::read_with(&seed(), &limits), Err(FontError::Work { .. })));
 }
 
-fn store(rows: u16) -> Vec<u8> {
+pub(super) fn store(rows: u16) -> Vec<u8> {
     let mut b = words(&[1, 0, 12, 1, 0, 22, 1, 1, 0, 16384, 16384, rows, u16::from(rows != 0), 1, 0]);
     for _ in 0..rows {
         u16s(&mut b, &[23]);

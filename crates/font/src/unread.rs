@@ -38,7 +38,7 @@ pub enum Unread {
 pub enum Kind {
     /// The glyph outlines.
     Outlines,
-    /// Which glyphs a text takes and where they go: substitution and positioning, read by a later commit.
+    /// Which glyphs a text takes and where they go: substitution and positioning, including legacy kerning.
     Layout,
     /// Variation data, including style attributes and hint adjustments.
     Variations,

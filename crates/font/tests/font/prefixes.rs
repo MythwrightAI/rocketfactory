@@ -33,6 +33,7 @@ fn held(name: &str, bytes: &[u8], cuts: impl Iterator<Item = usize>) -> usize {
 #[test]
 fn every_prefix_of_every_written_seed_is_refused_or_read_the_same() {
     let seeds = [
+        ("layout", super::layout::seed()),
         ("plain", font(&plain())),
         ("latin", write::latin()),
         ("wide", write::wide()),

@@ -58,7 +58,7 @@ impl Names {
 
 /// How a record is preferred: lower first. Windows' Unicode in US English, then Unicode's own platform, then Windows'
 /// Unicode in any language, then Macintosh Roman in English. Any other record is not read.
-fn rank(platform: u16, encoding: u16, language: u16) -> Option<u8> {
+pub(crate) fn rank(platform: u16, encoding: u16, language: u16) -> Option<u8> {
     match (platform, encoding, language) {
         (3, 0 | 1 | 10, 0x0409) => Some(0),
         (0, _, _) => Some(1),

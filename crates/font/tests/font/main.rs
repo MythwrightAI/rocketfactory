@@ -9,6 +9,7 @@
 mod cff;
 mod charged;
 mod glyphs;
+mod layout;
 mod prefixes;
 mod reading;
 mod real;
@@ -53,6 +54,16 @@ fn observed(font: &Font) -> String {
         font.glyph_count(),
         font.outlines()
     );
+    let coords = font.coords(&[]).unwrap();
+    let layout = font.layout();
+    for table in [layout.substitutions(&coords).unwrap(), layout.positioning(&coords).unwrap()] {
+        out += &format!("{:?}", table.scripts().collect::<Vec<_>>());
+        if let Some(lookup) = table.lookup(0) {
+            for s in lookup.subtables() {
+                out += &format!("{:?}", (s.kind(), s.coverage(1), s.replacement(1), s.mark(1, 1, 0)));
+            }
+        }
+    }
     for glyph in 0..font.glyph_count() {
         let answers =
             (font.advance(glyph, Axis::Horizontal), font.advance(glyph, Axis::Vertical), font.vertical_origin(glyph));

@@ -21,7 +21,7 @@
 //! `glyf`) or CFF and CFF2, every glyph drawn at read through a pen that keeps nothing. An outline
 //! is drawn through a [`Pen`] in 16.16 fixed ([`Fixed`], [`Point`]), each product rounded once, so every target draws
 //! the same bits. The reader checks variation data at read, including every inactive region.
-//! The layout tables are still unread.
+//! GDEF, GSUB and GPOS are checked in that order before layout queries.
 
 mod cff;
 mod cmap;
@@ -33,6 +33,7 @@ mod font;
 mod glyf;
 mod gvar;
 mod kept;
+pub mod layout;
 mod limits;
 mod names;
 mod pen;

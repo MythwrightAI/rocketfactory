@@ -165,6 +165,29 @@ number, even when the requested metric has no variation data.
   `usize` there, so a face near the 32 MiB limit may pass there and fail on a 64-bit target.
   The existing read limits stand. The variation tests pin a digest of every glyph and horizontal advance at width 87.5 and weight 500.
 
+**OpenType layout, read by the fourth commit.** GDEF 1.0, 1.2 and 1.3 precede GSUB and GPOS 1.0 or 1.1.
+The face keeps GDEF's variation store. Everything else is a checked view into the file. A view selects the first
+matching feature variation using the face's normalised coordinates. It exposes nested lookup indices without
+following them. The depth limit on applying those lookups belongs to shaping. Extension lookups cannot nest.
+The reader checks anchor coordinates, packed device lengths and variation indices, including indices in caret
+values. Unhinted queries use design coordinates with variation deltas and ignore pixel corrections. Attachment and
+caret point numbers are metadata and never index an outline here. The reader checks size and character variant
+parameters but offers labels only for stylistic sets. Other parameter formats and conditions beyond format 1
+are refused. Legacy kerning remains on the unread list.
+
+Each table has its own temporary set of checked offsets. Its slot count is the integer part of the table length
+in bytes divided by three, clamped to 64 through 524,288 and rounded up to a power of two. Each slot costs 24
+bytes on the native test machine and 16 in WebAssembly, plus one BLOCK per allocation. Exhausting the set or
+the face's memory or work budget refuses the read. Each probe costs a step, including collisions. The key includes
+the structure kind and any parameters that change how it is read, including both pair value formats or the mark
+class count. Each parent checks the shared coverage count or highest class against its own array. Contextual
+format 2 treats a missing class set as no rule. PairPos format 2 and mark arrays require every class to fit.
+
+SingleSubst format 1 searches the sorted coverage for the intervals that would translate to an absent glyph
+under modular addition. In the shared coverage test, 4,096 subtables and one 16,384-glyph coverage take 123,210
+face steps. On the native test build Ubuntu now takes 482,931 steps and peaks at 9,384,797 charged bytes. The
+existing limits stand. The written layout seed uses the zero-delta variation index without a store.
+
 ## Alternatives that lost
 
 - **Admitting read-fonts, skrifa and harfrust, and four Unicode crates** (in the cargo cache: read-fonts 45,529 lines,

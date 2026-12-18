@@ -27,9 +27,9 @@ const FACTS: [Facts; 5] = [
     (17, 1000, 17_936, (1160, -288, 0), '\u{3042}'),
 ];
 
-const READ: [&[u8; 4]; 14] = [
-    b"head", b"maxp", b"hhea", b"hmtx", b"vhea", b"vmtx", b"VORG", b"OS/2", b"post", b"name", b"cmap", b"loca",
-    b"glyf", b"CFF ",
+const READ: [&[u8; 4]; 17] = [
+    b"GDEF", b"GSUB", b"GPOS", b"head", b"maxp", b"hhea", b"hmtx", b"vhea", b"vmtx", b"VORG", b"OS/2", b"post",
+    b"name", b"cmap", b"loca", b"glyf", b"CFF ",
 ];
 
 #[test]
@@ -94,9 +94,14 @@ fn the_cff_font_has_vertical_metrics_and_origins_and_the_others_their_layout_tab
     assert!(japanese.metrics().vertical.is_some());
     for (name, bytes) in FONTS {
         let font = read(bytes);
-        let layout =
-            font.unread().iter().filter(|unread| matches!(unread, Unread::Table { kind: Kind::Layout, .. })).count();
-        assert!(layout >= 3 || name == "Tuffy", "{name}: GDEF, GSUB and GPOS are said as not read yet");
+        let coords = font.coords(&[]).unwrap();
+        let layout = font.layout();
+        for t in [layout.substitutions(&coords).unwrap(), layout.positioning(&coords).unwrap()] {
+            if name != "Tuffy" {
+                assert!(t.lookup_count() > 0, "{name}");
+                assert!(t.scripts().any(|script| t.features(script, None).any(|f| f.lookups().len() > 0)));
+            }
+        }
     }
 }
 

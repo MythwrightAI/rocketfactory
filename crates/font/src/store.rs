@@ -98,7 +98,7 @@ impl Store {
         Some(self.data.get(index)?.ids.iter().map(|&i| &self.regions[i as usize]))
     }
 
-    fn delta(&self, key: Key, coords: &[i16]) -> i64 {
+    pub(crate) fn delta(&self, key: Key, coords: &[i16]) -> i64 {
         if key == ZERO {
             return 0;
         }

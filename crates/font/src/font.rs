@@ -19,9 +19,9 @@ use crate::unread::{Kind, Unread};
 use crate::{Coords, Fixed, FontLimits, Source, Tag, gvar, store, variation::Design};
 
 /// The tables this read reads.
-const READ: [&[u8; 4]; 21] = [
-    b"fvar", b"avar", b"gvar", b"HVAR", b"VVAR", b"MVAR", b"CFF2", b"head", b"maxp", b"hhea", b"hmtx", b"vhea",
-    b"vmtx", b"VORG", b"OS/2", b"post", b"name", b"cmap", b"loca", b"glyf", b"CFF ",
+const READ: [&[u8; 4]; 24] = [
+    b"GDEF", b"GSUB", b"GPOS", b"fvar", b"avar", b"gvar", b"HVAR", b"VVAR", b"MVAR", b"CFF2", b"head", b"maxp",
+    b"hhea", b"hmtx", b"vhea", b"vmtx", b"VORG", b"OS/2", b"post", b"name", b"cmap", b"loca", b"glyf", b"CFF ",
 ];
 
 /// A face's identity: the hash of its file's bytes and its place in the file. Two faces of one collection are two
@@ -65,7 +65,7 @@ pub enum Axis {
 /// One face of a font, read and checked.
 #[derive(Clone, Debug)]
 pub struct Font {
-    bytes: Arc<[u8]>,
+    pub(crate) bytes: Arc<[u8]>,
     id: FaceId,
     records: Box<[TableRecord]>,
     outlines: Outlines,
@@ -81,6 +81,7 @@ pub struct Font {
     hvar: Option<store::Metrics>,
     vvar: Option<store::Metrics>,
     mvar: store::Metrics,
+    pub(crate) layout_store: store::Store,
     drawn: Drawn,
     unread: Box<[Unread]>,
     kept: u64,
@@ -195,6 +196,8 @@ impl Font {
             .map(|c| store::Metrics::global(c, axes, &mut kept, &mut steps))
             .transpose()?
             .unwrap_or_default();
+        let layout_store =
+            crate::layout::read([find(b"GDEF")?, find(b"GSUB")?, find(b"GPOS")?], glyphs, axes, &mut kept, &mut steps)?;
         let typo = os2.filter(|os2| os2.use_typo).map(|os2| os2.typo);
         let (ascender, descender, line_gap) = typo.unwrap_or((hhea.ascender, hhea.descender, hhea.line_gap));
         let metrics = Metrics {
@@ -230,6 +233,7 @@ impl Font {
             hvar,
             vvar,
             mvar,
+            layout_store,
             drawn,
             unread,
             kept: kept.now(),
@@ -255,7 +259,7 @@ impl Font {
         self.design.coords(self.id, input)
     }
 
-    fn same(&self, c: &Coords) -> Result<(), FontError> {
+    pub(crate) fn same(&self, c: &Coords) -> Result<(), FontError> {
         if self.id == c.face { Ok(()) } else { Err(FontError::OtherFace) }
     }
 
