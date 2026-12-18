@@ -19,3 +19,6 @@ pub use header::{Header, HeaderError, Size, Small};
 pub use limits::MovieLimits;
 pub use movie::{Child, Description, Edit, Kind, Shape};
 pub use source::{ByteSource, SourceError};
+
+mod mux;
+pub use mux::{MovieSpec, MuxError, Muxer, TrackSpec, Unit, Whole, Written, write_whole};

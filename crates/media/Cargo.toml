@@ -18,5 +18,8 @@ path = "tests/media/main.rs"
 [dependencies]
 rocketfactory-core = { workspace = true }
 
+[dev-dependencies]
+rocketfactory-readers = { workspace = true }
+
 [lints]
 workspace = true

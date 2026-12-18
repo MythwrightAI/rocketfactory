@@ -659,6 +659,7 @@ name = "rocketfactory-media"
 version = "0.1.0"
 dependencies = [
  "rocketfactory-core",
+ "rocketfactory-readers",
 ]
 
 [[package]]
