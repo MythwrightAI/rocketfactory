@@ -481,3 +481,29 @@ fn permutations_preserve_every_sample_and_use_the_least_delay() {
         }
     }
 }
+
+#[test]
+fn encoder_packets_must_cover_the_pre_skip_and_the_whole_second() {
+    let sound =
+        TrackSpec { kind: Kind::Audio, handler: *b"soun", timescale: 48000, length: Some(1000), skip: 312, ..video() };
+    let entries = [Description {
+        code: *b"snd1",
+        shape: Shape::Audio { channels: 2, bits: 16, rate: 48000 << 16 },
+        boxes: vec![],
+    }];
+    // Card 94's browser probe at 44.1 kHz gave fifty 20 ms packets.
+    let mut clock = rocketfactory_media::opus::PacketClock::default();
+    let packets: Vec<_> = (0..56).map(|_| clock.packet(&[0xfc, 0xff, 0xfe]).unwrap()).collect();
+    assert!(matches!(
+        whole(&sound, &entries, &packets[..50], &L, L.kept),
+        Err(MuxError::Duration("the samples do not cover the edit"))
+    ));
+    // Six extra packets model the worker's 120 ms of padding.
+    let bytes = whole(&sound, &entries, &packets, &L, L.kept).unwrap();
+    let movie = read(bytes.as_slice()).unwrap();
+    let track = &movie.tracks[0];
+    assert_eq!(track.edits, [Edit { duration: 1000, media_time: 312 }]);
+    for i in 0..56 {
+        assert_eq!(track.sample(i).unwrap().presentation, i as i64 * 960);
+    }
+}

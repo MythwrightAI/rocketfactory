@@ -44,7 +44,7 @@ native rocketfactory-timeline test:timeline  140
 native rocketfactory-timeline example:long    0
 native rocketfactory-timeline doc             0
 native rocketfactory-media lib                0
-native rocketfactory-media test:media        32
+native rocketfactory-media test:media        36
 native rocketfactory-media doc                0
 native rocketfactory-vector lib              27
 native rocketfactory-vector test:vector     147
@@ -105,7 +105,7 @@ wasm   rocketfactory-timeline lib             7
 wasm   rocketfactory-timeline test:timeline  140
 wasm   rocketfactory-timeline example:long    0
 wasm   rocketfactory-media lib                0
-wasm   rocketfactory-media test:media        32
+wasm   rocketfactory-media test:media        36
 wasm   rocketfactory-vector lib              27
 wasm   rocketfactory-vector test:vector     147
 wasm   rocketfactory-vector example:page      0
