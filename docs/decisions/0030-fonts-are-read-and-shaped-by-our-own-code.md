@@ -66,12 +66,64 @@ generic plan, with a note saying so, until a card of their own.
 
 **The Unicode files are fetched once, kept outside the repository and recorded here.** The generator reads them from
 `RF_UCD` and refuses a file whose SHA-256 differs from the record. The repository holds the generated tables and every
-conformance case, in a compact form with its source's SHA-256, with the Unicode License v3 beside them. The commit
-that brings the unicode crate fetches them and fills this table: each file's address, size and SHA-256.
+conformance case, in a compact form with its source's SHA-256, with the Unicode License v3 beside them. The owner approved the archive on 2026-12-17.
+UCD.zip (9,101,877 bytes, SHA-256 `2066d1909b2ea93916ce092da1c0ee4808ea3ef8407c94b4f14f5b7eb263d28e`)
+is unpacked outside the repository. Run `tools/unicode-tables` with RF_UCD pointing to its unpacked root.
+The Unicode License v3 in `crates/unicode/data/license.txt` came from https://www.unicode.org/license.txt on 2026-12-18.
+Its 1,995 bytes have SHA-256 `e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96`.
+In that directory, `sha256sum -c license.txt.sha256` verifies the separately supplied notice across regenerations.
 
 | File | Address | Bytes | SHA-256 |
 |---|---|---|---|
-| (filled by the commit that fetches) | | | |
+| UnicodeData.txt | https://www.unicode.org/Public/17.0.0/ucd/UnicodeData.txt | 2198209 | 2e1efc1dcb59c575eedf5ccae60f95229f706ee6d031835247d843c11d96470c |
+| BidiMirroring.txt | https://www.unicode.org/Public/17.0.0/ucd/BidiMirroring.txt | 26827 | a2f16fb873ab4fcdf3221cb1a8a85a134ddd6ed03603181823ff5206af3741ce |
+| BidiBrackets.txt | https://www.unicode.org/Public/17.0.0/ucd/BidiBrackets.txt | 8891 | dadbaf38a0d0246e5b805bf8725cb81b7c621f93d030595635f5ba2c2f179428 |
+| LineBreak.txt | https://www.unicode.org/Public/17.0.0/ucd/LineBreak.txt | 263180 | e6a18fa91f8f6a6f8e534b1d3f128c21ada45bfe152eb6b1bcc5e15fd8ac92e6 |
+| EastAsianWidth.txt | https://www.unicode.org/Public/17.0.0/ucd/EastAsianWidth.txt | 201595 | ea7ce50f3444a050333448dffef1cadd9325af55cbb764b4a2280faf52170a33 |
+| auxiliary/GraphemeBreakProperty.txt | https://www.unicode.org/Public/17.0.0/ucd/auxiliary/GraphemeBreakProperty.txt | 99377 | d6b51d1d2ae5c33b451b7ed994b48f1f4dc62b2272a5831e7fd418514a6bae89 |
+| emoji/emoji-data.txt | https://www.unicode.org/Public/17.0.0/ucd/emoji/emoji-data.txt | 107324 | 2cb2bb9455cda83e8481541ecf5b6dfda66a3bb89efa3fa7c5297eccf607b72b |
+| DerivedCoreProperties.txt | https://www.unicode.org/Public/17.0.0/ucd/DerivedCoreProperties.txt | 1134783 | 24c7fed1195c482faaefd5c1e7eb821c5ee1fb6de07ecdbaa64b56a99da22c08 |
+| Scripts.txt | https://www.unicode.org/Public/17.0.0/ucd/Scripts.txt | 192460 | 9f5e50d3abaee7d6ce09480f325c706f485ae3240912527e651954d2d6b035bf |
+| ArabicShaping.txt | https://www.unicode.org/Public/17.0.0/ucd/ArabicShaping.txt | 41441 | 39afa01e680e27d0fd10b67a9b27be13fbaa3d0efecfb5be45991de9a0d267d0 |
+| VerticalOrientation.txt | https://www.unicode.org/Public/17.0.0/ucd/VerticalOrientation.txt | 189196 | dcef09c3fb24d356b042569c328ec341efc5b53447700d799f2fb4834c3cd3cd |
+| IndicSyllabicCategory.txt | https://www.unicode.org/Public/17.0.0/ucd/IndicSyllabicCategory.txt | 86695 | 3fc122f4cf58b0c19268d5f810263b04ab4e1e67743386ec0e0ada9c76aec5be |
+| IndicPositionalCategory.txt | https://www.unicode.org/Public/17.0.0/ucd/IndicPositionalCategory.txt | 52257 | 68cedc29a7e57f984d90fe2c7712f2e6d0c717e253db219607daea8997d6c480 |
+| CompositionExclusions.txt | https://www.unicode.org/Public/17.0.0/ucd/CompositionExclusions.txt | 9007 | 2f239196ef3b5b61db5cc476e9bd80f534d15aa1b74e1be1dea5d042a344c85f |
+| ScriptExtensions.txt | https://www.unicode.org/Public/17.0.0/ucd/ScriptExtensions.txt | 20707 | ec2107e58825a1586acee8e0911ce18260394ac8b87e535ca325f1ccbeb06bc6 |
+| extracted/DerivedBidiClass.txt | https://www.unicode.org/Public/17.0.0/ucd/extracted/DerivedBidiClass.txt | 173433 | 4867b4b7f0731ed1bfcd34cc6251211ff1542541fce0734b6fbda139ee80b3a4 |
+| PropertyValueAliases.txt | https://www.unicode.org/Public/17.0.0/ucd/PropertyValueAliases.txt | 81858 | 64e9a5f76f7a1e8b5a47d6a1f9a26522a251208f5276bdfa1559dac7cf2e827a |
+| auxiliary/GraphemeBreakTest.txt | https://www.unicode.org/Public/17.0.0/ucd/auxiliary/GraphemeBreakTest.txt | 126570 | e2d134d2c52919bace503ebb6a551c1855fe1a1faec18478c78fff254a1793ec |
+| auxiliary/LineBreakTest.txt | https://www.unicode.org/Public/17.0.0/ucd/auxiliary/LineBreakTest.txt | 3166819 | e69884e0dde6a8724873f885d68c52dc14518abf9ae4ca9e2283b8773db3b752 |
+| BidiCharacterTest.txt | https://www.unicode.org/Public/17.0.0/ucd/BidiCharacterTest.txt | 6880771 | a3e6e905ab5afbe318a96df5401d0372a04cd73ef139ab5e3cf0ae241c255488 |
+| BidiTest.txt | https://www.unicode.org/Public/17.0.0/ucd/BidiTest.txt | 7959988 | 888bdfc8090652272d1f859cdb00ae659e2dc6c26740be61ef1d03998a687620 |
+| NormalizationTest.txt | https://www.unicode.org/Public/17.0.0/ucd/NormalizationTest.txt | 2827429 | 5019ffd530751a741900c849c0e010332f142a3612234639bd200b82138a87db |
+
+**The fifth commit, Unicode 17.0.0** (council approval msg_1ma49fa20a1141fn). The offline generator
+uses Python's standard library. It checks the entire list above before generating little-endian tables. The
+219,615 bytes used by the engine include an index of 256-code-point pages, pooled property records and script
+lists, canonical mappings, mirrors and paired brackets. Only tests include the 7,004,621 bytes of packed cases.
+The gate checks digests, input provenance and counts without the source directory. It runs 766 grapheme,
+19,338 line, 91,707 bidi character, 490,846 bidi class (770,241 directions) and 20,034 normalization cases.
+The normalization oracle tests the canonical operations only. Unicode has no runtime dependencies. Tests use
+core to check SHA-256 and the allocation charge.
+
+Analysis owns the scalar values, properties, decisions and UTF-8 byte boundaries. It resolves isolates and
+levels once per paragraph, keeping CRLF together. Each line resets trailing whitespace and reorders a copy.
+The conformance order omits X9 controls. Visual runs cover their bytes at the preceding level or the base at
+the start. The shaper handles combining placement and consumes mirroring decisions. BD16 overflow discards
+all candidate pairs in that isolating run sequence. The separate script stack keeps completed assignments,
+clears pending brackets and disables pairing for the rest of the paragraph on the 64th unmatched opener.
+
+Default line opportunities remain available separately. Layout forces a hard break after each terminated
+paragraph, including U+001C through U+001E, suppresses optional cuts inside a grapheme and can apply Japanese
+kinsoku. A final hard break, including VT, FF or U+2028, opens an empty line. End of text alone does not.
+Thai and Lao SA spans lack dictionary segmentation and are exposed for the text engine to report.
+
+The limits are 1 MiB of UTF-8 and 64 MiB of live allocations including scratch and one line. The host enforces
+two seconds of CPU time. The charge includes four machine words per allocation. Retained analyses and any
+additional simultaneous lines count toward the later text budget. Explicit levels stop at 125. Isolates are
+linked by index, neutral sequences resolved in passes, bracket searches bounded by 63 and line reversals by 126
+passes. At 1 MiB the measured peak charge was 54,526,016 bytes natively and 54,525,984 bytes on wasm32.
 
 **Where a font is read.** In a browser's worker and by the command line, each of which can be ended whole. The native
 host reads no font until the process of its own that AGENTS.md asks for a file from outside exists. No engine looks for

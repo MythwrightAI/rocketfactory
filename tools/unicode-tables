@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+"""Generate Unicode 17.0.0 from RF_UCD, the unpacked UCD.zip pinned in decision 0030.
+Archive SHA-256 2066d1909b2ea93916ce092da1c0ee4808ea3ef8407c94b4f14f5b7eb263d28e.
+Only the Python standard library. No host Unicode property queries.
+"""
+import os
+import re
+from hashlib import sha256
+from pathlib import Path
+from struct import pack
+
+root = Path(__file__).resolve().parents[1]
+out = root / 'crates/unicode/data'
+if not os.getenv('RF_UCD'):
+    raise SystemExit('Set RF_UCD to the unpacked Unicode 17.0.0 directory.')
+data = {}
+manifest = next((root/'docs/decisions').glob('0030-*')).read_text()
+sources = ''
+for path, size, digest in re.findall(r'/17\.0\.0/ucd/([\w/-]+\.txt) \| (\d+) \| ([0-9a-f]{64})', manifest):
+    file = Path(os.environ['RF_UCD'])/path
+    if not file.is_file() or file.stat().st_size != int(size):
+        raise SystemExit(f'Missing or wrong length for {path}.')
+    raw = file.read_bytes()
+    if sha256(raw).hexdigest() != digest:
+        raise SystemExit(f'Wrong SHA-256 for {path}.')
+    data[file.stem] = raw.decode().splitlines()
+    sources += f'{digest}  {path}\n'
+if len(data) != 22:
+    raise SystemExit('Expected 22 sources in decision 0030.')
+
+def rows(name, missing=False):
+    for line in data[name]:
+        if missing:
+            if not line.startswith('# @missing:'):
+                continue
+            line = line.split(':',1)[1]
+        line = line.split('#')[0].strip()
+        if line:
+            yield [x.strip() for x in line.split(';')]
+
+def span(key):
+    ends = key.split('..')
+    return range(int(ends[0],16), int(ends[-1],16)+1)
+
+N = 0x110000
+def column(name, default):
+    result = [default]*N
+    for key,val in rows(name):
+        for i in span(key):
+            result[i] = val
+    return result
+
+gc, ccc, mirrored = ['Cn']*N, [0]*N, [0]*N
+decomp, comp = {}, {}
+excluded = {int(key,16) for key, in rows('CompositionExclusions')}
+for r in rows('UnicodeData'):
+    i = int(r[0],16)
+    if r[1].endswith('First>'):
+        start = i
+        continue
+    for j in range(start if r[1].endswith('Last>') else i,i+1):
+        gc[j],ccc[j],mirrored[j] = r[2],int(r[3]),int(r[9]=='Y')
+    if r[5] and not r[5].startswith('<'):
+        decomp[i] = [int(x,16) for x in r[5].split()]
+for i,v in decomp.items():
+    if len(v)==2 and not ccc[v[0]] and i not in excluded:
+        comp[tuple(v)] = i
+
+aliases = {(kind,long):short for kind,short,long,*_ in rows('PropertyValueAliases')}
+sc = [aliases['sc',s] for s in column('Scripts','Unknown')]
+ext = column('ScriptExtensions','')
+bc = ['L']*N
+for default in [True,False]:
+    for key,v in rows('DerivedBidiClass',default):
+        for i in span(key):
+            bc[i] = aliases.get(('bc',v),v)
+jt = ['T' if g in ('Mn','Me','Cf') else 'U' for g in gc]
+jg = ['No_Joining_Group']*N
+for key,_,typ,group in rows('ArabicShaping'):
+    jt[int(key,16)] = typ
+    jg[int(key,16)] = group.replace(' ','_')
+incb,flags = ['None']*N, mirrored
+for file in ['DerivedCoreProperties','emoji-data']:
+    for key,prop,*v in rows(file):
+        if prop in ('InCB','Default_Ignorable_Code_Point','Extended_Pictographic'):
+            for i in span(key):
+                if prop=='InCB':
+                    incb[i] = v[0]
+                else:
+                    flags[i] |= 2 if prop.startswith('D') else 4
+cols = [gc,bc,column('GraphemeBreakProperty','Other'),incb,column('LineBreak','XX'),
+        column('EastAsianWidth','N'),jt,jg,column('IndicSyllabicCategory','Other'),
+        column('IndicPositionalCategory','NA'),column('VerticalOrientation','R')]
+labels = bytearray()
+def encode(col):
+    offsets = {}
+    for value in sorted(set(col)):
+        offsets[value] = len(labels)
+        labels.extend(value.encode()+b'\0')
+    return [offsets[x] for x in col]
+
+encoded = [encode(c) for c in cols]
+sets, scripts = {}, bytearray()
+records, pages, index = {}, {}, bytearray()
+for base in range(0,N,256):
+    page = bytearray()
+    for i in range(base,base+256):
+        key = ext[i] or sc[i]
+        if key not in sets:
+            seg = ''.join(key.split()).encode()
+            sets[key] = (len(scripts),len(seg)//4)
+            scripts.extend(seg)
+        record = pack('<11HBB4sHB',*(c[i] for c in encoded),ccc[i],flags[i],sc[i].encode(),*sets[key])
+        page.extend(pack('<H',records.setdefault(record,len(records))))
+    index.extend(pack('<H',pages.setdefault(bytes(page),len(pages))))
+
+def sparse(values):
+    return b''.join(pack('<III',*x) for x in sorted(values))
+files = dict(index=index,pages=b''.join(pages),records=b''.join(records),labels=labels,scripts=scripts,
+             pairs=sparse((a,b,i) for (a,b),i in comp.items()),
+             parts=sparse((i,v[0],v[1] if len(v)==2 else 0) for i,v in decomp.items()),
+             brackets=sparse((int(a,16),int(b,16),int(k=='o')) for a,b,k in rows('BidiBrackets')),
+             mirrors=sparse((int(a,16),int(b,16),0) for a,b in rows('BidiMirroring')))
+# Case streams. Variable-width unsigned integers, source line deltas and shared class expectations.
+classes = 'L R AL EN ES ET AN CS NSM BN B S WS ON LRE LRO RLE RLO PDF LRI RLI FSI PDI'.split()
+def cases(name):
+    buf = bytearray()
+    def num(n):
+        while n>=128:
+            buf.append(128 | (n&127))
+            n >>= 7
+        buf.append(n)
+    def seq(words,base=16):
+        num(len(words))
+        for x in words:
+            num(int(x,base))
+    last = 0
+    for no,line in enumerate(data[name],1):
+        s = line.split('#')[0].strip()
+        if not s:
+            continue
+        if s.startswith('@'):
+            if name=='BidiTest':
+                tag,vals = s.split(':')
+                if tag=='@Levels':
+                    buf.append(8)
+                    lv = vals.split()
+                    num(len(lv))
+                    buf.extend(255 if x=='x' else int(x) for x in lv)
+                elif tag=='@Reorder':
+                    buf.append(9)
+                    seq(vals.split(),10)
+                else:
+                    raise ValueError(tag)
+            elif name=='NormalizationTest':
+                buf.append(128+int(s[5:]))
+            continue
+        r = s.split(';')
+        if name=='BidiTest':
+            buf.append(int(r[1],16))
+        num(no-last)
+        last = no
+        if name.endswith('BreakTest'):
+            v=s.split()
+            seq(v[1::2])
+            for j in range(0,len(v[::2]),8):
+                buf.append(sum((b=='÷')<<k for k,b in enumerate(v[::2][j:j+8])))
+        elif name=='NormalizationTest':
+            for v in r[:5]:
+                seq(v.split())
+        elif name=='BidiTest':
+            v=r[0].split()
+            if 'B' in v[:-1]:
+                raise ValueError(no)
+            num(len(v))
+            buf.extend(classes.index(x) for x in v)
+        else:
+            seq(r[0].split())
+            buf.extend([int(r[1]),int(r[2])])
+            buf.extend(255 if x=='x' else int(x) for x in r[3].split())
+            seq(r[4].split(),10)
+    return buf
+for name in ['GraphemeBreakTest','LineBreakTest','BidiTest','BidiCharacterTest','NormalizationTest']:
+    files[name] = cases(name)
+files['sources'] = sources.encode()
+hashes = ''
+for name,content in files.items():
+    (out/name).write_bytes(content)
+    hashes += f'{sha256(content).hexdigest()}  {name}\n'
+    print(name,len(content))
+(out/'SHA256SUMS').write_text(hashes)

@@ -1,0 +1,16 @@
+[package]
+name = "rocketfactory-unicode"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Unicode 17 properties and paragraph analysis"
+
+[package.metadata.rocketfactory]
+role = "engine"
+
+[dev-dependencies]
+rocketfactory-core.workspace = true
+
+[lints]
+workspace = true

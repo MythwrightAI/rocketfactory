@@ -718,6 +718,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rocketfactory-unicode"
+version = "0.1.0"
+dependencies = [
+ "rocketfactory-core",
+]
+
+[[package]]
 name = "rocketfactory-vector"
 version = "0.1.0"
 dependencies = [
