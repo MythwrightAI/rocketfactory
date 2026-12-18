@@ -11,9 +11,10 @@ use crate::ReadError;
 use rocketfactory_core::Refusal;
 use rocketfactory_formats::limits::Refused;
 
-fn past(what: &'static str, budget: &Budget, extra: Option<u64>) -> ReadError {
-    let asked = extra.and_then(|it| budget.charged().checked_add(it));
-    ReadError::Refused(Refused::Limit(Refusal::PastLimit { what, asked, limit: budget.most() }))
+#[derive(Debug)]
+enum Limit {
+    Format(&'static str),
+    Caller,
 }
 
 /// The bytes charged so far, and the most there may be; and the steps a reader has taken, which a test holds to the
@@ -21,17 +22,16 @@ fn past(what: &'static str, budget: &Budget, extra: Option<u64>) -> ReadError {
 #[derive(Debug)]
 pub(crate) struct Kept {
     budget: Budget,
-    /// What the most is of, as a refusal says it.
-    what: &'static str,
+    limit: Limit,
     steps: u64,
 }
 
 impl Kept {
     pub(crate) const fn new(most: u64, what: &'static str) -> Self {
-        Self { budget: Budget::new(most), what, steps: 0 }
+        Self { budget: Budget::new(most), limit: Limit::Format(what), steps: 0 }
     }
 
-    /// Lend the caller's budget to a read, withholding any excess over its own limit.
+    /// Count this read from zero so earlier charges never enter its refusal or overflow its request.
     /// The original balance remains in place on every error path.
     pub(crate) fn using<T>(
         budget: &mut Budget,
@@ -39,12 +39,14 @@ impl Kept {
         what: &'static str,
         read: impl FnOnce(&mut Self) -> Result<T, ReadError>,
     ) -> Result<T, ReadError> {
-        let excess = budget.left().saturating_sub(limit);
-        let mut kept = Self { budget: budget.clone(), what, steps: 0 };
-        kept.budget.charge(excess).map_err(|e| kept.refusal(e))?;
+        let left = budget.left();
+        let mut kept = Self::new(limit.min(left), what);
+        if left < limit {
+            kept.limit = Limit::Caller;
+        }
         let result = read(&mut kept)?;
-        kept.budget.release(excess).map_err(|e| kept.refusal(e))?;
-        *budget = kept.budget;
+        // The read had exclusive use of this allowance. Transfer its exact charge without rounding again.
+        budget.charge(kept.kept()).map_err(|e| kept.refusal(e))?;
         Ok(result)
     }
 
@@ -64,7 +66,12 @@ impl Kept {
             BudgetError::Past { asked, .. } => Some(asked),
             BudgetError::Unheld { .. } => None,
         };
-        past(self.what, &self.budget, extra)
+        let asked = extra.and_then(|bytes| self.kept().checked_add(bytes));
+        let limit = self.budget.most();
+        match self.limit {
+            Limit::Format(what) => ReadError::Refused(Refused::Limit(Refusal::PastLimit { what, asked, limit })),
+            Limit::Caller => ReadError::Budget { asked, left: limit },
+        }
     }
 
     /// Counts `steps` taken: an entry read, a box visited, a chunk held to the media, a probe of a search.

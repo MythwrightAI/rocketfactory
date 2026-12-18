@@ -15,6 +15,13 @@ pub enum ReadError {
     NotAllowed(Refusal),
     /// A value its format does not allow, one nothing here reads yet, or a limit passed.
     Refused(Refused),
+    /// A charged read would exceed the caller's remaining budget.
+    Budget {
+        /// Total bytes requested by this read, or none if the sum overflows.
+        asked: Option<u64>,
+        /// Bytes available when this read began.
+        left: u64,
+    },
     /// The file ends within something it declares.
     Truncated {
         /// The format, as a person names it.
@@ -86,6 +93,14 @@ impl fmt::Display for ReadError {
         match self {
             Self::NotAllowed(refusal) => write!(f, "{refusal}"),
             Self::Refused(refused) => write!(f, "{refused}"),
+            Self::Budget { asked, left } => {
+                write!(f, "The file was not read: this read needs ")?;
+                match asked {
+                    Some(bytes) => write!(f, "{bytes} bytes")?,
+                    None => write!(f, "more bytes than can be counted")?,
+                }
+                write!(f, ", and the caller's budget has {left} bytes left.")
+            }
             Self::Truncated { format, what } => {
                 write!(f, "The file was not read: it ends within its {what}, so it is not a whole {format} file.")
             }

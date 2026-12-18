@@ -167,7 +167,8 @@ pub fn read_within(source: &(impl ByteSource + ?Sized), limits: &Mp4Limits, core
 ///
 /// # Errors
 ///
-/// As for [`read_within`]. A refusal leaves the caller's budget unchanged.
+/// [`ReadError::Budget`] if the caller has less room than the movie limit and this read exceeds it.
+/// Otherwise as for [`read_within`], including ties. A refusal leaves the caller's budget unchanged.
 pub fn read_charged(
     source: &(impl ByteSource + ?Sized),
     limits: &Mp4Limits,

@@ -319,3 +319,48 @@ fn every_singleton_and_requirement_is_enforced_under_its_parent() {
         }
     }
 }
+
+#[test]
+fn charged_refusals_name_the_binding_limit_and_count_only_this_read() {
+    use rocketfactory_media::Budget;
+
+    let file = document("sizes", 256);
+    let source = file.as_slice();
+    let core = Format::Mp4.limits();
+    let needed = kept("sizes", 256);
+    let short = needed - 1;
+    let bounded = Mp4Limits { kept: short, ..Mp4Limits::DEFAULT };
+    let format = super::read_within(source, &bounded, &core).unwrap_err();
+    assert_eq!(
+        format.to_string(),
+        format!(
+            "The file was not read: it asks for {needed} bytes of what it says, and its format allows at most {short}."
+        )
+    );
+
+    // A wider budget (even the largest) and a tie must give the ordinary format refusal.
+    for most in [short + 5000, 1 << 30, u64::MAX] {
+        let mut budget = Budget::new(most);
+        budget.charge(5000).unwrap();
+        let before = budget.clone();
+        let error = super::read_charged(source, &bounded, &core, &mut budget).unwrap_err();
+        assert_eq!(budget, before);
+        assert_eq!(error, format);
+    }
+
+    // The same room, this time only the caller's limit binds.
+    for most in [short + 5000, u64::MAX] {
+        let mut budget = Budget::new(most);
+        budget.charge(most - short).unwrap();
+        let before = budget.clone();
+        let error = super::read_charged(source, &Mp4Limits::DEFAULT, &core, &mut budget).unwrap_err();
+        assert_eq!(error, crate::ReadError::Budget { asked: Some(needed), left: short });
+        assert_eq!(budget, before);
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "The file was not read: this read needs {needed} bytes, and the caller's budget has {short} bytes left."
+            )
+        );
+    }
+}
