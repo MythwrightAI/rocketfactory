@@ -209,6 +209,15 @@ pub struct Viewer {
     jobs: Option<wgpu::Buffer>,
 }
 
+// The atlas belongs to this viewer alone. WebGPU otherwise waits for garbage collection
+// to release the cache (128 MiB for 256 slots). All commands using it have already been submitted.
+#[cfg(target_arch = "wasm32")]
+impl Drop for Viewer {
+    fn drop(&mut self) {
+        self.atlas.destroy();
+    }
+}
+
 impl Viewer {
     /// A viewer with a cache of `slots` tiles: at most [`MOST_SLOTS`], and at most what the device's largest storage
     /// binding takes ([`Viewer::slots_for`]).

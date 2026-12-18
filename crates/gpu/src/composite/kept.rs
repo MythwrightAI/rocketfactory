@@ -38,6 +38,15 @@ pub(crate) struct Kept {
     pinned_count: u32,
 }
 
+// Only the pass uses this cache. Release it when the pass goes away, even if the browser
+// has yet to collect the JS buffer. The work buffer returned to callers is separate.
+#[cfg(target_arch = "wasm32")]
+impl Drop for Kept {
+    fn drop(&mut self) {
+        self.buffer.destroy();
+    }
+}
+
 impl Kept {
     pub(crate) async fn new(gpu: &Gpu, label: &str, bytes: u64, per_pixel: u64) -> Result<Self, GpuError> {
         let buffer = gpu
