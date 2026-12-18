@@ -711,6 +711,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rocketfactory-text"
+version = "0.1.0"
+dependencies = [
+ "rocketfactory-core",
+ "rocketfactory-font",
+ "rocketfactory-unicode",
+]
+
+[[package]]
 name = "rocketfactory-timeline"
 version = "0.1.0"
 dependencies = [

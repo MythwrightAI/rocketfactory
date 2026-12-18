@@ -249,15 +249,26 @@ gate_unsafe() {
 FUZZ_FORMATS="png tiff psd timeline font svg otio mp4"
 # fuzz_problems <crate folder> <name>: what keeps a parser crate out, a line each; nothing when it is let in.
 fuzz_problems() {
-  local dir=$1 name=$2 reads f file rel budget
+  local dir=$1 name=$2 reads f file rel budget corpus=$1 prefix=../../
   reads=$(python3 -I -c 'import sys, tomllib
 m = tomllib.load(open(sys.argv[1], "rb"))
-print(" ".join(m.get("package", {}).get("metadata", {}).get("rocketfactory", {}).get("reads", [])))' "$dir/Cargo.toml" 2>&1) ||
+r = m.get("package", {}).get("metadata", {}).get("rocketfactory", {})
+if r.get("role") != "parser" and "fuzzes" not in r and sys.argv[2] != "rocketfactory-text":
+    sys.exit(0)
+else:
+    print("check " + " ".join(r.get("reads" if r.get("role") == "parser" else "fuzzes", [])))' "$dir/Cargo.toml" "$name" 2>&1) ||
     { printf '%s: its Cargo.toml could not be read as TOML\n' "$name"; return; }
+  [[ -n "$reads" ]] || return 0
+  reads=${reads#check }
+  if [[ "$name" == rocketfactory-text ]]; then
+    [[ "$reads" == font ]] || printf 'text must fuzz font\n'
+    corpus=crates/font
+    prefix=../../../font/
+  fi
   [[ -n "$reads" ]] || printf "%s is a parser that names no format it reads ([package.metadata.rocketfactory] reads)\n" "$name"
   for f in $reads; do
     [[ " $FUZZ_FORMATS " == *" $f "* ]] || printf '%s reads %s, which is no format of the allowlist (%s)\n' "$name" "$f" "$FUZZ_FORMATS"
-    [[ -n "$(find "$dir/fuzz/corpus/$f" -type f 2>/dev/null | head -n 1)" ]] ||
+    [[ -n "$(find "$corpus/fuzz/corpus/$f" -type f 2>/dev/null | head -n 1)" ]] ||
       printf '%s reads %s and keeps no seed of it in fuzz/corpus/%s/\n' "$name" "$f" "$f"
   done
   [[ -f "$dir/tests/fuzz/main.rs" ]] || { printf '%s is a parser with no fuzz test binary (tests/fuzz/main.rs)\n' "$name"; return; }
@@ -265,12 +276,13 @@ print(" ".join(m.get("package", {}).get("metadata", {}).get("rocketfactory", {})
   [[ -n "$budget" ]] && (( budget >= 1000 )) ||
     printf '%s: its fuzzer has no fixed budget of at least 1,000 inputs a format (const BUDGET: usize in tests/fuzz/)\n' "$name"
   while IFS= read -r file; do
-    rel=${file#"$dir"/}
-    grep -qF "\"../../$rel\"" "$dir"/tests/fuzz/*.rs ||
+    rel=${file#"$corpus"/}
+    grep -qF "\"$prefix$rel\"" "$dir"/tests/fuzz/*.rs ||
       printf '%s keeps %s and its fuzzer does not run it: name it in tests/fuzz/\n' "$name" "$rel"
-  done < <(find "$dir/fuzz/corpus" "$dir/fuzz/crashes" -type f 2>/dev/null | sort)
+  done < <(find "$corpus/fuzz/corpus" "$corpus/fuzz/crashes" -type f 2>/dev/null | sort)
 }
 FUZZ_CANARIES=(
+  $'engine-without-fuzz\tno fuzz test binary\tsed -i "s/parser/engine/;s/reads/fuzzes/" $c/Cargo.toml && rm $c/tests/fuzz/main.rs'
   $'names-no-format\tnames no format it reads\tsed -i \'s/^reads = .*//\' $c/Cargo.toml'
   $'reads-no-allowed-format\twhich is no format of the allowlist\tsed -i \'s/^reads = .*/reads = ["png", "gif"]/\' $c/Cargo.toml'
   $'keeps-no-seed\tkeeps no seed of it\trm $c/fuzz/corpus/png/seed'
@@ -283,7 +295,6 @@ FUZZ_CANARIES=(
 gate_fuzz() {
   local name dir role problems c case expect action before=${#failures[@]} control=$TMP/fuzz/control
   while IFS=$'\t' read -r name dir role; do
-    [[ "$role" == parser ]] || continue
     problems=$(fuzz_problems "$(rel "$dir")" "$name")
     [[ -z "$problems" ]] || { printf '%s\n' "$problems"; fail fuzz "$name is a parser not yet let in: each line above says what it lacks"; }
   done <<< "$MEMBERS"

@@ -83,6 +83,8 @@ pub struct Font {
     mvar: store::Metrics,
     pub(crate) layout_store: store::Store,
     drawn: Drawn,
+    glyph_budget: u64,
+    kern: Option<(usize, usize)>,
     unread: Box<[Unread]>,
     kept: u64,
     peak: u64,
@@ -215,7 +217,8 @@ impl Font {
         };
 
         let glyph_names = post.is_some_and(|post| post.2);
-        let unread = unread(&records, glyph_names, left_out, source.signed(), passed, &mut kept)?;
+        let kern = find(b"kern")?.map(|c| pairs(c, glyphs, &mut steps)).transpose()?.flatten();
+        let unread = unread(&records, glyph_names, left_out, source.signed(), passed, kern.is_some(), &mut kept)?;
         Ok(Self {
             bytes: Arc::clone(bytes),
             id: FaceId { source: source.hash(), face },
@@ -235,6 +238,8 @@ impl Font {
             mvar,
             layout_store,
             drawn,
+            glyph_budget: limits.glyph_steps,
+            kern,
             unread,
             kept: kept.now(),
             peak: kept.peak(),
@@ -511,9 +516,10 @@ fn unread(
     left_out: [bool; 6],
     signed: bool,
     passed: Passed,
+    kern: bool,
     kept: &mut Kept,
 ) -> Result<Box<[Unread]>, FontError> {
-    let tables = records.iter().filter(|record| !READ.contains(&&record.tag.0));
+    let tables = records.iter().filter(|record| !(READ.contains(&&record.tag.0) || kern && record.tag.0 == *b"kern"));
     let names = KEPT.iter().zip(left_out).filter(|(_, out)| *out).map(|(id, _)| Unread::Name { id: *id });
     let count = tables.clone().count()
         + 1
@@ -540,4 +546,67 @@ fn unread(
         out.push(Unread::GridRounding);
     }
     Ok(out.into_boxed_slice())
+}
+
+// Windows horizontal format 0. Leave other dialects and combined tables unread.
+fn pairs(mut c: Cursor<'_>, glyphs: u16, steps: &mut Steps) -> Result<Option<(usize, usize)>, FontError> {
+    let what = "the legacy kerning pairs";
+    if c.u16(what)? != 0 || c.u16(what)? != 1 || c.u16(what)? != 0 {
+        return Ok(None);
+    }
+    let len = c.u16(what)?;
+    if c.u16(what)? != 1 {
+        return Ok(None);
+    }
+    let n = c.u16(what)?;
+    if usize::from(len) != 14 + 6 * usize::from(n) {
+        return invalid(c.place(), what, len.into());
+    }
+    c.skip(6, what)?;
+    let start = c.position();
+    let mut prev = None;
+    steps.take(n.into(), c.place())?;
+    for _ in 0..n {
+        let key = c.u32(what)?;
+        if key >> 16 >= glyphs.into() || key as u16 >= glyphs || prev >= Some(key) {
+            return invalid(c.place(), what, key.into());
+        }
+        prev = Some(key);
+        c.skip(2, what)?;
+    }
+    Ok(Some((start, n.into())))
+}
+
+impl Font {
+    /// Upper bound verified at read for each outline, including components.
+    pub fn glyph_budget(&self) -> u64 {
+        self.glyph_budget
+    }
+    /// Shared file storage for accounting across collection faces.
+    pub fn storage(&self) -> &Arc<[u8]> {
+        &self.bytes
+    }
+    /// Whether horizontal legacy kerning is available.
+    pub fn has_kerning(&self) -> bool {
+        self.kern.is_some()
+    }
+    /// Kerning in design units for a checked horizontal format-zero pair.
+    pub fn kerning(&self, left: u16, right: u16) -> i16 {
+        let Some((start, n)) = self.kern else { return 0 };
+        let rows = self.bytes[start..start + 6 * n].as_chunks::<6>().0;
+        let key = (u32::from(left) << 16) | u32::from(right);
+        rows.binary_search_by_key(&key, |r| u32::from_be_bytes([r[0], r[1], r[2], r[3]]))
+            .map_or(0, |i| i16::from_be_bytes([rows[i][4], rows[i][5]]))
+    }
+}
+
+impl Font {
+    /// Upper bound on region work for one horizontal advance.
+    pub fn advance_steps(&self, g: u16) -> u64 {
+        self.hvar.as_ref().map_or_else(|| self.variations.get(g as usize).map_or(0, |v| v.work), |m| m.cost() as u64)
+    }
+    /// Region work for one adjustment coordinate in this face.
+    pub fn adjustment_steps(&self) -> usize {
+        self.layout_store.delta_steps
+    }
 }

@@ -9,6 +9,7 @@ use crate::{
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Store {
     regions: Vec<Region>,
+    pub(crate) delta_steps: usize,
     data: Vec<Data>,
 }
 
@@ -87,7 +88,8 @@ impl Store {
             }
             data.push(Data { ids, rows: rows.into(), deltas });
         }
-        Ok(Self { regions, data })
+        let delta_steps = data.iter().map(|x| x.ids.len() * (1 + axes)).max().unwrap_or(0);
+        Ok(Self { regions, data, delta_steps })
     }
 
     pub(crate) fn valid(&self, key: Key) -> bool {
@@ -120,6 +122,9 @@ pub(crate) struct Metrics {
 }
 
 impl Metrics {
+    pub(crate) fn cost(&self) -> usize {
+        self.store.delta_steps
+    }
     pub(crate) fn read(
         mut c: Cursor<'_>,
         axes: usize,

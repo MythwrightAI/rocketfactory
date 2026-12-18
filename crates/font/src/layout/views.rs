@@ -560,3 +560,34 @@ impl<'a> Subtable<'a> {
         Some([self.anchor(marks.at(at + 2))?, self.anchor(matrix.at(2 + 2 * (row * d.u(6) + class)))?])
     }
 }
+
+impl Layout<'_> {
+    /// Bound script selection and feature variation scans before selecting both tables.
+    /// Return None as soon as the checked condition counts exceed the remaining work.
+    pub fn selection_steps(self, limit: u64) -> Option<u64> {
+        let mut used = 0;
+        for tag in [SUB, POS] {
+            let d = self.font.layout_bytes(tag);
+            let scripts = d.at(4);
+            used += 2 * scripts.u(0) as u64;
+            if used > limit {
+                return None;
+            }
+            let mut max = 0;
+            for i in 0..scripts.u(0) {
+                max = max.max(scripts.at(6 + i * 6).u(2))
+            }
+            used += max as u64;
+            if d.long(0) == 65537 {
+                let fv = d.wide(10);
+                for i in 0..fv.long(4) {
+                    used += 1 + fv.wide(8 + 8 * i).u(0) as u64;
+                    if used > limit {
+                        return None;
+                    }
+                }
+            }
+        }
+        (used <= limit).then_some(used)
+    }
+}

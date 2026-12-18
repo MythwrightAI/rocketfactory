@@ -27,9 +27,9 @@ const FACTS: [Facts; 5] = [
     (17, 1000, 17_936, (1160, -288, 0), '\u{3042}'),
 ];
 
-const READ: [&[u8; 4]; 17] = [
+const READ: [&[u8; 4]; 18] = [
     b"GDEF", b"GSUB", b"GPOS", b"head", b"maxp", b"hhea", b"hmtx", b"vhea", b"vmtx", b"VORG", b"OS/2", b"post",
-    b"name", b"cmap", b"loca", b"glyf", b"CFF ",
+    b"kern", b"name", b"cmap", b"loca", b"glyf", b"CFF ",
 ];
 
 #[test]

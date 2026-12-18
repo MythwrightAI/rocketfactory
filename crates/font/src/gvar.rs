@@ -202,12 +202,20 @@ impl Glyph {
     }
 
     pub(crate) fn advance(&self, vertical: bool, coords: &[i16]) -> i64 {
-        let v = self.shifts(coords, &[], &[]);
-        if v.is_empty() {
-            return 0;
+        // Phantom points never participate in contour interpolation. Evaluate only
+        // the two requested deltas, without allocating two full point arrays.
+        let mut advance = 0;
+        for tuple in &self.tuples {
+            let weight = scalar(&tuple.region, coords);
+            let values = if vertical { &tuple.y } else { &tuple.x };
+            let delta = |i: usize| {
+                let index = if tuple.points.is_empty() { Some(i) } else { tuple.points.binary_search(&i).ok() };
+                index.map_or(0, |j| mul(i64::from(values[j]) << 16, weight))
+            };
+            advance +=
+                if vertical { delta(self.n - 2) - delta(self.n - 1) } else { delta(self.n - 3) - delta(self.n - 4) };
         }
-        let p = &v[self.n - 4..];
-        if vertical { p[2].y.0 - p[3].y.0 } else { p[1].x.0 - p[0].x.0 }
+        advance
     }
 }
 

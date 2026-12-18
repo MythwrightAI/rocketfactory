@@ -1,0 +1,320 @@
+{
+  "$comment": "Inputs are frozen by the fixture step; expectations are filled by the V2 engine slice. Flipping status to \"pinned\" is a migration -- see README.md.",
+  "backend": {
+    "$comment": "cosmic-text and harfrust became dependencies of argo-text in slice `argo-text-shaped-model`, which pinned this case; the versions below are the ones that produced these expectations. They are not the only copy: `diagnostics.backend_version` carries the same pair and is asserted on every test run, so a backend bump fails the gate rather than silently ageing this block.",
+    "cosmic-text": "0.19.0",
+    "harfrust": "0.5.2",
+    "ttf-parser": "0.25.1",
+    "unicode-segmentation": "1.13.3"
+  },
+  "case": "arabic-mixed-bidi",
+  "diagnostics": {
+    "backend": "cosmic-text+harfrust",
+    "backend_version": "cosmic-text 0.19.0, harfrust 0.5.2",
+    "fallback_spans": [
+      {
+        "cluster": {
+          "end": 3,
+          "start": 0
+        },
+        "font": "liberation-sans"
+      },
+      {
+        "cluster": {
+          "end": 5,
+          "start": 4
+        },
+        "font": "liberation-sans"
+      },
+      {
+        "cluster": {
+          "end": 14,
+          "start": 13
+        },
+        "font": "liberation-sans"
+      }
+    ],
+    "layout_version": "ShapedV2",
+    "missing_ranges": [],
+    "resolved_direction": "ltr",
+    "resolved_language": null,
+    "scripts": [
+      "Latn",
+      "Arab"
+    ]
+  },
+  "expectations": {
+    "glyph_count": 14,
+    "glyphs": [
+      {
+        "cluster": {
+          "end": 1,
+          "start": 0
+        },
+        "font": "liberation-sans",
+        "glyph_id": 36,
+        "missing": false,
+        "x_advance_font_units": 1366,
+        "x_em_1024": 0,
+        "x_offset_font_units": 0,
+        "y_advance_font_units": 0,
+        "y_em_1024": 1407,
+        "y_offset_font_units": 0
+      },
+      {
+        "cluster": {
+          "end": 2,
+          "start": 1
+        },
+        "font": "liberation-sans",
+        "glyph_id": 37,
+        "missing": false,
+        "x_advance_font_units": 1366,
+        "x_em_1024": 683,
+        "x_offset_font_units": 0,
+        "y_advance_font_units": 0,
+        "y_em_1024": 1407,
+        "y_offset_font_units": 0
+      },
+      {
+        "cluster": {
+          "end": 3,
+          "start": 2
+        },
+        "font": "liberation-sans",
+        "glyph_id": 38,
+        "missing": false,
+        "x_advance_font_units": 1479,
+        "x_em_1024": 1366,
+        "x_offset_font_units": 0,
+        "y_advance_font_units": 0,
+        "y_em_1024": 1407,
+        "y_offset_font_units": 0
+      },
+      {
+        "cluster": {
+          "end": 4,
+          "start": 3
+        },
+        "font": "noto-sans-arabic",
+        "glyph_id": 3,
+        "missing": false,
+        "x_advance_font_units": 260,
+        "x_em_1024": 2106,
+        "x_offset_font_units": 0,
+        "y_advance_font_units": 0,
+        "y_em_1024": 1407,
+        "y_offset_font_units": 0
+      },
+      {
+        "cluster": {
+          "end": 5,
+          "start": 4
+        },
+        "font": "liberation-sans",
+        "glyph_id": 11,
+        "missing": false,
+        "x_advance_font_units": 682,
+        "x_em_1024": 2372,
+        "x_offset_font_units": 0,
+        "y_advance_font_units": 0,
+        "y_em_1024": 1407,
+        "y_offset_font_units": 0
+      },
+      {
+        "cluster": {
+          "end": 13,
+          "start": 11
+        },
+        "font": "noto-sans-arabic",
+        "glyph_id": 74,
+        "missing": false,
+        "x_advance_font_units": 484,
+        "x_em_1024": 2713,
+        "x_offset_font_units": 0,
+        "y_advance_font_units": 0,
+        "y_em_1024": 1407,
+        "y_offset_font_units": 0
+      },
+      {
+        "cluster": {
+          "end": 11,
+          "start": 9
+        },
+        "font": "noto-sans-arabic",
+        "glyph_id": 11,
+        "missing": false,
+        "x_advance_font_units": 379,
+        "x_em_1024": 3208,
+        "x_offset_font_units": 0,
+        "y_advance_font_units": 0,
+        "y_em_1024": 1407,
+        "y_offset_font_units": 0
+      },
+      {
+        "cluster": {
+          "end": 9,
+          "start": 7
+        },
+        "font": "noto-sans-arabic",
+        "glyph_id": 71,
+        "missing": false,
+        "x_advance_font_units": 220,
+        "x_em_1024": 3596,
+        "x_offset_font_units": 0,
+        "y_advance_font_units": 0,
+        "y_em_1024": 1407,
+        "y_offset_font_units": 0
+      },
+      {
+        "cluster": {
+          "end": 7,
+          "start": 5
+        },
+        "font": "noto-sans-arabic",
+        "glyph_id": 37,
+        "missing": false,
+        "x_advance_font_units": 784,
+        "x_em_1024": 3822,
+        "x_offset_font_units": 0,
+        "y_advance_font_units": 0,
+        "y_em_1024": 1407,
+        "y_offset_font_units": 0
+      },
+      {
+        "cluster": {
+          "end": 14,
+          "start": 13
+        },
+        "font": "liberation-sans",
+        "glyph_id": 12,
+        "missing": false,
+        "x_advance_font_units": 682,
+        "x_em_1024": 4625,
+        "x_offset_font_units": 0,
+        "y_advance_font_units": 0,
+        "y_em_1024": 1407,
+        "y_offset_font_units": 0
+      },
+      {
+        "cluster": {
+          "end": 15,
+          "start": 14
+        },
+        "font": "noto-sans-arabic",
+        "glyph_id": 3,
+        "missing": false,
+        "x_advance_font_units": 260,
+        "x_em_1024": 4966,
+        "x_offset_font_units": 0,
+        "y_advance_font_units": 0,
+        "y_em_1024": 1407,
+        "y_offset_font_units": 0
+      },
+      {
+        "cluster": {
+          "end": 16,
+          "start": 15
+        },
+        "font": "noto-sans-arabic",
+        "glyph_id": 119,
+        "missing": false,
+        "x_advance_font_units": 572,
+        "x_em_1024": 5232,
+        "x_offset_font_units": 0,
+        "y_advance_font_units": 0,
+        "y_em_1024": 1407,
+        "y_offset_font_units": 0
+      },
+      {
+        "cluster": {
+          "end": 17,
+          "start": 16
+        },
+        "font": "noto-sans-arabic",
+        "glyph_id": 120,
+        "missing": false,
+        "x_advance_font_units": 572,
+        "x_em_1024": 5818,
+        "x_offset_font_units": 0,
+        "y_advance_font_units": 0,
+        "y_em_1024": 1407,
+        "y_offset_font_units": 0
+      },
+      {
+        "cluster": {
+          "end": 18,
+          "start": 17
+        },
+        "font": "noto-sans-arabic",
+        "glyph_id": 121,
+        "missing": false,
+        "x_advance_font_units": 572,
+        "x_em_1024": 6403,
+        "x_offset_font_units": 0,
+        "y_advance_font_units": 0,
+        "y_em_1024": 1407,
+        "y_offset_font_units": 0
+      }
+    ],
+    "line_count": 1,
+    "lines": [
+      {
+        "glyph_count": 14,
+        "index": 0,
+        "rtl": false,
+        "width_em_1024": 6989
+      }
+    ]
+  },
+  "fonts": [
+    {
+      "family": "Noto Sans Arabic",
+      "file": "shaping/NotoSansArabic-Regular.ttf",
+      "id": "noto-sans-arabic",
+      "sha256": "bd86ca02f087d7f3c3788ba458fb6b73744c7639ed276b8d870dba6def6c40d0",
+      "units_per_em": 1000
+    },
+    {
+      "family": "Liberation Sans",
+      "file": "LiberationSans-Regular.ttf",
+      "id": "liberation-sans",
+      "sha256": "bade59d822652f76e6941aa87b40a87c13d1cc70db98ededb5011127efafd1d3",
+      "units_per_em": 2048
+    }
+  ],
+  "mode": {
+    "direction": "auto",
+    "layout_version": "ShapedV2",
+    "orientation": "horizontal",
+    "width": null
+  },
+  "pending_reason": "Needs the UAX #9 bidi layer; V1 has no concept of a bidi level or a visual run.",
+  "required_expectation": "Source bytes unchanged; stable bidi levels and visual run order; Latin digits remain readable; hit-test round trips every legal caret stop",
+  "source": {
+    "byte_count": 18,
+    "char_count": 14,
+    "text": "ABC (سلام) 123",
+    "utf8_bytes": [
+      65,
+      66,
+      67,
+      32,
+      40,
+      216,
+      179,
+      217,
+      132,
+      216,
+      167,
+      217,
+      133,
+      41,
+      32,
+      49,
+      50,
+      51
+    ]
+  },
+  "status": "pinned"
+}

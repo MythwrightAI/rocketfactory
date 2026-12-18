@@ -240,6 +240,45 @@ under modular addition. In the shared coverage test, 4,096 subtables and one 16,
 face steps. On the native test build Ubuntu now takes 482,931 steps and peaks at 9,384,797 charged bytes. The
 existing limits stand. The written layout seed uses the zero-delta variation index without a store.
 
+
+**The sixth commit, horizontal shaping and fallback.** `rocketfactory-text` takes the original UTF-8 string
+and a caller-ordered list of up to 64 checked faces. Each extended grapheme gets one face and its original byte
+range. An uncovered cluster takes the first face's glyph zero. Formatting controls can have no drawing. Logical
+runs share face, script and level. They pass through substitution, horizontal metrics and positioning before
+visual reordering. The output is one unwrapped baseline per paragraph. Frames, vertical and Indic belong to
+commits 7, 8 and 9. The fallback fixture therefore checks the face and complete byte ranges of its Indic clusters
+now. Japanese wrapping and legacy scalar line geometry are outside the horizontal glyph comparisons.
+The mixed Arabic and Latin fixture checks visual order across runs and all three fallback spans.
+Until rocketfactory-112 closes, Arabic and Hebrew combining marks can be silently misplaced because shaping
+does not reorder them. That card must close before text M1, with the basmala (NFC vowel and shadda on Noto
+Sans Arabic) and pointed Hebrew (shin dot and dagesh on Liberation Sans) checked for glyphs and offsets.
+
+The font read now checks one Windows horizontal format-zero `kern` subtable, including length, strictly increasing
+keys and both glyph bounds. Pairs use visual left-to-right order even in RTL runs. Other dialects stay unread. If the selected GPOS language lacks kerning, the pair
+adjustment is split between advances with the second half also applied to the second glyph's placement.
+Feature ranges must have scalar boundaries. Up to 256 settings and 64 distinct finite axis coordinates are
+accepted. A primary coordinate outside its interval fails. A fallback coordinate is clamped with a note.
+The em size is 0.01 through 65,536. After 4,096 diagnostics a summary carries counts and the affected span.
+
+Each distinct source allocation counts once alongside the faces, capped at 1 GiB native or 512 MiB wasm32.
+Input stays within 1 MiB. Shape storage, including analysis and simultaneous old and new vector capacities,
+is capped at 256 MiB with core's block charge. The glyph cap is the smaller of 256 per scalar and 2^22.
+Work is 2,048 steps per input scalar with a 65,536 floor and 2^25 ceiling. The rate rounds up eight times
+the observed Arabic rate. The ceiling halves the trial cap after the 1 MiB Latin probe took 1.72 s in wasm32.
+Charges include table selection, region work, lookup and coverage attempts, context comparisons, array movement,
+attachment walks and reordering. Context depth is 64. Cursive links retain the lookup's direction and detach
+an older edge before closing a cycle. The host enforces the two-second CPU limit.
+
+`Layout::outlines` checks the entire ordered list of identities and reuses the saved coordinates. The whole
+call has 128 MiB for paths within the remaining storage budget and 2^26 steps. It reserves the checked
+per-glyph work ceiling before each draw, even for simple outlines. At default font limits this allows 1,024
+visible glyphs. Exhaustion returns a refusal with the face and byte range. No partial layout or paths escape.
+This ceiling can refuse ordinary text well below 1 MiB. Before threaded frames can land in commit 7,
+replace the per-glyph ceiling reservation with work accounting that reflects each glyph’s actual cost
+while retaining the whole-call work and storage bounds.
+The text fuzzer uses the font corpus, including its kept crashes. The gate checks the engine's `fuzzes`
+declaration and has a missing-binary canary.
+
 ## Alternatives that lost
 
 - **Admitting read-fonts, skrifa and harfrust, and four Unicode crates** (in the cargo cache: read-fonts 45,529 lines,

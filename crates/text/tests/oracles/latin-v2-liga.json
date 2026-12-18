@@ -1,0 +1,213 @@
+{
+  "$comment": "Inputs are frozen by the fixture step; expectations are filled by the V2 engine slice. Flipping status to \"pinned\" is a migration -- see README.md.",
+  "backend": {
+    "$comment": "cosmic-text and harfrust became dependencies of argo-text in slice `argo-text-shaped-model`, which pinned this case; the versions below are the ones that produced these expectations. They are not the only copy: `diagnostics.backend_version` carries the same pair and is asserted on every test run, so a backend bump fails the gate rather than silently ageing this block.",
+    "cosmic-text": "0.19.0",
+    "harfrust": "0.5.2",
+    "ttf-parser": "0.25.1",
+    "unicode-segmentation": "1.13.3"
+  },
+  "case": "latin-v2-liga",
+  "diagnostics": {
+    "backend": "cosmic-text+harfrust",
+    "backend_version": "cosmic-text 0.19.0, harfrust 0.5.2",
+    "fallback_spans": [],
+    "layout_version": "ShapedV2",
+    "missing_ranges": [],
+    "resolved_direction": "ltr",
+    "resolved_language": null,
+    "scripts": [
+      "Latn"
+    ]
+  },
+  "expectations": {
+    "glyph_count": 9,
+    "glyphs": [
+      {
+        "cluster": {
+          "end": 1,
+          "start": 0
+        },
+        "font": "tuffy",
+        "glyph_id": 82,
+        "missing": false,
+        "x_advance_font_units": 1054,
+        "x_em_1024": 0,
+        "x_offset_font_units": 0,
+        "y_advance_font_units": 0,
+        "y_em_1024": 799,
+        "y_offset_font_units": 0
+      },
+      {
+        "cluster": {
+          "end": 2,
+          "start": 1
+        },
+        "font": "tuffy",
+        "glyph_id": 73,
+        "missing": false,
+        "x_advance_font_units": 716,
+        "x_em_1024": 527,
+        "x_offset_font_units": 0,
+        "y_advance_font_units": 0,
+        "y_em_1024": 799,
+        "y_offset_font_units": 0
+      },
+      {
+        "cluster": {
+          "end": 3,
+          "start": 2
+        },
+        "font": "tuffy",
+        "glyph_id": 73,
+        "missing": false,
+        "x_advance_font_units": 716,
+        "x_em_1024": 885,
+        "x_offset_font_units": 0,
+        "y_advance_font_units": 0,
+        "y_em_1024": 799,
+        "y_offset_font_units": 0
+      },
+      {
+        "cluster": {
+          "end": 4,
+          "start": 3
+        },
+        "font": "tuffy",
+        "glyph_id": 76,
+        "missing": false,
+        "x_advance_font_units": 430,
+        "x_em_1024": 1243,
+        "x_offset_font_units": 0,
+        "y_advance_font_units": 0,
+        "y_em_1024": 799,
+        "y_offset_font_units": 0
+      },
+      {
+        "cluster": {
+          "end": 5,
+          "start": 4
+        },
+        "font": "tuffy",
+        "glyph_id": 70,
+        "missing": false,
+        "x_advance_font_units": 921,
+        "x_em_1024": 1458,
+        "x_offset_font_units": 0,
+        "y_advance_font_units": 0,
+        "y_em_1024": 799,
+        "y_offset_font_units": 0
+      },
+      {
+        "cluster": {
+          "end": 6,
+          "start": 5
+        },
+        "font": "tuffy",
+        "glyph_id": 72,
+        "missing": false,
+        "x_advance_font_units": 1013,
+        "x_em_1024": 1919,
+        "x_offset_font_units": 0,
+        "y_advance_font_units": 0,
+        "y_em_1024": 799,
+        "y_offset_font_units": 0
+      },
+      {
+        "cluster": {
+          "end": 7,
+          "start": 6
+        },
+        "font": "tuffy",
+        "glyph_id": 3,
+        "missing": false,
+        "x_advance_font_units": 616,
+        "x_em_1024": 2425,
+        "x_offset_font_units": 0,
+        "y_advance_font_units": 0,
+        "y_em_1024": 799,
+        "y_offset_font_units": 0
+      },
+      {
+        "cluster": {
+          "end": 8,
+          "start": 7
+        },
+        "font": "tuffy",
+        "glyph_id": 36,
+        "missing": false,
+        "x_advance_font_units": 1195,
+        "x_em_1024": 2733,
+        "x_offset_font_units": 0,
+        "y_advance_font_units": 0,
+        "y_em_1024": 799,
+        "y_offset_font_units": 0
+      },
+      {
+        "cluster": {
+          "end": 9,
+          "start": 8
+        },
+        "font": "tuffy",
+        "glyph_id": 57,
+        "missing": false,
+        "x_advance_font_units": 1139,
+        "x_em_1024": 3331,
+        "x_offset_font_units": -106,
+        "y_advance_font_units": 0,
+        "y_em_1024": 799,
+        "y_offset_font_units": 0
+      }
+    ],
+    "line_count": 1,
+    "lines": [
+      {
+        "glyph_count": 9,
+        "index": 0,
+        "rtl": false,
+        "width_em_1024": 3900
+      }
+    ]
+  },
+  "fonts": [
+    {
+      "family": "Tuffy",
+      "file": "Tuffy.ttf",
+      "id": "tuffy",
+      "sha256": "b97cd5005278b24aabb69b8b6ead98860955599558f6e8119483b575a5fdce98",
+      "units_per_em": 2048
+    },
+    {
+      "family": "Liberation Sans",
+      "file": "LiberationSans-Regular.ttf",
+      "id": "liberation-sans",
+      "sha256": "bade59d822652f76e6941aa87b40a87c13d1cc70db98ededb5011127efafd1d3",
+      "units_per_em": 2048
+    }
+  ],
+  "mode": {
+    "direction": "ltr",
+    "layout_version": "ShapedV2",
+    "orientation": "horizontal",
+    "width": null
+  },
+  "pending_reason": "Needs GSUB ligature lookup and GPOS; the V1 engine applies neither.",
+  "required_expectation": "Legal `ffi` substitution when present; byte clusters cover the source exactly; GPOS/default features reflected; render/measure/export use one layout",
+  "source": {
+    "byte_count": 9,
+    "char_count": 9,
+    "text": "office AV",
+    "utf8_bytes": [
+      111,
+      102,
+      102,
+      105,
+      99,
+      101,
+      32,
+      65,
+      86
+    ]
+  },
+  "status": "pinned"
+}

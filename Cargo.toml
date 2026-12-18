@@ -26,6 +26,7 @@ rocketfactory-timeline = { path = "crates/timeline" }
 rocketfactory-media = { path = "crates/media" }
 rocketfactory-session = { path = "crates/session" }
 rocketfactory-font = { path = "crates/font" }
+rocketfactory-text = { path = "crates/text" }
 rocketfactory-audio = { path = "crates/audio" }
 rocketfactory-mix = { path = "crates/mix" }
 
