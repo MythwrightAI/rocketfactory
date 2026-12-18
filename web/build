@@ -3,9 +3,8 @@
 # JavaScript from wasm-bindgen, and the page and the worker bundled by esbuild, type-checked first.
 #
 # Nothing is installed or fetched. moon glass is read from beside this repository (ROCKETFACTORY_MOONGLASS names
-# another checkout), and esbuild, preact and TypeScript are borrowed, read only, from the node_modules moon glass's own
-# build borrows (MOONGLASS_NODE_MODULES, else Mythwright's client beside it). wasm-bindgen's command line must be on
-# PATH at the version of the crate in Cargo.lock.
+# another checkout). Read preact, esbuild and TypeScript from this checkout's node_modules or MOONGLASS_NODE_MODULES.
+# Populate it from package-lock.json with fill-node-modules.py. wasm-bindgen must match Cargo.lock.
 #
 #   web/build            build once
 set -eu
@@ -14,11 +13,12 @@ root=$(cd "$here/.." && pwd)
 # In a lane's worktree, moon glass stands beside the main checkout, not beside the lane.
 main=$(cd "$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)/.." && pwd)
 moonglass=${ROCKETFACTORY_MOONGLASS:-$main/../moonglass}
-modules=${MOONGLASS_NODE_MODULES:-$moonglass/../mythwright-app/ui/node_modules}
+modules=${MOONGLASS_NODE_MODULES:-$root/node_modules}
 [ -f "$moonglass/src/templates/kit.tsx" ] || { echo "web/build: moon glass is not at $moonglass; set ROCKETFACTORY_MOONGLASS." >&2; exit 1; }
 for need in .bin/esbuild .bin/tsc preact; do
-  [ -e "$modules/$need" ] || { echo "web/build: $modules/$need is not there; set MOONGLASS_NODE_MODULES." >&2; exit 1; }
+  [ -e "$modules/$need" ] || { echo "web/build: $modules/$need is not there; populate node_modules from package-lock.json or set MOONGLASS_NODE_MODULES." >&2; exit 1; }
 done
+modules=$(cd "$modules" && pwd)
 want=$(awk '/^name = "wasm-bindgen"$/ { getline; gsub(/version = |"/, ""); print; exit }' "$root/Cargo.lock")
 have=$(wasm-bindgen --version 2>/dev/null | awk '{ print $2 }')
 [ "$have" = "$want" ] || { echo "web/build: wasm-bindgen's command line is '$have' here, and the lock's crate is $want: they must be the same." >&2; exit 1; }
@@ -29,7 +29,7 @@ mkdir -p "$here/dist"
 wasm-bindgen --target web --out-dir "$here/dist/pkg" "$root/target/wasm32-unknown-unknown/release/rocketfactory_wasm.wasm"
 cp "$here/index.html" "$here/dist/index.html"
 
-# The type check, against moon glass's sources and the borrowed preact.
+# The type check, against moon glass's sources and preact.
 cat > "$here/dist/tsconfig.json" <<JSON
 {
   "compilerOptions": {
@@ -44,7 +44,8 @@ cat > "$here/dist/tsconfig.json" <<JSON
 JSON
 "$modules/.bin/tsc" -p "$here/dist/tsconfig.json"
 
-NODE_PATH=$modules "$modules/.bin/esbuild" "$here/src/main.tsx" "$here/src/worker.ts" \
+# Both source trees must share one Preact runtime, even when moon glass has its own copy.
+"$modules/.bin/esbuild" "$here/src/main.tsx" "$here/src/worker.ts" \
   --bundle --format=esm --target=es2022 --jsx=automatic --jsx-import-source=preact \
-  --alias:moonglass="$moonglass" --outdir="$here/dist" --entry-names='[name]' --log-level=warning
+  --alias:preact="$modules/preact" --alias:moonglass="$moonglass" --outdir="$here/dist" --entry-names='[name]' --log-level=warning
 echo "built web/dist/; web/serve serves it"
