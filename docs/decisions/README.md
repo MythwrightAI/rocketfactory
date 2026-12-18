@@ -43,4 +43,4 @@ gives it the next free number as the lane lands (decision 0016).
 | [0033](0033-levels-at-gamma-one-and-the-identity-curve-are-not-evaluated.md) | Levels at a gamma of 1 and the identity curve are not evaluated, so an identity channel gives its input back to the bit | proposed | 2026-12-16 |
 | [0034](0034-svg-read-by-an-allowlist.md) | SVG is read by an allowlist into shapes and groups, and joins the formats told by their first bytes | proposed | 2026-12-16 |
 | [0035](0035-the-mp4-container-read-by-its-tables.md) | An MP4 is read as its container only, by its tables, through a source of bytes, known by a signature with bytes that may be any | proposed | 2026-12-16 |
-| [next](next-export-muxes-what-the-reader-reads.md) | Export muxes what the reader reads: one table of boxes in a media crate, one decode-time rule, and a join that never encodes again | proposed | 2026-12-16 |
+| [0036](0036-export-muxes-what-the-reader-reads.md) | Export muxes what the reader reads: one table of boxes in a media crate, one decode-time rule, and a join that never encodes again | proposed | 2026-12-16 |
