@@ -1,0 +1,37 @@
+#!/bin/sh
+# Run with the same prerequisites as web/build. Exercise the old layout without
+# moving any real packages or writing outside this checkout.
+set -eu
+cd "$(dirname "$0")/.."
+root=$(pwd)
+unset MOONGLASS_NODE_MODULES
+mkdir -p target
+fixture=$(mktemp -d "$root/target/web-build.XXXXXX")
+trap 'rm -rf "$fixture"' EXIT
+mkdir -p "$fixture/web" "$fixture/moonglass/src/templates" "$fixture/mythwright-app/ui"
+cp web/build "$fixture/web/"
+touch "$fixture/moonglass/src/templates/kit.tsx"
+ln -s "$root/node_modules" "$fixture/mythwright-app/ui/node_modules"
+if ROCKETFACTORY_MOONGLASS="$fixture/moonglass" "$fixture/web/build" >"$fixture/log" 2>&1; then
+  echo "unexpected success with only the old client layout" >&2
+  exit 1
+fi
+grep -Fq "$fixture/node_modules/.bin/esbuild is not there" "$fixture/log" || { cat "$fixture/log"; exit 1; }
+echo "missing local tools refused even with the old client layout present"
+
+if MOONGLASS_NODE_MODULES="$fixture/missing" web/build >"$fixture/log" 2>&1; then
+  echo "ignored MOONGLASS_NODE_MODULES" >&2
+  exit 1
+fi
+grep -Fq "$fixture/missing/.bin/esbuild is not there" "$fixture/log" || { cat "$fixture/log"; exit 1; }
+echo "explicit override takes precedence"
+
+web/build
+grep -Fq "\"$root/node_modules/preact\"" web/dist/tsconfig.json
+test -s web/dist/worker.js
+grep '^// .*node_modules/preact/' web/dist/main.js >"$fixture/inputs"
+if grep -v '^// node_modules/preact/' "$fixture/inputs"; then
+  echo "bundle includes external Preact" >&2
+  exit 1
+fi
+echo "type check and bundle use this checkout's Preact"

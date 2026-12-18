@@ -7,3 +7,4 @@ build-*/
 /web/dist/
 /web/.serve.pid
 /web/.serve.log
+/node_modules/
