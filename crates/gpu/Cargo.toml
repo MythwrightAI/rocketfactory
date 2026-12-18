@@ -45,6 +45,9 @@ wgpu = { workspace = true, features = ["webgpu"] }
 wasm-bindgen = { workspace = true }
 wasm-bindgen-futures = { workspace = true }
 
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+rocketfactory-raster = { workspace = true, features = ["count-tile-visits"] }
+
 [lints]
 workspace = true
 

@@ -889,14 +889,20 @@ fn a_frame_within_a_budget_over_a_wide_sparse_document_takes_its_budget_not_the_
     }
     let view = View { x: -1000.0, y: -1000.0, scale: 4096.0, width: 512, height: 512 };
     let mut viewer = block_on(Viewer::new(gpu, 64)).expect("a viewer");
-    // What a frame spends besides its work (which the budget holds), waiting for nothing: the other tests share the
-    // device, so a frame's whole time says little here.
-    let mut most = 0.0f64;
+    // Count calls to TileKey::children. Wall time less work_ms also counts descheduling and contention on
+    // the shared device (train 27). This still view at the highest level has no pan or coarser prefetch.
+    use rocketfactory_raster::view::take_tile_visits;
+    assert_eq!(view.level(), rocketfactory_raster::view::MOST_LEVEL);
+    let depth = view.level() as usize + 1;
+    take_tile_visits();
     for _ in 0..20 {
-        let started = std::time::Instant::now();
         let stats = block_on(viewer.draw_within(gpu, &stack, &view, Duration::from_millis(8))).expect("drawn");
-        most = most.max(started.elapsed().as_secs_f64() * 1000.0 - stats.work_ms);
+        let visits = take_tile_visits();
         viewer.finish(gpu).expect("finished");
+        // Each search follows one path (empty and cached children stop before asking for children).
+        // One search per piece made, plus at most one final search per root. Downsampling asks once more.
+        let pieces = stats.strips + stats.downsampled;
+        let limit = (pieces + stats.drawn) * depth + stats.downsampled;
+        assert!(pieces > 0 && visits > 0 && visits <= limit, "{visits} visits for {pieces} pieces, limit {limit}");
     }
-    assert!(most < 200.0, "a frame spent {most:.0} ms besides its work");
 }
