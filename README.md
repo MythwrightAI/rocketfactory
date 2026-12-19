@@ -23,7 +23,7 @@ binary compatibility promise is provided.
 Builds require Git, Python 3.11 or later, stable Rust with the `wasm32-unknown-unknown` target, `jq`, Node.js 22 or later,
 cached crates, and a software GPU adapter for GPU tests. Cargo runs offline and locked; no package is fetched by the
 repository. Exact gate tool versions, GPU requirements, and the macOS limitation are in [AGENTS.md](AGENTS.md#the-workspace-and-its-gate).
-The browser page additionally uses an existing moon glass checkout and its existing build dependencies. rocketfactory is used by host applications
+The browser page also uses moon glass sources and a local copy of the tools pinned in `package-lock.json`. rocketfactory is used by host applications
 and visual adapters; it does not own their UI, project orchestration, credentials, or devices.
 
 Outside dependencies and their exact admissions are recorded in [docs/dependencies.md](docs/dependencies.md). The
@@ -61,10 +61,22 @@ For the source gate and the complete gate, run:
 steps all pass. Both commands exit without leaving a service. The complete gate needs a
 lot of memory: on a machine short of it, it has not been run to its end.
 
-For the page, set `ROCKETFACTORY_MOONGLASS` to the absolute path of a moon glass checkout and
-`MOONGLASS_NODE_MODULES` to the absolute path of a `node_modules` that is already there and holds `.bin/esbuild`,
-`.bin/tsc` and `preact`, then run `web/build` followed by
-`node web/check.mjs --gpu canvas2d`. Stop the page server with its documented `web/serve --stop` command if you start
+For the page, put moon glass beside this checkout or set `ROCKETFACTORY_MOONGLASS` to its absolute path.
+From a moon glass checkout with matching packages and its offline copy script, fill this checkout once.
+The script resolves its destination relative to its own location, so run a copy here.
+
+```sh
+moon=${ROCKETFACTORY_MOONGLASS:-../moonglass}
+mkdir -p target
+cp "$moon/scripts/fill-node-modules.mjs" target/
+node target/fill-node-modules.mjs "$moon/node_modules"
+web/build
+web/check-build
+```
+
+The default is this checkout’s `node_modules`. Set `MOONGLASS_NODE_MODULES` to use another prepared directory
+for `web/build`. The regression check clears that override and verifies the local build. To test the page,
+run `node web/check.mjs --gpu canvas2d`. Stop the page server with its documented `web/serve --stop` command if you start
 `web/serve`; the build and check commands themselves are finite.
 
 ## Where to change it next

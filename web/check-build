@@ -5,6 +5,11 @@ set -eu
 cd "$(dirname "$0")/.."
 root=$(pwd)
 unset MOONGLASS_NODE_MODULES
+# Catch even a conditional probe of the retired path that the fixture might never exercise.
+if grep -Fq 'mythwright-app/ui/node_modules' web/build; then
+  echo "web/check-build: web/build still names the old client folder" >&2
+  exit 1
+fi
 mkdir -p target
 fixture=$(mktemp -d "$root/target/web-build.XXXXXX")
 trap 'rm -rf "$fixture"' EXIT

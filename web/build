@@ -4,7 +4,7 @@
 #
 # Nothing is installed or fetched. moon glass is read from beside this repository (ROCKETFACTORY_MOONGLASS names
 # another checkout). Read preact, esbuild and TypeScript from this checkout's node_modules or MOONGLASS_NODE_MODULES.
-# Populate it from package-lock.json with fill-node-modules.py. wasm-bindgen must match Cargo.lock.
+# See README.md for the offline copy from package-lock.json. wasm-bindgen must match Cargo.lock.
 #
 #   web/build            build once
 set -eu
