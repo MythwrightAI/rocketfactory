@@ -694,3 +694,37 @@ fn peer_kannada_input_forms() {
     assert_eq!(visible(&l), [3, 7, 8, 9]);
     assert!(l.glyphs().iter().all(|g| g.face == 1 && g.bytes == (0..6)));
 }
+
+#[test]
+fn other_split_vowels() {
+    // All two-component dependent vowels outside Bengali and Kannada in Unicode 17.
+    // Telugu ai stays together after the base. The other signs straddle the base.
+    let mut cases = 0;
+    for (i, signs) in [(4, "ୈୋୌ"), (5, "ொோௌ"), (6, "ై"), (8, "ൊോൌ")] {
+        let s = &SCRIPTS[i];
+        let ka = char::from_u32(s.c[2]).unwrap();
+        for c in signs.chars() {
+            let mut d = rocketfactory_unicode::decompose(c).unwrap();
+            let a = d.next().unwrap();
+            let b = d.next().unwrap();
+            assert_eq!(d.next(), None);
+            let map = [(ka as u32, 3), (a as u32, 7), (b as u32, 8), (c as u32, 6)];
+            for tag in [s.new, s.old] {
+                for feature in [b"locl", b"ccmp"] {
+                    for n in [3, 4] {
+                        let f = font(&sfnt(&map[..n], gsub(tag, &[(feature, vec![(7, vec![8], 6)])])));
+                        for text in [format!("{ka}{c}"), format!("{ka}{a}{b}")] {
+                            let l = draw(&f, &text);
+                            let want: &[u16] = if i == 6 { &[3, 6] } else { &[7, 3, 8] };
+                            assert_eq!(visible(&l), want, "{} {text} {tag:?} {feature:?} {n}", s.name);
+                            assert!(l.glyphs().iter().all(|g| g.bytes == (0..text.len())));
+                            cases += 1;
+                        }
+                    }
+                }
+            }
+            println!("{} U+{:04X} 16 cases passed", s.name, c as u32);
+        }
+    }
+    assert_eq!(cases, 160);
+}
