@@ -383,7 +383,14 @@ follow-up card. For 1,024 frames the council measured 425 thousand steps, 0.007 
 one call and 9.85 million steps, 0.029 s and 5.4 MB peak resuming one frame at a time. That cost is
 acceptable. Keep copying the prefix for now, with no additional Arc sharing of lines.
 
-Vertical layout and Indic shaping remain the next two separate commits.
+**Vertical columns (card 117, commit 8).** `Shaped::vertical_rl` fixes orientation per grapheme before wrapping.
+Unicode U and Tu stay upright, R turns clockwise and Tr stays upright only if isolated vert changes visible glyphs.
+The charged trial compares against common substitutions. The actual run can disagree without changing orientation.
+Use vert and vkrn upright, omit vrt2, rotate horizontal visual order intact sideways. An upright root uses half the
+varied horizontal advance and VORG, else TrueType yMax plus top bearing and top phantom delta, else centred face
+metrics. Attachments follow the parent origin. Add vertical advance adjustments downwards. Missing metrics give
+one em and a note. Columns progress left by the greatest of one em, used vertical struts and turned horizontal
+struts. Alignment and hit testing follow the inline axis. Indic shaping remains separate.
 
 ## Alternatives that lost
 

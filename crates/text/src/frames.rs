@@ -1,9 +1,9 @@
-//! Horizontal paragraph state shared by immutable prefixes.
+//! Paragraph state shared by immutable prefixes.
 use super::*;
 use u::Break;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-/// Horizontal destination in the thread.
+/// Destination in the thread.
 pub enum Frame {
     /// Unbounded terminal frame.
     Point {
@@ -45,9 +45,9 @@ impl Frame {
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
 /// Alignment relative to frame edges or a point anchor.
 pub enum Align {
-    /// Physical left.
+    /// Left edge or column start at the top.
     Left,
-    /// Physical right.
+    /// Right edge or column end at the bottom.
     Right,
     /// Midpoint.
     Center,
@@ -86,7 +86,7 @@ pub struct Caret {
     pub line: usize,
     /// Neighbour at a directional or line boundary.
     pub affinity: Affinity,
-    /// Absolute baseline position.
+    /// Absolute baseline position. In a column this is [axis, y along the column].
     pub position: Position,
     /// An internal division of a merged cluster.
     pub approximate: bool,
@@ -101,11 +101,11 @@ pub struct FrameInfo {
     pub bytes: Range<usize>,
     /// Range of line indices.
     pub lines: Range<usize>,
-    /// Height of the accepted line boxes.
+    /// Height of accepted lines, or width consumed by columns.
     pub used_height: f64,
 }
 #[derive(Debug, Clone, PartialEq)]
-/// One committed horizontal line.
+/// One committed line or column.
 pub struct Line {
     /// Index in the thread.
     pub frame: usize,
@@ -117,20 +117,20 @@ pub struct Line {
     pub carets: Range<usize>,
     /// Paragraph embedding level.
     pub base: u8,
-    /// Origin of the visual pen.
+    /// Origin of the visual pen. A column starts at [axis, first pen y].
     pub baseline: Position,
     /// Signed pen displacement.
     pub advance: f64,
     /// Distance between extreme pen positions excluding logical trailing whitespace.
     /// A wrapped layout can break differently at its widest line’s width.
     pub width: f64,
-    /// Common ascent.
+    /// Common ascent, half the pitch for columns.
     pub ascent: f64,
-    /// Common positive descent.
+    /// Common positive descent, half the pitch for columns.
     pub descent: f64,
-    /// Top of the line box.
+    /// Top of the line box or right edge x of the column.
     pub top: f64,
-    /// Strut height including leading.
+    /// Strut height including leading, or column pitch.
     pub height: f64,
     /// Why the line ended.
     pub end: End,
@@ -138,6 +138,7 @@ pub struct Line {
 }
 #[derive(Debug, Default)]
 pub(super) struct Flow {
+    pub(super) vertical: bool,
     pub(super) clusters: Vec<Cluster>,
     held: Option<Arc<Held>>,
     frames: Vec<FrameInfo>,
@@ -147,8 +148,14 @@ pub(super) struct Flow {
     empty: bool,
     align: Align,
 }
+impl Flow {
+    pub(super) fn new(vertical: bool) -> Self {
+        Self { vertical, ..Default::default() }
+    }
+}
 #[derive(Debug)]
 pub(super) struct Cluster {
+    pub(super) orientation: Orientation,
     pub(super) scalar: u32,
     pub(super) byte: u32,
     pub(super) face: u8,
@@ -164,6 +171,7 @@ pub(super) struct Cluster {
 impl Cluster {
     pub(super) fn new(s: usize, byte: usize, face: usize, missing: bool, level: u8, base: u8) -> Self {
         Self {
+            orientation: Orientation::Horizontal,
             scalar: s as u32,
             byte: byte as u32,
             face: face as u8,
@@ -235,7 +243,25 @@ impl Measure {
 impl<'f> Shaped<'f> {
     /// Analyze and shape once, copying input and settings.
     pub fn new(text: &str, fonts: &'f Fonts<'f>, style: &Style<'_>, limits: &TextLimits) -> Result<Self, Error> {
-        let (mut raw, a) = prepare(text, fonts, style, limits, true)?;
+        Self::build(text, fonts, style, limits, false)
+    }
+    /// Prepare top-to-bottom text with successive columns to the left.
+    pub fn vertical_rl(
+        text: &str,
+        fonts: &'f Fonts<'f>,
+        style: &Style<'_>,
+        limits: &TextLimits,
+    ) -> Result<Self, Error> {
+        Self::build(text, fonts, style, limits, true)
+    }
+    fn build(
+        text: &str,
+        fonts: &'f Fonts<'f>,
+        style: &Style<'_>,
+        limits: &TextLimits,
+        vertical: bool,
+    ) -> Result<Self, Error> {
+        let (mut raw, a) = prepare(text, fonts, style, limits, true, vertical)?;
         let n = a.scalars().len();
         let steps = limits.steps.min(1 << 25).min((2048 * n as u64).max(65536));
         let mut b = Budget {
@@ -253,8 +279,16 @@ impl<'f> Shaped<'f> {
         let cs = &mut raw.flow.clusters;
         let mut used = [false; 64];
         used[0] = true;
+        let mut turned = [false; 64];
+        let mut pitch = style.size;
         for c in cs.iter() {
-            used[c.face as usize] = true
+            used[c.face as usize] = true;
+        }
+        if vertical {
+            b.pay(raw.glyphs.len())?;
+            for g in &raw.glyphs {
+                turned[g.face] |= !g.hidden && g.orientation == Orientation::Turned;
+            }
         }
         let (mut ascent, mut descent, mut gap) = (0f64, 0f64, 0f64);
         let mut complex = [false; 64];
@@ -272,18 +306,35 @@ impl<'f> Shaped<'f> {
             ascent = ascent.max(metric(m.ascender, *b"hasc")?);
             descent = descent.max(-metric(m.descender, *b"hdsc")?);
             gap = gap.max(metric(m.line_gap, *b"hlgp")?);
+            if vertical {
+                if let Some((a, d, g)) = m.vertical {
+                    b.pay(3 * (1 + f.metric_steps()))?;
+                    pitch = pitch.max(metric(a, *b"vasc")? - metric(d, *b"vdsc")? + metric(g, *b"vlgp")?);
+                }
+                if turned[i] {
+                    b.pay(3 * (1 + f.metric_steps()))?;
+                    pitch = pitch.max(
+                        metric(m.ascender, *b"hasc")? - metric(m.descender, *b"hdsc")? + metric(m.line_gap, *b"hlgp")?,
+                    );
+                }
+            }
             b.left -= f.layout().selection_steps(b.left).ok_or_else(|| b.err("feature selection"))?;
             complex[i] = f.has_kerning()
                 || f.layout().substitutions(co)?.lookup_count() != 0
                 || f.layout().positioning(co)?.lookup_count() != 0;
         }
+        if vertical {
+            ascent = pitch / 2.;
+            descent = ascent;
+            gap = 0.;
+        }
         let height = bounded(style.size.max(ascent + descent + gap))?;
         let base = a.paragraphs().last().map_or(0, |x| x.1);
         b.reserve(cs, 1)?;
         cs.push(Cluster::new(n, text.len(), 0, false, base, base));
+        let mut ops = a.layout_breaks(vertical).peekable();
         let mut eligible = true;
         let mut separator = false;
-        let mut ops = a.layout_breaks(false).peekable();
         for i in 0..cs.len() - 1 {
             b.pay(1)?;
             let c = &cs[i];
@@ -292,6 +343,7 @@ impl<'f> Shaped<'f> {
             let unsafe_before = i > 0
                 && cs[i - 1].face == c.face
                 && cs[i - 1].level == c.level
+                && cs[i - 1].orientation == c.orientation
                 && a.scalars()[cs[i - 1].scalar as usize].script == script
                 && (complex[c.face as usize] || matches!(&script, b"Arab" | b"Syrc" | b"Mong"));
             // Preparation already broke the run at a paragraph edge.
@@ -368,7 +420,7 @@ impl<'f> Shaped<'f> {
             }),
         })
     }
-    /// Height of every line box.
+    /// Height of every line box, or column pitch.
     pub fn height(&self) -> f64 {
         self.held.height
     }
@@ -431,6 +483,7 @@ impl Held {
         }
         let mut flow = Flow {
             held: Some(Arc::clone(self)),
+            vertical: self.raw.flow.vertical,
             align,
             empty: self.text.is_empty() || self.cs().iter().rev().nth(1).is_some_and(|c| c.op == Some(Break::Hard)),
             ..Default::default()
@@ -522,17 +575,24 @@ impl Shaped<'_> {
         for &frame in frames {
             let first = l.flow.lines.len();
             let byte = h.cs()[l.flow.next].byte as usize;
-            let (origin, width, height) = frame.geometry();
+            let (origin, w, hgt) = frame.geometry();
+            let vertical = l.flow.vertical;
+            let (width, height) = if vertical { (hgt, w) } else { (w, hgt) };
             while l.overflow().is_some() {
                 let n = l.flow.lines.len() - first;
                 if (n + 1) as f64 * h.height > height {
                     break;
                 }
-                let y = bounded(
-                    origin[1]
-                        + n as f64 * h.height
-                        + if height.is_infinite() { 0. } else { (h.height + h.ascent - h.descent) * 0.5 },
-                )?;
+                let y = if vertical {
+                    let first_axis = if w.is_infinite() { origin[0] } else { origin[0] + w - h.height / 2. };
+                    bounded(first_axis - n as f64 * h.height)?
+                } else {
+                    bounded(
+                        origin[1]
+                            + n as f64 * h.height
+                            + if height.is_infinite() { 0. } else { (h.height + h.ascent - h.descent) * 0.5 },
+                    )?
+                };
                 let index = l.flow.frames.len();
                 self.place(width, y, &mut l, &mut b)
                     .map_err(|e| Error::Frame { index, cause: Box::new(layout_error(e)) })?;
@@ -622,13 +682,17 @@ impl Shaped<'_> {
                 glyphs: first..l.glyphs.len(),
                 carets: i..l.flow.carets.len(),
                 base: cs[start].base,
-                baseline: [0., y],
+                baseline: if l.flow.vertical { [y, 0.] } else { [0., y] },
                 advance: m.pen,
                 width: m.width(),
                 min: m.min,
                 ascent: h.ascent,
                 descent: h.descent,
-                top: bounded(y - (h.height + h.ascent - h.descent) * 0.5)?,
+                top: if l.flow.vertical {
+                    bounded(y + h.height / 2.)?
+                } else {
+                    bounded(y - (h.height + h.ascent - h.descent) * 0.5)?
+                },
                 height: h.height,
                 end: kind,
             };
@@ -678,7 +742,7 @@ impl Shaped<'_> {
                 let s = &h.analysis.scalars()[c.scalar as usize..next.scalar as usize];
                 level = cluster_level(&line, &cs[i..], base, level);
                 let face = c.face as usize;
-                let k = (face, s[0].script, level);
+                let k = (face, s[0].script, level, c.orientation);
                 if let Some(old) = key
                     && old != k
                 {
@@ -771,6 +835,18 @@ impl Held {
     }
 }
 impl Layout {
+    /// Whether the inline axis runs downwards.
+    pub fn is_vertical(&self) -> bool {
+        self.flow.vertical
+    }
+    /// Nearest baseline, then nearest insertion stop along it. Ties retain stored order.
+    pub fn hit(&self, p: Position) -> Option<&Caret> {
+        let a = usize::from(self.flow.vertical);
+        let cmp = |x: f64, y: f64| x.abs().total_cmp(&y.abs());
+        let line =
+            self.lines().iter().min_by(|x, y| cmp(x.baseline[1 - a] - p[1 - a], y.baseline[1 - a] - p[1 - a]))?;
+        self.carets()[line.carets.clone()].iter().min_by(|x, y| cmp(x.position[a] - p[a], y.position[a] - p[a]))
+    }
     /// Accepted lines in reading order.
     pub fn lines(&self) -> &[Line] {
         &self.flow.lines
@@ -805,7 +881,9 @@ impl Layout {
     }
     fn position(&mut self, i: usize, frame: Frame) -> Result<(), Error> {
         let line = &mut self.flow.lines[i];
-        let (o, width, _) = frame.geometry();
+        let (o, w, height) = frame.geometry();
+        let axis = usize::from(self.flow.vertical);
+        let width = if self.flow.vertical { height } else { w };
         let slack = if width.is_infinite() { -line.width } else { width - line.width };
         let rtl = !line.base.is_multiple_of(2);
         let shift = match self.flow.align {
@@ -816,19 +894,19 @@ impl Layout {
             _ => 0.,
         };
         // line.min includes the displacement of any visually leading suffix.
-        let x = bounded(o[0] + shift - line.min)?;
-        line.baseline[0] = x;
-        let y = line.baseline[1];
+        let x = bounded(o[axis] + shift - line.min)?;
+        line.baseline[axis] = x;
+        let y = line.baseline[1 - axis];
+        let page = |p| if axis == 0 { [p, y] } else { [y, p] };
         let mut pen = 0.;
         for g in &mut self.glyphs[line.glyphs.clone()] {
-            g.x = bounded(x + pen)?;
-            g.y = y;
+            [g.x, g.y] = page(bounded(x + pen)?);
             pen += g.advance;
             bounded(g.x + g.offset[0])?;
-            bounded(y + g.offset[1])?;
+            bounded(g.y + g.offset[1])?;
         }
         for c in &mut self.flow.carets[line.carets.clone()] {
-            c.position = [bounded(x + c.natural)?, y]
+            c.position = page(bounded(x + c.natural)?)
         }
         Ok(())
     }
@@ -850,126 +928,6 @@ fn reshape_error(e: Error) -> Error {
     }
 }
 
-#[test]
-fn forced_lines() {
-    use rocketfactory_font::{FontLimits, Source};
-    let read = |data: &[u8]| {
-        let lim = FontLimits::default();
-        Font::read(&Source::new(data.into(), &lim).unwrap(), 0, &lim).unwrap()
-    };
-    let fonts = [
-        read(include_bytes!("../../font/tests/fonts/NotoSansArabic-Regular.ttf")),
-        read(include_bytes!("../../font/tests/fonts/LiberationSans-Regular.ttf")),
-    ];
-    let refs = [&fonts[0], &fonts[1]];
-    let limits = TextLimits::default();
-    let list = Fonts::new(&refs, &limits).unwrap();
-    let s = Shaped::new("ABC (سلام) 123 \u{2067}اب\u{2069}   \nבב", &list, &Style::default(), &limits).unwrap();
-    let h = &s.held;
-    let mut safe = false;
-    let mut unsafe_cut = false;
-    for w in [15., 43., 500.] {
-        let l = s.lay_out(&[Frame::Area { origin: [0.; 2], width: w, height: 10000. }], Align::Left).unwrap();
-        for line in l.lines() {
-            let (mut test, mut b) = h.start(None, Align::Left).unwrap();
-            b.bytes = line.bytes.clone();
-            let a = h.cs().partition_point(|c| c.byte < line.bytes.start as u32);
-            let z = h.cs().partition_point(|c| c.byte < line.bytes.end as u32);
-            s.trial(a..z, &mut test, &mut b, true).unwrap();
-            let mut normal = h.start(None, Align::Left).unwrap();
-            normal.1.bytes = line.bytes.clone();
-            s.trial(a..z, &mut normal.0, &mut normal.1, false).unwrap();
-            safe |= normal.1.left > b.left;
-            unsafe_cut |= h.cs()[z].unsafe_before && normal.1.left == b.left;
-            assert_eq!(normal.0.glyphs, test.glyphs);
-        }
-    }
-    assert!(safe && unsafe_cut);
-    let mut m = Measure::default();
-    for v in [-5., 7., -2.] {
-        m.add(v).unwrap()
-    }
-    assert_eq!((m.pen, m.width()), (0., 7.));
-}
-
-#[test]
-fn paragraph_edges_and_gate() {
-    use rocketfactory_font::{FontLimits, Source};
-    let lim = FontLimits::default();
-    let data = include_bytes!("../../font/tests/fonts/Ubuntu[wdth,wght].ttf");
-    let f = Font::read(&Source::new(data.as_slice().into(), &lim).unwrap(), 0, &lim).unwrap();
-    let refs = [&f];
-    let limits = TextLimits::default();
-    let fonts = Fonts::new(&refs, &limits).unwrap();
-    for direction in [Direction::Ltr, Direction::Rtl] {
-        let style = Style { direction, ..Default::default() };
-        let mut s = Shaped::new(
-            "AV\u{2067}VA  \nVA\u{202a}AV  \nquick quick Ty aaa Wa b quick office",
-            &fonts,
-            &style,
-            &limits,
-        )
-        .unwrap();
-        let h = &s.held;
-        assert!(h.margin.is_some());
-        let p = s.lay_out(&[Frame::Point { origin: [0.; 2] }], Align::Left).unwrap();
-        for line in p.lines() {
-            let r = h.cs().partition_point(|c| c.byte < line.bytes.start as u32)
-                ..h.cs().partition_point(|c| c.byte < line.bytes.end as u32);
-            let trial = |force| {
-                let (mut l, mut b) = h.start(None, Align::Left).unwrap();
-                b.bytes = line.bytes.clone();
-                s.trial(r.clone(), &mut l, &mut b, force).unwrap();
-                (format!("{:?}", l.glyphs), b.left)
-            };
-            let normal = trial(false);
-            let forced = trial(true);
-            assert_eq!(normal.0, forced.0);
-            assert!(normal.1 > forced.1);
-        }
-        let frames = [Frame::Area { origin: [0.; 2], width: 45., height: 1000. }];
-        let signature = |s: &Shaped<'_>| {
-            let l = s.lay_out(&frames, Align::Left).unwrap();
-            format!("{:?}{:?}{:?}{:?}", l.lines(), l.glyphs(), l.carets(), l.notes())
-        };
-        let gated = signature(&s);
-        drop(p);
-        Arc::get_mut(&mut s.held).unwrap().margin = None;
-        assert_eq!(gated, signature(&s));
-        for sep in ['\u{b}', '\u{c}', '\u{2028}'] {
-            let text = format!("VA{sep}AV");
-            let s = Shaped::new(&text, &fonts, &style, &limits).unwrap();
-            assert!(s.held.margin.is_none());
-            assert!(s.held.cs()[3].unsafe_before);
-            let point = Frame::Point { origin: [0.; 2] };
-            let l = s.lay_out(&[point], Align::Left).unwrap();
-            for (line, t) in l.lines().iter().zip(["VA", "AV"]) {
-                let single = lay_out(t, &fonts, &style, &limits, point, Align::Left).unwrap();
-                assert_eq!(line.width, single.lines()[0].width);
-            }
-        }
-    }
-}
-
-#[test]
-fn suffix_members() {
-    use rocketfactory_font::{FontLimits, Source};
-    let lim = FontLimits::default();
-    let data = include_bytes!("../../font/tests/fonts/Tuffy.ttf");
-    let f = Font::read(&Source::new(data.as_slice().into(), &lim).unwrap(), 0, &lim).unwrap();
-    let refs = [&f];
-    let limits = TextLimits::default();
-    let fonts = Fonts::new(&refs, &limits).unwrap();
-    for c in [
-        9, 10, 11, 12, 13, 28, 29, 30, 32, 133, 5760, 8192, 8193, 8194, 8195, 8196, 8197, 8198, 8200, 8201, 8202, 8203,
-        8232, 8233, 8287, 12288,
-    ] {
-        let ch = char::from_u32(c).unwrap();
-        for t in [format!("{ch}"), format!("{ch}{ch}"), format!("a{ch}"), format!("a{ch}b")] {
-            let s = Shaped::new(&t, &fonts, &Style::default(), &limits).unwrap();
-            for (cluster, scalar) in s.held.cs().iter().zip(t.chars()) {
-                assert_eq!(cluster.whitespace, scalar == ch, "{c}");
-            }
-        }
-    }
-}
+#[cfg(test)]
+#[path = "frame_tests.rs"]
+mod tests;

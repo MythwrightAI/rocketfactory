@@ -23,7 +23,7 @@ fn standard(t: &Code) -> bool {
             | b"dist"
     ) || form(t)
 }
-fn value(style: &Style<'_>, tag: Tag, g: &Slot, required: bool) -> u16 {
+fn value(style: &Style<'_>, tag: Tag, g: &Slot, required: bool, upright: bool) -> u16 {
     if required {
         return 1;
     }
@@ -35,17 +35,20 @@ fn value(style: &Style<'_>, tag: Tag, g: &Slot, required: bool) -> u16 {
         .iter()
         .rev()
         .find(|x| x.tag == tag && x.bytes.contains(&g.bytes.start))
-        .map_or(u16::from(standard(&tag.0)), |x| x.value)
+        .map_or(u16::from(standard(&tag.0) || upright && matches!(&tag.0, b"vert" | b"vkrn")), |x| x.value)
 }
 pub(super) fn apply(
     f: &Font,
-    mut script: Code,
-    rtl: bool,
+    (_, mut script, level, orientation): run::Key,
     style: &Style<'_>,
     v: &mut Vec<Slot>,
     l: &mut Layout,
     b: &mut Budget,
-) -> Result<()> {
+    probe: bool,
+) -> Result<bool> {
+    let rtl = level % 2 == 1;
+    let upright = orientation == Orientation::Upright;
+    let mut prior_ids = None;
     script.make_ascii_lowercase();
     if script == *b"hira" {
         script = *b"kana"
@@ -59,14 +62,23 @@ pub(super) fn apply(
     let mut kern = false;
     let mut plan = Vec::new();
     for (pos, table) in [(false, f.layout().substitutions(c)?), (true, f.layout().positioning(c)?)] {
+        if pos && probe {
+            break;
+        }
         if pos {
             for g in v.iter_mut() {
                 b.pay(1)?;
                 g.advance = if g.hidden || f.layout().glyph_class(g.id) == 3 || u::properties(g.ch).category() == "Mn" {
                     0
                 } else {
-                    b.left = b.left.checked_sub(f.advance_steps(g.id)).ok_or_else(|| b.err("advance steps"))?;
-                    f.advance_at(g.id, Axis::Horizontal, c)?.unwrap_or_default().0
+                    if upright {
+                        b.left = b.left.checked_sub(f.column_steps(g.id)).ok_or(b.err("column metrics"))?;
+                        f.advance_at(g.id, Axis::Vertical, c)?
+                            .map_or(i64::from(f.metrics().units_per_em) << 16, |a| a.0)
+                    } else {
+                        b.left = b.left.checked_sub(f.advance_steps(g.id)).ok_or_else(|| b.err("advance steps"))?;
+                        f.advance_at(g.id, Axis::Horizontal, c)?.unwrap_or_default().0
+                    }
                 };
             }
         }
@@ -74,7 +86,14 @@ pub(super) fn apply(
         for feature in table.features(Tag(script), style.language) {
             let tag = feature.tag;
             b.pay(1 + style.features.len())?;
-            let mut enabled = feature.required || standard(&tag.0);
+            if l.flow.vertical
+                && (tag.0 == *b"vrt2"
+                    || upright && tag.0 == *b"kern"
+                    || !upright && matches!(&tag.0, b"vert" | b"vkrn"))
+            {
+                continue;
+            }
+            let mut enabled = feature.required || standard(&tag.0) || upright && matches!(&tag.0, b"vert" | b"vkrn");
             for (i, x) in style.features.iter().enumerate() {
                 if x.tag == tag {
                     seen[i] = true;
@@ -89,6 +108,7 @@ pub(super) fn apply(
                 b"ccmp" | b"locl" => 0,
                 t if form(t) => 1,
                 b"rlig" => 2,
+                b"vert" if upright => 4,
                 _ => 3,
             };
             for index in feature.lookups() {
@@ -100,10 +120,17 @@ pub(super) fn apply(
         b.pay(plan.len() * ((plan.len() + 1).ilog2() as usize + 1))?;
         plan.sort_unstable();
         plan.dedup();
-        let mut engine = Engine { f, table, pos, rtl, b, v, prior: l.glyphs.len() };
+        let mut engine = Engine { f, table, pos, rtl, upright, b, v, prior: l.glyphs.len() };
         let mut offset = 0;
         while offset < plan.len() {
-            let (_, idx, _, _) = plan[offset];
+            let (stage, idx, _, _) = plan[offset];
+            if stage == 4 && probe && prior_ids.is_none() {
+                let mut ids = vec![];
+                engine.b.pay(engine.v.len())?;
+                engine.b.reserve(&mut ids, engine.v.len())?;
+                ids.extend(engine.v.iter().filter(|g| !g.hidden).map(|g| g.id));
+                prior_ids = Some(ids);
+            }
             let start = offset;
             while offset < plan.len() && plan[offset].0 == plan[start].0 && plan[offset].1 == idx {
                 offset += 1
@@ -115,7 +142,7 @@ pub(super) fn apply(
                 let mut val = 0;
                 for &(_, _, tag, required) in &plan[start..offset] {
                     engine.b.pay(1 + style.features.len())?;
-                    val = value(style, tag, &engine.v[i], required);
+                    val = value(style, tag, &engine.v[i], required, upright);
                     if val != 0 {
                         break;
                     }
@@ -128,10 +155,40 @@ pub(super) fn apply(
     if plan.capacity() > 0 {
         b.used -= plan.capacity() * size_of_val_type(&plan) + BLOCK
     }
-    if !kern {
+    if probe {
+        let Some(ids) = prior_ids else { return Ok(false) };
+        b.pay(v.len())?;
+        b.used -= frames::storage(&ids);
+        return Ok(ids.into_iter().ne(v.iter().filter(|g| !g.hidden).map(|g| g.id)));
+    }
+    if upright {
+        let m = f.metrics();
+        b.pay(2 * (1 + f.metric_steps()) + v.len())?;
+        let mid = ((i64::from(m.ascender) + i64::from(m.descender)) << 16)
+            + f.metric_delta(Tag(*b"hasc"), c)?.0
+            + f.metric_delta(Tag(*b"hdsc"), c)?.0;
+        // Resolve the attachment graph in (down, right) coordinates. Only
+        // roots translate from the vertical origin to the outline origin.
+        for g in v.iter_mut() {
+            (g.x, g.y) = (-g.y, g.x);
+            if g.hidden {
+                g.advance = 0;
+                continue;
+            }
+            if g.parent.is_none() {
+                b.left = b.left.checked_sub(f.column_steps(g.id)).ok_or(b.err("column origin"))?;
+                g.x += f.column_origin(g.id, c)?.map_or((g.advance + mid) / 2, |o| o.0);
+                g.y -= f.advance_at(g.id, Axis::Horizontal, c)?.unwrap_or_default().0 / 2;
+            }
+        }
+        if m.vertical.is_none() && v.iter().any(|g| !g.hidden) {
+            b.note(l, Kind::MissingVertical)?
+        }
+    }
+    if !kern && !upright {
         for i in 1..v.len() {
             b.pay(1 + style.features.len())?;
-            if value(style, Tag(*b"kern"), &v[i - 1], false) == 0 {
+            if value(style, Tag(*b"kern"), &v[i - 1], false, false) == 0 {
                 continue;
             }
             // Legacy pairs and the split adjustment are in visual order.
@@ -156,7 +213,8 @@ pub(super) fn apply(
             b.note(l, Kind::Feature(x.tag))?
         }
     }
-    resolve(v, rtl, b)
+    resolve(v, rtl, b)?;
+    Ok(false)
 }
 fn size_of_val_type<T>(_: &[T]) -> usize {
     size_of::<T>()
@@ -165,6 +223,7 @@ struct Engine<'a, 'f> {
     f: &'f Font,
     table: Table<'f>,
     pos: bool,
+    upright: bool,
     rtl: bool,
     b: &'a mut Budget,
     v: &'a mut Vec<Slot>,
@@ -360,7 +419,7 @@ impl Engine<'_, '_> {
                 }
                 (true, 1) => {
                     if let Some(a) = s.single(id) {
-                        adjust(&mut self.v[i], a)?;
+                        adjust(&mut self.v[i], a, self.upright)?;
                         return Ok(Some(1));
                     }
                 }
@@ -368,8 +427,8 @@ impl Engine<'_, '_> {
                     if let Some(j) = self.next(k, i, false)?
                         && let Some([a, b]) = s.pair(id, self.v[j].id)
                     {
-                        adjust(&mut self.v[i], a)?;
-                        adjust(&mut self.v[j], b)?;
+                        adjust(&mut self.v[i], a, self.upright)?;
+                        adjust(&mut self.v[j], b, self.upright)?;
                         self.v[j].unsafe_break = true;
                         return Ok(Some(j - i));
                     }
@@ -419,8 +478,8 @@ impl Engine<'_, '_> {
         Ok(None)
     }
 }
-fn adjust(g: &mut Slot, a: Adjustment) -> Result<()> {
-    g.advance += a.advance.x.0;
+fn adjust(g: &mut Slot, a: Adjustment, upright: bool) -> Result<()> {
+    g.advance += if upright { a.advance.y.0 } else { a.advance.x.0 };
     g.x += a.placement.x.0;
     g.y += a.placement.y.0;
     if [g.advance, g.x, g.y].iter().any(|n| n.unsigned_abs() > 1 << 56) {

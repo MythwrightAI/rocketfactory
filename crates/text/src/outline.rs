@@ -34,10 +34,14 @@ struct Sink<'a> {
 impl Sink<'_> {
     fn point(&self, p: Point) -> Position {
         let x = p.x.scaled(self.size, self.em);
-        [
-            self.g.x + self.g.offset[0] + if self.g.mirror { self.g.advance - x } else { x },
-            self.g.y + self.g.offset[1] - p.y.scaled(self.size, self.em),
-        ]
+        let y = -p.y.scaled(self.size, self.em);
+        let g = self.g;
+        let (dx, dy) = match g.orientation {
+            Orientation::Upright => (x, if g.mirror { g.advance - y - 2. * g.offset[1] } else { y }),
+            Orientation::Turned => (-y, if g.mirror { g.advance - x } else { x }),
+            Orientation::Horizontal => (if g.mirror { g.advance - x } else { x }, y),
+        };
+        [g.x + g.offset[0] + dx, g.y + g.offset[1] + dy]
     }
     fn push(&mut self, cmd: Command) {
         if !self.failed {

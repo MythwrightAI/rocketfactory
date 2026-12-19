@@ -17,7 +17,7 @@ pub(super) struct Slot {
     pub component: u16,
     pub unsafe_break: bool,
 }
-type Key = (usize, u::Script, u8);
+pub(super) type Key = (usize, u::Script, u8, Orientation);
 pub(super) fn paragraphs(
     a: &u::Analysis,
     fonts: &Fonts<'_>,
@@ -67,11 +67,53 @@ pub(super) fn paragraphs(
                     break;
                 }
             }
+            b.face = face;
+            let orientation = if !l.flow.vertical {
+                Orientation::Horizontal
+            } else {
+                b.pay(s.len())?;
+                let base = s
+                    .iter()
+                    .find(|x| {
+                        !matches!(x.properties().category(), "Mn" | "Mc" | "Me")
+                            && !matches!(x.ch, '\u{200c}' | '\u{200d}')
+                    })
+                    .unwrap_or(&s[0]);
+                match base.properties().vertical() {
+                    "U" | "Tu" => Orientation::Upright,
+                    "Tr" if !missing => {
+                        if scratch.len() > b.max {
+                            return Err(b.err("glyph count"));
+                        }
+                        let mut trial = Vec::new();
+                        b.reserve(&mut trial, scratch.len())?;
+                        b.pay(scratch.len())?;
+                        trial.extend_from_slice(&scratch);
+                        for g in &mut trial {
+                            g.bytes = bytes.clone();
+                        }
+                        let changed = lookup::apply(
+                            fonts.faces[face],
+                            (face, s[0].script, level, Orientation::Upright),
+                            style,
+                            &mut trial,
+                            l,
+                            b,
+                            true,
+                        )?;
+                        b.used -= frames::storage(&trial);
+                        if changed { Orientation::Upright } else { Orientation::Turned }
+                    }
+                    _ => Orientation::Turned,
+                }
+            };
             if logical {
                 b.reserve(&mut l.flow.clusters, 1)?;
-                l.flow.clusters.push(frames::Cluster::new(first, bytes.start, face, missing, level, base_level));
+                let mut c = frames::Cluster::new(first, bytes.start, face, missing, level, base_level);
+                c.orientation = orientation;
+                l.flow.clusters.push(c);
             }
-            let next = (face, s[0].script, level);
+            let next = (face, s[0].script, level, orientation);
             if let Some(old) = key
                 && old != next
             {
@@ -214,7 +256,7 @@ pub(super) fn map(s: &[u::Scalar], font: &Font, level: u8, v: &mut Vec<Slot>, b:
     Ok(true)
 }
 pub(super) fn flush(
-    (face, script, level): Key,
+    key @ (face, script, level, orientation): Key,
     fonts: &Fonts<'_>,
     style: &Style<'_>,
     v: &mut Vec<Slot>,
@@ -238,8 +280,19 @@ pub(super) fn flush(
         | b"Zinh" => {}
         _ => b.note(l, Kind::Generic(script))?,
     }
-    let rtl = level % 2 == 1;
-    lookup::apply(f, script, rtl, style, v, l, b)?;
+    lookup::apply(f, key, style, v, l, b, false)?;
+    let mut baseline = 0.;
+    if orientation == Orientation::Turned {
+        b.pay(2 * (1 + f.metric_steps()))?;
+        let m = f.metrics();
+        let c = &l.faces[face].1;
+        baseline = -(f64::from(m.ascender)
+            + f64::from(m.descender)
+            + f.metric_delta(Tag(*b"hasc"), c)?.to_f64()
+            + f.metric_delta(Tag(*b"hdsc"), c)?.to_f64())
+            * style.size
+            / (2. * f64::from(m.units_per_em));
+    }
     b.reserve(&mut l.glyphs, v.len())?;
     let scale = |x: i64| rocketfactory_font::Fixed(x).scaled(style.size, f.metrics().units_per_em);
     for g in v.drain(..) {
@@ -251,7 +304,12 @@ pub(super) fn flush(
             x: 0.,
             y: 0.,
             advance: scale(g.advance),
-            offset: [scale(g.x), -scale(g.y)],
+            orientation,
+            offset: match orientation {
+                Orientation::Turned => [baseline + scale(g.y), scale(g.x)],
+                Orientation::Upright => [scale(g.y), scale(g.x)],
+                Orientation::Horizontal => [scale(g.x), -scale(g.y)],
+            },
             hidden: g.hidden,
             mirror: g.mirror,
             unsafe_break: g.unsafe_break,

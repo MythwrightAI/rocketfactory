@@ -432,3 +432,22 @@ fn cff2_store_has_only_region_indices() {
         assert_eq!(refused(&bad), FontError::Invalid { place: Where::Table(Tag(*b"CFF2")), what, value: 1 });
     }
 }
+
+#[test]
+fn column_bearing_and_top_phantom() {
+    let mut t = truetype(&[vec![], simple(&[&[(0, 0, true), (1, 700, true), (2, 0, true)]])], false);
+    t.extend([
+        axes(),
+        tuple(&[5], &[0], &[20]),
+        Table(*b"vmtx", words(&[1000, 0, 80])),
+        super::write::line_header(*b"vhea", 65536, (900, -100, 0), 1),
+    ]);
+    let f = read(&font(&t)).unwrap();
+    assert_eq!(f.column_origin(1, &f.coords(&[]).unwrap()), Ok(Some(Fixed::units(780))));
+    let c = f.coords(&[(WEIGHT, 1.)]).unwrap();
+    assert_eq!(f.column_origin(1, &c), Ok(Some(Fixed::units(800))));
+    assert_eq!(f.advance_at(1, Axis::Vertical, &c), Ok(Some(Fixed::units(1020))));
+    t.push(metrics(true, 2, Some(0)));
+    let f = read(&font(&t)).unwrap();
+    assert_eq!(f.advance_at(1, Axis::Vertical, &f.coords(&[(WEIGHT, 1.)]).unwrap()), Ok(Some(Fixed::units(1023))));
+}

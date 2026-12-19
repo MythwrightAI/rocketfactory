@@ -288,6 +288,27 @@ impl Font {
             .map(|v| Fixed(Fixed::units(v.into()).0 + self.vvar.as_ref().map_or(0, |m| m.get(3, g, c.values())))))
     }
 
+    /// Vertical origin in font units, including the TrueType top phantom
+    /// where VORG is absent. Empty TrueType glyphs have zero yMax.
+    pub fn column_origin(&self, g: u16, c: &Coords) -> Result<Option<Fixed>, FontError> {
+        if let Some(y) = self.vertical_origin_at(g, c)? {
+            return Ok(Some(y));
+        }
+        let (Drawn::TrueType(glyf, _), Some(v)) = (&self.drawn, self.vertical) else { return Ok(None) };
+        let at = v.start + 2 * usize::from(g) + 2 * usize::from(v.long.min(g + 1));
+        let bearing = i16::from_be_bytes([self.bytes[at], self.bytes[at + 1]]);
+        let y = i64::from(glyf.y_max(&self.bytes, g)?) + i64::from(bearing);
+        let delta = self.variations.get(g as usize).map_or(0, |v| v.top(c.values()));
+        Ok(Some(Fixed((y << 16) + delta)))
+    }
+    /// Work bound for both advances and the vertical origin together.
+    pub fn column_steps(&self, g: u16) -> u64 {
+        self.advance_steps(g)
+            + 2 * self.vvar.as_ref().map_or(0, |m| m.cost() as u64)
+            + 2 * self.variations.get(g as usize).map_or(0, |v| v.work)
+            + 8
+    }
+
     /// Advance from the metric store, falling back to varied phantom points.
     /// # Errors
     /// Unknown glyph or coordinates of another face.

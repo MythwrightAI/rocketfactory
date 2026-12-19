@@ -1,9 +1,20 @@
-//! Horizontal shaping over checked faces. Source offsets are always UTF-8 bytes.
+//! Horizontal and vertical shaping over checked faces. Source offsets are always UTF-8 bytes.
 use rocketfactory_core::BLOCK;
 use rocketfactory_font::{Axis, Coords, FaceId, Font, Tag};
 use rocketfactory_unicode as u;
 use std::{ops::Range, sync::Arc};
 mod frames;
+/// A glyph's local axes in page space.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Orientation {
+    /// Horizontal baseline.
+    #[default]
+    Horizontal,
+    /// Upright on a vertical baseline.
+    Upright,
+    /// Clockwise quarter turn of a horizontal run.
+    Turned,
+}
 pub use frames::*;
 mod lookup;
 mod outline;
@@ -162,9 +173,11 @@ pub enum Kind {
     /// Only monochrome outlines are used.
     Colour,
     /// Omitted notes by kind, in declaration order, covering all face slots.
-    Summary([usize; 9]),
+    Summary([usize; 10]),
     /// A line is wider than its frame.
     Overwide,
+    /// Upright glyphs used a one-em step because vmtx was absent.
+    MissingVertical,
 }
 #[derive(Debug, Clone, PartialEq)]
 /// Adjacent equivalent diagnostics share a range.
@@ -179,8 +192,10 @@ pub struct Note {
     pub count: usize,
 }
 #[derive(Debug, Clone, PartialEq)]
-/// One visual glyph on the horizontal baseline.
+/// One visual glyph on a line or column.
 pub struct Glyph {
+    /// Applied to local ink only. The placed origin is pen plus offset.
+    pub orientation: Orientation,
     /// Face list index.
     pub face: usize,
     /// Glyph index in the selected face.
@@ -191,13 +206,13 @@ pub struct Glyph {
     pub level: u8,
     /// Pen location before placement.
     pub x: f64,
-    /// Baseline y in layout coordinates.
+    /// Pen y in layout coordinates.
     pub y: f64,
     /// Pen movement after this glyph.
     pub advance: f64,
     /// Placement relative to the pen, positive y down.
     pub offset: [f64; 2],
-    /// Reflect the outline horizontally for bidi mirroring.
+    /// Reflect the outline along the inline axis for bidi mirroring.
     pub mirror: bool,
     /// Control or deleted glyph retained for source coverage.
     pub hidden: bool,
@@ -290,11 +305,12 @@ impl Budget {
                 Kind::Apple => 6,
                 Kind::Colour => 7,
                 Kind::Overwide => 8,
+                Kind::MissingVertical => 9,
                 Kind::Summary(_) => return Err(Error::Invalid("nested summary")),
             };
             if l.notes.len() == 4096 {
                 self.reserve(&mut l.notes, 1)?;
-                l.notes.push(Note { kind: Kind::Summary([0; 9]), face: 0, bytes: self.bytes.clone(), count: 0 });
+                l.notes.push(Note { kind: Kind::Summary([0; 10]), face: 0, bytes: self.bytes.clone(), count: 0 });
             }
             let p = &mut l.notes[4096];
             if let Kind::Summary(counts) = &mut p.kind {
@@ -312,7 +328,7 @@ impl Budget {
 }
 /// Shape each paragraph on one unwrapped horizontal baseline.
 pub fn shape(text: &str, fonts: &Fonts<'_>, style: &Style<'_>, limits: &TextLimits) -> Result<Layout, Error> {
-    prepare(text, fonts, style, limits, false).map(|(l, _)| l)
+    prepare(text, fonts, style, limits, false, false).map(|(l, _)| l)
 }
 fn prepare(
     text: &str,
@@ -320,6 +336,7 @@ fn prepare(
     style: &Style<'_>,
     limits: &TextLimits,
     logical: bool,
+    vertical: bool,
 ) -> Result<(Layout, u::Analysis), Error> {
     let hard = TextLimits::default();
     let n = text.len();
@@ -361,7 +378,7 @@ fn prepare(
         max: limits.glyphs.min(hard.glyphs).min(count * 256),
     };
     let mut l = Layout {
-        flow: Default::default(),
+        flow: frames::Flow::new(vertical),
         kept: 0,
         glyphs: vec![],
         notes: vec![],

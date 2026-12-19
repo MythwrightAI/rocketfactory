@@ -37,7 +37,7 @@ fn seeded() {
         }
     }
     let alphabet: Vec<_> =
-        "\0AVaBfi لاشَ\u{202b}\u{2066}\u{2069}\u{200c}\u{200d}\u{301}()\n\u{fe0f}אבกิำ한".chars().collect();
+        "\0AVaBfi لاشَ\u{202b}\u{2066}\u{2069}\u{200c}\u{200d}\u{301}()\n\u{fe0f}אבกิำ한日（、）".chars().collect();
     for i in 0..BUDGET {
         let f = &faces[i % faces.len()];
         let slots = [f, &faces[next() % faces.len()]];
@@ -55,7 +55,8 @@ fn seeded() {
             }
         }
         let style = Style { features: &features, ..Default::default() };
-        let shaped = Shaped::new(&text, &fonts, &style, &limits).unwrap();
+        let prepare = if i % 2 == 0 { Shaped::vertical_rl } else { Shaped::new };
+        let shaped = prepare(&text, &fonts, &style, &limits).unwrap();
         let frames = [
             Frame::Area { origin: [0.; 2], width: (i % 79) as f64, height: shaped.height() * (i % 4) as f64 },
             Frame::Point { origin: [3., 5.] },
@@ -68,6 +69,7 @@ fn seeded() {
         assert_eq!(whole.carets(), resumed.carets());
         assert_eq!(whole.notes(), resumed.notes());
         assert_eq!(whole.overflow(), None);
+        assert_eq!(whole.outlines(&fonts).unwrap().len(), whole.glyphs().len());
         match shape(&text, &fonts, &style, &limits) {
             Ok(l) => {
                 let mut spans: Vec<_> = l.glyphs().iter().map(|g| (g.bytes.start, g.bytes.end, g.face)).collect();

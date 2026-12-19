@@ -453,6 +453,18 @@ impl Glyf {
         glyf.part(start as u64, end.saturating_sub(start) as u64, "a glyph")
     }
 
+    pub(crate) fn y_max(self, bytes: &[u8], g: u16) -> Result<i16, FontError> {
+        let table = |(start, len): (usize, usize), tag: &[u8; 4]| {
+            Cursor::new(bytes, start as u64, len as u64, Where::Table(Tag(*tag)), "a table the read checked")
+        };
+        let mut glyph = self.glyph(table(self.glyf, b"glyf")?, table(self.loca, b"loca")?, g)?;
+        if glyph.remaining() == 0 {
+            return Ok(0);
+        }
+        glyph.skip(8, "glyph header")?;
+        glyph.i16("yMax")
+    }
+
     /// Draws `glyph` through `pen`, of the file `bytes` the read checked.
     pub(crate) fn draw(
         self,

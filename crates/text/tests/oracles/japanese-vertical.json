@@ -1,0 +1,348 @@
+{
+  "$comment": "Inputs are frozen by the fixture step; expectations are filled by the V2 engine slice. Flipping status to \"pinned\" is a migration -- see README.md.",
+  "backend": {
+    "$comment": "The crate versions the inputs were frozen against. The cosmic-text and harfrust versions that produced this case's expectations are recorded beside them, in `diagnostics.backend_version`, because that is the identity the engine itself reports.",
+    "ttf-parser": "0.25.1",
+    "unicode-segmentation": "1.13.3"
+  },
+  "case": "japanese-vertical",
+  "diagnostics": {
+    "backend": "cosmic-text+harfrust",
+    "backend_version": "cosmic-text 0.19.0, harfrust 0.5.2",
+    "column_count": 1,
+    "fallback_spans": [],
+    "font_snapshot": [
+      "noto-sans-jp",
+      "liberation-sans"
+    ],
+    "layout_version": "ShapedV2",
+    "missing_ranges": [],
+    "orientation": "vertical-rl",
+    "resolved_direction": "ltr",
+    "resolved_language": null,
+    "scripts": [
+      "Hani",
+      "Latn",
+      "Kana"
+    ],
+    "unsupported": [
+      "Ruby",
+      "HangingPunctuation",
+      "Warichu",
+      "OpticalMarginAlignment"
+    ],
+    "vert_applied": true,
+    "vertical_substitutions": [
+      {
+        "cluster": {
+          "end": 3,
+          "start": 0
+        },
+        "horizontal_glyph_id": 6369,
+        "substituted": false,
+        "vertical_glyph_id": 6369
+      },
+      {
+        "cluster": {
+          "end": 6,
+          "start": 3
+        },
+        "horizontal_glyph_id": 6605,
+        "substituted": false,
+        "vertical_glyph_id": 6605
+      },
+      {
+        "cluster": {
+          "end": 9,
+          "start": 6
+        },
+        "horizontal_glyph_id": 12177,
+        "substituted": false,
+        "vertical_glyph_id": 12177
+      },
+      {
+        "cluster": {
+          "end": 15,
+          "start": 12
+        },
+        "horizontal_glyph_id": 15331,
+        "substituted": true,
+        "vertical_glyph_id": 15271
+      },
+      {
+        "cluster": {
+          "end": 18,
+          "start": 15
+        },
+        "horizontal_glyph_id": 1335,
+        "substituted": true,
+        "vertical_glyph_id": 17736
+      },
+      {
+        "cluster": {
+          "end": 21,
+          "start": 18
+        },
+        "horizontal_glyph_id": 1322,
+        "substituted": true,
+        "vertical_glyph_id": 17723
+      },
+      {
+        "cluster": {
+          "end": 24,
+          "start": 21
+        },
+        "horizontal_glyph_id": 1337,
+        "substituted": true,
+        "vertical_glyph_id": 17738
+      },
+      {
+        "cluster": {
+          "end": 27,
+          "start": 24
+        },
+        "horizontal_glyph_id": 15332,
+        "substituted": true,
+        "vertical_glyph_id": 15272
+      }
+    ],
+    "vrt2_applied": false
+  },
+  "expectations": {
+    "glyph_count": 11,
+    "glyphs": [
+      {
+        "cluster": {
+          "end": 3,
+          "start": 0
+        },
+        "font": "noto-sans-jp",
+        "glyph_id": 6369,
+        "missing": false,
+        "x_advance_font_units": 0,
+        "x_em_1024": 229,
+        "x_offset_font_units": 0,
+        "y_advance_font_units": 1000,
+        "y_em_1024": 1188,
+        "y_offset_font_units": 0
+      },
+      {
+        "cluster": {
+          "end": 6,
+          "start": 3
+        },
+        "font": "noto-sans-jp",
+        "glyph_id": 6605,
+        "missing": false,
+        "x_advance_font_units": 0,
+        "x_em_1024": 229,
+        "x_offset_font_units": 0,
+        "y_advance_font_units": 1000,
+        "y_em_1024": 2212,
+        "y_offset_font_units": 0
+      },
+      {
+        "cluster": {
+          "end": 9,
+          "start": 6
+        },
+        "font": "noto-sans-jp",
+        "glyph_id": 12177,
+        "missing": false,
+        "x_advance_font_units": 0,
+        "x_em_1024": 229,
+        "x_offset_font_units": 0,
+        "y_advance_font_units": 1000,
+        "y_em_1024": 3236,
+        "y_offset_font_units": 0
+      },
+      {
+        "cluster": {
+          "end": 10,
+          "start": 9
+        },
+        "font": "noto-sans-jp",
+        "glyph_id": 34,
+        "missing": false,
+        "x_advance_font_units": 0,
+        "x_em_1024": 295,
+        "x_offset_font_units": 0,
+        "y_advance_font_units": 608,
+        "y_em_1024": 4260,
+        "y_offset_font_units": 0
+      },
+      {
+        "cluster": {
+          "end": 11,
+          "start": 10
+        },
+        "font": "noto-sans-jp",
+        "glyph_id": 35,
+        "missing": false,
+        "x_advance_font_units": 0,
+        "x_em_1024": 295,
+        "x_offset_font_units": 0,
+        "y_advance_font_units": 657,
+        "y_em_1024": 4882,
+        "y_offset_font_units": 0
+      },
+      {
+        "cluster": {
+          "end": 12,
+          "start": 11
+        },
+        "font": "noto-sans-jp",
+        "glyph_id": 36,
+        "missing": false,
+        "x_advance_font_units": 0,
+        "x_em_1024": 295,
+        "x_offset_font_units": 0,
+        "y_advance_font_units": 638,
+        "y_em_1024": 5555,
+        "y_offset_font_units": 0
+      },
+      {
+        "cluster": {
+          "end": 15,
+          "start": 12
+        },
+        "font": "noto-sans-jp",
+        "glyph_id": 15271,
+        "missing": false,
+        "x_advance_font_units": 0,
+        "x_em_1024": 229,
+        "x_offset_font_units": 0,
+        "y_advance_font_units": 1000,
+        "y_em_1024": 6209,
+        "y_offset_font_units": 0
+      },
+      {
+        "cluster": {
+          "end": 18,
+          "start": 15
+        },
+        "font": "noto-sans-jp",
+        "glyph_id": 17736,
+        "missing": false,
+        "x_advance_font_units": 0,
+        "x_em_1024": 229,
+        "x_offset_font_units": 0,
+        "y_advance_font_units": 1000,
+        "y_em_1024": 7233,
+        "y_offset_font_units": 0
+      },
+      {
+        "cluster": {
+          "end": 21,
+          "start": 18
+        },
+        "font": "noto-sans-jp",
+        "glyph_id": 17723,
+        "missing": false,
+        "x_advance_font_units": 0,
+        "x_em_1024": 229,
+        "x_offset_font_units": 0,
+        "y_advance_font_units": 1000,
+        "y_em_1024": 8257,
+        "y_offset_font_units": 0
+      },
+      {
+        "cluster": {
+          "end": 24,
+          "start": 21
+        },
+        "font": "noto-sans-jp",
+        "glyph_id": 17738,
+        "missing": false,
+        "x_advance_font_units": 0,
+        "x_em_1024": 229,
+        "x_offset_font_units": 0,
+        "y_advance_font_units": 1000,
+        "y_em_1024": 9281,
+        "y_offset_font_units": 0
+      },
+      {
+        "cluster": {
+          "end": 27,
+          "start": 24
+        },
+        "font": "noto-sans-jp",
+        "glyph_id": 15272,
+        "missing": false,
+        "x_advance_font_units": 0,
+        "x_em_1024": 229,
+        "x_offset_font_units": 0,
+        "y_advance_font_units": 1000,
+        "y_em_1024": 10305,
+        "y_offset_font_units": 0
+      }
+    ],
+    "line_count": 1,
+    "lines": [
+      {
+        "glyph_count": 11,
+        "index": 0,
+        "rtl": false,
+        "width_em_1024": 10141
+      }
+    ]
+  },
+  "fonts": [
+    {
+      "family": "Noto Sans JP",
+      "file": "shaping/NotoSansJP-Regular.otf",
+      "id": "noto-sans-jp",
+      "sha256": "dff723ba59d57d136764a04b9b2d03205544f7cd785a711442d6d2d085ac5073",
+      "units_per_em": 1000
+    },
+    {
+      "family": "Liberation Sans",
+      "file": "LiberationSans-Regular.ttf",
+      "id": "liberation-sans",
+      "sha256": "bade59d822652f76e6941aa87b40a87c13d1cc70db98ededb5011127efafd1d3",
+      "units_per_em": 2048
+    }
+  ],
+  "mode": {
+    "direction": "ltr",
+    "layout_version": "ShapedV2",
+    "orientation": "vertical-rl",
+    "width": null
+  },
+  "required_expectation": "Columns order right-to-left; Japanese upright; Latin and applicable punctuation rotation follows the declared vertical-orientation table; `vert`/`vrt2` glyph selection is recorded",
+  "source": {
+    "byte_count": 27,
+    "char_count": 11,
+    "text": "日本語ABC（テスト）",
+    "utf8_bytes": [
+      230,
+      151,
+      165,
+      230,
+      156,
+      172,
+      232,
+      170,
+      158,
+      65,
+      66,
+      67,
+      239,
+      188,
+      136,
+      227,
+      131,
+      134,
+      227,
+      130,
+      185,
+      227,
+      131,
+      136,
+      239,
+      188,
+      137
+    ]
+  },
+  "status": "pinned"
+}

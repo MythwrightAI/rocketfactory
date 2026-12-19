@@ -752,6 +752,8 @@ fn hanging_spaces_fit_align_and_resume() {
     }
 }
 
+#[path = "vertical/mod.rs"]
+mod vertical;
 #[test]
 fn hard_line_round_trip() {
     let ubuntu = real!("Ubuntu[wdth,wght].ttf");
