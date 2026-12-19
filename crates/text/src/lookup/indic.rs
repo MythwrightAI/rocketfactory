@@ -85,6 +85,7 @@ fn subset<'a>(b: &mut Budget, plan: &'a Plan, range: Range<u8>) -> Result<&'a Pl
 fn apply(e: &mut Engine<'_, '_>, plan: &Plan, style: &Style<'_>, range: Range<u8>) -> Result<()> {
     let stages = subset(e.b, plan, range)?;
     for &(stage, idx, tag, required) in stages {
+        e.early_indic = stage < 2;
         let reverse = e.table.lookup(idx).and_then(|k| k.subtables().next()).is_some_and(|s| s.kind() == 8);
         let mut i = if reverse { e.v.len() } else { 0 };
         while if reverse { i > 0 } else { i < e.v.len() } {
@@ -115,6 +116,7 @@ fn apply(e: &mut Engine<'_, '_>, plan: &Plan, style: &Style<'_>, range: Range<u8
             if !reverse { i += step } else { i = i.min(e.v.len()) }
         }
     }
+    e.early_indic = false;
     Ok(())
 }
 // Probe a pair on scratch slots, using the same budget and checked lookup interpreter.
@@ -139,6 +141,7 @@ fn probe(e: &mut Engine<'_, '_>, plan: &Plan, style: &Style<'_>, pair: [usize; 2
         pos: false,
         rtl: e.rtl,
         upright: false,
+        early_indic: false,
         b: e.b,
         v: &mut trial,
         prior: e.prior,
@@ -238,6 +241,21 @@ fn vowel(ch: char) -> u8 {
         0xb3f | 0xb56 | 0xc00..=0xcff => 5,
         _ => 15,
     }
+}
+fn is_sign(c: char, kind: &str) -> bool {
+    kind == "Vowel_Dependent"
+        || matches!(
+            c,
+            '\u{b56}' | '\u{b57}' | '\u{9d7}' | '\u{bd7}' | '\u{d57}' | '\u{cd5}' | '\u{cd6}' | '\u{c55}' | '\u{c56}'
+        )
+}
+// A split sign can arrive from split(), from cmap fallback, or as two
+// input scalars. A ligature keeps only its first slot's placement.
+pub(super) fn separate(a: &Slot, b: &Slot) -> bool {
+    vowel(a.ch) != vowel(b.ch)
+        && is_sign(a.ch, category(a.ch))
+        && is_sign(b.ch, category(b.ch))
+        && (a.source == b.source || u::compose(a.ch, b.ch).is_some())
 }
 fn split(e: &mut Engine<'_, '_>) -> Result<()> {
     let mut out = vec![];
@@ -364,20 +382,7 @@ pub(super) fn shape(
         let mut mask = e.v[i].mask;
         let rank = if i == 0 && formed {
             19
-        } else if kind == "Vowel_Dependent"
-            || matches!(
-                c,
-                '\u{b56}'
-                    | '\u{b57}'
-                    | '\u{9d7}'
-                    | '\u{bd7}'
-                    | '\u{d57}'
-                    | '\u{cd5}'
-                    | '\u{cd6}'
-                    | '\u{c55}'
-                    | '\u{c56}'
-            )
-        {
+        } else if is_sign(c, kind) {
             if leading_below && vowel(c) == 1 { 3 } else { vowel(c) }
         } else if i == base {
             mask = BASE;

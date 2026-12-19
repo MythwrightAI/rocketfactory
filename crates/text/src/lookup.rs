@@ -153,8 +153,18 @@ pub(super) fn apply(
         b.pay(plan.len() * ((plan.len() + 1).ilog2() as usize + 1))?;
         plan.sort_unstable();
         plan.dedup();
-        let mut engine =
-            Engine { f, table, pos, rtl, upright, omitted_cursive: &mut omitted_cursive, b, v, prior: l.glyphs.len() };
+        let mut engine = Engine {
+            f,
+            table,
+            pos,
+            rtl,
+            upright,
+            early_indic: false,
+            omitted_cursive: &mut omitted_cursive,
+            b,
+            v,
+            prior: l.glyphs.len(),
+        };
         if let Some(old) = selected
             && !pos
             && !probe
@@ -285,6 +295,7 @@ struct Engine<'a, 'f> {
     table: Table<'f>,
     pos: bool,
     upright: bool,
+    early_indic: bool,
     omitted_cursive: &'a mut bool,
     rtl: bool,
     b: &'a mut Budget,
@@ -397,6 +408,13 @@ impl Engine<'_, '_> {
                             let Some(j) = self.next(k, end, false)? else { continue 'lig };
                             if self.v[j].id != part {
                                 continue 'lig;
+                            }
+                            // Also applies to ligatures invoked by a contextual lookup.
+                            if self.early_indic {
+                                self.b.pay(1)?;
+                                if indic::separate(&self.v[end], &self.v[j]) {
+                                    continue 'lig;
+                                }
                             }
                             end = j;
                         }

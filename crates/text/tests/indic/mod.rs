@@ -613,3 +613,32 @@ fn scope_examples() {
         }
     }
 }
+#[test]
+fn peer_split() {
+    // Bengali ka + o. A premature ligature leaves the whole sign left of ka.
+    let map = [(0x995, 3), (0x9cb, 6), (0x9c7, 7), (0x9be, 8)];
+    for tag in [b"bng2", b"beng"] {
+        for feature in [b"ccmp", b"locl"] {
+            let make = |map: &[(u32, u16)]| font(&sfnt(map, gsub(tag, &[(feature, vec![(7, vec![8], 6)])])));
+            let face = make(&map);
+            let parts = make(&[map[0], map[2], map[3]]);
+            for f in [&face, &parts] {
+                for text in ["কো", "ক\u{9c7}\u{9be}"] {
+                    let l = draw(f, text);
+                    assert_eq!(visible(&l), [7, 3, 8]);
+                    assert!(l.glyphs().iter().all(|g| g.bytes == (0..text.len())));
+                }
+            }
+            // Missing right component keeps the covered single vowel.
+            assert_eq!(visible(&draw(&make(&map[..3]), "কো")), [3, 6]);
+            // Other substitutions in this same lookup still work.
+            let other = font(&sfnt(&[(0x995, 3), (0x9cd, 4)], gsub(tag, &[(feature, vec![(3, vec![4], 10)])])));
+            assert_eq!(visible(&draw(&other, "ক্")), [10]);
+        }
+    }
+    // Kannada short o has two components at the same placement rank.
+    // The font may combine them without moving either across the base.
+    let map = [(0xc95, 3), (0xcca, 6), (0xcc6, 7), (0xcc2, 8)];
+    let face = font(&sfnt(&map, gsub(b"knd2", &[(b"ccmp", vec![(7, vec![8], 10)])])));
+    assert_eq!(visible(&draw(&face, "ಕೊ")), [3, 10]);
+}
