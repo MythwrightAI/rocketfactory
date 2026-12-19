@@ -60,6 +60,7 @@ pub(super) fn apply(
     let c = &l.faces[b.face].1;
     let mut seen = [false; 256];
     let mut kern = false;
+    let mut omitted_cursive = false;
     let mut plan = Vec::new();
     for (pos, table) in [(false, f.layout().substitutions(c)?), (true, f.layout().positioning(c)?)] {
         if pos && probe {
@@ -86,6 +87,10 @@ pub(super) fn apply(
         for feature in table.features(Tag(script), style.language) {
             let tag = feature.tag;
             b.pay(1 + style.features.len())?;
+            if upright && pos && tag.0 == *b"curs" {
+                omitted_cursive = true;
+                continue;
+            }
             if l.flow.vertical
                 && (tag.0 == *b"vrt2"
                     || upright && tag.0 == *b"kern"
@@ -120,7 +125,8 @@ pub(super) fn apply(
         b.pay(plan.len() * ((plan.len() + 1).ilog2() as usize + 1))?;
         plan.sort_unstable();
         plan.dedup();
-        let mut engine = Engine { f, table, pos, rtl, upright, b, v, prior: l.glyphs.len() };
+        let mut engine =
+            Engine { f, table, pos, rtl, upright, omitted_cursive: &mut omitted_cursive, b, v, prior: l.glyphs.len() };
         let mut offset = 0;
         while offset < plan.len() {
             let (stage, idx, _, _) = plan[offset];
@@ -177,13 +183,25 @@ pub(super) fn apply(
             }
             if g.parent.is_none() {
                 b.left = b.left.checked_sub(f.column_steps(g.id)).ok_or(b.err("column origin"))?;
-                g.x += f.column_origin(g.id, c)?.map_or((g.advance + mid) / 2, |o| o.0);
+                // column_steps covers both advances and the origin. Re-read the
+                // original step only for this tier rather than enlarging every slot.
+                g.x += match f.column_origin(g.id, c)? {
+                    Some(origin) => origin.0,
+                    None => {
+                        let step =
+                            f.advance_at(g.id, Axis::Vertical, c)?.map_or(i64::from(m.units_per_em) << 16, |a| a.0);
+                        (step + mid) / 2
+                    }
+                };
                 g.y -= f.advance_at(g.id, Axis::Horizontal, c)?.unwrap_or_default().0 / 2;
             }
         }
         if m.vertical.is_none() && v.iter().any(|g| !g.hidden) {
             b.note(l, Kind::MissingVertical)?
         }
+    }
+    if omitted_cursive {
+        b.note(l, Kind::Feature(Tag(*b"curs")))?;
     }
     if !kern && !upright {
         for i in 1..v.len() {
@@ -206,6 +224,7 @@ pub(super) fn apply(
     }
     for (i, x) in style.features.iter().enumerate() {
         if !seen[i]
+            && !(omitted_cursive && x.tag.0 == *b"curs")
             && !(x.tag.0 == *b"kern" && f.has_kerning())
             && x.bytes.start < b.bytes.end
             && b.bytes.start < x.bytes.end
@@ -224,6 +243,7 @@ struct Engine<'a, 'f> {
     table: Table<'f>,
     pos: bool,
     upright: bool,
+    omitted_cursive: &'a mut bool,
     rtl: bool,
     b: &'a mut Budget,
     v: &'a mut Vec<Slot>,
@@ -433,6 +453,8 @@ impl Engine<'_, '_> {
                         return Ok(Some(j - i));
                     }
                 }
+                // Another feature or a contextual lookup can also reach type 3.
+                (true, 3) if self.upright => *self.omitted_cursive = true,
                 (true, 3) => {
                     if let Some(j) = self.next(k, i, false)?
                         && let Some([_, Some(exit)]) = s.cursive(id)

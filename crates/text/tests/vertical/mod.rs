@@ -312,3 +312,50 @@ fn signed_steps_vrt2_and_kinsoku() {
         }
     }
 }
+
+#[test]
+fn centred_before_positioning() {
+    let f = written("A日", false, Some(-80));
+    let mut bytes = f.storage().to_vec();
+    // Keep the directory ordered but hide both origin sources.
+    for entry in bytes[12..].as_chunks_mut::<16>().0.iter_mut().take(f.tables().len()) {
+        match &entry[..4] {
+            b"VORG" => entry[3] = b'H',
+            b"vhea" | b"vmtx" => entry[0] = b'w',
+            _ => {}
+        }
+    }
+    let a = column(&font(&bytes), "日日", &[]);
+    let [first, second] = a.glyphs() else { panic!() };
+    assert_eq!((first.advance, second.y), (920., 920.));
+    // (1000 em + 800 ascent - 200 descent) / 2, even on the tightened sign.
+    assert_eq!((first.offset[1], second.offset[1]), (800., 800.));
+}
+
+#[test]
+fn upright_cursive() {
+    let f = written("A日月", false, None);
+    let mut bytes = f.storage().to_vec();
+    let start = f.tables().iter().find(|t| t.tag == Tag(*b"GPOS")).unwrap().offset as usize;
+    bytes[start + 32..start + 36].copy_from_slice(b"curs");
+    // Exit (600,100) on 日 and entry (50,0) on 月.
+    replace_lookup(&mut bytes, b"GPOS", 3, 0, &[1, 14, 2, 0, 22, 28, 0, 1, 2, 2, 3, 1, 600, 100, 1, 50, 0]);
+    let f = font(&bytes);
+    let a = column(&f, "日月", &[]);
+    assert_eq!(a.lines()[0].advance, 2000.);
+    assert_eq!(a.glyphs()[1].y + a.glyphs()[1].offset[1], 1880.);
+    assert!(a.notes().iter().any(|n| n.kind == Kind::Feature(Tag(*b"curs")) && n.bytes == (0..6)));
+}
+
+#[test]
+fn fallback_vertical_trial() {
+    let primary = written("AB", false, None);
+    let fallback = written("A（", true, None);
+    let limits = TextLimits::default();
+    let list = [&primary, &fallback];
+    let fonts = Fonts::new(&list, &limits).unwrap();
+    let s = Shaped::vertical_rl("A（", &fonts, &Style::default(), &limits).unwrap();
+    let a = s.lay_out(&[POINT], Align::Left).unwrap();
+    let g = &a.glyphs()[1];
+    assert_eq!((g.face, g.id, g.orientation, g.bytes.clone()), (1, 3, Orientation::Upright, 1..4));
+}

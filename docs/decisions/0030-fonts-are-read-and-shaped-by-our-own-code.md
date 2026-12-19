@@ -392,6 +392,15 @@ metrics. Attachments follow the parent origin. Add vertical advance adjustments 
 one em and a note. Columns progress left by the greatest of one em, used vertical struts and turned horizontal
 struts. Alignment and hit testing follow the inline axis. Indic shaping remains separate.
 
+For the centred origin the step is the varied vertical advance **before** positioning, or one em if
+absent. Half the sum of that step and the signed horizontal ascender and descender locates the origin.
+Vertical pair and half-width adjustments change the next pen only. Placement still moves the current ink.
+Upright runs omit cursive joining (`curs`) with a feature note because its horizontal anchor calculation
+would overlap the glyphs. Turned and horizontal runs keep cursive joining.
+
+On 4,000 horizontal cases the column change increased charged storage by 8 to 4,128 bytes, up to 5.99%.
+Text near its memory limit can therefore be refused even when it fitted before.
+
 ## Alternatives that lost
 
 - **Admitting read-fonts, skrifa and harfrust, and four Unicode crates** (in the cargo cache: read-fonts 45,529 lines,
