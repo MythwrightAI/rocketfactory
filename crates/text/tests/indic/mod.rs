@@ -660,3 +660,37 @@ fn peer_kannada_three_parts() {
         }
     }
 }
+
+#[test]
+fn peer_kannada_input_forms() {
+    let map = [(0xc95, 3), (0xccd, 2), (0xc97, 4), (0xcc6, 7), (0xcc2, 8), (0xcd5, 9), (0xcca, 11), (0xccb, 12)];
+    let mut failures = 0;
+    let without_short = [map[0], map[1], map[2], map[3], map[4], map[5], map[7]];
+    for cmap in [&map[..], &map[..7], &map[..6], &without_short[..]] {
+        for feature in [b"ccmp", b"locl"] {
+            let face = font(&sfnt(
+                cmap,
+                gsub(b"knd2", &[(feature, vec![(7, vec![8, 9], 10)]), (b"blwf", vec![(2, vec![4], 13)])]),
+            ));
+            for tail in ["\u{cc6}\u{cc2}\u{cd5}", "\u{cca}\u{cd5}", "\u{ccb}"] {
+                let text = format!("\u{c95}\u{ccd}\u{c97}{tail}");
+                let l = draw(&face, &text);
+                let got = visible(&l);
+                assert!(l.glyphs().iter().all(|g| g.bytes == (0..text.len())));
+                println!("map={cmap:?} {feature:?} tail bytes={} {got:?}", tail.len());
+                failures += usize::from(got != [3, 7, 8, 13, 9]);
+            }
+        }
+    }
+    assert_eq!(failures, 0);
+    // Without a length mark the first face must yield the whole grapheme.
+    let make = |m: &[(u32, u16)]| font(&sfnt(m, gsub(b"knd2", &[(b"ccmp", vec![(7, vec![8, 9], 10)])])));
+    let missing = make(&map[..5]);
+    let covered = make(&map[..6]);
+    let limits = TextLimits::default();
+    let faces = [&missing, &covered];
+    let fonts = Fonts::new(&faces, &limits).unwrap();
+    let l = shape("\u{c95}\u{ccb}", &fonts, &Style::default(), &limits).unwrap();
+    assert_eq!(visible(&l), [3, 7, 8, 9]);
+    assert!(l.glyphs().iter().all(|g| g.face == 1 && g.bytes == (0..6)));
+}

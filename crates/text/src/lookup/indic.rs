@@ -274,6 +274,17 @@ fn mark_components(e: &mut Engine<'_, '_>) -> Result<()> {
 pub(super) fn separate(a: &Slot, b: &Slot) -> bool {
     a.rank != 0 && b.rank != 0 && a.rank != b.rank
 }
+// Kannada long o has a two-level canonical decomposition. A subset
+// can cover all three leaves without covering the intermediate short o.
+pub(crate) fn long_o(f: &Font) -> Result<Option<[char; 3]>> {
+    let parts = ['\u{cc6}', '\u{cc2}', '\u{cd5}'];
+    for c in parts {
+        if !matches!(f.glyph(c)?, Some(id) if id != 0) {
+            return Ok(None);
+        }
+    }
+    Ok(Some(parts))
+}
 fn split(e: &mut Engine<'_, '_>) -> Result<()> {
     let mut out = vec![];
     e.b.pay(9 * e.v.len())?;
@@ -281,9 +292,17 @@ fn split(e: &mut Engine<'_, '_>) -> Result<()> {
         return Ok(());
     }
     for g in e.v.iter() {
+        if g.ch == '\u{ccb}' {
+            e.b.pay(3)?;
+        }
         let mut parts = [g.ch; 3];
         let mut n = 1;
-        if category(g.ch).starts_with("Vowel_Dependent") {
+        if g.ch == '\u{ccb}'
+            && let Some(all) = long_o(e.f)?
+        {
+            parts = all;
+            n = 3;
+        } else if category(g.ch).starts_with("Vowel_Dependent") {
             while n < 3 {
                 let Some(mut d) = u::decompose(parts[0]) else { break };
                 let (Some(a), Some(b)) = (d.next(), d.next()) else { break };

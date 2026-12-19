@@ -220,6 +220,9 @@ pub(super) fn map(s: &[u::Scalar], font: &Font, level: u8, v: &mut Vec<Slot>, b:
             last.id = id;
             continue;
         }
+        if c == '\u{ccb}' {
+            b.pay(7)?;
+        }
         let mut emit = |ch: char, id: u16| -> Result<(), Error> {
             b.reserve(v, 1)?;
             v.push(Slot { ch, id, mirror, hidden, source: x.start, ..Slot::default() });
@@ -261,6 +264,12 @@ pub(super) fn map(s: &[u::Scalar], font: &Font, level: u8, v: &mut Vec<Slot>, b:
             emit(pair, id)?;
             b.pay(1)?;
             scalars.next();
+        } else if c == '\u{ccb}'
+            && let Some(parts) = indic::long_o(font)?
+        {
+            for part in parts {
+                emit(part, font.glyph(part)?.ok_or(Error::Invalid("vowel coverage"))?)?
+            }
         } else if let Some(parts) = u::decompose(c) {
             for part in parts {
                 let Some(id) = font.glyph(part)? else { return Ok(false) };
