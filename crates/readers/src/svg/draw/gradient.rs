@@ -17,6 +17,16 @@ pub(super) struct Definition {
 }
 type Paint = (Option<Rgba>, Option<Arc<Gradient>>);
 
+// Resolve boxed percentages against one. For user space, dividing by 100
+// before multiplying by the viewport could move a focus by one f64 step.
+fn coordinate(text: &str, boxed: bool) -> Option<(f64, bool)> {
+    let (n, percent) = values::unresolved_length(text)?;
+    if !n.is_finite() {
+        return None;
+    }
+    Some(if boxed && percent { (n / 100., false) } else { (n, percent) })
+}
+
 fn coordinates(e: &Element) -> Option<(Gradient, [bool; 4])> {
     let boxed = match e.get("gradientUnits").unwrap_or("objectBoundingBox") {
         "objectBoundingBox" => true,
@@ -31,8 +41,9 @@ fn coordinates(e: &Element) -> Option<(Gradient, [bool; 4])> {
         let mut relative = [false; 4];
         let mut value = |i: usize, key: &str| {
             let v = e.get(key).unwrap_or("50%").trim();
-            relative[i] = !boxed && v.ends_with('%');
-            values::length(v, 1.).filter(|n| n.is_finite())
+            let (n, percent) = coordinate(v, boxed)?;
+            relative[i] = percent;
+            Some(n)
         };
         let centre = Point::new(value(0, "cx")?, value(1, "cy")?);
         let radius = value(2, "r")?;
@@ -45,8 +56,7 @@ fn coordinates(e: &Element) -> Option<(Gradient, [bool; 4])> {
     let mut xy = [0.; 4];
     for (i, name) in ["x1", "y1", "x2", "y2"].into_iter().enumerate() {
         let v = e.get(name).unwrap_or(if i == 2 { "100%" } else { "0" }).trim();
-        relative[i] = !boxed && v.ends_with('%');
-        xy[i] = values::length(v, 1.)?;
+        (xy[i], relative[i]) = coordinate(v, boxed)?;
     }
     Some((
         Gradient {
@@ -126,10 +136,9 @@ impl Draw<'_> {
             }
             for (i, key) in ["fx", "fy"].iter().enumerate() {
                 if let Some(v) = e.get(key) {
-                    let Some(n) = values::length(v, 1.).filter(|n| n.is_finite()) else {
+                    let Some((n, percent)) = coordinate(v, gradient.boxed) else {
                         return file.book.leave_out(invalid, true);
                     };
-                    let percent = !gradient.boxed && v.trim().ends_with('%');
                     // Mixed units depend on the viewport of the referencing shape.
                     if relative[i] != percent {
                         focus[i] = Some((n, percent));
@@ -195,12 +204,21 @@ impl Draw<'_> {
         let Ok(index) = self.gradients.binary_search_by_key(&at, |d| d.at) else { return Ok(fallback) };
         let def = &self.gradients[index];
         let mut g = def.gradient.clone();
+        let invalid = Said::plain(match g.geometry {
+            Linear { .. } => "an invalid linear gradient",
+            Radial { .. } => "an invalid radial gradient",
+        });
+        // A singular map remains invalid when the stops would reduce to a solid.
+        if g.transform.inverse().as_ref().is_none_or(|map| !crate::svg::finite(map)) {
+            file.book.leave_out(invalid, true)?;
+            return Ok(fallback);
+        }
         let (w, h) = self.viewport;
         if def.relative.contains(&true) {
             file.book.kept.block(size_of::<Gradient>() + 2 * size_of::<usize>())?;
             let scale = |v: &mut f64, i: usize, by: f64| {
                 if def.relative[i] {
-                    *v *= by;
+                    *v = *v * by / 100.;
                 }
             };
             match &mut Arc::make_mut(&mut g).geometry {
@@ -221,7 +239,7 @@ impl Draw<'_> {
             Linear { start, end } => start == end,
             Radial { centre, radius } => {
                 for (focus, c, by) in [(def.focus[0], centre.x, w), (def.focus[1], centre.y, h)] {
-                    if focus.is_some_and(|(v, relative)| (if relative { v * by } else { v }) != c) {
+                    if focus.is_some_and(|(v, relative)| (if relative { v * by / 100. } else { v }) != c) {
                         file.book.leave_out(Said::plain("a radial gradient with displaced focus"), true)?;
                         return Ok(fallback);
                     }
@@ -241,13 +259,7 @@ impl Draw<'_> {
         // text the reference itself took. The stop text and CSS were read once.
         self.read(size_of_val(g.stops.as_ref()) as u64)?;
         if g.check().is_err() {
-            file.book.leave_out(
-                Said::plain(match g.geometry {
-                    Linear { .. } => "an invalid linear gradient",
-                    Radial { .. } => "an invalid radial gradient",
-                }),
-                true,
-            )?;
+            file.book.leave_out(invalid, true)?;
             return Ok(fallback);
         }
         Ok((Some(Rgba::new(0., 0., 0., opacity)), Some(g)))

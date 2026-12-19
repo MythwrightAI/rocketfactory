@@ -59,7 +59,7 @@ native rocketfactory-formats doc              0
 native rocketfactory-readers lib              45
 native rocketfactory-readers test:conformance 18
 native rocketfactory-readers test:fuzz       10
-native rocketfactory-readers test:readers   164
+native rocketfactory-readers test:readers   166
 native rocketfactory-readers doc              0
 native rocketfactory-session lib              0
 native rocketfactory-session test:session    37
@@ -119,7 +119,7 @@ wasm   rocketfactory-formats example:write    0
 wasm   rocketfactory-readers lib              45
 wasm   rocketfactory-readers test:conformance 18
 wasm   rocketfactory-readers test:fuzz       10
-wasm   rocketfactory-readers test:readers   164
+wasm   rocketfactory-readers test:readers   166
 wasm   rocketfactory-session lib              0
 wasm   rocketfactory-session test:session    37
 wasm   rocketfactory-wasm    lib              9

@@ -808,3 +808,41 @@ fn radial_gradient_zero_is_solid_and_unsupported_geometry_refuses_the_picture() 
         assert!(read(file(&body).as_bytes(), &ReadOptions::default()).is_err());
     }
 }
+
+#[test]
+fn radial_focus_compares_exactly_in_viewport_units() {
+    for (centre, focus, scale, adjacent) in
+        [("cx", "fx", 2, "14.000000000000002"), ("cy", "fy", 1, "7.000000000000001")]
+    {
+        let body = |a: &str, b: &str| {
+            radial_body(&format!("gradientUnits='userSpaceOnUse' {centre}='{a}' {focus}='{b}'"), RAMP)
+        };
+        for percent in 1..100 {
+            let relative = format!("{percent}%");
+            let absolute = (scale * percent).to_string();
+            for equal in [body(&relative, &absolute), body(&absolute, &relative)] {
+                assert!(svg(&equal).left_out.is_empty(), "{equal}");
+            }
+        }
+        for different in [body("7%", adjacent), body(adjacent, "7%")] {
+            assert!(svg(&different).left_out.iter().any(|l| l.drawn && l.what.contains("focus")));
+            assert!(read(file(&different).as_bytes(), &ReadOptions::default()).is_err());
+        }
+    }
+}
+
+#[test]
+fn singular_gradients_cannot_become_solid_paint() {
+    for (kind, zero) in [("linear", "x2='0'"), ("radial", "r='0'")] {
+        for (attr, stops) in [(zero, RAMP), ("", "<stop stop-color='blue'/>")] {
+            let body = gradient_body(&format!("{attr} gradientTransform='scale(0)'"), stops)
+                .replace("linearGradient", &format!("{kind}Gradient"))
+                .replace("url(#g)", "url(#g) red");
+            assert!(
+                svg(&body).left_out.iter().any(|l| l.drawn && l.what.contains(&format!("invalid {kind}"))),
+                "{body}"
+            );
+            assert!(read(file(&body).as_bytes(), &ReadOptions::default()).is_err());
+        }
+    }
+}

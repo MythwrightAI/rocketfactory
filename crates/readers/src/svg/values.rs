@@ -97,12 +97,18 @@ pub(super) fn fraction(text: &str) -> Option<f32> {
 /// A length in the drawing's units: in pixels or a unit of fixed size, or a percentage of `whole`. `None` for what is no
 /// length, and for one in a unit of the text's size, which no drawing of paths has.
 pub(super) fn length(text: &str, whole: f64) -> Option<f64> {
+    let (value, percent) = unresolved_length(text)?;
+    Some(if percent { value * whole / 100. } else { value })
+}
+
+/// Keep percentages unscaled until the referencing viewport is known.
+pub(super) fn unresolved_length(text: &str) -> Option<(f64, bool)> {
     let mut text = Text(text);
     text.skip_spaces();
     let value = text.number()?;
     if text.eat('%') {
         text.skip_spaces();
-        return text.0.is_empty().then_some(value * whole / 100.0);
+        return text.0.is_empty().then_some((value, true));
     }
     let unit = text.word();
     text.skip_spaces();
@@ -120,7 +126,7 @@ pub(super) fn length(text: &str, whole: f64) -> Option<f64> {
         "q" | "Q" => 96.0 / 101.6,
         _ => return None,
     };
-    Some(value * size)
+    Some((value * size, false))
 }
 
 /// Numbers parted by spaces and commas, `N` at most, and how many there are; `None` where anything else is among them.
