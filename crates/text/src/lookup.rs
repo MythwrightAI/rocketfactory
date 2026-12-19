@@ -1,5 +1,6 @@
 //! Lookup execution. Only indices from the checked views enter this interpreter.
 use super::{run::Slot, *};
+pub(crate) mod indic;
 use rocketfactory_font::layout::{Adjustment, Lookup, Part, Table};
 type Result<T> = std::result::Result<T, Error>;
 type Code = [u8; 4];
@@ -49,6 +50,9 @@ pub(super) fn apply(
     let rtl = level % 2 == 1;
     let upright = orientation == Orientation::Upright;
     let mut prior_ids = None;
+    let mut note = None;
+    let system = indic::script(script);
+    let original = script;
     script.make_ascii_lowercase();
     if script == *b"hira" {
         script = *b"kana"
@@ -63,6 +67,24 @@ pub(super) fn apply(
     let mut omitted_cursive = false;
     let mut plan = Vec::new();
     for (pos, table) in [(false, f.layout().substitutions(c)?), (true, f.layout().positioning(c)?)] {
+        let mut language = Tag(script);
+        let selected = if let Some((new, old)) = system {
+            b.pay(table.scripts().len() * 2)?;
+            if table.scripts().any(|x| x == Tag(new)) {
+                language = Tag(new);
+                Some(false)
+            } else if table.scripts().any(|x| x == Tag(old)) {
+                language = Tag(old);
+                Some(true)
+            } else {
+                if !pos && !probe {
+                    note = Some(Kind::Generic(original));
+                }
+                None
+            }
+        } else {
+            None
+        };
         if pos && probe {
             break;
         }
@@ -84,7 +106,7 @@ pub(super) fn apply(
             }
         }
         plan.clear();
-        for feature in table.features(Tag(script), style.language) {
+        for feature in table.features(language, style.language) {
             let tag = feature.tag;
             b.pay(1 + style.features.len())?;
             if upright && pos && tag.0 == *b"curs" {
@@ -98,7 +120,9 @@ pub(super) fn apply(
             {
                 continue;
             }
-            let mut enabled = feature.required || standard(&tag.0) || upright && matches!(&tag.0, b"vert" | b"vkrn");
+            let special = selected.is_some() && indic::stage(tag.0, pos).is_some();
+            let mut enabled =
+                special || feature.required || standard(&tag.0) || upright && matches!(&tag.0, b"vert" | b"vkrn");
             for (i, x) in style.features.iter().enumerate() {
                 if x.tag == tag {
                     seen[i] = true;
@@ -109,12 +133,16 @@ pub(super) fn apply(
                 continue;
             }
             kern |= pos && tag.0 == *b"kern";
-            let stage = match &tag.0 {
-                b"ccmp" | b"locl" => 0,
-                t if form(t) => 1,
-                b"rlig" => 2,
-                b"vert" if upright => 4,
-                _ => 3,
+            let stage = if !pos && selected.is_some() {
+                indic::stage(tag.0, false).unwrap_or(20)
+            } else {
+                match &tag.0 {
+                    b"ccmp" | b"locl" => 0,
+                    t if form(t) => 1,
+                    b"rlig" => 2,
+                    b"vert" if upright => 4,
+                    _ => 3,
+                }
             };
             for index in feature.lookups() {
                 b.pay(1)?;
@@ -127,6 +155,13 @@ pub(super) fn apply(
         plan.dedup();
         let mut engine =
             Engine { f, table, pos, rtl, upright, omitted_cursive: &mut omitted_cursive, b, v, prior: l.glyphs.len() };
+        if let Some(old) = selected
+            && !pos
+            && !probe
+        {
+            indic::shape(&mut engine, &plan, style, original, old, &mut note)?;
+            continue;
+        }
         let mut offset = 0;
         while offset < plan.len() {
             let (stage, idx, _, _) = plan[offset];
@@ -148,7 +183,11 @@ pub(super) fn apply(
                 let mut val = 0;
                 for &(_, _, tag, required) in &plan[start..offset] {
                     engine.b.pay(1 + style.features.len())?;
-                    val = value(style, tag, &engine.v[i], required, upright);
+                    val = if selected.is_some() && pos {
+                        indic::setting(style, tag, &engine.v[i], required)
+                    } else {
+                        value(style, tag, &engine.v[i], required, upright)
+                    };
                     if val != 0 {
                         break;
                     }
@@ -199,6 +238,9 @@ pub(super) fn apply(
         if m.vertical.is_none() && v.iter().any(|g| !g.hidden) {
             b.note(l, Kind::MissingVertical)?
         }
+    }
+    if let Some(kind) = note {
+        b.note(l, kind)?;
     }
     if omitted_cursive {
         b.note(l, Kind::Feature(Tag(*b"curs")))?;
@@ -252,6 +294,9 @@ struct Engine<'a, 'f> {
 impl Engine<'_, '_> {
     fn skip(&self, k: Lookup<'_>, i: usize) -> bool {
         let flags = k.flags();
+        if self.v[i].hidden && self.v[i].rank != 0 && self.v[i].ch == '\u{200d}' {
+            return true;
+        }
         let id = self.v[i].id;
         let layout = self.f.layout();
         match layout.glyph_class(id) {

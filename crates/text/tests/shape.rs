@@ -19,6 +19,8 @@ fn frozen() {
     let r = real!("LiberationSans-Regular.ttf");
     let limits = TextLimits::default();
     for (json, list) in [
+        // Frozen in Argo argo-text/tests/fixtures/shaping/indic-deva.json.
+        (include_str!("oracles/indic-deva.json"), vec![&d]),
         (include_str!("oracles/latin-v1-av.json"), vec![&t]),
         (include_str!("oracles/latin-v2-liga.json"), vec![&t, &r]),
         (include_str!("oracles/arabic-joining.json"), vec![&a]),
@@ -67,15 +69,9 @@ fn compare(json: &str, l: &Layout, faces: &[&Font], size: f64) {
     }
     let fallback = field(json, "case") == "fallback-cluster";
     let mut actual = l.glyphs().iter();
-    let mut prev = None;
     for row in rows.split("\"cluster\": {").skip(1) {
         let number = |name| field(row, name).parse::<usize>().unwrap();
         let r = number("start")..number("end");
-        let deva = fallback && r.start >= 9 && r.end <= 21;
-        // The fallback contract pins the whole Indic cluster's face. Its substitutions belong to commit 9.
-        if deva && prev.as_ref() == Some(&r) {
-            continue;
-        }
         let g = actual.next().unwrap();
         assert_eq!(g.bytes, r);
         let f = faces[g.face];
@@ -83,19 +79,12 @@ fn compare(json: &str, l: &Layout, faces: &[&Font], size: f64) {
         let name = field(row, "font");
         let info = json.split_once(&format!("\"id\": \"{name}\"")).unwrap().1;
         assert_eq!(digest, format!("sha256:{}", field(info, "sha256")));
-        if deva {
-            while actual.as_slice().first().is_some_and(|x| x.bytes == r) {
-                assert_eq!(actual.next().unwrap().face, g.face)
-            }
-        } else {
-            if field(row, "glyph_id") != "null" {
-                assert_eq!(usize::from(g.id), number("glyph_id"))
-            }
-            let units = |name| field(row, name).parse::<f64>().unwrap() * size / f64::from(f.metrics().units_per_em);
-            assert_eq!(g.advance, units("x_advance_font_units"));
-            assert_eq!(g.offset, [units("x_offset_font_units"), -units("y_offset_font_units")]);
+        if field(row, "glyph_id") != "null" {
+            assert_eq!(usize::from(g.id), number("glyph_id"))
         }
-        prev = Some(r)
+        let units = |name| field(row, name).parse::<f64>().unwrap() * size / f64::from(f.metrics().units_per_em);
+        assert_eq!(g.advance, units("x_advance_font_units"));
+        assert_eq!(g.offset, [units("x_offset_font_units"), -units("y_offset_font_units")]);
     }
     assert!(actual.next().is_none());
     if fallback {
@@ -841,3 +830,6 @@ fn signed_fit() {
     assert!(w > p.lines()[0].advance.abs());
     assert_eq!(s.lay_out(&[area(w, s.height())], Align::Left).unwrap().overflow(), None);
 }
+
+#[path = "indic/mod.rs"]
+mod indic;

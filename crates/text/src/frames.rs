@@ -156,6 +156,7 @@ impl Flow {
 #[derive(Debug)]
 pub(super) struct Cluster {
     pub(super) orientation: Orientation,
+    pub(super) joined: bool,
     pub(super) scalar: u32,
     pub(super) byte: u32,
     pub(super) face: u8,
@@ -172,6 +173,7 @@ impl Cluster {
     pub(super) fn new(s: usize, byte: usize, face: usize, missing: bool, level: u8, base: u8) -> Self {
         Self {
             orientation: Orientation::Horizontal,
+            joined: false,
             scalar: s as u32,
             byte: byte as u32,
             face: face as u8,
@@ -519,14 +521,18 @@ impl Held {
     fn cut(&self, start: usize, width: f64, b: &mut Budget) -> Result<(usize, Option<usize>), Error> {
         let cs = self.cs();
         let mut legal = None;
+        let mut group = start;
         let mut m = Measure::default();
         for (i, c) in cs[..cs.len() - 1].iter().enumerate().skip(start) {
             b.pay(1)?;
+            if !c.joined {
+                group = i;
+            }
             m.add(c.advance)?;
             // Pending spaces count only if we take another non-space. Keep
             // scanning after an oversized first grapheme for its spaces too.
-            if !c.whitespace && m.width() > width && i > start {
-                let strict = legal.unwrap_or(i);
+            if !c.whitespace && m.width() > width && group > start {
+                let strict = legal.unwrap_or(group);
                 // Only a hard start can speculate. The margin rules out a trial,
                 // never accepts a line (decision 0030).
                 let hard = start == 0 || cs[start - 1].op == Some(Break::Hard);
@@ -542,20 +548,26 @@ impl Held {
             }
             match c.op {
                 Some(Break::Hard | Break::End) => return Ok((i + 1, None)),
-                Some(Break::Allowed) => legal = Some(i + 1),
+                Some(Break::Allowed) if !cs[i + 1].joined => legal = Some(i + 1),
+                Some(Break::Allowed) => {}
                 None => {}
             }
         }
         Ok((cs.len() - 1, None))
     }
     fn retreat(&self, start: usize, end: usize, b: &mut Budget) -> Result<usize, Error> {
+        let mut emergency = None;
         for i in (start + 1..end).rev() {
             b.pay(1)?;
+            if self.cs()[i].joined {
+                continue;
+            }
+            emergency.get_or_insert(i);
             if self.cs()[i - 1].op.is_some() {
                 return Ok(i);
             }
         }
-        Ok(end - 1)
+        Ok(emergency.unwrap_or(start))
     }
 }
 
@@ -656,9 +668,12 @@ impl Shaped<'_> {
                 }
                 if retreats > 0 && content > start + 1 {
                     retreats -= 1;
-                    l.glyphs.truncate(first);
-                    end = h.retreat(start, content, b)?;
-                    continue;
+                    let shorter = h.retreat(start, content, b)?;
+                    if shorter > start {
+                        l.glyphs.truncate(first);
+                        end = shorter;
+                        continue;
+                    }
                 }
                 b.bytes = bytes.clone();
                 b.note(l, Kind::Overwide)?;
@@ -744,7 +759,7 @@ impl Shaped<'_> {
                 let face = c.face as usize;
                 let k = (face, s[0].script, level, c.orientation);
                 if let Some(old) = key
-                    && old != k
+                    && (old != k || indic::script(k.1).is_some() && !c.joined)
                 {
                     run::flush(old, self.fonts, &style, &mut v, l, b).map_err(reshape_error)?
                 }
@@ -764,6 +779,11 @@ impl Shaped<'_> {
                 b.reserve(&mut v, scratch.len())?;
                 for mut g in scratch.drain(..) {
                     g.bytes = b.bytes.clone();
+                    if indic::script(k.1).is_some() {
+                        b.pay(1)?;
+                    }
+                    g.initial =
+                        indic::script(k.1).is_some() && indic::initial(&h.analysis.scalars()[..c.scalar as usize]);
                     v.push(g)
                 }
             }

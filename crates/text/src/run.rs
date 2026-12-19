@@ -5,6 +5,10 @@ use rocketfactory_font::{Kind as UnreadKind, Unread};
 pub(super) struct Slot {
     pub id: u16,
     pub ch: char,
+    pub source: u32,
+    pub rank: u8,
+    pub mask: u8,
+    pub initial: bool,
     pub bytes: Range<usize>,
     pub form: [u8; 4],
     pub hidden: bool,
@@ -107,15 +111,26 @@ pub(super) fn paragraphs(
                     _ => Orientation::Turned,
                 }
             };
+            let next = (face, s[0].script, level, orientation);
+            let script = indic::script(s[0].script);
+            if script.is_some() {
+                b.pay(2 + scratch.len())?;
+            }
+            let linked = script.is_some() && first > base && indic::linked(&a.scalars()[base..first], s[0].ch);
+            if linked && key.is_some_and(|old: Key| old.0 != face) {
+                b.note(l, Kind::Split)?;
+            }
+            let joined = linked && key == Some(next) && !missing && v.last().is_some_and(|x: &Slot| x.ch != '\0');
             if logical {
                 b.reserve(&mut l.flow.clusters, 1)?;
                 let mut c = frames::Cluster::new(first, bytes.start, face, missing, level, base_level);
                 c.orientation = orientation;
+                c.joined = joined;
                 l.flow.clusters.push(c);
             }
-            let next = (face, s[0].script, level, orientation);
+
             if let Some(old) = key
-                && old != next
+                && (old != next || script.is_some() && !joined)
             {
                 flush(old, fonts, style, &mut v, l, b)?
             }
@@ -136,6 +151,7 @@ pub(super) fn paragraphs(
             b.reserve(&mut v, scratch.len())?;
             for mut item in scratch.drain(..) {
                 item.bytes = bytes.clone();
+                item.initial = script.is_some() && indic::initial(&a.scalars()[..first]);
                 v.push(item)
             }
         }
@@ -201,7 +217,7 @@ pub(super) fn map(s: &[u::Scalar], font: &Font, level: u8, v: &mut Vec<Slot>, b:
         }
         let mut emit = |ch: char, id: u16| -> Result<(), Error> {
             b.reserve(v, 1)?;
-            v.push(Slot { ch, id, mirror, hidden, ..Slot::default() });
+            v.push(Slot { ch, id, mirror, hidden, source: x.start, ..Slot::default() });
             Ok(())
         };
         // A subset may cover LVT without glyphs for L, V or the intermediate LV.
@@ -278,9 +294,15 @@ pub(super) fn flush(
         b"Arab" | b"Syrc" | b"Mong" => join(v),
         b"Latn" | b"Grek" | b"Cyrl" | b"Hebr" | b"Hani" | b"Kana" | b"Hira" | b"Hang" | b"Thai" | b"Laoo" | b"Zyyy"
         | b"Zinh" => {}
+        _ if indic::script(script).is_some() => {}
         _ => b.note(l, Kind::Generic(script))?,
     }
-    lookup::apply(f, key, style, v, l, b, false)?;
+    if indic::script(script).is_some() && v.len() == 1 && v[0].ch == '\0' && !v[0].hidden {
+        b.left = b.left.checked_sub(f.advance_steps(0)).ok_or(b.err("advance steps"))?;
+        v[0].advance = f.advance_at(0, Axis::Horizontal, &l.faces[face].1)?.unwrap_or_default().0;
+    } else {
+        lookup::apply(f, key, style, v, l, b, false)?;
+    }
     let mut baseline = 0.;
     if orientation == Orientation::Turned {
         b.pay(2 * (1 + f.metric_steps()))?;

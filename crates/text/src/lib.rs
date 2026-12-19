@@ -17,6 +17,7 @@ pub enum Orientation {
 }
 pub use frames::*;
 mod lookup;
+use lookup::indic;
 mod outline;
 mod run;
 pub use outline::*;
@@ -173,11 +174,15 @@ pub enum Kind {
     /// Only monochrome outlines are used.
     Colour,
     /// Omitted notes by kind, in declaration order, covering all face slots.
-    Summary([usize; 10]),
+    Summary([usize; 12]),
     /// A line is wider than its frame.
     Overwide,
     /// Upright glyphs used a one-em step because vmtx was absent.
     MissingVertical,
+    /// Unattached Indic signs.
+    Broken,
+    /// A potential syllable spans multiple fallback faces.
+    Split,
 }
 #[derive(Debug, Clone, PartialEq)]
 /// Adjacent equivalent diagnostics share a range.
@@ -306,11 +311,13 @@ impl Budget {
                 Kind::Colour => 7,
                 Kind::Overwide => 8,
                 Kind::MissingVertical => 9,
+                Kind::Broken => 10,
+                Kind::Split => 11,
                 Kind::Summary(_) => return Err(Error::Invalid("nested summary")),
             };
             if l.notes.len() == 4096 {
                 self.reserve(&mut l.notes, 1)?;
-                l.notes.push(Note { kind: Kind::Summary([0; 10]), face: 0, bytes: self.bytes.clone(), count: 0 });
+                l.notes.push(Note { kind: Kind::Summary([0; 12]), face: 0, bytes: self.bytes.clone(), count: 0 });
             }
             let p = &mut l.notes[4096];
             if let Kind::Summary(counts) = &mut p.kind {

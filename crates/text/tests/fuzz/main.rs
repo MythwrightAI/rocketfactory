@@ -88,3 +88,48 @@ fn seeded() {
         }
     }
 }
+
+// Exercise malformed as well as ordinary Indic groups. Compare the original
+// Unicode partition, including hidden inputs, independently of the drawing.
+#[test]
+fn indic_ownership() {
+    use rocketfactory_unicode as u;
+    let fl = FontLimits::default();
+    let face = |bytes: &[u8]| Font::read(&Source::new(bytes.into(), &fl).unwrap(), 0, &fl).unwrap();
+    let f = face(include_bytes!("../../../font/tests/fonts/NotoSansDevanagari-Regular.ttf"));
+    let t = face(include_bytes!("../../../font/tests/fonts/Tuffy.ttf"));
+    let lim = TextLimits::default();
+    let faces = [&t, &f];
+    let fonts = Fonts::new(&faces, &lim).unwrap();
+    let alphabet: Vec<_> = "रकगक्््‌‍ाा़िो‍ंुत्रिअगयद ১Bक\n".chars().collect();
+    let mut seed = 317u32;
+    let mut next = || {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        seed as usize
+    };
+    for i in 0..BUDGET {
+        let text: String = (0..1 + next() % 16).map(|_| alphabet[next() % alphabet.len()]).collect();
+        let analysis = u::analyze(&text, Direction::Auto, &u::Limits { bytes: text.len(), memory: 1 << 24 }).unwrap();
+        let prepare = if i % 2 == 0 { Shaped::new } else { Shaped::vertical_rl };
+        let s = prepare(&text, &fonts, &Style::default(), &lim).unwrap();
+        let frames = [Frame::Area { origin: [0., 0.], width: 29., height: 30. }, Frame::Point { origin: [0., 0.] }];
+        let whole = s.lay_out(&frames, Align::Start).unwrap();
+        let p = s.lay_out(&frames[..1], Align::Start).unwrap();
+        let rest = s.resume(&p, &frames[1..]).unwrap();
+        assert_eq!(whole.glyphs(), rest.glyphs());
+        assert_eq!(whole.carets(), rest.carets());
+        let mut ranges: Vec<_> = whole.glyphs().iter().map(|g| (g.bytes.start, g.bytes.end)).collect();
+        ranges.dedup();
+        ranges.sort_unstable();
+        let mut pos = 0;
+        for (a, b) in ranges {
+            while pos < a && text.as_bytes()[pos] == b'\n' {
+                pos += 1;
+            }
+            assert_eq!(pos, a, "{text:?}");
+            assert!(a < b && analysis.graphemes().any(|r| r.start == a) && analysis.graphemes().any(|r| r.end == b));
+            pos = b;
+        }
+        assert!(text[pos..].chars().all(|c| c == '\n'));
+    }
+}

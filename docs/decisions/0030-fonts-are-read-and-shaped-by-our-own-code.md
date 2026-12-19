@@ -401,6 +401,26 @@ would overlap the glyphs. Turned and horizontal runs keep cursive joining.
 On 4,000 horizontal cases the column change increased charged storage by 8 to 4,128 bytes, up to 5.99%.
 Text near its memory limit can therefore be refused even when it fitted before.
 
+**Indic groups (commit 9).** Devanagari, Bengali, Gurmukhi, Gujarati, Odia, Tamil, Telugu, Kannada and
+Malayalam select the new tag, then the old, independently for substitution and positioning. Default-only
+substitution keeps the generic order and reports it. The face of each grapheme stays fixed. A virama can
+link adjacent graphemes within the same run. Keep the original caret stops but allow even emergency breaks
+only between groups. Hidden joiners and deleted glyphs retain source coverage. Broken groups can use a
+dotted circle from their own face. A group split by fallback keeps both faces and reports the split.
+
+Probe the actual font's pairs on charged copies before choosing the base. Apply staged substitutions
+within the group. A successful initial ra substitution can move, while a Malayalam dot reph is encoded
+directly. Place sign components by script and scalar, independently of the Unicode position category.
+Keep each scalar start for feature checks. Stable bucket passes merge only the crossed grapheme intervals
+for display. The interpreter, probes, storage and moves spend the same call budget. A long chain of
+ligatures can exhaust that budget through repeated suffix movement and is then refused as a whole.
+
+The written faces in `crates/text/tests/indic` exercise both tag plans against independent harfrust 0.5.2
+results. In `pairs.txt` the columns are the full reph sequence and the leading half-form sequence. In
+`signs.txt` each row gives script, plan, scalar, mapped glyph and visible output with half disabled.
+U+094E, U+094F and U+A8FF use glyphs 46 to 48 after the other signs. U+A8FF is outside the Devanagari block.
+Real-font coverage here is limited to Noto Sans Devanagari. The other eight are tested on written faces.
+
 ## Alternatives that lost
 
 - **Admitting read-fonts, skrifa and harfrust, and four Unicode crates** (in the cargo cache: read-fonts 45,529 lines,

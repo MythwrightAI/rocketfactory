@@ -20,8 +20,8 @@ native rocketfactory-unicode lib              7
 native rocketfactory-unicode test:conformance 6
 native rocketfactory-unicode doc              0
 native rocketfactory-text lib 5
-native rocketfactory-text test:shape 37
-native rocketfactory-text test:fuzz 1
+native rocketfactory-text test:shape 46
+native rocketfactory-text test:fuzz 2
 native rocketfactory-text doc 0
 native rocketfactory-audio  lib               0
 native rocketfactory-audio  test:audio       82
@@ -87,8 +87,8 @@ wasm   rocketfactory-font   test:fuzz         4
 wasm   rocketfactory-unicode lib              7
 wasm   rocketfactory-unicode test:conformance 6
 wasm rocketfactory-text lib 5
-wasm rocketfactory-text test:shape 37
-wasm rocketfactory-text test:fuzz 1
+wasm rocketfactory-text test:shape 46
+wasm rocketfactory-text test:fuzz 2
 wasm   rocketfactory-audio  lib               0
 wasm   rocketfactory-audio  test:audio       82
 wasm   rocketfactory-mix    lib               0

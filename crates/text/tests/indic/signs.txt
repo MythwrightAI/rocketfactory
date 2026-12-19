@@ -1,0 +1,282 @@
+Devanagari new U+093A g24 3 13 24 14 12
+Devanagari new U+093B g25 3 13 25 14 12
+Devanagari new U+093E g26 3 13 26 14 12
+Devanagari new U+093F g27 27 3 13 14 12
+Devanagari new U+0940 g28 3 13 28 14 12
+Devanagari new U+0941 g29 3 13 29 14 12
+Devanagari new U+0942 g30 3 13 30 14 12
+Devanagari new U+0943 g31 3 13 31 14 12
+Devanagari new U+0944 g32 3 13 32 14 12
+Devanagari new U+0945 g33 3 13 33 14 12
+Devanagari new U+0946 g34 3 13 34 14 12
+Devanagari new U+0947 g35 3 13 35 14 12
+Devanagari new U+0948 g36 3 13 36 14 12
+Devanagari new U+0949 g37 3 13 37 14 12
+Devanagari new U+094A g38 3 13 38 14 12
+Devanagari new U+094B g39 3 13 39 14 12
+Devanagari new U+094C g40 3 13 40 14 12
+Devanagari new U+0955 g41 3 13 41 14 12
+Devanagari new U+0956 g42 3 13 42 14 12
+Devanagari new U+0957 g43 3 13 43 14 12
+Devanagari new U+0962 g44 3 13 44 14 12
+Devanagari new U+0963 g45 3 13 45 14 12
+Devanagari old U+093A g24 3 4 24 2 14 12
+Devanagari old U+093B g25 3 4 25 2 14 12
+Devanagari old U+093E g26 3 4 26 2 14 12
+Devanagari old U+093F g27 27 3 13 14 12
+Devanagari old U+0940 g28 3 4 28 2 14 12
+Devanagari old U+0941 g29 3 4 29 2 14 12
+Devanagari old U+0942 g30 3 4 30 2 14 12
+Devanagari old U+0943 g31 3 4 31 2 14 12
+Devanagari old U+0944 g32 3 4 32 2 14 12
+Devanagari old U+0945 g33 3 4 33 2 14 12
+Devanagari old U+0946 g34 3 4 34 2 14 12
+Devanagari old U+0947 g35 3 4 35 2 14 12
+Devanagari old U+0948 g36 3 4 36 2 14 12
+Devanagari old U+0949 g37 3 4 37 2 14 12
+Devanagari old U+094A g38 3 4 38 2 14 12
+Devanagari old U+094B g39 3 4 39 2 14 12
+Devanagari old U+094C g40 3 4 40 2 14 12
+Devanagari old U+0955 g41 3 4 41 2 14 12
+Devanagari old U+0956 g42 3 4 42 2 14 12
+Devanagari old U+0957 g43 3 4 43 2 14 12
+Devanagari old U+0962 g44 3 4 44 2 14 12
+Devanagari old U+0963 g45 3 4 45 2 14 12
+Bengali new U+09BE g24 3 13 12 14 24
+Bengali new U+09BF g25 25 3 13 12 14
+Bengali new U+09C0 g26 3 13 12 14 26
+Bengali new U+09C1 g27 3 13 27 12 14
+Bengali new U+09C2 g28 3 13 28 12 14
+Bengali new U+09C3 g29 3 13 29 12 14
+Bengali new U+09C4 g30 3 13 30 12 14
+Bengali new U+09C7 g31 31 3 13 12 14
+Bengali new U+09C8 g32 32 3 13 12 14
+Bengali new U+09CB g33 31 3 13 12 14 24
+Bengali new U+09CC g34 31 3 13 12 14 35
+Bengali new U+09D7 g35 3 13 12 14 35
+Bengali new U+09E2 g36 3 13 36 12 14
+Bengali new U+09E3 g37 3 13 37 12 14
+Bengali old U+09BE g24 3 13 12 14 24
+Bengali old U+09BF g25 25 3 13 12 14
+Bengali old U+09C0 g26 3 13 12 14 26
+Bengali old U+09C1 g27 3 4 27 12 2 14
+Bengali old U+09C2 g28 3 4 28 12 2 14
+Bengali old U+09C3 g29 3 4 29 12 2 14
+Bengali old U+09C4 g30 3 4 30 12 2 14
+Bengali old U+09C7 g31 31 3 13 12 14
+Bengali old U+09C8 g32 32 3 13 12 14
+Bengali old U+09CB g33 31 3 13 12 14 24
+Bengali old U+09CC g34 31 3 13 12 14 35
+Bengali old U+09D7 g35 3 13 12 14 35
+Bengali old U+09E2 g36 3 4 36 12 2 14
+Bengali old U+09E3 g37 3 4 37 12 2 14
+Gurmukhi new U+0A3E g24 3 13 14 24 12
+Gurmukhi new U+0A3F g25 25 3 13 14 12
+Gurmukhi new U+0A40 g26 3 13 14 26 12
+Gurmukhi new U+0A41 g27 3 13 14 27 12
+Gurmukhi new U+0A42 g28 3 13 14 28 12
+Gurmukhi new U+0A47 g29 3 13 14 29 12
+Gurmukhi new U+0A48 g30 3 13 14 30 12
+Gurmukhi new U+0A4B g31 3 13 14 31 12
+Gurmukhi new U+0A4C g32 3 13 14 32 12
+Gurmukhi old U+0A3E g24 3 13 14 24 12
+Gurmukhi old U+0A3F g25 25 3 13 14 12
+Gurmukhi old U+0A40 g26 3 13 14 26 12
+Gurmukhi old U+0A41 g27 3 13 14 27 12
+Gurmukhi old U+0A42 g28 3 13 14 28 12
+Gurmukhi old U+0A47 g29 3 13 14 29 12
+Gurmukhi old U+0A48 g30 3 13 14 30 12
+Gurmukhi old U+0A4B g31 3 13 14 31 12
+Gurmukhi old U+0A4C g32 3 13 14 32 12
+Gujarati new U+0ABE g24 3 13 14 24 12
+Gujarati new U+0ABF g25 25 3 13 14 12
+Gujarati new U+0AC0 g26 3 13 14 26 12
+Gujarati new U+0AC1 g27 3 13 14 27 12
+Gujarati new U+0AC2 g28 3 13 14 28 12
+Gujarati new U+0AC3 g29 3 13 14 29 12
+Gujarati new U+0AC4 g30 3 13 14 30 12
+Gujarati new U+0AC5 g31 3 13 31 14 12
+Gujarati new U+0AC7 g32 3 13 32 14 12
+Gujarati new U+0AC8 g33 3 13 33 14 12
+Gujarati new U+0AC9 g34 3 13 14 34 12
+Gujarati new U+0ACB g35 3 13 14 35 12
+Gujarati new U+0ACC g36 3 13 14 36 12
+Gujarati new U+0AE2 g37 3 13 14 37 12
+Gujarati new U+0AE3 g38 3 13 14 38 12
+Gujarati old U+0ABE g24 3 13 14 24 12
+Gujarati old U+0ABF g25 25 3 13 14 12
+Gujarati old U+0AC0 g26 3 13 14 26 12
+Gujarati old U+0AC1 g27 3 13 14 27 12
+Gujarati old U+0AC2 g28 3 13 14 28 12
+Gujarati old U+0AC3 g29 3 13 14 29 12
+Gujarati old U+0AC4 g30 3 13 14 30 12
+Gujarati old U+0AC5 g31 3 4 31 2 14 12
+Gujarati old U+0AC7 g32 3 4 32 2 14 12
+Gujarati old U+0AC8 g33 3 4 33 2 14 12
+Gujarati old U+0AC9 g34 3 13 14 34 12
+Gujarati old U+0ACB g35 3 13 14 35 12
+Gujarati old U+0ACC g36 3 13 14 36 12
+Gujarati old U+0AE2 g37 3 13 14 37 12
+Gujarati old U+0AE3 g38 3 13 14 38 12
+Odia new U+0B3E g24 3 12 13 14 24
+Odia new U+0B3F g25 3 25 12 13 14
+Odia new U+0B40 g26 3 12 13 14 26
+Odia new U+0B41 g27 3 12 13 27 14
+Odia new U+0B42 g28 3 12 13 28 14
+Odia new U+0B43 g29 3 12 13 29 14
+Odia new U+0B44 g30 3 12 13 30 14
+Odia new U+0B47 g31 31 3 12 13 14
+Odia new U+0B48 g32 31 3 36 12 13 14
+Odia new U+0B4B g33 31 3 12 13 14 24
+Odia new U+0B4C g34 31 3 12 13 14 37
+Odia new U+0B55 g35 3 12 13 14 35
+Odia new U+0B56 g36 3 36 12 13 14
+Odia new U+0B57 g37 3 12 13 14 37
+Odia new U+0B62 g38 3 12 13 38 14
+Odia new U+0B63 g39 3 12 13 39 14
+Odia old U+0B3E g24 3 12 13 14 24
+Odia old U+0B3F g25 3 25 12 13 14
+Odia old U+0B40 g26 3 12 13 14 26
+Odia old U+0B41 g27 3 12 4 27 2 14
+Odia old U+0B42 g28 3 12 4 28 2 14
+Odia old U+0B43 g29 3 12 4 29 2 14
+Odia old U+0B44 g30 3 12 4 30 2 14
+Odia old U+0B47 g31 31 3 12 13 14
+Odia old U+0B48 g32 31 3 36 12 13 14
+Odia old U+0B4B g33 31 3 12 13 14 24
+Odia old U+0B4C g34 31 3 12 13 14 37
+Odia old U+0B55 g35 3 12 13 14 35
+Odia old U+0B56 g36 3 36 12 13 14
+Odia old U+0B57 g37 3 12 13 14 37
+Odia old U+0B62 g38 3 12 4 38 2 14
+Odia old U+0B63 g39 3 12 4 39 2 14
+Tamil new U+0BBE g24 3 13 14 24 12
+Tamil new U+0BBF g25 3 13 14 25 12
+Tamil new U+0BC0 g26 3 13 26 14 12
+Tamil new U+0BC1 g27 3 13 14 27 12
+Tamil new U+0BC2 g28 3 13 14 28 12
+Tamil new U+0BC6 g29 29 3 13 14 12
+Tamil new U+0BC7 g30 30 3 13 14 12
+Tamil new U+0BC8 g31 31 3 13 14 12
+Tamil new U+0BCA g32 29 3 13 14 24 12
+Tamil new U+0BCB g33 30 3 13 14 24 12
+Tamil new U+0BCC g34 29 3 13 14 35 12
+Tamil new U+0BD7 g35 3 13 14 35 12
+Tamil old U+0BBE g24 3 13 14 24 12
+Tamil old U+0BBF g25 3 13 14 25 12
+Tamil old U+0BC0 g26 3 4 26 2 14 12
+Tamil old U+0BC1 g27 3 13 14 27 12
+Tamil old U+0BC2 g28 3 13 14 28 12
+Tamil old U+0BC6 g29 29 3 13 14 12
+Tamil old U+0BC7 g30 30 3 13 14 12
+Tamil old U+0BC8 g31 31 3 13 14 12
+Tamil old U+0BCA g32 29 3 13 14 24 12
+Tamil old U+0BCB g33 30 3 13 14 24 12
+Tamil old U+0BCC g34 29 3 13 14 35 12
+Tamil old U+0BD7 g35 3 13 14 35 12
+Telugu new U+0C3E g24 3 24 13 14 12
+Telugu new U+0C3F g25 3 25 13 14 12
+Telugu new U+0C40 g26 3 26 13 14 12
+Telugu new U+0C41 g27 3 27 13 14 12
+Telugu new U+0C42 g28 3 28 13 14 12
+Telugu new U+0C43 g29 3 13 29 14 12
+Telugu new U+0C44 g30 3 13 30 14 12
+Telugu new U+0C46 g31 3 31 13 14 12
+Telugu new U+0C47 g32 3 32 13 14 12
+Telugu new U+0C48 g33 3 31 38 13 14 12
+Telugu new U+0C4A g34 3 34 13 14 12
+Telugu new U+0C4B g35 3 35 13 14 12
+Telugu new U+0C4C g36 3 36 13 14 12
+Telugu new U+0C55 g37 3 37 13 14 12
+Telugu new U+0C56 g38 3 38 13 14 12
+Telugu new U+0C62 g39 3 39 13 14 12
+Telugu new U+0C63 g40 3 40 13 14 12
+Telugu old U+0C3E g24 3 24 13 14 12
+Telugu old U+0C3F g25 3 25 13 14 12
+Telugu old U+0C40 g26 3 26 13 14 12
+Telugu old U+0C41 g27 3 27 13 14 12
+Telugu old U+0C42 g28 3 28 13 14 12
+Telugu old U+0C43 g29 3 4 29 2 14 12
+Telugu old U+0C44 g30 3 4 30 2 14 12
+Telugu old U+0C46 g31 3 31 13 14 12
+Telugu old U+0C47 g32 3 32 13 14 12
+Telugu old U+0C48 g33 3 31 38 13 14 12
+Telugu old U+0C4A g34 3 34 13 14 12
+Telugu old U+0C4B g35 3 35 13 14 12
+Telugu old U+0C4C g36 3 36 13 14 12
+Telugu old U+0C55 g37 3 37 13 14 12
+Telugu old U+0C56 g38 3 38 13 14 12
+Telugu old U+0C62 g39 3 39 13 14 12
+Telugu old U+0C63 g40 3 40 13 14 12
+Kannada new U+0CBE g24 3 24 13 14 12
+Kannada new U+0CBF g25 3 25 13 14 12
+Kannada new U+0CC0 g26 3 25 13 37 14 12
+Kannada new U+0CC1 g27 3 27 13 14 12
+Kannada new U+0CC2 g28 3 28 13 14 12
+Kannada new U+0CC3 g29 3 13 29 14 12
+Kannada new U+0CC4 g30 3 13 30 14 12
+Kannada new U+0CC6 g31 3 31 13 14 12
+Kannada new U+0CC7 g32 3 31 13 37 14 12
+Kannada new U+0CC8 g33 3 31 13 38 14 12
+Kannada new U+0CCA g34 3 31 28 13 14 12
+Kannada new U+0CCB g35 3 31 28 13 37 14 12
+Kannada new U+0CCC g36 3 36 13 14 12
+Kannada new U+0CD5 g37 3 13 37 14 12
+Kannada new U+0CD6 g38 3 13 38 14 12
+Kannada new U+0CE2 g39 3 39 13 14 12
+Kannada new U+0CE3 g40 3 40 13 14 12
+Kannada old U+0CBE g24 3 24 13 14 12
+Kannada old U+0CBF g25 3 25 13 14 12
+Kannada old U+0CC0 g26 3 25 4 37 2 14 12
+Kannada old U+0CC1 g27 3 27 13 14 12
+Kannada old U+0CC2 g28 3 28 13 14 12
+Kannada old U+0CC3 g29 3 4 29 2 14 12
+Kannada old U+0CC4 g30 3 4 30 2 14 12
+Kannada old U+0CC6 g31 3 31 13 14 12
+Kannada old U+0CC7 g32 3 31 4 37 2 14 12
+Kannada old U+0CC8 g33 3 31 4 38 2 14 12
+Kannada old U+0CCA g34 3 31 28 13 14 12
+Kannada old U+0CCB g35 3 31 28 4 37 2 14 12
+Kannada old U+0CCC g36 3 36 13 14 12
+Kannada old U+0CD5 g37 3 4 37 2 14 12
+Kannada old U+0CD6 g38 3 4 38 2 14 12
+Kannada old U+0CE2 g39 3 39 13 14 12
+Kannada old U+0CE3 g40 3 40 13 14 12
+Malayalam new U+0D3E g24 3 17 13 14 24
+Malayalam new U+0D3F g25 3 17 13 14 25
+Malayalam new U+0D40 g26 3 17 13 14 26
+Malayalam new U+0D41 g27 3 17 13 14 27
+Malayalam new U+0D42 g28 3 17 13 14 28
+Malayalam new U+0D43 g29 3 17 13 14 29
+Malayalam new U+0D44 g30 3 17 13 14 30
+Malayalam new U+0D46 g31 31 3 17 13 14
+Malayalam new U+0D47 g32 32 3 17 13 14
+Malayalam new U+0D48 g33 33 3 17 13 14
+Malayalam new U+0D4A g34 31 3 17 13 14 24
+Malayalam new U+0D4B g35 32 3 17 13 14 24
+Malayalam new U+0D4C g36 31 3 17 13 14 37
+Malayalam new U+0D57 g37 3 17 13 14 37
+Malayalam new U+0D62 g38 3 17 13 14 38
+Malayalam new U+0D63 g39 3 17 13 14 39
+Malayalam old U+0D3E g24 3 17 13 14 24
+Malayalam old U+0D3F g25 3 17 13 14 25
+Malayalam old U+0D40 g26 3 17 13 14 26
+Malayalam old U+0D41 g27 3 17 13 14 27
+Malayalam old U+0D42 g28 3 17 13 14 28
+Malayalam old U+0D43 g29 3 17 13 14 29
+Malayalam old U+0D44 g30 3 17 13 14 30
+Malayalam old U+0D46 g31 31 3 17 13 14
+Malayalam old U+0D47 g32 32 3 17 13 14
+Malayalam old U+0D48 g33 33 3 17 13 14
+Malayalam old U+0D4A g34 31 3 17 13 14 24
+Malayalam old U+0D4B g35 32 3 17 13 14 24
+Malayalam old U+0D4C g36 31 3 17 13 14 37
+Malayalam old U+0D57 g37 3 17 13 14 37
+Malayalam old U+0D62 g38 3 17 13 14 38
+Malayalam old U+0D63 g39 3 17 13 14 39
+Devanagari new U+094E g46 46 3 13 14 12
+Devanagari new U+094F g47 3 13 47 14 12
+Devanagari new U+A8FF g48 3 13 48 14 12
+Devanagari old U+094E g46 46 3 13 14 12
+Devanagari old U+094F g47 3 4 47 2 14 12
+Devanagari old U+A8FF g48 3 4 48 2 14 12
