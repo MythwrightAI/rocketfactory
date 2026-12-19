@@ -122,6 +122,7 @@ pub struct Line {
     /// Signed pen displacement.
     pub advance: f64,
     /// Distance between extreme pen positions excluding logical trailing whitespace.
+    /// A wrapped layout can break differently at its widest line’s width.
     pub width: f64,
     /// Common ascent.
     pub ascent: f64,
@@ -179,6 +180,7 @@ impl Cluster {
 }
 #[derive(Debug)]
 struct Held {
+    margin: Option<f64>,
     text: String,
     analysis: u::Analysis,
     raw: Layout,
@@ -279,6 +281,8 @@ impl<'f> Shaped<'f> {
         let base = a.paragraphs().last().map_or(0, |x| x.1);
         b.reserve(cs, 1)?;
         cs.push(Cluster::new(n, text.len(), 0, false, base, base));
+        let mut eligible = true;
+        let mut separator = false;
         let mut ops = a.layout_breaks(false).peekable();
         for i in 0..cs.len() - 1 {
             b.pay(1)?;
@@ -290,22 +294,30 @@ impl<'f> Shaped<'f> {
                 && cs[i - 1].level == c.level
                 && a.scalars()[cs[i - 1].scalar as usize].script == script
                 && (complex[c.face as usize] || matches!(&script, b"Arab" | b"Syrc" | b"Mong"));
-            cs[i].unsafe_before = unsafe_before;
+            // Preparation already broke the run at a paragraph edge.
+            cs[i].unsafe_before = separator || (unsafe_before && cs[i - 1].op != Some(Break::Hard));
             // Keep a space with a visible combining mark in the measured span.
             let scalars = &a.scalars()[cs[i].scalar as usize..cs[i + 1].scalar as usize];
             b.pay(scalars.len())?;
+            separator = matches!(scalars[0].ch, '\u{b}' | '\u{c}' | '\u{2028}');
+            eligible &= !separator && !matches!(scalars[0].ch, '\u{1c}'..='\u{1e}');
             cs[i].whitespace = scalars.iter().all(|s| {
-                matches!(s.ch, '\t'..='\r' | '\u{1c}'..='\u{1e}' | '\u{85}')
-                    || matches!(u::properties(s.ch).category(), "Zs" | "Zl" | "Zp")
+                matches!(s.ch,
+                '\t'..='\r' | '\u{1c}'..='\u{1e}' | '\u{85}' | '\u{2028}' | '\u{2029}'
+                | ' ' | '\u{1680}' | '\u{2000}'..='\u{2006}' | '\u{2008}'..='\u{200b}'
+                | '\u{205f}' | '\u{3000}')
             });
             if ops.peek().is_some_and(|x| x.0 == cs[i + 1].byte as usize) {
                 cs[i].op = ops.next().map(|x| x.1)
             }
         }
         drop(ops);
+        let mut total = 0.;
         let mut j = 0;
         for (k, g) in raw.glyphs.iter().enumerate() {
             b.pay(1)?;
+            eligible &= g.advance >= 0.;
+            total += g.advance;
             if k > 0 && raw.glyphs[k - 1].bytes == g.bytes {
                 continue;
             }
@@ -333,12 +345,14 @@ impl<'f> Shaped<'f> {
         if j + 1 != cs.len() {
             return Err(Error::Invalid("cluster coverage"));
         }
+        cs[j].unsafe_before = separator;
         cs[j].glyph = raw.glyphs.len() as u32;
         raw.steps = steps - b.left;
         raw.peak = b.peak;
         Ok(Self {
             fonts,
             held: Arc::new(Held {
+                margin: eligible.then_some(total / 268435456.),
                 text: text.into(),
                 analysis: a,
                 raw,
@@ -449,7 +463,7 @@ impl Held {
         l.steps = self.steps - b.left;
         l
     }
-    fn cut(&self, start: usize, width: f64, b: &mut Budget) -> Result<usize, Error> {
+    fn cut(&self, start: usize, width: f64, b: &mut Budget) -> Result<(usize, Option<usize>), Error> {
         let cs = self.cs();
         let mut legal = None;
         let mut m = Measure::default();
@@ -459,15 +473,27 @@ impl Held {
             // Pending spaces count only if we take another non-space. Keep
             // scanning after an oversized first grapheme for its spaces too.
             if !c.whitespace && m.width() > width && i > start {
-                return Ok(legal.unwrap_or(i));
+                let strict = legal.unwrap_or(i);
+                // Only a hard start can speculate. The margin rules out a trial,
+                // never accepts a line (decision 0030).
+                let hard = start == 0 || cs[start - 1].op == Some(Break::Hard);
+                if hard && !self.margin.is_some_and(|margin| m.pen > width + margin) {
+                    for (j, tail) in cs.iter().enumerate().skip(i) {
+                        b.pay(1)?;
+                        if matches!(tail.op, Some(Break::Hard | Break::End)) {
+                            return Ok((j + 1, Some(strict)));
+                        }
+                    }
+                }
+                return Ok((strict, None));
             }
             match c.op {
-                Some(Break::Hard | Break::End) => return Ok(i + 1),
+                Some(Break::Hard | Break::End) => return Ok((i + 1, None)),
                 Some(Break::Allowed) => legal = Some(i + 1),
                 None => {}
             }
         }
-        Ok(cs.len() - 1)
+        Ok((cs.len() - 1, None))
     }
     fn retreat(&self, start: usize, end: usize, b: &mut Budget) -> Result<usize, Error> {
         for i in (start + 1..end).rev() {
@@ -529,8 +555,9 @@ impl Shaped<'_> {
         let start = l.flow.next;
         let first = l.glyphs.len();
         b.bytes = cs[start].byte as usize..h.text.len();
-        let mut end = h.cut(start, width, b)?;
-        for attempt in 0..=2 {
+        let (mut end, mut fallback) = h.cut(start, width, b)?;
+        let mut retreats = 2;
+        loop {
             let bytes = cs[start].byte as usize..cs[end].byte as usize;
             b.bytes = bytes.clone();
             b.face = cs[start].face as usize;
@@ -562,7 +589,13 @@ impl Shaped<'_> {
             }
             bounded(m.width())?;
             if m.width() > width {
-                if attempt < 2 && content > start + 1 {
+                if let Some(strict) = fallback.take() {
+                    l.glyphs.truncate(first);
+                    end = strict;
+                    continue;
+                }
+                if retreats > 0 && content > start + 1 {
+                    retreats -= 1;
                     l.glyphs.truncate(first);
                     end = h.retreat(start, content, b)?;
                     continue;
@@ -857,4 +890,86 @@ fn forced_lines() {
         m.add(v).unwrap()
     }
     assert_eq!((m.pen, m.width()), (0., 7.));
+}
+
+#[test]
+fn paragraph_edges_and_gate() {
+    use rocketfactory_font::{FontLimits, Source};
+    let lim = FontLimits::default();
+    let data = include_bytes!("../../font/tests/fonts/Ubuntu[wdth,wght].ttf");
+    let f = Font::read(&Source::new(data.as_slice().into(), &lim).unwrap(), 0, &lim).unwrap();
+    let refs = [&f];
+    let limits = TextLimits::default();
+    let fonts = Fonts::new(&refs, &limits).unwrap();
+    for direction in [Direction::Ltr, Direction::Rtl] {
+        let style = Style { direction, ..Default::default() };
+        let mut s = Shaped::new(
+            "AV\u{2067}VA  \nVA\u{202a}AV  \nquick quick Ty aaa Wa b quick office",
+            &fonts,
+            &style,
+            &limits,
+        )
+        .unwrap();
+        let h = &s.held;
+        assert!(h.margin.is_some());
+        let p = s.lay_out(&[Frame::Point { origin: [0.; 2] }], Align::Left).unwrap();
+        for line in p.lines() {
+            let r = h.cs().partition_point(|c| c.byte < line.bytes.start as u32)
+                ..h.cs().partition_point(|c| c.byte < line.bytes.end as u32);
+            let trial = |force| {
+                let (mut l, mut b) = h.start(None, Align::Left).unwrap();
+                b.bytes = line.bytes.clone();
+                s.trial(r.clone(), &mut l, &mut b, force).unwrap();
+                (format!("{:?}", l.glyphs), b.left)
+            };
+            let normal = trial(false);
+            let forced = trial(true);
+            assert_eq!(normal.0, forced.0);
+            assert!(normal.1 > forced.1);
+        }
+        let frames = [Frame::Area { origin: [0.; 2], width: 45., height: 1000. }];
+        let signature = |s: &Shaped<'_>| {
+            let l = s.lay_out(&frames, Align::Left).unwrap();
+            format!("{:?}{:?}{:?}{:?}", l.lines(), l.glyphs(), l.carets(), l.notes())
+        };
+        let gated = signature(&s);
+        drop(p);
+        Arc::get_mut(&mut s.held).unwrap().margin = None;
+        assert_eq!(gated, signature(&s));
+        for sep in ['\u{b}', '\u{c}', '\u{2028}'] {
+            let text = format!("VA{sep}AV");
+            let s = Shaped::new(&text, &fonts, &style, &limits).unwrap();
+            assert!(s.held.margin.is_none());
+            assert!(s.held.cs()[3].unsafe_before);
+            let point = Frame::Point { origin: [0.; 2] };
+            let l = s.lay_out(&[point], Align::Left).unwrap();
+            for (line, t) in l.lines().iter().zip(["VA", "AV"]) {
+                let single = lay_out(t, &fonts, &style, &limits, point, Align::Left).unwrap();
+                assert_eq!(line.width, single.lines()[0].width);
+            }
+        }
+    }
+}
+
+#[test]
+fn suffix_members() {
+    use rocketfactory_font::{FontLimits, Source};
+    let lim = FontLimits::default();
+    let data = include_bytes!("../../font/tests/fonts/Tuffy.ttf");
+    let f = Font::read(&Source::new(data.as_slice().into(), &lim).unwrap(), 0, &lim).unwrap();
+    let refs = [&f];
+    let limits = TextLimits::default();
+    let fonts = Fonts::new(&refs, &limits).unwrap();
+    for c in [
+        9, 10, 11, 12, 13, 28, 29, 30, 32, 133, 5760, 8192, 8193, 8194, 8195, 8196, 8197, 8198, 8200, 8201, 8202, 8203,
+        8232, 8233, 8287, 12288,
+    ] {
+        let ch = char::from_u32(c).unwrap();
+        for t in [format!("{ch}"), format!("{ch}{ch}"), format!("a{ch}"), format!("a{ch}b")] {
+            let s = Shaped::new(&t, &fonts, &Style::default(), &limits).unwrap();
+            for (cluster, scalar) in s.held.cs().iter().zip(t.chars()) {
+                assert_eq!(cluster.whitespace, scalar == ch, "{c}");
+            }
+        }
+    }
 }

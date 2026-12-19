@@ -318,6 +318,65 @@ either edge is unsafe or levels change. After at most two retreats, accept exces
 Alignment translates natural pen positions without shaping. Carets carry affinity at wraps and bidi
 boundaries. Positions inside a ligature divide its span evenly and are marked approximate.
 
+**Exact hard-line fits (card 115).** A box at least as wide as the reported point line
+keeps that hard line intact. Use the same visual pen extremes for acceptance and reporting,
+strictly, before translation. If the first greedy cut falls short at a hard start, try the
+whole hard line once unless the bound below proves excess. On excess discard the glyphs,
+keep the allocation and charge, and try the original cut with both retreats intact.
+A resource refusal aborts even a speculative trial. Never speculate again at a soft wrap.
+Whole paragraphs reuse the prepared run at their own edges. A changed L1 level or an
+edge beside U+000B, U+000C or U+2028 forces charged reshaping. A separator can double
+work and cause a new refusal on a long partial frame (card 120).
+
+Disable skipping for any negative advance or U+000B, U+000C, U+001C–001E or U+2028.
+Otherwise the hard line is a preparation paragraph with identical L1 levels. If the
+provisional content pen at first excess exceeds width plus 2^-28 of the total text
+advance, skip H. Otherwise try H. Only its strict visual span can accept.
+
+For a proof let T be the exact sum of nonnegative advances, u = 2^-53, N = 2^22.
+A chain of N rounded operations on positive sums has relative error at most
+g = Nu/(1-Nu) < 4.66e-10. Summing glyph groups costs at most gT. For a group
+of width W split k ways, the rounded share differs by at most uW/k. In repeated
+subtraction each exact intermediate before rounding is bounded in magnitude by
+W plus accumulated errors and uW. Thus residual error is at most g(1+u)W.
+Adding that residual to the last share cancels the division error across the
+group and costs at most 2uW. Partial groups never exceed W before these errors.
+Logical summation adds less than 1.01gT. Visual summation perturbs either endpoint
+by at most gT, including hanging glyphs, and span subtraction costs at most 2uT.
+A content prefix cannot exceed the exact visual content span since advances are
+nonnegative. The combined error is below 6gT, covered by 2^-28 even using
+a rounded total and one rounded threshold addition for widths near or below T.
+For widths above twice T no excess is possible. Zero advances are exact and the
+font fixed-point scales and minimum size keep nonzero shares in the normal range.
+
+Use the maximal logical suffix of whole extended graphemes whose **every**
+scalar is in this closed list (hexadecimal Unicode values, inclusive).
+
+| Members | Reason |
+|---|---|
+| 0009–000D, 001C–001E, 0085, 2028, 2029 | Tab and existing break controls and separators |
+| 0020, 1680, 2000–2006, 2008–200A, 205F, 3000 | Ordinary spacing separators |
+| 200B | Zero-width space can end a run in either order with spaces |
+
+Thus 00A0, 2007 and 202F stay measured even before a hard break, emergency
+cut or end. Their nonbreaking space is intentional. 2060 and 200D also stop
+the suffix, so a preceding space counts. A space with a combining mark stays
+whole and measured. This predicate creates no opportunity, alters no bidi
+class and never skips source. CRLF stays together. Use the same predicate
+in cut, retreat and measurement. Interior spaces count when content follows.
+Keep all suffix bytes, existing glyphs (including hidden ones), advances and
+grapheme stops. Do not synthesize ink or stops inside a grapheme. Align the
+measured span by subtracting its minimum after applying Left, Right, Center,
+Start or End slack as in step 7. L1 may put the suffix on the visual left.
+A suffix-only line has zero width even in a zero-width area.
+
+This changes step 7. For each of U+00A0, U+2007 and U+202F as N, at the width
+of “aaa bbb”, “aaa bbbN” now wraps after “aaa ” instead of hanging N, including
+before a hard break. At the width of “aaa”, “aaaNbbb” can now cut before N instead
+of after. A wrapped layout’s widest line does not guarantee identical reflow.
+In the council’s resize probe, breaks changed for Hebrew 1560/3661, Arabic 761/3930,
+mixed 556/3707 and Ubuntu 157/3975. Card 121 covers that separate question.
+
 In the council's English sample with the variable Ubuntu face, one `outlines` call reaches its work
 limit at about 8,300 characters (bytes 8328..8329). Outlining a line or frame range has a separate
 follow-up card. For 1,024 frames the council measured 425 thousand steps, 0.007 s and 2.6 MB peak in

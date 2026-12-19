@@ -751,3 +751,91 @@ fn hanging_spaces_fit_align_and_resume() {
         }
     }
 }
+
+#[test]
+fn hard_line_round_trip() {
+    let ubuntu = real!("Ubuntu[wdth,wght].ttf");
+    let lib = real!("LiberationSans-Regular.ttf");
+    let arabic = real!("NotoSansArabic-Regular.ttf");
+    let limits = TextLimits::default();
+    for (face, size, text) in [
+        (&ubuntu, 16., "quick quick Ty aaa Wa b quick office"),
+        (&ubuntu, 16., "office cafe\u{301} cafe\u{301} ffl office"),
+        (&lib, 11.3, "דה שלום"),
+        (&lib, 11.3, "office office שלום שלום דה אבג office"),
+        (&arabic, 16., "لا لا ب بسم لا كتاب بسم"),
+        (&arabic, 12., "الله ب محمد سلام لا"),
+    ] {
+        let refs = [face];
+        let fonts = Fonts::new(&refs, &limits).unwrap();
+        for direction in [Direction::Ltr, Direction::Rtl] {
+            let style = Style { size, direction, ..Default::default() };
+            let s = Shaped::new(text, &fonts, &style, &limits).unwrap();
+            let p = s.lay_out(&[POINT], Align::Left).unwrap();
+            let w = p.lines()[0].width;
+            for width in [w.next_down(), w, w.next_up()] {
+                let l = s.lay_out(&[area(width, 500.)], Align::Left).unwrap();
+                assert_eq!(l.lines().len() == 1, width >= w, "{text} {width}");
+                if width >= w {
+                    assert_eq!(l.lines()[0].width.to_bits(), w.to_bits());
+                    assert_eq!(l.notes(), p.notes());
+                }
+            }
+            let multi = format!("{text}\r\n{text}\n{text}");
+            let s = Shaped::new(&multi, &fonts, &style, &limits).unwrap();
+            let p = s.lay_out(&[POINT], Align::Left).unwrap();
+            let w = p.lines().iter().map(|line| line.width).fold(0., f64::max);
+            let frames = [area(w, s.height()); 3];
+            let l = s.lay_out(&frames, Align::Left).unwrap();
+            assert_eq!(l.overflow(), None);
+            for (a, b) in p.lines().iter().zip(l.lines()) {
+                assert_eq!((&a.bytes, a.width.to_bits()), (&b.bytes, b.width.to_bits()));
+            }
+            let first = s.lay_out(&frames[..1], Align::Left).unwrap();
+            same(&l, &s.resume(&first, &frames[1..]).unwrap());
+        }
+    }
+}
+
+#[test]
+fn measured_suffix() {
+    let f = real!("LiberationSans-Regular.ttf");
+    let limits = TextLimits::default();
+    let refs = [&f];
+    let fonts = Fonts::new(&refs, &limits).unwrap();
+    let run = |text: &str, frame| lay_out(text, &fonts, &Style::default(), &limits, frame, Align::Left).unwrap();
+    let width = |text: &str| run(text, POINT).lines()[0].width;
+    let w = width("aaa bbb");
+    for tail in [" \u{200b}", "\u{200b} "] {
+        let t = format!("aaa bbb{tail}ccc");
+        let l = run(&t, area(w, 500.));
+        assert_eq!(l.lines()[0].bytes.end, t.len() - 3);
+    }
+    for ch in ['\u{a0}', '\u{2007}', '\u{202f}'] {
+        for end in ["", "\n"] {
+            let t = format!("aaa bbb{ch}{end}");
+            assert!(width(&t) > w);
+            assert_eq!(run(&t, area(w, 500.)).lines()[0].bytes, 0..4);
+        }
+        assert_eq!(run(&format!("aaa{ch}bbb"), area(width("aaa"), 500.)).lines()[0].bytes, 0..3);
+    }
+    for stop in ['\u{2060}', '\u{200d}', '\u{301}'] {
+        assert!(width(&format!("aaa {stop}")) > width("aaa"));
+    }
+}
+
+#[test]
+fn signed_fit() {
+    let mut bytes = include_bytes!("../../font/fuzz/corpus/font/layout.ttf").to_vec();
+    replace_lookup(&mut bytes, b"GPOS", 1, 0, &[1, 8, 4, (-1600i16) as u16, 1, 1, 2]);
+    let f = font(&bytes);
+    let limits = TextLimits::default();
+    let refs = [&f];
+    let fonts = Fonts::new(&refs, &limits).unwrap();
+    let s = Shaped::new("CBC", &fonts, &Style::default(), &limits).unwrap();
+    let p = s.lay_out(&[POINT], Align::Left).unwrap();
+    assert!(p.glyphs()[1].advance < 0.);
+    let w = p.lines()[0].width;
+    assert!(w > p.lines()[0].advance.abs());
+    assert_eq!(s.lay_out(&[area(w, s.height())], Align::Left).unwrap().overflow(), None);
+}
