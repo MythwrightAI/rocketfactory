@@ -3,16 +3,21 @@
 use std::sync::Arc;
 
 use super::{Affine, Colour, Draw, Element, File, Kind, Path, Point, ReadError, Rgba, Said, Style, values};
-use rocketfactory_vector::{LinearGradient, Stop};
+use rocketfactory_vector::{
+    Gradient,
+    GradientGeometry::{Linear, Radial},
+    Stop,
+};
 
 pub(super) struct Definition {
     at: u32,
-    gradient: Arc<LinearGradient>,
+    gradient: Arc<Gradient>,
     relative: [bool; 4],
+    focus: [Option<(f64, bool)>; 2],
 }
-type Paint = (Option<Rgba>, Option<Arc<LinearGradient>>);
+type Paint = (Option<Rgba>, Option<Arc<Gradient>>);
 
-fn coordinates(e: &Element) -> Option<(LinearGradient, [bool; 4])> {
+fn coordinates(e: &Element) -> Option<(Gradient, [bool; 4])> {
     let boxed = match e.get("gradientUnits").unwrap_or("objectBoundingBox") {
         "objectBoundingBox" => true,
         "userSpaceOnUse" => false,
@@ -22,6 +27,20 @@ fn coordinates(e: &Element) -> Option<(LinearGradient, [bool; 4])> {
         None => Affine::IDENTITY,
         Some(t) => values::transform(t)?,
     };
+    if e.kind == Kind::Radial {
+        let mut relative = [false; 4];
+        let mut value = |i: usize, key: &str| {
+            let v = e.get(key).unwrap_or("50%").trim();
+            relative[i] = !boxed && v.ends_with('%');
+            values::length(v, 1.).filter(|n| n.is_finite())
+        };
+        let centre = Point::new(value(0, "cx")?, value(1, "cy")?);
+        let radius = value(2, "r")?;
+        return Some((
+            Gradient { geometry: Radial { centre, radius }, boxed, transform, stops: Arc::from([]) },
+            relative,
+        ));
+    }
     let mut relative = [false; 4];
     let mut xy = [0.; 4];
     for (i, name) in ["x1", "y1", "x2", "y2"].into_iter().enumerate() {
@@ -30,9 +49,8 @@ fn coordinates(e: &Element) -> Option<(LinearGradient, [bool; 4])> {
         xy[i] = values::length(v, 1.)?;
     }
     Some((
-        LinearGradient {
-            start: Point::new(xy[0], xy[1]),
-            end: Point::new(xy[2], xy[3]),
+        Gradient {
+            geometry: Linear { start: Point::new(xy[0], xy[1]), end: Point::new(xy[2], xy[3]) },
             boxed,
             transform,
             stops: Arc::from([]),
@@ -44,14 +62,15 @@ fn coordinates(e: &Element) -> Option<(LinearGradient, [bool; 4])> {
 impl Draw<'_> {
     pub(in crate::svg) fn gradients(&mut self, file: &mut File, root: &Style) -> Result<(), ReadError> {
         let n = file.elements.len();
-        if !file.elements.iter().any(|e| e.kind == Kind::Linear) {
+        if !file.elements.iter().any(|e| matches!(e.kind, Kind::Linear | Kind::Radial)) {
             return Ok(());
         }
         // Only ancestors of gradients need a second, charged style traversal.
         file.book.kept.blocks::<bool>(n)?;
         let mut needed = vec![false; n];
         for (i, e) in file.elements.iter().enumerate().rev() {
-            needed[i] = e.kind == Kind::Linear || e.children.iter().any(|&child| needed[child as usize]);
+            needed[i] =
+                matches!(e.kind, Kind::Linear | Kind::Radial) || e.children.iter().any(|&child| needed[child as usize]);
         }
         self.collect(file, 0, root, &needed, 0)
     }
@@ -70,7 +89,7 @@ impl Draw<'_> {
             }
             let next = self.deeper(depth)?;
             let (here, _) = self.styled(file, at, style)?;
-            if file.elements[at as usize].kind == Kind::Linear {
+            if matches!(file.elements[at as usize].kind, Kind::Linear | Kind::Radial) {
                 self.definition(file, at, &here)?;
             }
             self.collect(file, at, &here, needed, next)?;
@@ -90,9 +109,36 @@ impl Draw<'_> {
         if let Some(reason) = omitted {
             return file.book.leave_out(Said::plain(reason), true);
         }
-        let invalid = Said::plain("a linear gradient with unsupported coordinates or transform");
+        let invalid = Said::plain(if e.kind == Kind::Radial {
+            "a radial gradient with unsupported coordinates or transform"
+        } else {
+            "a linear gradient with unsupported coordinates or transform"
+        });
         file.book.kept.block(2 * size_of::<usize>())?;
         let Some((mut gradient, relative)) = coordinates(e) else { return file.book.leave_out(invalid, true) };
+        let mut focus = [None; 2];
+        if let Radial { radius, centre } = gradient.geometry {
+            if radius < 0. {
+                return file.book.leave_out(Said::plain("a negative radial gradient radius"), true);
+            }
+            if values::length(e.get("fr").unwrap_or("0"), 1.) != Some(0.) {
+                return file.book.leave_out(Said::plain("a radial gradient with unsupported start radius"), true);
+            }
+            for (i, key) in ["fx", "fy"].iter().enumerate() {
+                if let Some(v) = e.get(key) {
+                    let Some(n) = values::length(v, 1.).filter(|n| n.is_finite()) else {
+                        return file.book.leave_out(invalid, true);
+                    };
+                    let percent = !gradient.boxed && v.trim().ends_with('%');
+                    // Mixed units depend on the viewport of the referencing shape.
+                    if relative[i] != percent {
+                        focus[i] = Some((n, percent));
+                    } else if n != [centre.x, centre.y][i] {
+                        return file.book.leave_out(Said::plain("a radial gradient with displaced focus"), true);
+                    }
+                }
+            }
+        }
         let mut stops = Vec::new();
         let mut last = 0.0f64;
         for i in 0..e.children.len() {
@@ -125,8 +171,8 @@ impl Draw<'_> {
         file.book.kept.block(size_of_val(stops.as_slice()) + 2 * size_of::<usize>())?;
         gradient.stops = stops.into();
         file.book.kept.room(&mut self.gradients, 1)?;
-        file.book.kept.block(size_of::<LinearGradient>() + 2 * size_of::<usize>())?;
-        self.gradients.push(Definition { at, gradient: Arc::new(gradient), relative });
+        file.book.kept.block(size_of::<Gradient>() + 2 * size_of::<usize>())?;
+        self.gradients.push(Definition { at, focus, gradient: Arc::new(gradient), relative });
         Ok(())
     }
 
@@ -149,20 +195,45 @@ impl Draw<'_> {
         let Ok(index) = self.gradients.binary_search_by_key(&at, |d| d.at) else { return Ok(fallback) };
         let def = &self.gradients[index];
         let mut g = def.gradient.clone();
-        if g.boxed && path.bounds().is_none_or(|b| b.width() == 0. || b.height() == 0.) {
-            return Ok(fallback);
-        }
+        let (w, h) = self.viewport;
         if def.relative.contains(&true) {
-            file.book.kept.block(size_of::<LinearGradient>() + 2 * size_of::<usize>())?;
-            let LinearGradient { start, end, .. } = Arc::make_mut(&mut g);
-            for (i, v) in [&mut start.x, &mut start.y, &mut end.x, &mut end.y].into_iter().enumerate() {
+            file.book.kept.block(size_of::<Gradient>() + 2 * size_of::<usize>())?;
+            let scale = |v: &mut f64, i: usize, by: f64| {
                 if def.relative[i] {
-                    *v *= if i % 2 == 0 { self.viewport.0 } else { self.viewport.1 };
+                    *v *= by;
+                }
+            };
+            match &mut Arc::make_mut(&mut g).geometry {
+                Linear { start, end } => {
+                    scale(&mut start.x, 0, w);
+                    scale(&mut start.y, 1, h);
+                    scale(&mut end.x, 2, w);
+                    scale(&mut end.y, 3, h);
+                }
+                Radial { centre, radius } => {
+                    scale(&mut centre.x, 0, w);
+                    scale(&mut centre.y, 1, h);
+                    scale(radius, 2, w.hypot(h) / std::f64::consts::SQRT_2);
                 }
             }
         }
+        let degenerate = match g.geometry {
+            Linear { start, end } => start == end,
+            Radial { centre, radius } => {
+                for (focus, c, by) in [(def.focus[0], centre.x, w), (def.focus[1], centre.y, h)] {
+                    if focus.is_some_and(|(v, relative)| (if relative { v * by } else { v }) != c) {
+                        file.book.leave_out(Said::plain("a radial gradient with displaced focus"), true)?;
+                        return Ok(fallback);
+                    }
+                }
+                radius == 0.
+            }
+        };
+        if g.boxed && path.bounds().is_none_or(|b| b.width() == 0. || b.height() == 0.) {
+            return Ok(fallback);
+        }
         let Some(last) = g.stops.last() else { return Ok((None, None)) };
-        if g.stops.len() == 1 || g.start == g.end {
+        if g.stops.len() == 1 || degenerate {
             let Rgba { r, g, b, a } = last.colour;
             return Ok((self.colour(Colour::Is([r, g, b, a]), opacity, style), None));
         }
@@ -170,7 +241,13 @@ impl Draw<'_> {
         // text the reference itself took. The stop text and CSS were read once.
         self.read(size_of_val(g.stops.as_ref()) as u64)?;
         if g.check().is_err() {
-            file.book.leave_out(Said::plain("an invalid linear gradient"), true)?;
+            file.book.leave_out(
+                Said::plain(match g.geometry {
+                    Linear { .. } => "an invalid linear gradient",
+                    Radial { .. } => "an invalid radial gradient",
+                }),
+                true,
+            )?;
             return Ok(fallback);
         }
         Ok((Some(Rgba::new(0., 0., 0., opacity)), Some(g)))

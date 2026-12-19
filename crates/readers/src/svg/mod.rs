@@ -214,6 +214,7 @@ enum Kind {
     Polygon,
     Style,
     Linear,
+    Radial,
     Stop,
 }
 
@@ -234,11 +235,15 @@ const KINDS: &[(&str, Kind)] = &[
     ("polygon", Kind::Polygon),
     ("style", Kind::Style),
     ("linearGradient", Kind::Linear),
+    ("radialGradient", Kind::Radial),
     ("stop", Kind::Stop),
 ];
 
 /// The attributes read beside the [`PROPERTIES`].
 const ATTRIBUTES: &[&str] = &[
+    "fx",
+    "fy",
+    "fr",
     "gradientUnits",
     "gradientTransform",
     "spreadMethod",

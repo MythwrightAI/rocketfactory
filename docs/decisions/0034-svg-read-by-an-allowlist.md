@@ -24,7 +24,7 @@ style rules by name, class and id, and the properties of fill and stroke. It com
 which has shapes and groups and nowhere to keep anything else. So nothing active has to be found and taken out: a script, a
 handler, an address, a picture or a foreign element has no way in. Nothing is ever fetched.
 
-**What is left out is named**, each kind once with how many, and whether the picture is another without it. A radial gradient is. A
+**What is left out is named**, each kind once with how many, and whether the picture is another without it. A displaced focus is. A
 script is not. Reading a file as a drawing gives both. Reading it as a picture refuses where the picture would be another,
 naming the first such thing: a wrong picture given as right is worse than none.
 
@@ -118,11 +118,16 @@ finds a colour, a coverage or a shape wrong by more than 8 of 255 on flat ground
 difference within a pixel of an edge, nor, on a line up to 2 pixels wide, a colour about 40 off or a width or opacity
 wrong by a quarter. `picture_of` draws a file at another size through the same checks as `picture`.
 
-### Local linear gradients
+### Local linear and centred radial gradients
 
 Read a local fragment in fill or stroke, including a plain fallback colour or none. Missing and wrong-kind
 targets and zero-area object boxes use that fallback. A linear gradient defaults to the local geometry box
 and a horizontal axis from 0% to 100%. For userSpaceOnUse each percentage uses the referencing viewport.
+A radial gradient defaults to a centre at (50%, 50%) and radius 50%. User-space radius percentages use
+the viewport diagonal divided by the square root of two. Compare a specified focus with the centre after
+resolving units. Omitted focus coordinates follow the centre. Name a displaced focus, a negative radius
+or a nonzero start radius as a drawing omission even when a fallback is given. Zero radius takes the last
+stop if any. Write the centre and radius explicitly and leave the matching focus and zero start implicit.
 Apply gradientTransform as in decision 0027. Read cascaded stop-color and stop-opacity, clamp offsets into
 [0,1], then raise each to its predecessor if needed. No stops give no paint, one gives its colour, and coincident
 ends use the last colour. Refuse stop 257. Name unsupported spreads, color-interpolation other than sRGB

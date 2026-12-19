@@ -182,7 +182,10 @@ impl<'a> Draw<'a> {
             None => return Err(ReadError::past("elements drawn", self.limits.elements)),
         };
         let kind = file.elements[at as usize].kind;
-        if matches!(kind, Kind::Svg | Kind::Defs | Kind::Symbol | Kind::Style | Kind::Linear | Kind::Stop) {
+        if matches!(
+            kind,
+            Kind::Svg | Kind::Defs | Kind::Symbol | Kind::Style | Kind::Linear | Kind::Radial | Kind::Stop
+        ) {
             return Ok(None);
         }
         let (style, own) = self.styled(file, at, parent)?;

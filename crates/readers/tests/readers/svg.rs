@@ -8,7 +8,9 @@ use rocketfactory_raster::{Format, Stack, TileSize};
 use rocketfactory_readers::svg::{Svg, SvgLimits, read as read_drawing};
 use rocketfactory_readers::{ReadError, ReadOptions, read};
 use rocketfactory_vector::{
-    Affine, Cap, Contour, Drawing, FillRule, Group, Item, Join, Paint, Path, Point, Segment, Shape, Stroke, turn,
+    Affine, Cap, Contour, Drawing, FillRule,
+    GradientGeometry::{Linear, Radial},
+    Group, Item, Join, Paint, Path, Point, Segment, Shape, Stroke, turn,
 };
 
 const LINEAR: WorkingSpace = WorkingSpace::LinearSrgb;
@@ -676,7 +678,8 @@ fn gradient_round_trip_preserves_stops_transform_and_both_paints() {
     };
     assert!(std::sync::Arc::ptr_eq(g, s));
     assert!(g.boxed);
-    assert_eq!(g.end, Point::new(1., 0.));
+    let Linear { end, .. } = g.geometry else { panic!() };
+    assert_eq!(end, Point::new(1., 0.));
     assert_eq!(g.stops.iter().map(|s| s.offset).collect::<Vec<_>>(), [0., 0.3325, 0.3325, 1.]);
     assert_eq!(g.stops[1].colour, Rgba::new(1., 1., 1., 0.375));
     let mut bytes = vec![];
@@ -687,7 +690,8 @@ fn gradient_round_trip_preserves_stops_transform_and_both_paints() {
     assert_eq!(picture.drawing, back.drawing);
     let picture = svg(&gradient_body("gradientUnits='userSpaceOnUse' y2='50%'", RAMP));
     let Item::Gradient { fill: Some(g), .. } = &picture.drawing.items[0] else { panic!("a gradient") };
-    assert_eq!(g.end, Point::new(200., 50.));
+    let Linear { end, .. } = g.geometry else { panic!() };
+    assert_eq!(end, Point::new(200., 50.));
 }
 
 #[test]
@@ -726,24 +730,81 @@ fn gradient_links_and_unsupported_paint_always_name_the_loss() {
 #[test]
 fn gradient_stops_and_offscreen_uses_are_bounded() {
     let many = "<stop/>".repeat(256);
-    let over = file(&gradient_body("", &format!("{many}<stop/>")));
-    assert!(read_drawing(over.as_bytes(), LINEAR, &SvgLimits::DEFAULT).expect_err("257").to_string().contains("256"));
-    let text = file(&format!(
-        "<linearGradient id='g'>{many}</linearGradient>{}",
-        "<rect x='500' width='1' height='1' fill='url(#g)'/>".repeat(100)
-    ));
-    let open = |kept| read_drawing(text.as_bytes(), LINEAR, &SvgLimits { kept, ..SvgLimits::DEFAULT });
-    let (mut lo, mut hi) = (0, SvgLimits::DEFAULT.kept);
-    while hi - lo > 1 {
-        let mid = (hi + lo) / 2;
-        if open(mid).is_ok() { hi = mid } else { lo = mid }
+    for tag in ["linearGradient", "radialGradient"] {
+        let over = file(&gradient_body("", &format!("{many}<stop/>")).replace("linearGradient", tag));
+        assert!(
+            read_drawing(over.as_bytes(), LINEAR, &SvgLimits::DEFAULT).expect_err("257").to_string().contains("256")
+        );
+        let text = file(&format!(
+            "<{tag} id='g'>{many}</{tag}>{}",
+            "<rect x='500' width='1' height='1' fill='url(#g)'/>".repeat(100)
+        ));
+        let open = |kept| read_drawing(text.as_bytes(), LINEAR, &SvgLimits { kept, ..SvgLimits::DEFAULT });
+        let (mut lo, mut hi) = (0, SvgLimits::DEFAULT.kept);
+        while hi - lo > 1 {
+            let mid = (hi + lo) / 2;
+            if open(mid).is_ok() { hi = mid } else { lo = mid }
+        }
+        assert!(open(lo).is_err());
+        let drawing = open(hi).expect("exactly enough").drawing;
+        assert_eq!(drawing.items.len(), 100);
+        let [Item::Gradient { fill: Some(a), .. }, .., Item::Gradient { fill: Some(b), .. }] = drawing.items.as_slice()
+        else {
+            panic!("gradient uses")
+        };
+        assert!(std::sync::Arc::ptr_eq(a, b));
     }
-    assert!(open(lo).is_err());
-    let drawing = open(hi).expect("exactly enough").drawing;
-    assert_eq!(drawing.items.len(), 100);
-    let [Item::Gradient { fill: Some(a), .. }, .., Item::Gradient { fill: Some(b), .. }] = drawing.items.as_slice()
-    else {
-        panic!("gradient uses")
-    };
-    assert!(std::sync::Arc::ptr_eq(a, b));
+}
+
+fn radial_body(attrs: &str, stops: &str) -> String {
+    gradient_body(attrs, stops).replace("linearGradient", "radialGradient")
+}
+
+#[test]
+fn radial_gradient_defaults_percentages_and_output() {
+    for (attrs, centre, radius) in [
+        ("", Point::new(0.5, 0.5), 0.5),
+        (
+            "gradientUnits='userSpaceOnUse' fx='100' fy='50' fr='0%'",
+            Point::new(100., 50.),
+            200f64.hypot(100.) / std::f64::consts::SQRT_2 / 2.,
+        ),
+        (
+            "cx='.2' cy='.3' r='40%' fx='20%' fy='.3' gradientTransform='matrix(-1 0 0.25 1 1 0)'",
+            Point::new(0.2, 0.3),
+            0.4,
+        ),
+    ] {
+        let body = radial_body(attrs, RAMP);
+        let picture = svg(&body);
+        assert!(picture.left_out.is_empty(), "{:?}", picture.left_out);
+        let Item::Gradient { fill: Some(g), stroke: Some(s), .. } = &picture.drawing.items[0] else { panic!("paint") };
+        assert_eq!(g.geometry, Radial { centre, radius });
+        assert!(std::sync::Arc::ptr_eq(&g.stops, &s.stops));
+        let mut bytes = vec![];
+        write(&picture.drawing, LINEAR, &mut bytes).expect("written");
+        assert!(String::from_utf8_lossy(&bytes).contains("<radialGradient"));
+        let back = read_drawing(&bytes, LINEAR, &SvgLimits::DEFAULT).expect("read");
+        assert!(back.left_out.is_empty());
+        assert_eq!(picture.drawing, back.drawing);
+    }
+}
+
+#[test]
+fn radial_gradient_zero_is_solid_and_unsupported_geometry_refuses_the_picture() {
+    assert_eq!(filled(&radial_body("r='0'", RAMP)), Rgba::new(0., 0., 1., 1.));
+    assert!(one(&radial_body("", "")).fill.is_none());
+    for (attrs, reason) in [
+        ("r='-1'", "negative"),
+        ("fr='0.1'", "start radius"),
+        ("fx='40%'", "focus"),
+        ("fy='.6'", "focus"),
+        ("href='#g'", "href"),
+        ("spreadMethod='reflect'", "spread"),
+        ("gradientTransform='scale(0)'", "invalid radial"),
+    ] {
+        let body = radial_body(attrs, RAMP).replace("url(#g)", "url(#g) red");
+        assert!(svg(&body).left_out.iter().any(|l| l.drawn && l.what.contains(reason)), "{attrs}");
+        assert!(read(file(&body).as_bytes(), &ReadOptions::default()).is_err());
+    }
 }

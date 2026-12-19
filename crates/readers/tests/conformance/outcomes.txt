@@ -113,36 +113,36 @@ tests/filters/feConvolveMatrix/targetX=0	refused	left out: a pattern element
 tests/filters/feConvolveMatrix/targetX=2	refused	left out: a pattern element
 tests/filters/feConvolveMatrix/targetX=3	refused	left out: a pattern element
 tests/filters/feConvolveMatrix/unset-order	refused	left out: a pattern element
-tests/filters/feDiffuseLighting/complex-transform	refused	left out: a radialGradient element
-tests/filters/feDiffuseLighting/diffuseConstant=-1	refused	left out: a radialGradient element
-tests/filters/feDiffuseLighting/diffuseConstant=0	refused	left out: a radialGradient element
-tests/filters/feDiffuseLighting/diffuseConstant=5	refused	left out: a radialGradient element
-tests/filters/feDiffuseLighting/lighting-color=currentColor	refused	left out: a radialGradient element
-tests/filters/feDiffuseLighting/lighting-color=currentColor-without-color	refused	left out: a radialGradient element
-tests/filters/feDiffuseLighting/lighting-color=hsla	refused	left out: a radialGradient element
-tests/filters/feDiffuseLighting/lighting-color=inherit	refused	left out: a radialGradient element
-tests/filters/feDiffuseLighting/lighting-color=seagreen	refused	left out: a radialGradient element
-tests/filters/feDiffuseLighting/linearRGB-color-interpolation	refused	left out: a radialGradient element
-tests/filters/feDiffuseLighting/multiple-light-sources	refused	left out: a radialGradient element
+tests/filters/feDiffuseLighting/complex-transform	refused	left out: a filter element
+tests/filters/feDiffuseLighting/diffuseConstant=-1	refused	left out: a filter element
+tests/filters/feDiffuseLighting/diffuseConstant=0	refused	left out: a filter element
+tests/filters/feDiffuseLighting/diffuseConstant=5	refused	left out: a filter element
+tests/filters/feDiffuseLighting/lighting-color=currentColor	refused	left out: a filter element
+tests/filters/feDiffuseLighting/lighting-color=currentColor-without-color	refused	left out: a filter element
+tests/filters/feDiffuseLighting/lighting-color=hsla	refused	left out: a filter element
+tests/filters/feDiffuseLighting/lighting-color=inherit	refused	left out: a filter element
+tests/filters/feDiffuseLighting/lighting-color=seagreen	refused	left out: a filter element
+tests/filters/feDiffuseLighting/linearRGB-color-interpolation	refused	left out: a filter element
+tests/filters/feDiffuseLighting/multiple-light-sources	refused	left out: a filter element
 tests/filters/feDiffuseLighting/no-light-source	refused	left out: a filter element
-tests/filters/feDiffuseLighting/single-light-source	refused	left out: a radialGradient element
-tests/filters/feDiffuseLighting/single-light-source-with-comment	refused	left out: a radialGradient element
-tests/filters/feDiffuseLighting/single-light-source-with-desc	refused	left out: a radialGradient element
-tests/filters/feDiffuseLighting/single-light-source-with-invalid-child	refused	left out: a radialGradient element
-tests/filters/feDiffuseLighting/single-light-source-with-title	refused	left out: a radialGradient element
-tests/filters/feDiffuseLighting/single-light-source-with-title-and-desc	refused	left out: a radialGradient element
-tests/filters/feDiffuseLighting/surfaceScale=-10	refused	left out: a radialGradient element
-tests/filters/feDiffuseLighting/surfaceScale=0	refused	left out: a radialGradient element
-tests/filters/feDiffuseLighting/surfaceScale=1.33	refused	left out: a radialGradient element
-tests/filters/feDiffuseLighting/surfaceScale=5	refused	left out: a radialGradient element
+tests/filters/feDiffuseLighting/single-light-source	refused	left out: a filter element
+tests/filters/feDiffuseLighting/single-light-source-with-comment	refused	left out: a filter element
+tests/filters/feDiffuseLighting/single-light-source-with-desc	refused	left out: a filter element
+tests/filters/feDiffuseLighting/single-light-source-with-invalid-child	refused	left out: a filter element
+tests/filters/feDiffuseLighting/single-light-source-with-title	refused	left out: a filter element
+tests/filters/feDiffuseLighting/single-light-source-with-title-and-desc	refused	left out: a filter element
+tests/filters/feDiffuseLighting/surfaceScale=-10	refused	left out: a filter element
+tests/filters/feDiffuseLighting/surfaceScale=0	refused	left out: a filter element
+tests/filters/feDiffuseLighting/surfaceScale=1.33	refused	left out: a filter element
+tests/filters/feDiffuseLighting/surfaceScale=5	refused	left out: a filter element
 tests/filters/feDiffuseLighting/tiny-element-with-spot-light	refused	left out: a filter element
 tests/filters/feDisplacementMap/semi-transparent-map	refused	left out: a filter element
 tests/filters/feDisplacementMap/simple-case	drawn
 tests/filters/feDisplacementMap/uniform-map	refused	left out: a filter element
-tests/filters/feDistantLight/default-attributes	refused	left out: a radialGradient element
-tests/filters/feDistantLight/negative-azimuth-and-elevation	refused	left out: a radialGradient element
-tests/filters/feDistantLight/only-azimuth	refused	left out: a radialGradient element
-tests/filters/feDistantLight/only-elevation	refused	left out: a radialGradient element
+tests/filters/feDistantLight/default-attributes	refused	left out: a filter element
+tests/filters/feDistantLight/negative-azimuth-and-elevation	refused	left out: a filter element
+tests/filters/feDistantLight/only-azimuth	refused	left out: a filter element
+tests/filters/feDistantLight/only-elevation	refused	left out: a filter element
 tests/filters/feDropShadow/flood-color=currentColor	refused	left out: a filter element
 tests/filters/feDropShadow/hsla-color	refused	left out: a filter element
 tests/filters/feDropShadow/only-stdDeviation	refused	left out: a filter element
@@ -207,22 +207,22 @@ tests/filters/feMerge/color-interpolation-filters=linearRGB	refused	left out: a 
 tests/filters/feMerge/color-interpolation-filters=sRGB	refused	left out: a filter element
 tests/filters/feMerge/complex-transform	refused	left out: a filter element
 tests/filters/feMorphology/centered-kernel	refused	left out: a filter element
-tests/filters/feMorphology/empty-radius	refused	left out: a radialGradient element
+tests/filters/feMorphology/empty-radius	refused	left out: a filter element
 tests/filters/feMorphology/fractional-radius	refused	left out: a filter element
-tests/filters/feMorphology/huge-radius	refused	left out: a radialGradient element
-tests/filters/feMorphology/negative-radius	refused	left out: a radialGradient element
-tests/filters/feMorphology/no-radius	refused	left out: a radialGradient element
-tests/filters/feMorphology/operator=dilate	refused	left out: a radialGradient element
+tests/filters/feMorphology/huge-radius	refused	left out: a filter element
+tests/filters/feMorphology/negative-radius	refused	left out: a filter element
+tests/filters/feMorphology/no-radius	refused	left out: a filter element
+tests/filters/feMorphology/operator=dilate	refused	left out: a filter element
 tests/filters/feMorphology/radius-larger-than-region	refused	left out: a filter element
-tests/filters/feMorphology/radius-with-too-many-values	refused	left out: a radialGradient element
-tests/filters/feMorphology/radius=0.5	refused	left out: a radialGradient element
-tests/filters/feMorphology/radius=0.5-with-objectBoundingBox	refused	left out: a radialGradient element
-tests/filters/feMorphology/radius=1-10	refused	left out: a radialGradient element
-tests/filters/feMorphology/radius=10-0	refused	left out: a radialGradient element
-tests/filters/feMorphology/radius=10-1	refused	left out: a radialGradient element
-tests/filters/feMorphology/simple-case	refused	left out: a radialGradient element
+tests/filters/feMorphology/radius-with-too-many-values	refused	left out: a filter element
+tests/filters/feMorphology/radius=0.5	refused	left out: a filter element
+tests/filters/feMorphology/radius=0.5-with-objectBoundingBox	refused	left out: a filter element
+tests/filters/feMorphology/radius=1-10	refused	left out: a filter element
+tests/filters/feMorphology/radius=10-0	refused	left out: a filter element
+tests/filters/feMorphology/radius=10-1	refused	left out: a filter element
+tests/filters/feMorphology/simple-case	refused	left out: a filter element
 tests/filters/feMorphology/source-with-opacity	refused	left out: a pattern element
-tests/filters/feMorphology/zero-radius	refused	left out: a radialGradient element
+tests/filters/feMorphology/zero-radius	refused	left out: a filter element
 tests/filters/feOffset/complex-transform	refused	left out: a filter element
 tests/filters/feOffset/fractional-offset	refused	left out: a filter element
 tests/filters/feOffset/negative-offset	refused	left out: a filter element
@@ -232,30 +232,30 @@ tests/filters/feOffset/only-dy	refused	left out: a filter element
 tests/filters/feOffset/percentage-values	refused	left out: a filter element
 tests/filters/feOffset/simple-case	refused	left out: a filter element
 tests/filters/feOffset/with-primitiveUnits=objectBoundingBox	refused	left out: a filter element
-tests/filters/fePointLight/complex-transform	refused	left out: a radialGradient element
-tests/filters/fePointLight/custom-attributes	refused	left out: a radialGradient element
-tests/filters/fePointLight/default-attributes	refused	left out: a radialGradient element
-tests/filters/fePointLight/primitiveUnits=objectBoundingBox	refused	left out: a radialGradient element
-tests/filters/feSpecularLighting/lighting-color=hsla	refused	left out: a radialGradient element
-tests/filters/feSpecularLighting/specularExponent=0	refused	left out: a radialGradient element
-tests/filters/feSpecularLighting/specularExponent=256	refused	left out: a radialGradient element
-tests/filters/feSpecularLighting/with-feDistantLight	refused	left out: a radialGradient element
-tests/filters/feSpecularLighting/with-fePointLight	refused	left out: a radialGradient element
-tests/filters/feSpecularLighting/with-feSpotLight	refused	left out: a radialGradient element
-tests/filters/feSpecularLighting/with-feSpotLight-and-specular-and-exponent	refused	left out: a radialGradient element
-tests/filters/feSpecularLighting/with-feSpotLight-and-specularConstant=5	refused	left out: a radialGradient element
-tests/filters/feSpotLight/complex-transform	refused	left out: a radialGradient element
-tests/filters/feSpotLight/custom-attributes	refused	left out: a radialGradient element
-tests/filters/feSpotLight/default-attributes	refused	left out: a radialGradient element
-tests/filters/feSpotLight/limitingConeAngle-anti-aliasing	refused	left out: a radialGradient element
-tests/filters/feSpotLight/limitingConeAngle=-30	refused	left out: a radialGradient element
-tests/filters/feSpotLight/limitingConeAngle=0	refused	left out: a radialGradient element
-tests/filters/feSpotLight/limitingConeAngle=30	refused	left out: a radialGradient element
-tests/filters/feSpotLight/primitiveUnits=objectBoundingBox	refused	left out: a radialGradient element
-tests/filters/feSpotLight/specularExponent=-10	refused	left out: a radialGradient element
-tests/filters/feSpotLight/specularExponent=0.5	refused	left out: a radialGradient element
-tests/filters/feSpotLight/specularExponent=10	refused	left out: a radialGradient element
-tests/filters/feSpotLight/with-all-pointsAt	refused	left out: a radialGradient element
+tests/filters/fePointLight/complex-transform	refused	left out: a filter element
+tests/filters/fePointLight/custom-attributes	refused	left out: a filter element
+tests/filters/fePointLight/default-attributes	refused	left out: a filter element
+tests/filters/fePointLight/primitiveUnits=objectBoundingBox	refused	left out: a filter element
+tests/filters/feSpecularLighting/lighting-color=hsla	refused	left out: a filter element
+tests/filters/feSpecularLighting/specularExponent=0	refused	left out: a filter element
+tests/filters/feSpecularLighting/specularExponent=256	refused	left out: a filter element
+tests/filters/feSpecularLighting/with-feDistantLight	refused	left out: a filter element
+tests/filters/feSpecularLighting/with-fePointLight	refused	left out: a filter element
+tests/filters/feSpecularLighting/with-feSpotLight	refused	left out: a filter element
+tests/filters/feSpecularLighting/with-feSpotLight-and-specular-and-exponent	refused	left out: a filter element
+tests/filters/feSpecularLighting/with-feSpotLight-and-specularConstant=5	refused	left out: a filter element
+tests/filters/feSpotLight/complex-transform	refused	left out: a filter element
+tests/filters/feSpotLight/custom-attributes	refused	left out: a filter element
+tests/filters/feSpotLight/default-attributes	refused	left out: a filter element
+tests/filters/feSpotLight/limitingConeAngle-anti-aliasing	refused	left out: a filter element
+tests/filters/feSpotLight/limitingConeAngle=-30	refused	left out: a filter element
+tests/filters/feSpotLight/limitingConeAngle=0	refused	left out: a filter element
+tests/filters/feSpotLight/limitingConeAngle=30	refused	left out: a filter element
+tests/filters/feSpotLight/primitiveUnits=objectBoundingBox	refused	left out: a filter element
+tests/filters/feSpotLight/specularExponent=-10	refused	left out: a filter element
+tests/filters/feSpotLight/specularExponent=0.5	refused	left out: a filter element
+tests/filters/feSpotLight/specularExponent=10	refused	left out: a filter element
+tests/filters/feSpotLight/with-all-pointsAt	refused	left out: a filter element
 tests/filters/feTile/complex-transform	refused	left out: a filter element
 tests/filters/feTile/empty-region	refused	left out: a filter element
 tests/filters/feTile/simple-case	refused	left out: a filter element
@@ -531,7 +531,7 @@ tests/masking/mask/with-opacity-2	refused	left out: a mask element
 tests/masking/mask/with-opacity-3	refused	left out: a mask element
 tests/paint-servers/linearGradient/attributes-via-xlink-href	refused	left out: gradient inheritance by href
 tests/paint-servers/linearGradient/attributes-via-xlink-href-complex-order	refused	left out: gradient inheritance by href
-tests/paint-servers/linearGradient/attributes-via-xlink-href-from-radialGradient	refused	left out: a radialGradient element
+tests/paint-servers/linearGradient/attributes-via-xlink-href-from-radialGradient	refused	left out: a gradient spread other than pad
 tests/paint-servers/linearGradient/attributes-via-xlink-href-from-rect	refused	left out: gradient inheritance by href
 tests/paint-servers/linearGradient/attributes-via-xlink-href-only-required	refused	left out: gradient inheritance by href
 tests/paint-servers/linearGradient/color-interpolation=linearRGB	refused	left out: a value of color-interpolation that cannot be read
@@ -577,7 +577,7 @@ tests/paint-servers/linearGradient/spreadMethod=repeat	refused	left out: a gradi
 tests/paint-servers/linearGradient/stops-via-xlink-href	refused	left out: gradient inheritance by href
 tests/paint-servers/linearGradient/stops-via-xlink-href-complex-order-1	refused	left out: gradient inheritance by href
 tests/paint-servers/linearGradient/stops-via-xlink-href-complex-order-2	refused	left out: gradient inheritance by href
-tests/paint-servers/linearGradient/stops-via-xlink-href-from-radialGradient	refused	left out: a radialGradient element
+tests/paint-servers/linearGradient/stops-via-xlink-href-from-radialGradient	refused	left out: gradient inheritance by href
 tests/paint-servers/linearGradient/stops-via-xlink-href-from-rect	refused	left out: gradient inheritance by href
 tests/paint-servers/linearGradient/unresolved-xlink-href	refused	left out: gradient inheritance by href
 tests/paint-servers/pattern/attributes-via-xlink-href	refused	left out: a pattern element
@@ -620,52 +620,52 @@ tests/paint-servers/pattern/viewBox-via-xlink-href	refused	left out: a pattern e
 tests/paint-servers/pattern/with-patternTransform	refused	left out: a pattern element
 tests/paint-servers/pattern/with-viewBox	refused	left out: a pattern element
 tests/paint-servers/pattern/with-x-and-y	refused	left out: a pattern element
-tests/paint-servers/radialGradient/attributes-via-xlink-href	refused	left out: a radialGradient element
-tests/paint-servers/radialGradient/attributes-via-xlink-href-complex-order	refused	left out: a radialGradient element
-tests/paint-servers/radialGradient/attributes-via-xlink-href-from-linearGradient	refused	left out: a radialGradient element
-tests/paint-servers/radialGradient/attributes-via-xlink-href-from-rect	refused	left out: a radialGradient element
-tests/paint-servers/radialGradient/attributes-via-xlink-href-only-required	refused	left out: a radialGradient element
-tests/paint-servers/radialGradient/default-attributes	refused	left out: a radialGradient element
-tests/paint-servers/radialGradient/focal-point-correction	refused	left out: a radialGradient element
-tests/paint-servers/radialGradient/fr=-1	refused	left out: a radialGradient element
-tests/paint-servers/radialGradient/fr=0.2	refused	left out: a radialGradient element
-tests/paint-servers/radialGradient/fr=0.5	refused	left out: a radialGradient element
-tests/paint-servers/radialGradient/fr=0.7	refused	left out: a radialGradient element
-tests/paint-servers/radialGradient/fx-resolving-1	refused	left out: a radialGradient element
-tests/paint-servers/radialGradient/fx-resolving-2	refused	left out: a radialGradient element
-tests/paint-servers/radialGradient/fx-resolving-3	refused	left out: a radialGradient element
-tests/paint-servers/radialGradient/fy-resolving-1	refused	left out: a radialGradient element
-tests/paint-servers/radialGradient/fy-resolving-2	refused	left out: a radialGradient element
-tests/paint-servers/radialGradient/fy-resolving-3	refused	left out: a radialGradient element
-tests/paint-servers/radialGradient/gradientTransform	refused	left out: a radialGradient element
-tests/paint-servers/radialGradient/gradientTransform-and-transform	refused	left out: a radialGradient element
-tests/paint-servers/radialGradient/gradientTransform-via-href	refused	left out: a radialGradient element
-tests/paint-servers/radialGradient/gradientUnits=objectBoundingBox-with-percent	refused	left out: a radialGradient element
-tests/paint-servers/radialGradient/gradientUnits=userSpaceOnUse	refused	left out: a radialGradient element
-tests/paint-servers/radialGradient/gradientUnits=userSpaceOnUse-with-percent	refused	left out: a radialGradient element
-tests/paint-servers/radialGradient/hsla-color	refused	left out: a radialGradient element
-tests/paint-servers/radialGradient/invalid-gradientTransform	refused	left out: a radialGradient element
-tests/paint-servers/radialGradient/invalid-gradientUnits	refused	left out: a radialGradient element
-tests/paint-servers/radialGradient/invalid-spreadMethod	refused	left out: a radialGradient element
-tests/paint-servers/radialGradient/invalid-xlink-href	refused	left out: a radialGradient element
-tests/paint-servers/radialGradient/many-stops	refused	left out: a radialGradient element
-tests/paint-servers/radialGradient/negative-r	refused	left out: a radialGradient element
-tests/paint-servers/radialGradient/no-stops	refused	left out: a radialGradient element
-tests/paint-servers/radialGradient/recursive-xlink-href	refused	left out: a radialGradient element
-tests/paint-servers/radialGradient/self-recursive-xlink-href	refused	left out: a radialGradient element
-tests/paint-servers/radialGradient/single-stop	refused	left out: a radialGradient element
-tests/paint-servers/radialGradient/spreadMethod=pad	refused	left out: a radialGradient element
-tests/paint-servers/radialGradient/spreadMethod=reflect	refused	left out: a radialGradient element
-tests/paint-servers/radialGradient/spreadMethod=repeat	refused	left out: a radialGradient element
-tests/paint-servers/radialGradient/stops-via-xlink-href	refused	left out: a radialGradient element
-tests/paint-servers/radialGradient/stops-via-xlink-href-complex-order	refused	left out: a radialGradient element
-tests/paint-servers/radialGradient/stops-via-xlink-href-from-linearGradient	refused	left out: a radialGradient element
-tests/paint-servers/radialGradient/stops-via-xlink-href-from-rect	refused	left out: a radialGradient element
-tests/paint-servers/radialGradient/unresolved-xlink-href	refused	left out: a radialGradient element
-tests/paint-servers/radialGradient/xlink-href-not-to-gradient	refused	left out: a radialGradient element
-tests/paint-servers/radialGradient/zero-r	refused	left out: a radialGradient element
-tests/paint-servers/radialGradient/zero-r-with-stop-opacity-1	refused	left out: a radialGradient element
-tests/paint-servers/radialGradient/zero-r-with-stop-opacity-2	refused	left out: a radialGradient element
+tests/paint-servers/radialGradient/attributes-via-xlink-href	refused	left out: a radial gradient with displaced focus
+tests/paint-servers/radialGradient/attributes-via-xlink-href-complex-order	refused	left out: gradient inheritance by href
+tests/paint-servers/radialGradient/attributes-via-xlink-href-from-linearGradient	refused	left out: a gradient spread other than pad
+tests/paint-servers/radialGradient/attributes-via-xlink-href-from-rect	refused	left out: gradient inheritance by href
+tests/paint-servers/radialGradient/attributes-via-xlink-href-only-required	refused	left out: a radial gradient with displaced focus
+tests/paint-servers/radialGradient/default-attributes	drawn
+tests/paint-servers/radialGradient/focal-point-correction	refused	left out: a radial gradient with displaced focus
+tests/paint-servers/radialGradient/fr=-1	refused	left out: a radial gradient with unsupported start radius
+tests/paint-servers/radialGradient/fr=0.2	refused	left out: a radial gradient with unsupported start radius
+tests/paint-servers/radialGradient/fr=0.5	refused	left out: a radial gradient with unsupported start radius
+tests/paint-servers/radialGradient/fr=0.7	refused	left out: a radial gradient with unsupported start radius
+tests/paint-servers/radialGradient/fx-resolving-1	drawn
+tests/paint-servers/radialGradient/fx-resolving-2	refused	left out: a radial gradient with displaced focus
+tests/paint-servers/radialGradient/fx-resolving-3	refused	left out: gradient inheritance by href
+tests/paint-servers/radialGradient/fy-resolving-1	drawn
+tests/paint-servers/radialGradient/fy-resolving-2	refused	left out: a radial gradient with displaced focus
+tests/paint-servers/radialGradient/fy-resolving-3	refused	left out: gradient inheritance by href
+tests/paint-servers/radialGradient/gradientTransform	drawn
+tests/paint-servers/radialGradient/gradientTransform-and-transform	drawn
+tests/paint-servers/radialGradient/gradientTransform-via-href	refused	left out: gradient inheritance by href
+tests/paint-servers/radialGradient/gradientUnits=objectBoundingBox-with-percent	drawn
+tests/paint-servers/radialGradient/gradientUnits=userSpaceOnUse	drawn
+tests/paint-servers/radialGradient/gradientUnits=userSpaceOnUse-with-percent	refused	left out: a radial gradient with displaced focus
+tests/paint-servers/radialGradient/hsla-color	drawn
+tests/paint-servers/radialGradient/invalid-gradientTransform	refused	left out: an invalid radial gradient
+tests/paint-servers/radialGradient/invalid-gradientUnits	refused	left out: a radial gradient with unsupported coordinates or transform
+tests/paint-servers/radialGradient/invalid-spreadMethod	refused	left out: a gradient spread other than pad
+tests/paint-servers/radialGradient/invalid-xlink-href	refused	left out: gradient inheritance by href
+tests/paint-servers/radialGradient/many-stops	drawn
+tests/paint-servers/radialGradient/negative-r	refused	left out: a negative radial gradient radius
+tests/paint-servers/radialGradient/no-stops	drawn
+tests/paint-servers/radialGradient/recursive-xlink-href	refused	left out: gradient inheritance by href
+tests/paint-servers/radialGradient/self-recursive-xlink-href	refused	left out: gradient inheritance by href
+tests/paint-servers/radialGradient/single-stop	drawn
+tests/paint-servers/radialGradient/spreadMethod=pad	drawn
+tests/paint-servers/radialGradient/spreadMethod=reflect	refused	left out: a gradient spread other than pad
+tests/paint-servers/radialGradient/spreadMethod=repeat	refused	left out: a gradient spread other than pad
+tests/paint-servers/radialGradient/stops-via-xlink-href	refused	left out: gradient inheritance by href
+tests/paint-servers/radialGradient/stops-via-xlink-href-complex-order	refused	left out: gradient inheritance by href
+tests/paint-servers/radialGradient/stops-via-xlink-href-from-linearGradient	refused	left out: gradient inheritance by href
+tests/paint-servers/radialGradient/stops-via-xlink-href-from-rect	refused	left out: gradient inheritance by href
+tests/paint-servers/radialGradient/unresolved-xlink-href	refused	left out: gradient inheritance by href
+tests/paint-servers/radialGradient/xlink-href-not-to-gradient	refused	left out: gradient inheritance by href
+tests/paint-servers/radialGradient/zero-r	drawn
+tests/paint-servers/radialGradient/zero-r-with-stop-opacity-1	drawn
+tests/paint-servers/radialGradient/zero-r-with-stop-opacity-2	drawn
 tests/paint-servers/stop-color/simple-case	drawn
 tests/paint-servers/stop-opacity/50percent	drawn
 tests/paint-servers/stop-opacity/simple-case	drawn
@@ -780,8 +780,8 @@ tests/painting/fill/none	drawn
 tests/painting/fill/not-trimmed-attribute-value	drawn
 tests/painting/fill/pattern-on-shape	refused	left out: a pattern element
 tests/painting/fill/pattern-on-text	refused	left out: a pattern element
-tests/painting/fill/radial-gradient-on-shape	refused	left out: a radialGradient element
-tests/painting/fill/radial-gradient-on-text	refused	left out: a radialGradient element
+tests/painting/fill/radial-gradient-on-shape	drawn
+tests/painting/fill/radial-gradient-on-text	refused	left out: a text element
 tests/painting/fill/random-value	refused	left out: a value of fill that cannot be read
 tests/painting/fill/rgb-0-127-0-0.5	drawn
 tests/painting/fill/rgb-color	drawn
@@ -1004,10 +1004,10 @@ tests/painting/stroke/control-points-clamping-1	differs	reference	failing 62/60,
 tests/painting/stroke/control-points-clamping-2	drawn
 tests/painting/stroke/currentColor-without-a-parent	drawn
 tests/painting/stroke/funcIRI-to-unsupported-element	drawn
-tests/painting/stroke/gradient-with-objectBoundingBox-and-fallback-on-lines	refused	left out: a radialGradient element
-tests/painting/stroke/gradient-with-objectBoundingBox-on-path-without-a-bbox-1	refused	left out: a radialGradient element
-tests/painting/stroke/gradient-with-objectBoundingBox-on-path-without-a-bbox-2	refused	left out: a radialGradient element
-tests/painting/stroke/gradient-with-objectBoundingBox-on-shape-without-a-bbox	refused	left out: a radialGradient element
+tests/painting/stroke/gradient-with-objectBoundingBox-and-fallback-on-lines	drawn
+tests/painting/stroke/gradient-with-objectBoundingBox-on-path-without-a-bbox-1	drawn
+tests/painting/stroke/gradient-with-objectBoundingBox-on-path-without-a-bbox-2	drawn
+tests/painting/stroke/gradient-with-objectBoundingBox-on-shape-without-a-bbox	drawn
 tests/painting/stroke/line-as-curve-1	differs	reference	failing 154/137, worst 255/255	resvg strokes the curve as the line it nearly is; SVG 2 takes a segment's direction at each end from its first control point not at the end, here 0.0001 off and level, so the stroke turns there and sweeps a wedge, as ours does (decision 0027: a curve stands still only below 1e-9 of its hull).
 tests/painting/stroke/line-as-curve-2	differs	reference	failing 165/146, worst 255/255	resvg strokes the curve as the line it nearly is; SVG 2 takes a segment's direction at each end from its first control point not at the end, here 0.0001 off, so the stroke turns there and sweeps a wedge, as ours does (decision 0027).
 tests/painting/stroke/linear-gradient	drawn
@@ -1018,8 +1018,8 @@ tests/painting/stroke/pattern	refused	left out: a pattern element
 tests/painting/stroke/pattern-on-text	refused	left out: a pattern element
 tests/painting/stroke/pattern-with-objectBoundingBox-fallback-on-zero-bbox-shape	refused	left out: a pattern element
 tests/painting/stroke/pattern-with-objectBoundingBox-on-zero-bbox-shape	refused	left out: a pattern element
-tests/painting/stroke/radial-gradient	refused	left out: a radialGradient element
-tests/painting/stroke/radial-gradient-on-text	refused	left out: a radialGradient element
+tests/painting/stroke/radial-gradient	drawn
+tests/painting/stroke/radial-gradient-on-text	refused	left out: a text element
 tests/painting/visibility/bbox-impact-1	refused	left out: a clipPath element
 tests/painting/visibility/bbox-impact-2	refused	left out: a clipPath element
 tests/painting/visibility/bbox-impact-3	refused	left out: a clipPath element
@@ -1357,8 +1357,8 @@ tests/structure/transform-origin/length-px	refused	left out: the attribute trans
 tests/structure/transform-origin/no-transform	refused	left out: the attribute transform-origin
 tests/structure/transform-origin/on-clippath	refused	left out: a clipPath element
 tests/structure/transform-origin/on-clippath-objectBoundingBox	refused	left out: a clipPath element
-tests/structure/transform-origin/on-gradient-object-bounding-box	refused	left out: a radialGradient element
-tests/structure/transform-origin/on-gradient-user-space-on-use	refused	left out: a radialGradient element
+tests/structure/transform-origin/on-gradient-object-bounding-box	refused	left out: the attribute transform-origin
+tests/structure/transform-origin/on-gradient-user-space-on-use	refused	left out: the attribute transform-origin
 tests/structure/transform-origin/on-group	refused	left out: the attribute transform-origin
 tests/structure/transform-origin/on-image	refused	left out: a image element
 tests/structure/transform-origin/on-pattern-object-bounding-box	refused	left out: a pattern element

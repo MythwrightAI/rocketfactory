@@ -56,7 +56,7 @@ pub use drawing::{Drawing, Group, Item, MOST_DEPTH, Paint, Shape};
 pub use error::{FillError, PathError};
 pub use fill::{Fill, coverage, fill, fill_mask};
 pub use flatten::{DEFAULT_TOLERANCE, MOST_LINES, Polyline};
-pub use gradient::{LinearGradient, Stop};
+pub use gradient::{Gradient, GradientGeometry, Stop};
 pub use measure::{Measured, Place};
 pub use nearest::Nearest;
 pub use path::{Path, PathBuilder};

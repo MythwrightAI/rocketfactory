@@ -4,8 +4,9 @@ use rocketfactory_colour::WorkingSpace;
 use rocketfactory_core::{Limits, Rect, Refusal, Rgba};
 use rocketfactory_raster::{Format, LayerId, Stack, TileSize};
 use rocketfactory_vector::{
-    Affine, Drawing, Fill, FillError, FillRule, Group, Item, MOST_DEPTH, Paint, Path, PathError, Point, Shape, Stroke,
-    fill, turn,
+    Affine, Drawing, Fill, FillError, FillRule,
+    GradientGeometry::{Linear, Radial},
+    Group, Item, MOST_DEPTH, Paint, Path, PathError, Point, Shape, Stroke, fill, turn,
 };
 
 use super::near;
@@ -376,16 +377,15 @@ fn a_colour_that_is_no_number_is_refused_wherever_it_is() {
     }
 }
 
-fn ramp(stops: &[(f64, Rgba)]) -> rocketfactory_vector::LinearGradient {
-    rocketfactory_vector::LinearGradient {
-        start: Point::new(0.5, 0.5),
-        end: Point::new(64.5, 0.5),
+fn ramp(stops: &[(f64, Rgba)]) -> rocketfactory_vector::Gradient {
+    rocketfactory_vector::Gradient {
+        geometry: Linear { start: Point::new(0.5, 0.5), end: Point::new(64.5, 0.5) },
         boxed: false,
         transform: Affine::IDENTITY,
         stops: stops.iter().map(|&(offset, colour)| rocketfactory_vector::Stop { offset, colour }).collect(),
     }
 }
-fn shaded(gradient: rocketfactory_vector::LinearGradient) -> Item {
+fn shaded(gradient: rocketfactory_vector::Gradient) -> Item {
     Item::Gradient {
         shape: Shape::filled(Path::rectangle(0., 0., 120., 90.).expect("rect"), Rgba::WHITE),
         fill: Some(gradient.into()),
@@ -406,7 +406,8 @@ fn gradient_centres_cross_tiles_and_ties() {
         let pixels = rendered(vec![shaded(g.clone())]);
         assert_eq!(at(&pixels, x - 1, 0), RED);
         assert_eq!(at(&pixels, x, 0), BLUE);
-        std::mem::swap(&mut g.start, &mut g.end);
+        let Linear { start, end } = &mut g.geometry else { unreachable!() };
+        std::mem::swap(start, end);
         let pixels = rendered(vec![shaded(g)]);
         assert_eq!(at(&pixels, 64 - x, 0), BLUE);
         assert_eq!(at(&pixels, 65 - x, 0), RED);
@@ -439,12 +440,17 @@ fn gradient_validity_and_small_axes() {
         ramp(&[(0.9, RED), (0.7, BLUE)]),
         ramp(&[(f64::NAN, RED), (1., BLUE)]),
         ramp(&[(0., RED), (1., Rgba { b: 1.1, ..BLUE })]),
-        rocketfactory_vector::LinearGradient { end: good.start, ..good.clone() },
+        rocketfactory_vector::Gradient {
+            geometry: Linear { start: Point::default(), end: Point::default() },
+            ..good.clone()
+        },
     ] {
         assert!(g.check().is_err());
     }
-    let tiny =
-        rocketfactory_vector::LinearGradient { start: Point::new(0., 0.), end: Point::new(1e-190, 0.), ..good.clone() };
+    let tiny = rocketfactory_vector::Gradient {
+        geometry: Linear { start: Point::new(0., 0.), end: Point::new(1e-190, 0.) },
+        ..good.clone()
+    };
     assert_eq!(at(&rendered(vec![shaded(tiny)]), 0, 0), BLUE);
     let mut thin = good;
     thin.transform.xx = 1e-180;
@@ -460,21 +466,27 @@ fn gradient_preflight_counts_both_paints_and_leaves_the_layer_untouched() {
         stroke: Some((Stroke::new(2.), Rgba::WHITE)),
         ..Shape::filled(Path::rectangle(0., 0., 8192., 8192.).expect("square"), Rgba::WHITE)
     };
-    let g = std::sync::Arc::new(ramp(&[(0., RED), (1., BLUE)]));
-    let item = Item::Gradient { shape, fill: Some(g.clone()), stroke: Some(g) };
-    let drawing = Drawing { size: (8192., 8192.), items: vec![item; 3] };
-    let why =
-        drawing.render(&mut stack, layer, Rect::new(0, 0, 8192, 8192), &Affine::IDENTITY).expect_err("six full paints");
-    assert!(why.to_string().contains("gradient pixels"), "{why}");
-    assert!(stack.read(layer, CANVAS).expect("pixels").iter().all(|&p| p == RED));
+    let linear = ramp(&[(0., RED), (1., BLUE)]);
+    for paint in [
+        linear.clone(),
+        rocketfactory_vector::Gradient { geometry: Radial { centre: Point::default(), radius: 1. }, ..linear },
+    ] {
+        let g = std::sync::Arc::new(paint);
+        let item = Item::Gradient { shape: shape.clone(), fill: Some(g.clone()), stroke: Some(g) };
+        let drawing = Drawing { size: (8192., 8192.), items: vec![item; 3] };
+        let why = drawing
+            .render(&mut stack, layer, Rect::new(0, 0, 8192, 8192), &Affine::IDENTITY)
+            .expect_err("six full paints");
+        assert!(why.to_string().contains("gradient pixels"), "{why}");
+        assert!(stack.read(layer, CANVAS).expect("pixels").iter().all(|&p| p == RED));
+    }
 }
 
 #[test]
 fn gradient_coordinates_undo_box_shear_and_groups() {
     let mut g = ramp(&[(0., Rgba::BLACK), (1., Rgba::WHITE)]);
     g.boxed = true;
-    g.start = Point::new(0., 0.);
-    g.end = Point::new(1., 1.);
+    g.geometry = Linear { start: Point::new(0., 0.), end: Point::new(1., 1.) };
     g.transform.xy = 0.5;
     for (width, height) in [(40., 20.), (20., 40.)] {
         let mut item = shaded(g.clone());
@@ -527,4 +539,50 @@ fn gradient_constant_matches_solid_in_every_space_through_a_hole() {
         assert_eq!(at(&pixels, 15, 15), CLEAR);
         assert!(pixels == draw(Item::Shape(shape)), "{space:?}");
     }
+}
+
+#[test]
+fn radial_gradient_centres_rim_and_box_are_in_local_coordinates() {
+    let mut g = ramp(&[(0., Rgba::BLACK), (1., Rgba::WHITE)]);
+    g.geometry = Radial { centre: Point::new(32.5, 32.5), radius: 20. };
+    let pixels = rendered(vec![shaded(g.clone())]);
+    assert_eq!(at(&pixels, 32, 32), Rgba::BLACK);
+    for (x, y) in [(26, 40), (42, 32), (32, 22)] {
+        assert!((at(&pixels, x, y).r - 0.21398926).abs() <= 0.00012208);
+    }
+    assert!(at(&pixels, 31, 32).r > 0.);
+    for x in [52, 53, 95] {
+        assert_eq!(at(&pixels, x, 32), Rgba::WHITE);
+    }
+    g.geometry = Radial { centre: Point::new(0.5, 0.5), radius: 0.5 };
+    g.boxed = true;
+    let mut item = shaded(g);
+    if let Item::Gradient { shape, .. } = &mut item {
+        shape.path = Path::rectangle(0.5, 0.5, 96., 48.).expect("rect");
+    }
+    let pixels = rendered(vec![item]);
+    assert_eq!(at(&pixels, 48, 24), Rgba::BLACK);
+    assert_eq!(at(&pixels, 72, 24), at(&pixels, 48, 36));
+    assert!((at(&pixels, 72, 24).r - 0.21398926).abs() <= 0.00012208);
+}
+
+#[test]
+fn radial_gradient_rejects_invalid_radii_and_respects_straight_alpha_and_ties() {
+    let mut g = ramp(&[(0.25, RED), (0.25, Rgba { a: 0., ..RED }), (0.75, BLUE)]);
+    let centre = Point::new(20.5, 20.5);
+    for radius in [0., -1., f64::NAN, f64::INFINITY, 5e9] {
+        g.geometry = Radial { centre, radius };
+        assert!(g.check().is_err());
+    }
+    g.geometry = Radial { centre, radius: 32. };
+    g.transform.xx = 2.;
+    g.transform.x0 = -0.5;
+    let pixels = rendered(vec![shaded(g)]);
+    assert_eq!(at(&pixels, 55, 20), RED);
+    assert_eq!(at(&pixels, 56, 20), CLEAR);
+    let mid = at(&pixels, 72, 20);
+    assert_eq!(mid.a, 0.5);
+    assert_eq!(mid.r, mid.b);
+    assert!((mid.r - 0.214).abs() < 0.0002);
+    assert_eq!(at(&pixels, 88, 20), BLUE);
 }

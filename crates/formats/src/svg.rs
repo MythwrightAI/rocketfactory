@@ -1,4 +1,4 @@
-//! SVG: a drawing written as paths and groups, nothing else.
+//! SVG: a drawing written as paths, groups and local gradient definitions.
 //!
 //! Every shape is a `path` whose data is its segments in absolute numbers, every group a `g`, and a transform a
 //! `matrix`. Each number is written as short as reads back to the same f64, so a drawing read again is the drawing, to
@@ -12,7 +12,7 @@
 //! over each other in linear light, and SVG's readers lay them in sRGB unless told otherwise. So what is seen through,
 //! an opacity or a soft edge, looks other there: black half opaque on white is near 188 of 255 here, and 128 there.
 
-use rocketfactory_vector::LinearGradient;
+use rocketfactory_vector::{Gradient, GradientGeometry};
 use std::fmt::Write as _;
 use std::io::Write;
 
@@ -102,7 +102,7 @@ fn check(items: &[Item], depth: u64) -> Result<(), WriteError> {
 }
 
 struct Writer<'a, W> {
-    ids: std::collections::BTreeMap<*const LinearGradient, usize>,
+    ids: std::collections::BTreeMap<*const Gradient, usize>,
     out: Out<'a, W>,
     colours: Conversion,
 }
@@ -130,7 +130,7 @@ impl<W: Write> Writer<'_, W> {
     fn shape(
         &mut self,
         shape: &Shape,
-        [fill_gradient, stroke_gradient]: [Option<&LinearGradient>; 2],
+        [fill_gradient, stroke_gradient]: [Option<&Gradient>; 2],
     ) -> Result<(), WriteError> {
         let empty = [fill_gradient, stroke_gradient].into_iter().flatten().any(|g| g.boxed)
             && shape.path.bounds().is_none_or(|b| b.width() == 0. || b.height() == 0.);
@@ -181,7 +181,7 @@ impl<W: Write> Writer<'_, W> {
         text: &mut String,
         name: &str,
         colour: &Rgba,
-        gradient: Option<&LinearGradient>,
+        gradient: Option<&Gradient>,
     ) -> Result<(), WriteError> {
         if let Some(g) = gradient {
             let key = std::ptr::from_ref(g);
@@ -191,9 +191,24 @@ impl<W: Write> Writer<'_, W> {
                 let id = self.ids.len();
                 self.ids.insert(key, id);
                 let units = if g.boxed { "objectBoundingBox" } else { "userSpaceOnUse" };
-                let mut def = format!(r#"<defs><linearGradient id="g{id}" gradientUnits="{units}""#);
-                for (key, v) in [("x1", g.start.x), ("y1", g.start.y), ("x2", g.end.x), ("y2", g.end.y)] {
-                    attribute(&mut def, key, &number(v));
+                let tag = match g.geometry {
+                    GradientGeometry::Linear { .. } => "linearGradient",
+                    GradientGeometry::Radial { .. } => "radialGradient",
+                };
+                let mut def = format!(r#"<defs><{tag} id="g{id}" gradientUnits="{units}""#);
+                let mut set = |key, v| attribute(&mut def, key, &number(v));
+                match g.geometry {
+                    GradientGeometry::Linear { start, end } => {
+                        set("x1", start.x);
+                        set("y1", start.y);
+                        set("x2", end.x);
+                        set("y2", end.y);
+                    }
+                    GradientGeometry::Radial { centre, radius } => {
+                        set("cx", centre.x);
+                        set("cy", centre.y);
+                        set("r", radius);
+                    }
                 }
                 def += &placed(&g.transform, 1.).replace("transform=", "gradientTransform=");
                 def.push('>');
@@ -207,7 +222,7 @@ impl<W: Write> Writer<'_, W> {
                         single(a)
                     );
                 }
-                def += "</linearGradient></defs>\n";
+                def += &format!("</{tag}></defs>\n");
                 self.put(&def)?;
                 id
             };

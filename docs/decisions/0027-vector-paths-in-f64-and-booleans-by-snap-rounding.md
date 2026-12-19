@@ -234,14 +234,18 @@ the owner's word (decision 0004), and the path type does not stand in its way.
 **SVG.** The writer is in formats and the reader in readers, behind the gate's fuzzer (decision 0022). How a text
 format joins an allowlist of magic bytes is the reader's card to decide.
 
-### Linear paint in a drawing
+### Linear and centred radial paint in a drawing
 
-An item may replace either or both solid colours with linear gradients. The paint alpha remains a multiplier.
+An item may replace either or both solid colours with gradients. The paint alpha remains a multiplier.
 Each axis has two distinct finite ends in the coordinate range. Undo the combined map at each covered pixel centre,
 even on a fully covered tile. In forward order this is the gradient affine, the optional local path box before
 stroking, then the shape, groups and canvas maps. An empty box uses the solid fallback. A collapsed shape draws
 nothing. Refuse singular gradient maps and projections whose intermediate values cannot be bounded. Normalize
 the axis by its largest absolute component before taking the squared length.
+
+A centred radial gradient has a finite centre and a strictly positive finite radius in the same range.
+Use the same inverse map, then take the Euclidean distance from the centre divided by the radius.
+This keeps a non-square object box elliptical. All stop, opacity, colour and work rules apply equally.
 
 Keep 2 to 256 nondecreasing offsets and straight encoded sRGB channels including alpha, all finite in [0,1].
 Strictly outside take the nearest endpoint colour. At a tie take the last stop there. Otherwise interpolate

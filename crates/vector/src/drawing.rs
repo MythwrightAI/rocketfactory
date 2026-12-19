@@ -8,7 +8,7 @@
 //! an outline holds on the way) is counted against the stack's bytes before it is held: a file of a few lines can ask for
 //! much. An alpha past 1 is all of a colour, before an opacity takes its share.
 
-use crate::{LinearGradient, gradient::Sampler};
+use crate::{Gradient, gradient::Sampler};
 use rocketfactory_colour::WorkingSpace;
 use rocketfactory_core::{Rect, Refusal, Rgba};
 use rocketfactory_raster::{LayerId, Stack};
@@ -35,15 +35,15 @@ pub struct Drawing {
 pub enum Item {
     /// A path, filled, stroked or both.
     Shape(Shape),
-    /// Linear paint replaces the corresponding solid RGB. The solid alpha
+    /// Gradient paint replaces the corresponding solid RGB. The solid alpha
     /// controls paint opacity. An empty object box uses the solid fallback.
     Gradient {
         /// Geometry, fill rule, pen and opacity.
         shape: Shape,
         /// Replacement for the solid fill, where present.
-        fill: Option<Arc<LinearGradient>>,
+        fill: Option<Arc<Gradient>>,
         /// Replacement for the solid stroke, where present.
-        stroke: Option<Arc<LinearGradient>>,
+        stroke: Option<Arc<Gradient>>,
     },
     /// Items drawn together.
     Group(Group),
@@ -202,7 +202,7 @@ impl<'a> Flat<'a> {
         shape: &Shape,
         to: &Affine,
         group: u32,
-        gradients: [Option<&'a LinearGradient>; 2],
+        gradients: [Option<&'a Gradient>; 2],
     ) -> Result<(), FillError> {
         let numbers = [to.xx, to.xy, to.yx, to.yy, to.x0, to.y0];
         if numbers.iter().any(|v| !v.is_finite()) {
@@ -233,7 +233,7 @@ impl<'a> Flat<'a> {
             return Ok(());
         }
         let bounds = if gradients.iter().flatten().any(|g| g.boxed) { shape.path.bounds() } else { None };
-        let prepare = |g: Option<&'a LinearGradient>| {
+        let prepare = |g: Option<&'a Gradient>| {
             g.map(|g| g.prepare(bounds, *to, self.space)).transpose().map(Option::flatten).map_err(FillError::Path)
         };
         let (fill_gradient, stroke_gradient) = (prepare(fill_gradient)?, prepare(stroke_gradient)?);
