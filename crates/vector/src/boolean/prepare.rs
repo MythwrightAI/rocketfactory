@@ -191,8 +191,10 @@ mod tests {
             prepare(&[&slivers], 1e-4, most, &asked).map(|(_, stretches)| stretches.len())
         };
         // Of 60 sides, each of the 20 along the line is split at 19 others' starts or ends.
-        assert_eq!(split(380), Ok(60 + 380));
-        assert_eq!(split(379), Err(BooleanError::TooMany { what: "lines", most: 379 }));
+        for _ in 0..3 {
+            assert_eq!(split(380), Ok(60 + 380));
+            assert_eq!(split(379), Err(BooleanError::TooMany { what: "lines", most: 379 }));
+        }
     }
 
     #[test]
@@ -213,5 +215,29 @@ mod tests {
         // No more than one past the limit, and the boxes of one search.
         let counted = asked.counted();
         assert!(counted > most && counted < most + 512 + 2_200, "{counted} counted past {most}");
+    }
+
+    #[test]
+    fn only_the_first_sixteen_stretches_can_lend_their_origin() {
+        let stretch = |origin: u32| {
+            let curve =
+                Curve::Quadratic([Point::default(), Point::new(1.0, f64::from(origin + 1)), Point::new(2.0, 0.0)]);
+            Stretch { origin, curve, t: (0.0, 1.0), operand: 0 }
+        };
+        let mut pieces: Vec<_> = (0..17).map(stretch).collect();
+        // The first half of each longer quadratic is exactly the corresponding stretch.
+        for i in [15, 16] {
+            let parent = Curve::Quadratic([
+                Point::default(),
+                Point::new(2.0, 2.0 * f64::from(i + 1)),
+                Point::new(4.0, -4.0 * f64::from(i + 1)),
+            ]);
+            let curve = parent.split(0.5).0;
+            assert_eq!(curve, stretch(i).curve);
+            pieces.push(Stretch { curve, origin: i + 2, t: (0.0, 0.5), operand: 1 });
+        }
+        share(&mut pieces, 1e-4);
+        assert_eq!((pieces[17].origin, pieces[17].t), (15, (0.0, 1.0)));
+        assert_eq!((pieces[18].origin, pieces[18].t), (18, (0.0, 0.5)));
     }
 }

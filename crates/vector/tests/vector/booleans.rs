@@ -58,7 +58,7 @@ fn lawful(answer: &Combined, paths: &[&Path], precision: &Precision) {
             line.points.iter().copied().zip(next).collect::<Vec<_>>()
         })
         .collect();
-    // Every pair grows as the square: the largest answers are held by the laws of areas alone.
+    // Every pair grows as the square: contacts checks the large rings separately with a sweep.
     if lines.len() > 2_500 {
         return;
     }
@@ -646,7 +646,7 @@ fn too_much_is_refused_in_a_sentence() {
         assert!(matches!(refused, Err(BooleanError::Path(PathError::Tolerance { .. }))));
     }
     // The paths' own lines are counted first of all, before anything is asked of them.
-    assert!(refused(BooleanLimits { lines: 20, tests: 0, ..all }).to_string().contains("more than 20 lines"));
+    assert!(matches!(refused(BooleanLimits { lines: 20, tests: 0, ..all }), BooleanError::TooMany { .. }));
     // A few lines that cross often make an answer of many: those read for its law are counted too.
     let grid: Path = (0..20)
         .flat_map(|i| {
@@ -658,6 +658,17 @@ fn too_much_is_refused_in_a_sentence() {
     let limits = BooleanLimits { lines: 100, ..all };
     let answer = grid.resolved(FillRule::EvenOdd, &Precision { limits, ..Precision::default() });
     assert_eq!(answer, Err(BooleanError::TooMany { what: "lines in the answer", most: 400 }));
+    // Each of the 400 crossings splits two of 80 sides. All 880 pieces separate odd and even.
+    for _ in 0..3 {
+        let run = |lines| {
+            grid.resolved(
+                FillRule::EvenOdd,
+                &Precision { limits: BooleanLimits { lines, ..all }, ..Precision::default() },
+            )
+        };
+        assert!(run(220).is_ok());
+        assert_eq!(run(219), Err(BooleanError::TooMany { what: "lines in the answer", most: 876 }));
+    }
     // Two combs of 3,000 teeth across one another: nine million crossings from twelve thousand edges.
     let comb = |sideways: bool| {
         let mut drawn = Path::build();

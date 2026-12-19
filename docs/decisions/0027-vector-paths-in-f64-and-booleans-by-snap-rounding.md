@@ -260,3 +260,33 @@ format joins an allowlist of magic bytes is the reader's card to decide.
 - Two curves that touch within the tolerance without crossing may be joined or parted there. The caller who needs
   better gives a finer tolerance, and pays in lines as its square root.
 - Text, which gives outlines to vector, will need a layer above 4 when it comes, and formats one above text.
+
+### Card 64 council amendment on 799ac7f
+
+Claude, Codex and Opus approved with conditions. The rows combine all three votes, including
+Codex's acceptance of the narrower counter guarantee and the final overrun rule.
+T denotes tolerance and g the reported grid step. L, C and W limit lines, crossings and search work.
+
+| Condition | Correction | Regression or review case |
+|---|---|---|
+| 1. Contact | Separate solids at a point and empty intersection at a mere touch require exact contact or contact established by preparation within 4g. Other near curves within T can join, part or leave a sliver. | Compare shared ends with a rotated circle and a gap of 0.001. |
+| 2. Contours | A contour may revisit a point without crossing. At a single shared point solids stay separate, while a hole joins its outer or the other hole it touches. Winding is one inside and zero outside. | Two squares, a diamond touching a square from inside and two touching holes. Check contour counts and winding under both rules. |
+| 3. Assertions | Direction and pinning are debug assertions. Construction preserves both in release. | Run the reversal and interior pinning cases in both builds. |
+| 4. Refinement | The two crossing curves end at the refined crossing. Each other incident piece must come within T + 4g at its parameter. | Bundle 822 puts a third curve there. |
+| 5. Sharing | Only the first 16 distinct stretches per unordered pair of ends serve as representatives. | Compare differently split matches to representatives 16 and 17. |
+| 6. Charges | W counts only searches, including nearest precharges. Flattening, refinement, thin proof and sorting are uncharged, linear or n log n for sorting in the bounded data per pass. The 4(L+C) allowance counts every spot visited per line including both ends. | Isolate spot demand with collinear lines. Check nearest charges on crowded cubics. |
+| 7. Overrun | Include the search passing W and one per other unfinished 512-line share, even unstarted. Serial preparation can run the nearest search whose precharge passes W and finish counting its boxes. | Measure all shares against the bound below, and preparation against one tree plus 512. |
+| 8. Counts | Support requires lines, spots, labels and directed ways to fit u32, signed multiplicities to fit i32 and W plus outstanding charges below 2^64. Larger settings carry no such guarantee. | Check default headroom and saturated derived limits near u64::MAX on small inputs. |
+| 9. Boundaries | Equality fits. One less refuses mandatory work. Simultaneous excesses may name either resource. | Repeat exact and short allowances with all available workers, including split, validation and optional thin-proof boundaries. |
+| 10. Crossings | Check both 10,000-segment rings independently of the solver tree and broken. | Sweep flattened segments by x under both rules and all operations. Detect an injected crossing. |
+| 11. Area and membership | For both rules check U + I = A + B, S = A − I and X = U − I using filled areas. Absolute error per identity at most 1 square unit for rings, 2 for circles and 1e-8 for touching polygons. Exclude points within 2T + 4g of either input boundary from membership comparisons. | Lines and cubics with 5,000 crossings, and all touch fixtures. Detect a dropped contour by area. |
+| 12. Circles | Check distance at sampled points on each output piece within 2T + 4g, membership outside that band and winding zero or one. Area loss and fallback counts are observations. | Radii 60 and 40, shared end and 30 degree rotation. Record both measurements. |
+| 13. Standing | This adds to decision 0027. Its original terms govern any conflict. | Review the additive diff and confirm unchanged production solver. |
+
+For an eight-way tree of n leaves, B(n) = 2n + 1 bounds all boxes including parents.
+For a parallel pass on m lines, excess is at most ceil(m/512) B(n). Preparation allows
+B(n) + 512 and a serial winding search B(n). A failed pass stops the operation, so the
+maximum suffices. With defaults, m is at most 4L = 2^22 and n at most 4(L+C) = 2^23
+(including the winding tree). There are at most 2^24 directed ways. Thus even
+2^30 + 8192 (2^24 + 1) + 512 is below 2^38. This bounds the actual atomic sum
+without assuming that atomic addition saturates.

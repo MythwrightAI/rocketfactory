@@ -631,6 +631,18 @@ mod tests {
         assert!(points > 1_000, "{points}");
         assert!(traced.thin_as_curves(&contour, points.div_ceil(4)), "thin, and shown so");
         assert!(!traced.thin_as_curves(&contour, points.div_ceil(4) - 1), "thin, and not asked");
+        // At L = 1, a triangle fits exactly with its starting point. A fourth side
+        // takes the count to five, so even this one-step-wide strip must be kept.
+        let spots =
+            [(0., 0.), (100., 0.), (100., 1.), (0., 1.)].map(|(x, y)| grid.spot(p(x * grid.step, y * grid.step)));
+        let map = Map { spots: spots.to_vec(), ..Map::default() };
+        let traced = Traced { map: &map, ..traced };
+        let strip = |spots: Vec<u32>| Run { spots, flat: true, ..run(0, [0, 1]) };
+        for _ in 0..3 {
+            assert!(traced.thin_as_curves(&[strip(vec![0, 1, 2, 0])], 1));
+            assert!(!traced.thin_as_curves(&[strip(vec![0, 1, 2, 3, 0])], 1));
+            assert!(traced.thin_as_curves(&[strip(vec![0, 1, 2, 3, 0])], 2));
+        }
     }
 
     fn points(all: &[(f64, f64)]) -> Vec<Point> {

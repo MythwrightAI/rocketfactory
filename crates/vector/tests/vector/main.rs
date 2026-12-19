@@ -13,6 +13,7 @@
 
 mod booleans;
 mod building;
+mod contacts;
 mod curves;
 mod drawings;
 mod everywhere;

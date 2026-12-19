@@ -349,4 +349,42 @@ mod tests {
         let idle = BooleanLimits { tests: 1_000, ..BooleanLimits::DEFAULT };
         assert_eq!(refused(idle), BooleanError::TooMany { what: "comparisons of two edges", most: 1_000 });
     }
+
+    #[test]
+    fn one_outstanding_search_per_share_including_unstarted_shares() {
+        let shares = parallel::MOST_WORKERS + 1;
+        let lines = vec![line((0, 0), (1, 1), 0); shares * SHARE];
+        let boxes = 17;
+        let demand = lines.len() as u64 * boxes;
+        for _ in 0..4 {
+            for most in [0, demand - 1, demand] {
+                let asked = comparisons(most);
+                let found = over_lines::<()>(&lines, &Tally::new("items", 0), &asked, |_, _, _| boxes);
+                assert_eq!(found.is_ok(), most == demand);
+                assert_eq!(asked.counted(), if most == 0 { shares as u64 * boxes } else { demand });
+                assert!(asked.counted() <= most + shares as u64 * boxes);
+            }
+        }
+        let limits = BooleanLimits::DEFAULT;
+        let visits = 4 * (limits.lines + limits.crossings);
+        assert!(u32::try_from(2 * visits).is_ok());
+        let outstanding = (4 * limits.lines).div_ceil(SHARE as u64) * (2 * visits + 1) + 512;
+        assert!(limits.tests + outstanding < 1 << 38);
+    }
+
+    #[test]
+    fn visits_count_both_ends_before_making_pieces() {
+        let limits = BooleanLimits { lines: 5, crossings: 0, ..BooleanLimits::DEFAULT };
+        let run = |lines: &[Line]| round(lines, &limits, &comparisons(limits.tests));
+        for _ in 0..4 {
+            // 2 + 3 + 4 + 5 + 6 visits. Moving the shortest span adds one visit.
+            let mut lines: Vec<_> = (1..=5).map(|x| line((0, 0), (x, 0), 0)).collect();
+            assert!(run(&lines).is_ok());
+            lines[0] = line((1, 0), (3, 0), 0);
+            assert_eq!(
+                run(&lines).expect_err("21 visits"),
+                BooleanError::TooMany { what: "pieces of edges", most: 20 }
+            );
+        }
+    }
 }
