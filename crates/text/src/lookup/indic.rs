@@ -249,13 +249,30 @@ fn is_sign(c: char, kind: &str) -> bool {
             '\u{b56}' | '\u{b57}' | '\u{9d7}' | '\u{bd7}' | '\u{d57}' | '\u{cd5}' | '\u{cd6}' | '\u{c55}' | '\u{c56}'
         )
 }
-// A split sign can arrive from split(), from cmap fallback, or as two
-// input scalars. A ligature keeps only its first slot's placement.
+// Mark canonical components before any substitution consumes the prefix.
+// Kannada long o composes as (e + uu) + length, never as e + (uu + length).
+// Store provisional placement ranks, leaving source offsets for feature
+// selection intact. The normal ranking pass replaces these before sorting.
+fn mark_components(e: &mut Engine<'_, '_>) -> Result<()> {
+    e.b.pay(e.v.len())?;
+    let mut prefix = e.v[0].ch;
+    for i in 1..e.v.len() {
+        let ch = e.v[i].ch;
+        if is_sign(ch, category(ch))
+            && let Some(composed) = u::compose(prefix, ch)
+            && category(composed) == "Vowel_Dependent"
+        {
+            e.v[i - 1].rank = vowel(e.v[i - 1].ch);
+            e.v[i].rank = vowel(ch);
+            prefix = composed;
+        } else {
+            prefix = ch;
+        }
+    }
+    Ok(())
+}
 pub(super) fn separate(a: &Slot, b: &Slot) -> bool {
-    vowel(a.ch) != vowel(b.ch)
-        && is_sign(a.ch, category(a.ch))
-        && is_sign(b.ch, category(b.ch))
-        && (a.source == b.source || u::compose(a.ch, b.ch).is_some())
+    a.rank != 0 && b.rank != 0 && a.rank != b.rank
 }
 fn split(e: &mut Engine<'_, '_>) -> Result<()> {
     let mut out = vec![];
@@ -323,6 +340,9 @@ pub(super) fn shape(
             let i = usize::from(ch == 'ൎ');
             e.v.insert(i, Slot { ch: '◌', id, ..e.v[0].clone() });
         }
+    }
+    if plan.first().is_some_and(|x| x.0 < 2) {
+        mark_components(e)?;
     }
     apply(e, plan, style, 0..4)?;
     e.b.pay(12 * e.v.len())?;

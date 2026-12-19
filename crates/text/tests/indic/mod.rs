@@ -642,3 +642,21 @@ fn peer_split() {
     let face = font(&sfnt(&map, gsub(b"knd2", &[(b"ccmp", vec![(7, vec![8], 10)])])));
     assert_eq!(visible(&draw(&face, "ಕೊ")), [3, 10]);
 }
+
+#[test]
+fn peer_kannada_three_parts() {
+    // Parts-only cmap. Short o components go before gaBelow, length after.
+    let map = [(0xc95, 3), (0xccd, 2), (0xc97, 4), (0xcc6, 7), (0xcc2, 8), (0xcd5, 9)];
+    let text = "\u{c95}\u{ccd}\u{c97}\u{cc6}\u{cc2}\u{cd5}";
+    for feature in [b"ccmp", b"locl"] {
+        for (lig, want) in [
+            (vec![], vec![3, 7, 8, 13, 9]),
+            (vec![(7, vec![8, 9], 10)], vec![3, 7, 8, 13, 9]),
+            (vec![(8, vec![9], 10)], vec![3, 7, 8, 13, 9]),
+            (vec![(7, vec![8], 10)], vec![3, 10, 13, 9]),
+        ] {
+            let face = font(&sfnt(&map, gsub(b"knd2", &[(feature, lig), (b"blwf", vec![(2, vec![4], 13)])])));
+            assert_eq!(visible(&draw(&face, text)), want);
+        }
+    }
+}
