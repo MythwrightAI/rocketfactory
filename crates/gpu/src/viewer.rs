@@ -33,6 +33,8 @@ use wgpu::util::DeviceExt as _;
 #[cfg(not(target_arch = "wasm32"))]
 mod budget;
 mod cost;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) mod timing;
 
 pub use cost::StripCost;
 
@@ -483,6 +485,8 @@ impl Viewer {
     /// `readback_failed` where the device cannot be waited for.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn finish(&self, gpu: &Gpu) -> Result<(), GpuError> {
+        #[cfg(test)]
+        timing::device_wait();
         gpu.device()
             .poll(wgpu::PollType::Wait { submission_index: None, timeout: None })
             .map(|_| ())

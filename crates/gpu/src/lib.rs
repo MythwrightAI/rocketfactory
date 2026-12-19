@@ -31,6 +31,9 @@
 //! natively, and in headless Chromium's software WebGPU in `./check`'s browser step (card rocketfactory-32). wgpu came in by the owner's word
 //! (decision 0004); `docs/dependencies.md` says what it brings.
 
+// The unit tests exercise native timing only. Keep WebGPU imports in the browser binaries.
+#![cfg(not(all(test, target_arch = "wasm32")))]
+
 mod blend;
 mod composite;
 mod device;
@@ -49,4 +52,7 @@ pub use display::{DisplayLutPass, MOST_COLOURS, SAMPLE_WGSL, Texels};
 pub use feather::{FEATHER_WGSL, FeatherPass, FeatherTimes, feather_bytes_a_tile};
 pub use paint::{DabPass, MOST_DABS, PAINT_WGSL, PaintCanvas};
 pub use shaders::{SHADERS, Shader, marker, shader};
+// The test clock also appears in the public draw_timed callback bound with card 118.
+#[cfg(test)]
+pub use viewer::timing::Instant;
 pub use viewer::{FrameStats, MOST_SLOTS, SLOT_BYTES, StripCost, VIEW_WGSL, Viewer};

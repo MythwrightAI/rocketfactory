@@ -9,7 +9,11 @@
 //! coarser tile made from its children is one piece. Native only: in a browser a device is not waited for in this way,
 //! and the clock is the page's.
 
-use std::time::{Duration, Instant};
+#[cfg(test)]
+use crate::Instant;
+use std::time::Duration;
+#[cfg(not(test))]
+use std::time::Instant;
 
 use rocketfactory_core::Rect;
 use rocketfactory_raster::Stack;

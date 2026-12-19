@@ -11,11 +11,9 @@ publish.workspace = true
 [package.metadata.rocketfactory]
 role = "engine"
 
-# The library has no tests of its own: in WebAssembly a test binary of the crate runs in a browser (./check's browser
-# step), where libtest's tests cannot await the device. Its tests are in tests/, each written once in `tests!`
-# (tests/browser/mod.rs), a libtest test natively and a function exported to the page in WebAssembly.
+# Native unit tests control the clock inside draw_within. WebGPU tests live in tests/.
 [lib]
-test = false
+test = true
 
 [dependencies]
 rocketfactory-core = { workspace = true }

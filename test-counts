@@ -65,6 +65,8 @@ native rocketfactory-session lib              0
 native rocketfactory-session test:session    37
 native rocketfactory-session doc              0
 native rocketfactory-wasm    lib             10
+native rocketfactory-gpu    lib               1
+wasm   rocketfactory-gpu    lib               0
 native rocketfactory-gpu    test:list         3
 native rocketfactory-gpu    test:viewer      24
 native rocketfactory-gpu    example:frames    0
