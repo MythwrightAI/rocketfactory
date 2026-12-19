@@ -833,3 +833,97 @@ fn signed_fit() {
 
 #[path = "indic/mod.rs"]
 mod indic;
+
+#[test]
+fn rare_break_partial_frame() {
+    let f = real!("NotoSansArabic-Regular.ttf");
+    let limits = TextLimits::default();
+    let faces = [&f];
+    let fonts = Fonts::new(&faces, &limits).unwrap();
+    let style = Style { direction: Direction::Rtl, ..Default::default() };
+    let sample = "بسم الله الرحمن الرحيم كتاب محمد سلام على العالم لا إله إلا الله والسلام عليكم ";
+    let mut text: String = sample.chars().cycle().take(23798).collect();
+    text.push('\u{2028}');
+    let s = Shaped::new(&text, &fonts, &style, &limits).unwrap();
+    let frame = area(300., 10. * s.height());
+    let result = s.lay_out(&[frame], Align::Left);
+    println!("preparation {} partial {:?}", s.steps(), result.as_ref().map(|x| (x.steps, x.peak, x.overflow())));
+    let l = result.unwrap();
+    assert_eq!(l.lines().len(), 10);
+    assert_eq!(l.overflow(), Some(l.lines()[9].bytes.end));
+    assert_eq!(l.overflow(), Some(816));
+    assert!(l.steps < 1_000_000);
+    let prefix = s.lay_out(&[area(300., 5. * s.height())], Align::Left).unwrap();
+    let resumed = s.resume(&prefix, &[area(300., 5. * s.height())]).unwrap();
+    assert_eq!(resumed.overflow(), l.overflow());
+}
+#[test]
+fn rare_break_context() {
+    let f = real!("Ubuntu[wdth,wght].ttf");
+    let limits = TextLimits::default();
+    let faces = [&f];
+    let fonts = Fonts::new(&faces, &limits).unwrap();
+    for ch in ['\u{b}', '\u{c}', '\u{2028}'] {
+        let t = format!("VA{ch}AV");
+        let s = Shaped::new(&t, &fonts, &Style::default(), &limits).unwrap();
+        let p = s.lay_out(&[POINT], Align::Left).unwrap();
+        println!(
+            "{ch:?} prep {} point {} {:?}",
+            s.steps(),
+            p.steps,
+            p.lines().iter().map(|l| l.width).collect::<Vec<_>>()
+        );
+        assert_eq!(p.lines().len(), 2);
+        assert!(p.steps < 200);
+        for (i, line) in p.lines().iter().enumerate() {
+            let separate =
+                lay_out(&t[line.bytes.clone()], &fonts, &Style::default(), &limits, POINT, Align::Left).unwrap();
+            assert_eq!(line.width, separate.lines()[0].width, "{ch:?} line {i}");
+        }
+        let width = p.lines().iter().map(|l| l.width).fold(0., f64::max);
+        let frames = [area(width, s.height()); 2];
+        let whole = s.lay_out(&frames, Align::Left).unwrap();
+        assert_eq!(whole.overflow(), None);
+        let first = s.lay_out(&frames[..1], Align::Left).unwrap();
+        same(&whole, &s.resume(&first, &frames[1..]).unwrap());
+    }
+
+    let f = real!("LiberationSans-Regular.ttf");
+    let faces = [&f];
+    let fonts = Fonts::new(&faces, &limits).unwrap();
+    for prepare in [Shaped::new, Shaped::vertical_rl] {
+        // Form feed ends a line inside the RTL paragraph. L1 resets it
+        // and the space before it, but the embedding continues to PDF.
+        let t = "א\u{202a}A \u{c}B\u{202c}\u{2028}";
+        let s = prepare(t, &fonts, &Style::default(), &limits).unwrap();
+        let l = s.lay_out(&[POINT], Align::Start).unwrap();
+        assert_eq!(l.lines().iter().map(|x| x.base).collect::<Vec<_>>(), [1, 1, 1]);
+        let level = |c| l.glyphs().iter().find(|g| g.bytes.start == t.find(c).unwrap()).unwrap().level;
+        assert_eq!((level(' '), level('\u{c}'), level('B')), (1, 1, 2));
+    }
+}
+
+#[test]
+fn rare_break_limits() {
+    let f = real!("Ubuntu[wdth,wght].ttf");
+    let limits = TextLimits::default();
+    let faces = [&f];
+    let fonts = Fonts::new(&faces, &limits).unwrap();
+    let t = "VA\u{b}\u{c}AV\u{2028}".repeat(128);
+    let prepare = |limits| Shaped::new(&t, &fonts, &Style::default(), &limits);
+    let s = prepare(limits).unwrap();
+    println!("{} scalars {} steps {} peak", t.chars().count(), s.steps(), s.peak());
+    let exact = TextLimits { steps: s.steps(), memory: s.peak(), ..limits };
+    prepare(exact).unwrap();
+    for small in [TextLimits { steps: s.steps() - 1, ..limits }, TextLimits { memory: s.peak() - 1, ..limits }] {
+        assert!(prepare(small).is_err());
+    }
+    let p = s.lay_out(&[POINT], Align::Left).unwrap();
+    assert_eq!(p.lines().len(), 385);
+    let w = p.lines()[0].width;
+    let wide = s.lay_out(&[area(w, 1e5)], Align::Left).unwrap();
+    let narrow = s.lay_out(&[area(w.next_down(), 1e5)], Align::Left).unwrap();
+    assert_eq!(wide.lines().len(), 385);
+    assert!(narrow.lines().len() > 385);
+    assert_eq!(p.overflow(), None);
+}

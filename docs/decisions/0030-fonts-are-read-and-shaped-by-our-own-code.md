@@ -324,12 +324,17 @@ strictly, before translation. If the first greedy cut falls short at a hard star
 whole hard line once unless the bound below proves excess. On excess discard the glyphs,
 keep the allocation and charge, and try the original cut with both retreats intact.
 A resource refusal aborts even a speculative trial. Never speculate again at a soft wrap.
-Whole paragraphs reuse the prepared run at their own edges. A changed L1 level or an
-edge beside U+000B, U+000C or U+2028 forces charged reshaping. A separator can double
-work and cause a new refusal on a long partial frame (card 120).
+Frame preparation shapes each mandatory line separately, including its separator.
+U+000B, U+000C and U+2028 end a run even inside a paragraph (card 120). Resolve bidi
+and scripts once over the original paragraphs, retaining their base and embeddings.
+Apply L1 within each hard line exactly as for a complete trial. No lookup crosses
+its end. This avoids reshaping the full line merely because of the separator.
+Soft cuts still reshape at unsafe edges or changed levels. Standalone shaping
+keeps paragraph runs. Each new run pays for its own lookups, so dense breaks can
+increase preparation cost. The same work and memory ceilings apply.
 
-Disable skipping for any negative advance or U+000B, U+000C, U+001C–001E or U+2028.
-Otherwise the hard line is a preparation paragraph with identical L1 levels. If the
+Disable skipping for any negative advance or U+001C–001E. Otherwise preparation
+and the complete trial have the same boundaries and L1 levels. If the
 provisional content pen at first excess exceeds width plus 2^-28 of the total text
 advance, skip H. Otherwise try H. Only its strict visual span can accept.
 

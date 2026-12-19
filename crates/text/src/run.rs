@@ -33,7 +33,12 @@ pub(super) fn paragraphs(
     let mut v = Vec::new();
     let mut scratch = Vec::new();
     let mut pos = 0;
-    for (range, base_level) in a.paragraphs() {
+    // Frame trials apply L1 and shape within a mandatory line. Prepare
+    // exactly those ranges, keeping the paragraph-wide bidi resolution.
+    // Standalone shape() still works a paragraph at a time.
+    let mut paragraphs = a.paragraphs();
+    let mut lines = a.hard_lines();
+    while let Some((range, base_level)) = if logical { lines.next() } else { paragraphs.next() } {
         if range.is_empty() {
             continue;
         }

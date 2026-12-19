@@ -336,7 +336,6 @@ impl<'f> Shaped<'f> {
         cs.push(Cluster::new(n, text.len(), 0, false, base, base));
         let mut ops = a.layout_breaks(vertical).peekable();
         let mut eligible = true;
-        let mut separator = false;
         for i in 0..cs.len() - 1 {
             b.pay(1)?;
             let c = &cs[i];
@@ -348,13 +347,12 @@ impl<'f> Shaped<'f> {
                 && cs[i - 1].orientation == c.orientation
                 && a.scalars()[cs[i - 1].scalar as usize].script == script
                 && (complex[c.face as usize] || matches!(&script, b"Arab" | b"Syrc" | b"Mong"));
-            // Preparation already broke the run at a paragraph edge.
-            cs[i].unsafe_before = separator || (unsafe_before && cs[i - 1].op != Some(Break::Hard));
+            // Preparation already broke the run at every mandatory break.
+            cs[i].unsafe_before = unsafe_before && cs[i - 1].op != Some(Break::Hard);
             // Keep a space with a visible combining mark in the measured span.
             let scalars = &a.scalars()[cs[i].scalar as usize..cs[i + 1].scalar as usize];
             b.pay(scalars.len())?;
-            separator = matches!(scalars[0].ch, '\u{b}' | '\u{c}' | '\u{2028}');
-            eligible &= !separator && !matches!(scalars[0].ch, '\u{1c}'..='\u{1e}');
+            eligible &= !matches!(scalars[0].ch, '\u{1c}'..='\u{1e}');
             cs[i].whitespace = scalars.iter().all(|s| {
                 matches!(s.ch,
                 '\t'..='\r' | '\u{1c}'..='\u{1e}' | '\u{85}' | '\u{2028}' | '\u{2029}'
@@ -399,7 +397,6 @@ impl<'f> Shaped<'f> {
         if j + 1 != cs.len() {
             return Err(Error::Invalid("cluster coverage"));
         }
-        cs[j].unsafe_before = separator;
         cs[j].glyph = raw.glyphs.len() as u32;
         raw.steps = steps - b.left;
         raw.peak = b.peak;

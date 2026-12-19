@@ -221,15 +221,25 @@ impl Analysis {
     }
     /// Paragraph byte ranges and base levels.
     pub fn paragraphs(&self) -> impl Iterator<Item = (Range<usize>, u8)> + '_ {
+        self.ranges(false)
+    }
+    /// Mandatory layout lines with their original paragraph base. Includes
+    /// the empty line after a final hard break. No new paragraph analysis.
+    pub fn hard_lines(&self) -> impl Iterator<Item = (Range<usize>, u8)> + '_ {
+        self.ranges(true)
+    }
+    fn ranges(&self, lines: bool) -> impl Iterator<Item = (Range<usize>, u8)> + '_ {
         let mut i = 0;
+        let boundary = move |x: &Scalar| x.paragraph_end || (lines && x.op == Some(Break::Hard));
+        let trailing = self.s.last().filter(|x| !x.paragraph_end).map_or(self.empty, |x| x.base);
         self.s
-            .split_inclusive(|x| x.paragraph_end)
+            .split_inclusive(boundary)
             .map(move |r| {
                 let start = i;
                 i = r.last().unwrap().end();
                 (start..i, r[0].base)
             })
-            .chain(self.s.last().is_none_or(|x| x.paragraph_end).then_some((self.len..self.len, self.empty)))
+            .chain(self.s.last().is_none_or(boundary).then_some((self.len..self.len, trailing)))
     }
     /// Extended grapheme ranges.
     pub fn graphemes(&self) -> impl Iterator<Item = Range<usize>> + '_ {

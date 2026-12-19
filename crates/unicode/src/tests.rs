@@ -32,6 +32,10 @@ fn charges_and_refusals() {
 }
 #[test]
 fn breaks_for_layout() {
+    let a = auto("א\u{b}\u{c}a\u{2028}");
+    assert_eq!(a.paragraphs().collect::<Vec<_>>(), [(0..8, 1)]);
+    assert_eq!(a.hard_lines().collect::<Vec<_>>(), [(0..3, 1), (3..4, 1), (4..8, 1), (8..8, 1)]);
+    assert_eq!(auto("א\r\n").hard_lines().collect::<Vec<_>>(), [(0..4, 1), (4..4, 0)]);
     for ch in ['\u{1c}', '\u{1d}', '\u{1e}'] {
         let a = auto(&format!("a{ch}א"));
         assert!(!a.breaks().any(|x| x.0 == 2));

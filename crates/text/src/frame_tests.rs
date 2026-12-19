@@ -54,7 +54,7 @@ fn paragraph_edges_and_gate() {
     for direction in [Direction::Ltr, Direction::Rtl] {
         let style = Style { direction, ..Default::default() };
         let mut s = Shaped::new(
-            "AV\u{2067}VA  \nVA\u{202a}AV  \nquick quick Ty aaa Wa b quick office",
+            "AV\u{2067}VA  \nVA\u{202a}AV  \nAV\u{2067}VA  \u{2028}VA\u{202a}AV  \u{c}quick quick Ty aaa Wa b quick office",
             &fonts,
             &style,
             &limits,
@@ -89,8 +89,8 @@ fn paragraph_edges_and_gate() {
         for sep in ['\u{b}', '\u{c}', '\u{2028}'] {
             let text = format!("VA{sep}AV");
             let s = Shaped::new(&text, &fonts, &style, &limits).unwrap();
-            assert!(s.held.margin.is_none());
-            assert!(s.held.cs()[3].unsafe_before);
+            assert!(s.held.margin.is_some());
+            assert!(!s.held.cs()[3].unsafe_before);
             let point = Frame::Point { origin: [0.; 2] };
             let l = s.lay_out(&[point], Align::Left).unwrap();
             for (line, t) in l.lines().iter().zip(["VA", "AV"]) {
