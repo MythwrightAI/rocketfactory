@@ -859,13 +859,18 @@ impl Layout {
     pub fn is_vertical(&self) -> bool {
         self.flow.vertical
     }
-    /// Nearest baseline, then nearest insertion stop along it. Ties retain stored order.
+    /// Nearest baseline, then nearest insertion stop across all lines sharing it.
+    /// Ties retain stored order, including between distinct equidistant baselines.
     pub fn hit(&self, p: Position) -> Option<&Caret> {
         let a = usize::from(self.flow.vertical);
         let cmp = |x: f64, y: f64| x.abs().total_cmp(&y.abs());
         let line =
             self.lines().iter().min_by(|x, y| cmp(x.baseline[1 - a] - p[1 - a], y.baseline[1 - a] - p[1 - a]))?;
-        self.carets()[line.carets.clone()].iter().min_by(|x, y| cmp(x.position[a] - p[a], y.position[a] - p[a]))
+        self.lines()
+            .iter()
+            .filter(|l| l.baseline[1 - a] == line.baseline[1 - a])
+            .flat_map(|l| &self.carets()[l.carets.clone()])
+            .min_by(|x, y| cmp(x.position[a] - p[a], y.position[a] - p[a]))
     }
     /// Accepted lines in reading order.
     pub fn lines(&self) -> &[Line] {

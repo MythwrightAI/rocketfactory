@@ -359,3 +359,45 @@ fn fallback_vertical_trial() {
     let g = &a.glyphs()[1];
     assert_eq!((g.face, g.id, g.orientation, g.bytes.clone()), (1, 3, Orientation::Upright, 1..4));
 }
+
+#[test]
+fn resumed_shared_baseline() {
+    let f = mapped("A日");
+    let l = TextLimits::default();
+    let list = [&f];
+    let fonts = Fonts::new(&list, &l).unwrap();
+    let style = Style { size: 10., ..Default::default() };
+    for vertical in [false, true] {
+        let (s, count) = if vertical {
+            (Shaped::vertical_rl("日日日\n日日日", &fonts, &style, &l).unwrap(), 12)
+        } else {
+            (Shaped::new("AAAAAA\nAAAAAA", &fonts, &style, &l).unwrap(), 24)
+        };
+        let axis = usize::from(vertical);
+        let mut origin = [0.; 2];
+        let frame = |origin| {
+            if vertical {
+                Frame::Area { origin, width: 10., height: 100. }
+            } else {
+                Frame::Area { origin, width: 100., height: 15. }
+            }
+        };
+        let first = s.lay_out(&[frame(origin)], Align::Left).unwrap();
+        origin[axis] = 150.;
+        let both = s.resume(&first, &[frame(origin)]).unwrap();
+        assert_eq!(both.lines().len(), 2);
+        let cross = 1 - axis;
+        assert_eq!(both.lines()[0].baseline[cross], both.lines()[1].baseline[cross]);
+        // Two stops per visible character, plus the two edges of the newline.
+        assert_eq!(both.carets().len(), count + 2);
+        let start = &both.carets()[both.lines()[1].carets.start];
+        assert_eq!(both.hit(start.position).unwrap().byte, first.overflow().unwrap());
+        for c in both.carets() {
+            let hit = both.hit(c.position).unwrap();
+            assert_eq!(both.lines()[hit.line].frame, c.line);
+            assert_eq!(hit.position, c.position);
+        }
+        let overlap = s.resume(&first, &[frame([0.; 2])]).unwrap();
+        assert_eq!(overlap.hit(first.carets()[0].position).unwrap().line, 0);
+    }
+}
