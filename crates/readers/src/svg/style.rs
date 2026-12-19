@@ -21,6 +21,8 @@ pub(super) enum Colour {
 /// The painting an element hands to those within it.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Style {
+    /// The parent's stop properties are available only for explicit inherit.
+    pub(super) computed_stop: (Colour, f32),
     pub(super) servers: [Option<u32>; 2],
     pub(super) fill: Colour,
     pub(super) fill_opacity: f32,
@@ -42,6 +44,7 @@ pub(super) struct Style {
 impl Style {
     /// What SVG has where nothing is said: black, unstroked.
     pub(super) const INITIAL: Self = Self {
+        computed_stop: (Own::INITIAL.stop, Own::INITIAL.alpha),
         servers: [None, None],
         fill: Colour::Is([0.0, 0.0, 0.0, 1.0]),
         fill_opacity: 1.0,
@@ -223,6 +226,8 @@ pub(super) fn set<'n>(
     let mut left_out = None;
     let read = match lower {
         "color-interpolation" => matches!(keyword, "srgb" | "inherit" | "initial" | "unset"),
+        "stop-color" if keyword == "inherit" => put(&mut own.stop, Some(parent.computed_stop.0)),
+        "stop-opacity" if keyword == "inherit" => put(&mut own.alpha, Some(parent.computed_stop.1)),
         "stop-color" => put(&mut own.stop, own_from.map(|x| x.stop).or_else(|| plain(value))),
         "stop-opacity" => put(&mut own.alpha, own_from.map(|x| x.alpha).or_else(|| fraction(value))),
         "fill" | "stroke" => {

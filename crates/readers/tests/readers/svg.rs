@@ -649,6 +649,22 @@ fn gradient_body(attrs: &str, stops: &str) -> String {
 
 #[test]
 fn gradient_round_trip_preserves_stops_transform_and_both_paints() {
+    for (style, attrs, first) in [
+        ("", "stop-color='red' stop-opacity='.25'", "stop-color='inherit' stop-opacity='inherit'"),
+        (
+            "<style>#g{stop-color:red;stop-opacity:.25}.first{stop-color:inherit;stop-opacity:inherit}</style>",
+            "",
+            "class='first'",
+        ),
+    ] {
+        let body = gradient_body(attrs, &format!("<stop {first}/><stop offset='1'/>"));
+        let read = svg(&format!("{style}{body}"));
+        assert!(read.left_out.is_empty(), "{:?}", read.left_out);
+        let Item::Gradient { fill: Some(g), .. } = &read.drawing.items[0] else { panic!("gradient") };
+        assert_eq!(g.stops[0].colour, Rgba::new(1., 0., 0., 0.25));
+        assert_eq!(g.stops[1].colour, Rgba::BLACK);
+    }
+
     let body = gradient_body(
         "gradientTransform='matrix(-1 0.1 0.25 1 1 0)' color-interpolation='sRGB'",
         "<stop offset='-2' stop-color='red'/><stop offset='33.25%' class='t'/><stop offset='0' stop-color='blue'/><stop offset='2'/>",

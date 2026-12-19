@@ -688,10 +688,10 @@ tests/paint-servers/stop/stop-color-with-currentColor-1	drawn
 tests/paint-servers/stop/stop-color-with-currentColor-2	drawn
 tests/paint-servers/stop/stop-color-with-currentColor-3	drawn
 tests/paint-servers/stop/stop-color-with-currentColor-4	drawn
-tests/paint-servers/stop/stop-color-with-inherit-1	refused	left out: a value of stop-color that cannot be read
-tests/paint-servers/stop/stop-color-with-inherit-2	refused	left out: a value of stop-color that cannot be read
-tests/paint-servers/stop/stop-color-with-inherit-3	refused	left out: a value of stop-color that cannot be read
-tests/paint-servers/stop/stop-color-with-inherit-4	refused	left out: a value of stop-color that cannot be read
+tests/paint-servers/stop/stop-color-with-inherit-1	drawn
+tests/paint-servers/stop/stop-color-with-inherit-2	drawn
+tests/paint-servers/stop/stop-color-with-inherit-3	drawn
+tests/paint-servers/stop/stop-color-with-inherit-4	drawn
 tests/paint-servers/stop/stop-color-with-inherit-5	refused	left out: gradient inheritance by href
 tests/paint-servers/stop/stop-with-smaller-offset	drawn
 tests/paint-servers/stop/stops-with-equal-offset-1	drawn

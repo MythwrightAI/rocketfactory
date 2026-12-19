@@ -146,6 +146,8 @@ impl<'a> Draw<'a> {
                 }
             }
         }
+        // Recompute at each level. An unspecified stop starts from opaque black.
+        style.computed_stop = (own.stop, own.alpha);
         Ok((style, own))
     }
 
