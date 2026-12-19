@@ -21,6 +21,7 @@ pub(super) enum Colour {
 /// The painting an element hands to those within it.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Style {
+    pub(super) servers: [Option<u32>; 2],
     pub(super) fill: Colour,
     pub(super) fill_opacity: f32,
     pub(super) rule: FillRule,
@@ -41,6 +42,7 @@ pub(super) struct Style {
 impl Style {
     /// What SVG has where nothing is said: black, unstroked.
     pub(super) const INITIAL: Self = Self {
+        servers: [None, None],
         fill: Colour::Is([0.0, 0.0, 0.0, 1.0]),
         fill_opacity: 1.0,
         rule: FillRule::NonZero,
@@ -62,18 +64,24 @@ impl Style {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Own {
     pub(super) opacity: f32,
+    pub(super) stop: Colour,
+    pub(super) alpha: f32,
     pub(super) shown: bool,
     /// Whether what it draws is cut to its viewport, where it has one: a symbol's is, unless `overflow` lets it out.
     pub(super) cut: bool,
 }
 
 impl Own {
-    pub(super) const INITIAL: Self = Self { opacity: 1.0, shown: true, cut: true };
+    pub(super) const INITIAL: Self =
+        Self { stop: Colour::Is([0., 0., 0., 1.]), alpha: 1., opacity: 1.0, shown: true, cut: true };
 }
 
 /// The properties read, as attributes and in styles.
 pub(super) const PROPERTIES: &[&str] = &[
     "color",
+    "color-interpolation",
+    "stop-opacity",
+    "stop-color",
     "display",
     "fill",
     "fill-opacity",
@@ -111,7 +119,6 @@ const SAY_NOTHING: &[&str] = &[
     "alignment-baseline",
     "baseline-shift",
     "clip-rule",
-    "color-interpolation",
     "color-interpolation-filters",
     "color-profile",
     "color-rendering",
@@ -145,8 +152,6 @@ const SAY_NOTHING: &[&str] = &[
     "shape-rendering",
     "solid-color",
     "solid-opacity",
-    "stop-color",
-    "stop-opacity",
     "text-anchor",
     "text-decoration",
     "text-rendering",
@@ -197,6 +202,7 @@ pub(super) fn set<'n>(
     parent: &Style,
     (name, value): (&'n str, &str),
     across: f64,
+    lookup: impl Fn(&str) -> Option<u32>,
     kept: &mut Kept,
 ) -> Result<Option<Said<'n>>, ReadError> {
     let value = css::trim(value);
@@ -216,14 +222,20 @@ pub(super) fn set<'n>(
     };
     let mut left_out = None;
     let read = match lower {
+        "color-interpolation" => matches!(keyword, "srgb" | "inherit" | "initial" | "unset"),
+        "stop-color" => put(&mut own.stop, own_from.map(|x| x.stop).or_else(|| plain(value))),
+        "stop-opacity" => put(&mut own.alpha, own_from.map(|x| x.alpha).or_else(|| fraction(value))),
         "fill" | "stroke" => {
+            let slot = usize::from(lower == "stroke");
+            let server = from.and_then(|s| s.servers[slot]);
             let (was, from, plain) = if lower == "fill" {
                 (&mut style.fill, from.map(|from| from.fill), "a fill that is no plain colour")
             } else {
                 (&mut style.stroke, from.map(|from| from.stroke), "a stroke that is no plain colour")
             };
-            match from.map(|from| (from, true)).or_else(|| paint(value)) {
-                Some((paint, whole)) => {
+            match from.map(|from| (from, server, true)).or_else(|| paint(value, lookup)) {
+                Some((paint, server, whole)) => {
+                    style.servers[slot] = server;
                     *was = paint;
                     if !whole {
                         left_out = Some(Said::plain(plain));
@@ -419,18 +431,22 @@ fn put<T>(to: &mut T, value: Option<T>) -> bool {
     value.map(|value| *to = value).is_some()
 }
 
-/// What a fill or a stroke is, and whether that is all it says: a gradient or a pattern is not read, and is the colour
-/// given for where it cannot be, or nothing.
-fn paint(value: &str) -> Option<(Colour, bool)> {
-    if value.get(..4).is_some_and(|url| url.eq_ignore_ascii_case("url(")) {
-        let instead = value[4..].split_once(')').map_or("", |(_, instead)| css::trim(instead));
-        return Some((paint(instead).map_or(Colour::None, |(paint, _)| paint), false));
+/// Only a literal fragment may select a paint server. Never recurse into a fallback.
+fn paint(value: &str, lookup: impl Fn(&str) -> Option<u32>) -> Option<(Colour, Option<u32>, bool)> {
+    if !value.get(..4).is_some_and(|url| url.eq_ignore_ascii_case("url(")) {
+        return Some((if value.eq_ignore_ascii_case("none") { Colour::None } else { plain(value)? }, None, true));
     }
-    match value {
-        _ if value.eq_ignore_ascii_case("none") => Some((Colour::None, true)),
-        _ if value.eq_ignore_ascii_case("currentcolor") => Some((Colour::Current, true)),
-        _ => colour(value).map(|colour| (Colour::Is(colour), true)),
-    }
+    let (url, rest) = value[4..].split_once(')')?;
+    let url = css::trim(url);
+    let unquote = |q: char| url.strip_prefix(q)?.strip_suffix(q);
+    let url = unquote('"').or_else(|| unquote(char::from(39))).unwrap_or(url);
+    let rest = css::trim(rest);
+    let fallback = if rest.is_empty() || rest.eq_ignore_ascii_case("none") { Colour::None } else { plain(rest)? };
+    let id = url.strip_prefix('#').filter(|s| !s.is_empty() && !s.contains(['\\', ' ', '\n', '\t']));
+    Some((fallback, id.and_then(lookup), id.is_some()))
+}
+fn plain(value: &str) -> Option<Colour> {
+    if value.eq_ignore_ascii_case("currentcolor") { Some(Colour::Current) } else { colour(value).map(Colour::Is) }
 }
 
 /// The most lengths of dashes one stroke may have.

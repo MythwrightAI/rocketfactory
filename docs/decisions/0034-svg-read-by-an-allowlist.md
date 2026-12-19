@@ -24,13 +24,13 @@ style rules by name, class and id, and the properties of fill and stroke. It com
 which has shapes and groups and nowhere to keep anything else. So nothing active has to be found and taken out: a script, a
 handler, an address, a picture or a foreign element has no way in. Nothing is ever fetched.
 
-**What is left out is named**, each kind once with how many, and whether the picture is another without it. A gradient is; a
+**What is left out is named**, each kind once with how many, and whether the picture is another without it. A radial gradient is. A
 script is not. Reading a file as a drawing gives both. Reading it as a picture refuses where the picture would be another,
 naming the first such thing: a wrong picture given as right is worse than none.
 
 **Attributes, properties and values are an allowlist too.** An attribute with no prefix, or a property in a style, that
 is not read is named, unless it is on a short list of those that draw nothing here: a font's and text's (text is never
-read), those of elements never read (stops, filters), a renderer's hints, custom properties, and what a file says of
+read), those of elements never read (filters), a renderer's hints, custom properties, and what a file says of
 itself or of links (`version`, `role`, `data-` and `aria-` names). A prefixed attribute is another's and draws in no
 reader. A value that cannot be read is named: CSS drops a value it does not allow, but this reader cannot tell one from a
 value CSS allows that it does not read (`lab()`, `var()`, `1em`). CSS's keywords are read in any capitals, and `inherit`,
@@ -117,6 +117,28 @@ reference, refused, or listed with a kind, its figures and a sentence, a line ea
 finds a colour, a coverage or a shape wrong by more than 8 of 255 on flat ground and 40 at edges. It cannot see a
 difference within a pixel of an edge, nor, on a line up to 2 pixels wide, a colour about 40 off or a width or opacity
 wrong by a quarter. `picture_of` draws a file at another size through the same checks as `picture`.
+
+### Local linear gradients
+
+Read a local fragment in fill or stroke, including a plain fallback colour or none. Missing and wrong-kind
+targets and zero-area object boxes use that fallback. A linear gradient defaults to the local geometry box
+and a horizontal axis from 0% to 100%. For userSpaceOnUse each percentage uses the referencing viewport.
+Apply gradientTransform as in decision 0027. Read cascaded stop-color and stop-opacity, clamp offsets into
+[0,1], then raise each to its predecessor if needed. No stops give no paint, one gives its colour, and coincident
+ends use the last colour. Refuse stop 257. Name unsupported spreads, color-interpolation other than sRGB
+and gradient inheritance by href, including xlink:href. Follow no inheritance link, even for a local fragment.
+An unsupported definition remains named with a fallback. Picture reads refuse drawing omissions.
+
+Resolve definitions once in document order. Charge their style traversals as for shapes, including ancestors,
+and charge storage for arrays, reference-counted values and per-viewport copies before allocation. Share the
+stops. Each resolved reference costs another 16 bytes of work against the text limit plus the size of the
+stop slice checked, even off canvas. The writer validates first, generates local IDs in encounter order,
+rounds encoded RGB to eight bits and preserves opacity, offsets and transforms with round-tripping numbers.
+A caller publishing a file stages it until the write succeeds.
+
+Gradient conformance pictures use the engine's linear composite encoded on readback. Two translucent overlaps
+differ from compositing in encoded sRGB. Two empty gradients differ where the reference uses a fallback.
+Keep all four differences with their exact comparison figures.
 
 ## Alternatives that lost
 

@@ -69,7 +69,9 @@ fn every_file_of_the_suite_is_drawn_as_its_reference_or_refused_as_pinned() {
             wrong.push(format!("{} has no line in outcomes.txt; it is now `{}`", entry.name, outcome.said()));
             continue;
         };
-        if let Err(why) = outcomes::holds(pin, &outcome, entry.reference.is_some(), false) {
+        let linear = pin.third == Some("blending")
+            && pictures::read(entry.svg).is_ok_and(|svg| pictures::gradients(&svg.drawing.items));
+        if let Err(why) = outcomes::holds(pin, &outcome, entry.reference.is_some(), linear) {
             wrong.push(why);
         }
     }

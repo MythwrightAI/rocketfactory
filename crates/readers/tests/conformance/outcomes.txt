@@ -30,22 +30,22 @@ tests/filters/feBlend/mode=normal	refused	left out: a filter element
 tests/filters/feBlend/mode=screen	refused	left out: a filter element
 tests/filters/feBlend/with-subregion-on-input-1	refused	left out: a filter element
 tests/filters/feBlend/with-subregion-on-input-2	refused	left out: a filter element
-tests/filters/feColorMatrix/invalid-type	refused	left out: a linearGradient element
-tests/filters/feColorMatrix/type=hueRotate	refused	left out: a linearGradient element
-tests/filters/feColorMatrix/type=hueRotate-without-an-angle	refused	left out: a linearGradient element
-tests/filters/feColorMatrix/type=luminanceToAlpha	refused	left out: a linearGradient element
-tests/filters/feColorMatrix/type=matrix	refused	left out: a linearGradient element
-tests/filters/feColorMatrix/type=matrix-with-empty-values	refused	left out: a linearGradient element
-tests/filters/feColorMatrix/type=matrix-with-non-normalized-values	refused	left out: a linearGradient element
-tests/filters/feColorMatrix/type=matrix-with-not-enough-values	refused	left out: a linearGradient element
-tests/filters/feColorMatrix/type=matrix-with-too-many-values	refused	left out: a linearGradient element
-tests/filters/feColorMatrix/type=matrix-without-values	refused	left out: a linearGradient element
-tests/filters/feColorMatrix/type=saturate	refused	left out: a linearGradient element
-tests/filters/feColorMatrix/type=saturate-with-a-large-coefficient	refused	left out: a linearGradient element
-tests/filters/feColorMatrix/type=saturate-with-negative-coefficient	refused	left out: a linearGradient element
-tests/filters/feColorMatrix/type=saturate-without-a-coefficient	refused	left out: a linearGradient element
-tests/filters/feColorMatrix/without-a-type	refused	left out: a linearGradient element
-tests/filters/feColorMatrix/without-attributes	refused	left out: a linearGradient element
+tests/filters/feColorMatrix/invalid-type	refused	left out: a filter element
+tests/filters/feColorMatrix/type=hueRotate	refused	left out: a filter element
+tests/filters/feColorMatrix/type=hueRotate-without-an-angle	refused	left out: a filter element
+tests/filters/feColorMatrix/type=luminanceToAlpha	refused	left out: a filter element
+tests/filters/feColorMatrix/type=matrix	refused	left out: a filter element
+tests/filters/feColorMatrix/type=matrix-with-empty-values	refused	left out: a filter element
+tests/filters/feColorMatrix/type=matrix-with-non-normalized-values	refused	left out: a filter element
+tests/filters/feColorMatrix/type=matrix-with-not-enough-values	refused	left out: a filter element
+tests/filters/feColorMatrix/type=matrix-with-too-many-values	refused	left out: a filter element
+tests/filters/feColorMatrix/type=matrix-without-values	refused	left out: a filter element
+tests/filters/feColorMatrix/type=saturate	refused	left out: a filter element
+tests/filters/feColorMatrix/type=saturate-with-a-large-coefficient	refused	left out: a filter element
+tests/filters/feColorMatrix/type=saturate-with-negative-coefficient	refused	left out: a filter element
+tests/filters/feColorMatrix/type=saturate-without-a-coefficient	refused	left out: a filter element
+tests/filters/feColorMatrix/without-a-type	refused	left out: a filter element
+tests/filters/feColorMatrix/without-attributes	refused	left out: a filter element
 tests/filters/feComponentTransfer/invalid-type	refused	left out: a filter element
 tests/filters/feComponentTransfer/mixed-types	refused	left out: a filter element
 tests/filters/feComponentTransfer/no-children	refused	left out: a filter element
@@ -192,7 +192,7 @@ tests/filters/feImage/recursive-links-1	refused	left out: a filter element
 tests/filters/feImage/recursive-links-2	refused	left out: a filter element
 tests/filters/feImage/recursive-links-3	refused	left out: a filter element
 tests/filters/feImage/self-recursive	refused	left out: a filter element
-tests/filters/feImage/shared-with-objectBoundingBox-gradient	refused	left out: a linearGradient element
+tests/filters/feImage/shared-with-objectBoundingBox-gradient	refused	left out: a filter element
 tests/filters/feImage/simple-case	refused	left out: a filter element
 tests/filters/feImage/svg	refused	left out: a filter element
 tests/filters/feImage/with-subregion-1	refused	left out: a filter element
@@ -345,7 +345,7 @@ tests/filters/filter/in=BackgroundImage	refused	left out: a filter element
 tests/filters/filter/in=BackgroundImage-with-enable-background	refused	left out: a filter element
 tests/filters/filter/in=FillPaint	refused	left out: a filter element
 tests/filters/filter/in=FillPaint-on-g-without-children	refused	left out: a pattern element
-tests/filters/filter/in=FillPaint-with-gradient	refused	left out: a linearGradient element
+tests/filters/filter/in=FillPaint-with-gradient	refused	left out: a filter element
 tests/filters/filter/in=FillPaint-with-pattern	refused	left out: a pattern element
 tests/filters/filter/in=FillPaint-with-target-on-g	refused	left out: a pattern element
 tests/filters/filter/in=SourceAlpha	refused	left out: a filter element
@@ -451,7 +451,7 @@ tests/masking/clipPath/invisible-child-1	refused	left out: a clipPath element
 tests/masking/clipPath/invisible-child-2	refused	left out: a clipPath element
 tests/masking/clipPath/line-is-not-a-valid-child	refused	left out: a clipPath element
 tests/masking/clipPath/malformed-path-child	refused	left out: a clipPath element
-tests/masking/clipPath/mask-has-no-effect	refused	left out: a linearGradient element
+tests/masking/clipPath/mask-has-no-effect	refused	left out: a mask element
 tests/masking/clipPath/mixed-clip-rule	refused	left out: a clipPath element
 tests/masking/clipPath/multiple-children	refused	left out: a clipPath element
 tests/masking/clipPath/nested-clip-path	refused	left out: a clipPath element
@@ -479,7 +479,7 @@ tests/masking/clipPath/transform-on-clipPath	refused	left out: a clipPath elemen
 tests/masking/clipPath/with-invalid-child-via-use	refused	left out: a clipPath element
 tests/masking/clipPath/with-marker-on-clip	refused	left out: a marker element
 tests/masking/clipPath/with-use-child	refused	left out: a clipPath element
-tests/masking/mask/color-interpolation=linearRGB	refused	left out: a linearGradient element
+tests/masking/mask/color-interpolation=linearRGB	refused	left out: a mask element
 tests/masking/mask/half-width-region-with-rotation	refused	left out: a mask element
 tests/masking/mask/invalid-FuncIRI	refused	left out: the property mask
 tests/masking/mask/invalid-child	refused	left out: a mask element
@@ -492,94 +492,94 @@ tests/masking/mask/mask-mode-with-an-invalid-value	refused	left out: a mask elem
 tests/masking/mask/mask-mode-with-multiple-values	refused	left out: a mask element
 tests/masking/mask/mask-mode=alpha	refused	left out: a mask element
 tests/masking/mask/mask-mode=luminance	refused	left out: a mask element
-tests/masking/mask/mask-on-child	refused	left out: a linearGradient element
+tests/masking/mask/mask-on-child	refused	left out: a mask element
 tests/masking/mask/mask-on-self	refused	left out: a mask element
-tests/masking/mask/mask-on-self-with-mask-type=alpha	refused	left out: a linearGradient element
-tests/masking/mask/mask-on-self-with-mixed-mask-type	refused	left out: a linearGradient element
-tests/masking/mask/mask-type-in-style	refused	left out: a linearGradient element
-tests/masking/mask/mask-type=alpha	refused	left out: a linearGradient element
-tests/masking/mask/mask-type=invalid	refused	left out: a linearGradient element
-tests/masking/mask/mask-type=luminance	refused	left out: a linearGradient element
+tests/masking/mask/mask-on-self-with-mask-type=alpha	refused	left out: a mask element
+tests/masking/mask/mask-on-self-with-mixed-mask-type	refused	left out: a mask element
+tests/masking/mask/mask-type-in-style	refused	left out: a mask element
+tests/masking/mask/mask-type=alpha	refused	left out: a mask element
+tests/masking/mask/mask-type=invalid	refused	left out: a mask element
+tests/masking/mask/mask-type=luminance	refused	left out: a mask element
 tests/masking/mask/maskContentUnits=objectBoundingBox	refused	left out: a mask element
-tests/masking/mask/maskUnits=objectBoundingBox-with-percent	refused	left out: a linearGradient element
-tests/masking/mask/maskUnits=userSpaceOnUse-with-percent	refused	left out: a linearGradient element
-tests/masking/mask/maskUnits=userSpaceOnUse-with-rect	refused	left out: a linearGradient element
-tests/masking/mask/maskUnits=userSpaceOnUse-with-width-only	refused	left out: a linearGradient element
-tests/masking/mask/maskUnits=userSpaceOnUse-without-rect	refused	left out: a linearGradient element
+tests/masking/mask/maskUnits=objectBoundingBox-with-percent	refused	left out: a mask element
+tests/masking/mask/maskUnits=userSpaceOnUse-with-percent	refused	left out: a mask element
+tests/masking/mask/maskUnits=userSpaceOnUse-with-rect	refused	left out: a mask element
+tests/masking/mask/maskUnits=userSpaceOnUse-with-width-only	refused	left out: a mask element
+tests/masking/mask/maskUnits=userSpaceOnUse-without-rect	refused	left out: a mask element
 tests/masking/mask/nested-mask-with-reference-to-parent	refused	left out: a mask element
-tests/masking/mask/nested-objectBoundingBox	refused	left out: a linearGradient element
+tests/masking/mask/nested-objectBoundingBox	refused	left out: a mask element
 tests/masking/mask/no-children	refused	left out: a mask element
 tests/masking/mask/none	drawn
 tests/masking/mask/on-a-horizontal-line	refused	left out: a mask element
 tests/masking/mask/on-a-small-object	refused	left out: a mask element
 tests/masking/mask/on-group-with-transform	refused	left out: a mask element
-tests/masking/mask/recursive	refused	left out: a linearGradient element
+tests/masking/mask/recursive	refused	left out: a mask element
 tests/masking/mask/recursive-indirect-on-child	refused	left out: a mask element
-tests/masking/mask/recursive-on-child	refused	left out: a linearGradient element
+tests/masking/mask/recursive-on-child	refused	left out: a mask element
 tests/masking/mask/recursive-on-inherited-marker	refused	left out: a mask element
-tests/masking/mask/recursive-on-self	refused	left out: a linearGradient element
-tests/masking/mask/self-recursive	refused	left out: a linearGradient element
-tests/masking/mask/shared-with-objectBoundingBox-gradient	refused	left out: a linearGradient element
-tests/masking/mask/simple-case	refused	left out: a linearGradient element
-tests/masking/mask/transform-has-no-effect	refused	left out: a linearGradient element
-tests/masking/mask/transform-on-shape	refused	left out: a linearGradient element
+tests/masking/mask/recursive-on-self	refused	left out: a mask element
+tests/masking/mask/self-recursive	refused	left out: a mask element
+tests/masking/mask/shared-with-objectBoundingBox-gradient	refused	left out: a mask element
+tests/masking/mask/simple-case	refused	left out: a mask element
+tests/masking/mask/transform-has-no-effect	refused	left out: a mask element
+tests/masking/mask/transform-on-shape	refused	left out: a mask element
 tests/masking/mask/with-clip-path	refused	left out: a mask element
 tests/masking/mask/with-grayscale-image	refused	left out: a mask element
 tests/masking/mask/with-image	refused	left out: a mask element
-tests/masking/mask/with-opacity-1	refused	left out: a linearGradient element
-tests/masking/mask/with-opacity-2	refused	left out: a linearGradient element
-tests/masking/mask/with-opacity-3	refused	left out: a linearGradient element
-tests/paint-servers/linearGradient/attributes-via-xlink-href	refused	left out: a linearGradient element
-tests/paint-servers/linearGradient/attributes-via-xlink-href-complex-order	refused	left out: a linearGradient element
+tests/masking/mask/with-opacity-1	refused	left out: a mask element
+tests/masking/mask/with-opacity-2	refused	left out: a mask element
+tests/masking/mask/with-opacity-3	refused	left out: a mask element
+tests/paint-servers/linearGradient/attributes-via-xlink-href	refused	left out: gradient inheritance by href
+tests/paint-servers/linearGradient/attributes-via-xlink-href-complex-order	refused	left out: gradient inheritance by href
 tests/paint-servers/linearGradient/attributes-via-xlink-href-from-radialGradient	refused	left out: a radialGradient element
-tests/paint-servers/linearGradient/attributes-via-xlink-href-from-rect	refused	left out: a linearGradient element
-tests/paint-servers/linearGradient/attributes-via-xlink-href-only-required	refused	left out: a linearGradient element
-tests/paint-servers/linearGradient/color-interpolation=linearRGB	refused	left out: a linearGradient element
-tests/paint-servers/linearGradient/color-interpolation=linearRGB-on-parent	refused	left out: a linearGradient element
-tests/paint-servers/linearGradient/color-interpolation=linearRGB-via-href	refused	left out: a linearGradient element
-tests/paint-servers/linearGradient/color-interpolation=linearRGB-with-stop-opacity	refused	left out: a linearGradient element
-tests/paint-servers/linearGradient/default-attributes	refused	left out: a linearGradient element
-tests/paint-servers/linearGradient/empty-gradientTransform-via-href	refused	left out: a linearGradient element
-tests/paint-servers/linearGradient/gradientTransform	refused	left out: a linearGradient element
-tests/paint-servers/linearGradient/gradientTransform-and-transform	refused	left out: a linearGradient element
-tests/paint-servers/linearGradient/gradientTransform-via-href	refused	left out: a linearGradient element
-tests/paint-servers/linearGradient/gradientTransform=none-via-href	refused	left out: a linearGradient element
-tests/paint-servers/linearGradient/gradientUnits=objectBoundingBox-with-percent	refused	left out: a linearGradient element
-tests/paint-servers/linearGradient/gradientUnits=userSpaceOnUse	refused	left out: a linearGradient element
-tests/paint-servers/linearGradient/gradientUnits=userSpaceOnUse-with-percent	refused	left out: a linearGradient element
-tests/paint-servers/linearGradient/href-precedence-over-xlink	refused	left out: a linearGradient element
-tests/paint-servers/linearGradient/href-with-invalid-prefix	refused	left out: a linearGradient element
-tests/paint-servers/linearGradient/hsla-color	refused	left out: a linearGradient element
-tests/paint-servers/linearGradient/invalid-child-1	refused	left out: a linearGradient element
-tests/paint-servers/linearGradient/invalid-child-2	refused	left out: a linearGradient element
-tests/paint-servers/linearGradient/invalid-child-3	refused	left out: a linearGradient element
-tests/paint-servers/linearGradient/invalid-coordinates-via-href	refused	left out: a linearGradient element
-tests/paint-servers/linearGradient/invalid-gradientTransform	refused	left out: a linearGradient element
-tests/paint-servers/linearGradient/invalid-gradientTransform-via-href	refused	left out: a linearGradient element
-tests/paint-servers/linearGradient/invalid-gradientUnits	refused	left out: a linearGradient element
-tests/paint-servers/linearGradient/invalid-spreadMethod	refused	left out: a linearGradient element
-tests/paint-servers/linearGradient/invalid-xlink-href	refused	left out: a linearGradient element
-tests/paint-servers/linearGradient/many-stops	refused	left out: a linearGradient element
-tests/paint-servers/linearGradient/no-stops	refused	left out: a linearGradient element
-tests/paint-servers/linearGradient/recursive-xlink-href-1	refused	left out: a linearGradient element
-tests/paint-servers/linearGradient/recursive-xlink-href-2	refused	left out: a linearGradient element
-tests/paint-servers/linearGradient/recursive-xlink-href-3	refused	left out: a linearGradient element
-tests/paint-servers/linearGradient/recursive-xlink-href-into-loop	refused	left out: a linearGradient element
-tests/paint-servers/linearGradient/recursive-xlink-href-into-loop-long-chain	refused	left out: a linearGradient element
-tests/paint-servers/linearGradient/self-recursive-xlink-href	refused	left out: a linearGradient element
-tests/paint-servers/linearGradient/single-stop	refused	left out: a linearGradient element
-tests/paint-servers/linearGradient/single-stop-with-opacity-used-by-fill	refused	left out: a linearGradient element
-tests/paint-servers/linearGradient/single-stop-with-opacity-used-by-fill-and-stroke	refused	left out: a linearGradient element
-tests/paint-servers/linearGradient/single-stop-with-opacity-used-by-stroke	refused	left out: a linearGradient element
-tests/paint-servers/linearGradient/spreadMethod=pad	refused	left out: a linearGradient element
-tests/paint-servers/linearGradient/spreadMethod=reflect	refused	left out: a linearGradient element
-tests/paint-servers/linearGradient/spreadMethod=repeat	refused	left out: a linearGradient element
-tests/paint-servers/linearGradient/stops-via-xlink-href	refused	left out: a linearGradient element
-tests/paint-servers/linearGradient/stops-via-xlink-href-complex-order-1	refused	left out: a linearGradient element
-tests/paint-servers/linearGradient/stops-via-xlink-href-complex-order-2	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/attributes-via-xlink-href-from-rect	refused	left out: gradient inheritance by href
+tests/paint-servers/linearGradient/attributes-via-xlink-href-only-required	refused	left out: gradient inheritance by href
+tests/paint-servers/linearGradient/color-interpolation=linearRGB	refused	left out: a value of color-interpolation that cannot be read
+tests/paint-servers/linearGradient/color-interpolation=linearRGB-on-parent	refused	left out: a value of color-interpolation that cannot be read
+tests/paint-servers/linearGradient/color-interpolation=linearRGB-via-href	refused	left out: a value of color-interpolation that cannot be read
+tests/paint-servers/linearGradient/color-interpolation=linearRGB-with-stop-opacity	refused	left out: a value of color-interpolation that cannot be read
+tests/paint-servers/linearGradient/default-attributes	drawn
+tests/paint-servers/linearGradient/empty-gradientTransform-via-href	refused	left out: gradient inheritance by href
+tests/paint-servers/linearGradient/gradientTransform	drawn
+tests/paint-servers/linearGradient/gradientTransform-and-transform	drawn
+tests/paint-servers/linearGradient/gradientTransform-via-href	refused	left out: gradient inheritance by href
+tests/paint-servers/linearGradient/gradientTransform=none-via-href	refused	left out: gradient inheritance by href
+tests/paint-servers/linearGradient/gradientUnits=objectBoundingBox-with-percent	drawn
+tests/paint-servers/linearGradient/gradientUnits=userSpaceOnUse	drawn
+tests/paint-servers/linearGradient/gradientUnits=userSpaceOnUse-with-percent	drawn
+tests/paint-servers/linearGradient/href-precedence-over-xlink	refused	left out: gradient inheritance by href
+tests/paint-servers/linearGradient/href-with-invalid-prefix	refused	left out: gradient inheritance by href
+tests/paint-servers/linearGradient/hsla-color	drawn
+tests/paint-servers/linearGradient/invalid-child-1	refused	left out: a gradient child other than a stop
+tests/paint-servers/linearGradient/invalid-child-2	refused	left out: a gradient child other than a stop
+tests/paint-servers/linearGradient/invalid-child-3	refused	left out: a gradient child other than a stop
+tests/paint-servers/linearGradient/invalid-coordinates-via-href	refused	left out: gradient inheritance by href
+tests/paint-servers/linearGradient/invalid-gradientTransform	refused	left out: an invalid linear gradient
+tests/paint-servers/linearGradient/invalid-gradientTransform-via-href	refused	left out: gradient inheritance by href
+tests/paint-servers/linearGradient/invalid-gradientUnits	refused	left out: a linear gradient with unsupported coordinates or transform
+tests/paint-servers/linearGradient/invalid-spreadMethod	refused	left out: a gradient spread other than pad
+tests/paint-servers/linearGradient/invalid-xlink-href	refused	left out: gradient inheritance by href
+tests/paint-servers/linearGradient/many-stops	drawn
+tests/paint-servers/linearGradient/no-stops	drawn
+tests/paint-servers/linearGradient/recursive-xlink-href-1	refused	left out: gradient inheritance by href
+tests/paint-servers/linearGradient/recursive-xlink-href-2	refused	left out: gradient inheritance by href
+tests/paint-servers/linearGradient/recursive-xlink-href-3	refused	left out: gradient inheritance by href
+tests/paint-servers/linearGradient/recursive-xlink-href-into-loop	refused	left out: gradient inheritance by href
+tests/paint-servers/linearGradient/recursive-xlink-href-into-loop-long-chain	refused	left out: gradient inheritance by href
+tests/paint-servers/linearGradient/self-recursive-xlink-href	refused	left out: gradient inheritance by href
+tests/paint-servers/linearGradient/single-stop	drawn
+tests/paint-servers/linearGradient/single-stop-with-opacity-used-by-fill	drawn
+tests/paint-servers/linearGradient/single-stop-with-opacity-used-by-fill-and-stroke	drawn
+tests/paint-servers/linearGradient/single-stop-with-opacity-used-by-stroke	drawn
+tests/paint-servers/linearGradient/spreadMethod=pad	drawn
+tests/paint-servers/linearGradient/spreadMethod=reflect	refused	left out: a gradient spread other than pad
+tests/paint-servers/linearGradient/spreadMethod=repeat	refused	left out: a gradient spread other than pad
+tests/paint-servers/linearGradient/stops-via-xlink-href	refused	left out: gradient inheritance by href
+tests/paint-servers/linearGradient/stops-via-xlink-href-complex-order-1	refused	left out: gradient inheritance by href
+tests/paint-servers/linearGradient/stops-via-xlink-href-complex-order-2	refused	left out: gradient inheritance by href
 tests/paint-servers/linearGradient/stops-via-xlink-href-from-radialGradient	refused	left out: a radialGradient element
-tests/paint-servers/linearGradient/stops-via-xlink-href-from-rect	refused	left out: a stop element
-tests/paint-servers/linearGradient/unresolved-xlink-href	refused	left out: a linearGradient element
+tests/paint-servers/linearGradient/stops-via-xlink-href-from-rect	refused	left out: gradient inheritance by href
+tests/paint-servers/linearGradient/unresolved-xlink-href	refused	left out: gradient inheritance by href
 tests/paint-servers/pattern/attributes-via-xlink-href	refused	left out: a pattern element
 tests/paint-servers/pattern/child-with-invalid-FuncIRI	refused	left out: a pattern element
 tests/paint-servers/pattern/children-via-xlink-href	refused	left out: a pattern element
@@ -592,7 +592,7 @@ tests/paint-servers/pattern/invalid-patternTransform-via-href	refused	left out: 
 tests/paint-servers/pattern/invalid-patternUnits-and-patternContentUnits	refused	left out: a pattern element
 tests/paint-servers/pattern/missing-height	refused	left out: a pattern element
 tests/paint-servers/pattern/missing-width	refused	left out: a pattern element
-tests/paint-servers/pattern/nested-objectBoundingBox	refused	left out: a linearGradient element
+tests/paint-servers/pattern/nested-objectBoundingBox	refused	left out: a pattern element
 tests/paint-servers/pattern/nested-pattern-inheriting-recursive-fill	refused	left out: a pattern element
 tests/paint-servers/pattern/no-children	refused	left out: a pattern element
 tests/paint-servers/pattern/out-of-order-referencing	refused	left out: a pattern element
@@ -611,7 +611,7 @@ tests/paint-servers/pattern/recursive-on-inherited-fill	refused	left out: a patt
 tests/paint-servers/pattern/recursive-on-inherited-stroke	refused	left out: a pattern element
 tests/paint-servers/pattern/self-recursive	refused	left out: a pattern element
 tests/paint-servers/pattern/self-recursive-on-child	refused	left out: a pattern element
-tests/paint-servers/pattern/shared-with-objectBoundingBox-gradient	refused	left out: a linearGradient element
+tests/paint-servers/pattern/shared-with-objectBoundingBox-gradient	refused	left out: a pattern element
 tests/paint-servers/pattern/simple-case	refused	left out: a pattern element
 tests/paint-servers/pattern/text-child	refused	left out: a pattern element
 tests/paint-servers/pattern/tiny-pattern-upscaled	refused	left out: a pattern element
@@ -622,7 +622,7 @@ tests/paint-servers/pattern/with-viewBox	refused	left out: a pattern element
 tests/paint-servers/pattern/with-x-and-y	refused	left out: a pattern element
 tests/paint-servers/radialGradient/attributes-via-xlink-href	refused	left out: a radialGradient element
 tests/paint-servers/radialGradient/attributes-via-xlink-href-complex-order	refused	left out: a radialGradient element
-tests/paint-servers/radialGradient/attributes-via-xlink-href-from-linearGradient	refused	left out: a linearGradient element
+tests/paint-servers/radialGradient/attributes-via-xlink-href-from-linearGradient	refused	left out: a radialGradient element
 tests/paint-servers/radialGradient/attributes-via-xlink-href-from-rect	refused	left out: a radialGradient element
 tests/paint-servers/radialGradient/attributes-via-xlink-href-only-required	refused	left out: a radialGradient element
 tests/paint-servers/radialGradient/default-attributes	refused	left out: a radialGradient element
@@ -659,48 +659,48 @@ tests/paint-servers/radialGradient/spreadMethod=reflect	refused	left out: a radi
 tests/paint-servers/radialGradient/spreadMethod=repeat	refused	left out: a radialGradient element
 tests/paint-servers/radialGradient/stops-via-xlink-href	refused	left out: a radialGradient element
 tests/paint-servers/radialGradient/stops-via-xlink-href-complex-order	refused	left out: a radialGradient element
-tests/paint-servers/radialGradient/stops-via-xlink-href-from-linearGradient	refused	left out: a linearGradient element
-tests/paint-servers/radialGradient/stops-via-xlink-href-from-rect	refused	left out: a stop element
+tests/paint-servers/radialGradient/stops-via-xlink-href-from-linearGradient	refused	left out: a radialGradient element
+tests/paint-servers/radialGradient/stops-via-xlink-href-from-rect	refused	left out: a radialGradient element
 tests/paint-servers/radialGradient/unresolved-xlink-href	refused	left out: a radialGradient element
 tests/paint-servers/radialGradient/xlink-href-not-to-gradient	refused	left out: a radialGradient element
 tests/paint-servers/radialGradient/zero-r	refused	left out: a radialGradient element
 tests/paint-servers/radialGradient/zero-r-with-stop-opacity-1	refused	left out: a radialGradient element
 tests/paint-servers/radialGradient/zero-r-with-stop-opacity-2	refused	left out: a radialGradient element
-tests/paint-servers/stop-color/simple-case	refused	left out: a linearGradient element
-tests/paint-servers/stop-opacity/50percent	refused	left out: a linearGradient element
-tests/paint-servers/stop-opacity/simple-case	refused	left out: a linearGradient element
-tests/paint-servers/stop/equal-stop-color	refused	left out: a linearGradient element
-tests/paint-servers/stop/hsla-color	refused	left out: a linearGradient element
-tests/paint-servers/stop/invalid-offset-1	refused	left out: a linearGradient element
-tests/paint-servers/stop/invalid-offset-2	refused	left out: a linearGradient element
-tests/paint-servers/stop/missing-offset-1	refused	left out: a linearGradient element
-tests/paint-servers/stop/missing-offset-2	refused	left out: a linearGradient element
-tests/paint-servers/stop/missing-offset-3	refused	left out: a linearGradient element
-tests/paint-servers/stop/missing-offset-4	refused	left out: a linearGradient element
-tests/paint-servers/stop/missing-offset-5	refused	left out: a linearGradient element
-tests/paint-servers/stop/missing-offset-6	refused	left out: a linearGradient element
-tests/paint-servers/stop/missing-offset-7	refused	left out: a linearGradient element
-tests/paint-servers/stop/no-stop-color	refused	left out: a linearGradient element
-tests/paint-servers/stop/offset-clamping	refused	left out: a linearGradient element
-tests/paint-servers/stop/offset-clamping-with-percent	refused	left out: a linearGradient element
-tests/paint-servers/stop/offset-with-percent	refused	left out: a linearGradient element
-tests/paint-servers/stop/stop-color-with-currentColor-1	refused	left out: a linearGradient element
-tests/paint-servers/stop/stop-color-with-currentColor-2	refused	left out: a linearGradient element
-tests/paint-servers/stop/stop-color-with-currentColor-3	refused	left out: a linearGradient element
-tests/paint-servers/stop/stop-color-with-currentColor-4	refused	left out: a linearGradient element
-tests/paint-servers/stop/stop-color-with-inherit-1	refused	left out: a linearGradient element
-tests/paint-servers/stop/stop-color-with-inherit-2	refused	left out: a linearGradient element
-tests/paint-servers/stop/stop-color-with-inherit-3	refused	left out: a linearGradient element
-tests/paint-servers/stop/stop-color-with-inherit-4	refused	left out: a linearGradient element
-tests/paint-servers/stop/stop-color-with-inherit-5	refused	left out: a linearGradient element
-tests/paint-servers/stop/stop-with-smaller-offset	refused	left out: a linearGradient element
-tests/paint-servers/stop/stops-with-equal-offset-1	refused	left out: a linearGradient element
-tests/paint-servers/stop/stops-with-equal-offset-2	refused	left out: a linearGradient element
-tests/paint-servers/stop/stops-with-equal-offset-3	refused	left out: a linearGradient element
-tests/paint-servers/stop/stops-with-equal-offset-4	refused	left out: a linearGradient element
-tests/paint-servers/stop/stops-with-equal-offset-5	refused	left out: a linearGradient element
-tests/paint-servers/stop/stops-with-equal-offset-6	refused	left out: a linearGradient element
-tests/paint-servers/stop/zero-offset-in-the-middle	refused	left out: a linearGradient element
+tests/paint-servers/stop-color/simple-case	drawn
+tests/paint-servers/stop-opacity/50percent	drawn
+tests/paint-servers/stop-opacity/simple-case	drawn
+tests/paint-servers/stop/equal-stop-color	drawn
+tests/paint-servers/stop/hsla-color	drawn
+tests/paint-servers/stop/invalid-offset-1	refused	left out: an unreadable gradient stop offset
+tests/paint-servers/stop/invalid-offset-2	refused	left out: an unreadable gradient stop offset
+tests/paint-servers/stop/missing-offset-1	drawn
+tests/paint-servers/stop/missing-offset-2	drawn
+tests/paint-servers/stop/missing-offset-3	drawn
+tests/paint-servers/stop/missing-offset-4	drawn
+tests/paint-servers/stop/missing-offset-5	drawn
+tests/paint-servers/stop/missing-offset-6	drawn
+tests/paint-servers/stop/missing-offset-7	drawn
+tests/paint-servers/stop/no-stop-color	drawn
+tests/paint-servers/stop/offset-clamping	drawn
+tests/paint-servers/stop/offset-clamping-with-percent	drawn
+tests/paint-servers/stop/offset-with-percent	drawn
+tests/paint-servers/stop/stop-color-with-currentColor-1	drawn
+tests/paint-servers/stop/stop-color-with-currentColor-2	drawn
+tests/paint-servers/stop/stop-color-with-currentColor-3	drawn
+tests/paint-servers/stop/stop-color-with-currentColor-4	drawn
+tests/paint-servers/stop/stop-color-with-inherit-1	refused	left out: a value of stop-color that cannot be read
+tests/paint-servers/stop/stop-color-with-inherit-2	refused	left out: a value of stop-color that cannot be read
+tests/paint-servers/stop/stop-color-with-inherit-3	refused	left out: a value of stop-color that cannot be read
+tests/paint-servers/stop/stop-color-with-inherit-4	refused	left out: a value of stop-color that cannot be read
+tests/paint-servers/stop/stop-color-with-inherit-5	refused	left out: gradient inheritance by href
+tests/paint-servers/stop/stop-with-smaller-offset	drawn
+tests/paint-servers/stop/stops-with-equal-offset-1	drawn
+tests/paint-servers/stop/stops-with-equal-offset-2	drawn
+tests/paint-servers/stop/stops-with-equal-offset-3	drawn
+tests/paint-servers/stop/stops-with-equal-offset-4	drawn
+tests/paint-servers/stop/stops-with-equal-offset-5	drawn
+tests/paint-servers/stop/stops-with-equal-offset-6	drawn
+tests/paint-servers/stop/zero-offset-in-the-middle	drawn
 tests/painting/color/currentColor	drawn
 tests/painting/color/inherit	drawn
 tests/painting/color/recursive-nested-context	refused	left out: a value of stroke that cannot be read
@@ -712,22 +712,22 @@ tests/painting/context/in-nested-use	refused	left out: a value of stroke that ca
 tests/painting/context/in-nested-use-and-marker	refused	left out: a marker element
 tests/painting/context/in-use	refused	left out: a value of stroke that cannot be read
 tests/painting/context/on-shape-with-zero-size-bbox	refused	left out: a marker element
-tests/painting/context/with-gradient-and-gradient-transform	refused	left out: a linearGradient element
-tests/painting/context/with-gradient-in-nested-use	refused	left out: a linearGradient element
-tests/painting/context/with-gradient-in-use	refused	left out: a linearGradient element
-tests/painting/context/with-gradient-on-marker	refused	left out: a linearGradient element
-tests/painting/context/with-gradient-on-text-decoration-in-use	refused	left out: a linearGradient element
+tests/painting/context/with-gradient-and-gradient-transform	refused	left out: a value of fill that cannot be read
+tests/painting/context/with-gradient-in-nested-use	refused	left out: a value of fill that cannot be read
+tests/painting/context/with-gradient-in-use	refused	left out: a value of fill that cannot be read
+tests/painting/context/with-gradient-on-marker	refused	left out: a marker element
+tests/painting/context/with-gradient-on-text-decoration-in-use	refused	left out: a text element
 tests/painting/context/with-pattern-and-transform-in-use	refused	left out: a pattern element
 tests/painting/context/with-pattern-in-use	refused	left out: a pattern element
 tests/painting/context/with-pattern-objectBoundingBox-in-use	refused	left out: a pattern element
 tests/painting/context/with-pattern-on-marker	refused	left out: a pattern element
-tests/painting/context/with-text	refused	left out: a linearGradient element
+tests/painting/context/with-text	refused	left out: a text element
 tests/painting/context/with-viewbox	refused	left out: a pattern element
 tests/painting/context/without-context-element	refused	left out: a value of fill that cannot be read
 tests/painting/display/bBox-impact	refused	left out: a clipPath element
 tests/painting/display/none-on-clipPath	refused	left out: a clipPath element
-tests/painting/display/none-on-defs	refused	left out: a linearGradient element
-tests/painting/display/none-on-linearGradient	refused	left out: a linearGradient element
+tests/painting/display/none-on-defs	drawn
+tests/painting/display/none-on-linearGradient	drawn
 tests/painting/display/none-on-rect	drawn
 tests/painting/display/none-on-svg	drawn
 tests/painting/display/none-on-tref	refused	left out: a text element
@@ -738,7 +738,7 @@ tests/painting/fill-opacity/half-opacity	drawn
 tests/painting/fill-opacity/nested	drawn
 tests/painting/fill-opacity/on-parent	drawn
 tests/painting/fill-opacity/on-text	refused	left out: a text element
-tests/painting/fill-opacity/with-linearGradient	refused	left out: a linearGradient element
+tests/painting/fill-opacity/with-linearGradient	drawn
 tests/painting/fill-opacity/with-opacity	drawn
 tests/painting/fill-opacity/with-pattern	refused	left out: a pattern element
 tests/painting/fill-rule/evenodd	drawn
@@ -751,11 +751,11 @@ tests/painting/fill/#RRGGBBAA	drawn
 tests/painting/fill/currentColor	drawn
 tests/painting/fill/currentColor-without-parent	drawn
 tests/painting/fill/double-inherit	drawn
-tests/painting/fill/funcIRI-to-a-missing-element-with-a-fallback-color	refused	left out: a fill that is no plain colour
-tests/painting/fill/funcIRI-to-a-missing-element-with-a-none-fallback	refused	left out: a fill that is no plain colour
-tests/painting/fill/funcIRI-to-an-invalid-element-with-a-none-fallback	refused	left out: a linearGradient element
-tests/painting/fill/funcIRI-to-an-unsupported-element	refused	left out: a fill that is no plain colour
-tests/painting/fill/funcIRI-with-a-fallback-color	refused	left out: a linearGradient element
+tests/painting/fill/funcIRI-to-a-missing-element-with-a-fallback-color	drawn
+tests/painting/fill/funcIRI-to-a-missing-element-with-a-none-fallback	drawn
+tests/painting/fill/funcIRI-to-an-invalid-element-with-a-none-fallback	drawn
+tests/painting/fill/funcIRI-to-an-unsupported-element	drawn
+tests/painting/fill/funcIRI-with-a-fallback-color	drawn
 tests/painting/fill/hsl-120-100percent-25percent	drawn
 tests/painting/fill/hsl-120-200percent-25percent	drawn
 tests/painting/fill/hsl-360-100percent-25percent	drawn
@@ -768,11 +768,11 @@ tests/painting/fill/inherit-without-parent	drawn
 tests/painting/fill/invalid-#RRGGBB-1	refused	left out: a value of fill that cannot be read
 tests/painting/fill/invalid-#RRGGBB-2	refused	left out: a value of fill that cannot be read
 tests/painting/fill/invalid-#RRGGBB-3	refused	left out: a value of fill that cannot be read
-tests/painting/fill/invalid-FuncIRI-with-a-currentColor-fallback	refused	left out: a linearGradient element
-tests/painting/fill/invalid-FuncIRI-with-a-fallback-color	refused	left out: a linearGradient element
-tests/painting/fill/linear-gradient-on-shape	refused	left out: a linearGradient element
-tests/painting/fill/linear-gradient-on-text	refused	left out: a linearGradient element
-tests/painting/fill/missing-FuncIRI-with-a-currentColor-fallback	refused	left out: a fill that is no plain colour
+tests/painting/fill/invalid-FuncIRI-with-a-currentColor-fallback	differs	reference	failing 56644/57600, worst 255/255	An empty gradient paints nothing under SVG 2. The reference draws the explicit green fallback.
+tests/painting/fill/invalid-FuncIRI-with-a-fallback-color	differs	reference	failing 56644/57600, worst 255/255	An empty gradient paints nothing under SVG 2. The reference draws the explicit green fallback.
+tests/painting/fill/linear-gradient-on-shape	drawn
+tests/painting/fill/linear-gradient-on-text	refused	left out: a text element
+tests/painting/fill/missing-FuncIRI-with-a-currentColor-fallback	drawn
 tests/painting/fill/named-color	drawn
 tests/painting/fill/named-color-in-mixedcase	drawn
 tests/painting/fill/named-color-in-uppercase	drawn
@@ -802,13 +802,13 @@ tests/painting/fill/rgba-0-50percent-0-0.5	refused	left out: a value of fill tha
 tests/painting/fill/rgba-0percent-50percent-0percent-0.5	drawn
 tests/painting/fill/transparent	drawn
 tests/painting/fill/uppercase-rgb-color	drawn
-tests/painting/fill/valid-FuncIRI-with-a-fallback-ICC-color	refused	left out: a linearGradient element
+tests/painting/fill/valid-FuncIRI-with-a-fallback-ICC-color	refused	left out: a value of fill that cannot be read
 tests/painting/image-rendering/high-quality	refused	left out: a image element
 tests/painting/image-rendering/on-feImage	refused	left out: a filter element
 tests/painting/image-rendering/optimizeSpeed	refused	left out: a image element
 tests/painting/image-rendering/optimizeSpeed-on-SVG	refused	left out: a image element
-tests/painting/isolation/as-property	refused	left out: a linearGradient element
-tests/painting/isolation/isolate	refused	left out: a linearGradient element
+tests/painting/isolation/as-property	refused	left out: the attribute isolation
+tests/painting/isolation/isolate	refused	left out: the property isolation
 tests/painting/marker/default-clip	refused	left out: a marker element
 tests/painting/marker/empty	refused	left out: a marker element
 tests/painting/marker/inheritance-1	refused	left out: a marker element
@@ -883,27 +883,27 @@ tests/painting/marker/zero-length-path-1	refused	left out: a marker element
 tests/painting/marker/zero-length-path-2	refused	left out: a marker element
 tests/painting/marker/zero-sized	refused	left out: a marker element
 tests/painting/marker/zero-sized-stroke	refused	left out: a marker element
-tests/painting/mix-blend-mode/as-property	refused	left out: a linearGradient element
-tests/painting/mix-blend-mode/color	refused	left out: a linearGradient element
-tests/painting/mix-blend-mode/color-burn	refused	left out: a linearGradient element
-tests/painting/mix-blend-mode/color-dodge	refused	left out: a linearGradient element
-tests/painting/mix-blend-mode/darken	refused	left out: a linearGradient element
-tests/painting/mix-blend-mode/difference	refused	left out: a linearGradient element
-tests/painting/mix-blend-mode/exclusion	refused	left out: a linearGradient element
-tests/painting/mix-blend-mode/hard-light	refused	left out: a linearGradient element
-tests/painting/mix-blend-mode/hue	refused	left out: a linearGradient element
-tests/painting/mix-blend-mode/lighten	refused	left out: a linearGradient element
-tests/painting/mix-blend-mode/luminosity	refused	left out: a linearGradient element
-tests/painting/mix-blend-mode/multiply	refused	left out: a linearGradient element
-tests/painting/mix-blend-mode/normal	refused	left out: a linearGradient element
-tests/painting/mix-blend-mode/opacity-on-element	refused	left out: a linearGradient element
-tests/painting/mix-blend-mode/opacity-on-group	refused	left out: a linearGradient element
-tests/painting/mix-blend-mode/overlay	refused	left out: a linearGradient element
-tests/painting/mix-blend-mode/plus-lighter	refused	left out: a linearGradient element
-tests/painting/mix-blend-mode/saturation	refused	left out: a linearGradient element
-tests/painting/mix-blend-mode/screen	refused	left out: a linearGradient element
-tests/painting/mix-blend-mode/soft-light	refused	left out: a linearGradient element
-tests/painting/mix-blend-mode/xor	refused	left out: a linearGradient element
+tests/painting/mix-blend-mode/as-property	refused	left out: the property mix-blend-mode
+tests/painting/mix-blend-mode/color	refused	left out: the property mix-blend-mode
+tests/painting/mix-blend-mode/color-burn	refused	left out: the property mix-blend-mode
+tests/painting/mix-blend-mode/color-dodge	refused	left out: the property mix-blend-mode
+tests/painting/mix-blend-mode/darken	refused	left out: the property mix-blend-mode
+tests/painting/mix-blend-mode/difference	refused	left out: the property mix-blend-mode
+tests/painting/mix-blend-mode/exclusion	refused	left out: the property mix-blend-mode
+tests/painting/mix-blend-mode/hard-light	refused	left out: the property mix-blend-mode
+tests/painting/mix-blend-mode/hue	refused	left out: the property mix-blend-mode
+tests/painting/mix-blend-mode/lighten	refused	left out: the property mix-blend-mode
+tests/painting/mix-blend-mode/luminosity	refused	left out: the property mix-blend-mode
+tests/painting/mix-blend-mode/multiply	refused	left out: the property mix-blend-mode
+tests/painting/mix-blend-mode/normal	differs	blending	failing 31961/31623, worst 72/72	The translucent gradient overlaps a solid. The engine composites in linear light and the reference in encoded sRGB.
+tests/painting/mix-blend-mode/opacity-on-element	refused	left out: the property mix-blend-mode
+tests/painting/mix-blend-mode/opacity-on-group	refused	left out: the property mix-blend-mode
+tests/painting/mix-blend-mode/overlay	refused	left out: the property mix-blend-mode
+tests/painting/mix-blend-mode/plus-lighter	refused	left out: the property mix-blend-mode
+tests/painting/mix-blend-mode/saturation	refused	left out: the property mix-blend-mode
+tests/painting/mix-blend-mode/screen	refused	left out: the property mix-blend-mode
+tests/painting/mix-blend-mode/soft-light	refused	left out: the property mix-blend-mode
+tests/painting/mix-blend-mode/xor	refused	left out: the property mix-blend-mode
 tests/painting/opacity/50percent	drawn
 tests/painting/opacity/bBox-impact	refused	left out: a clipPath element
 tests/painting/opacity/clamp-value-1	drawn
@@ -911,7 +911,7 @@ tests/painting/opacity/clamp-value-2	drawn
 tests/painting/opacity/group-opacity	drawn
 tests/painting/opacity/invalid-value-2	refused	left out: a value of opacity that cannot be read
 tests/painting/opacity/mixed-group-opacity	drawn
-tests/painting/opacity/on-an-invalid-element	refused	left out: a linearGradient element
+tests/painting/opacity/on-an-invalid-element	drawn
 tests/painting/opacity/on-the-root-svg	drawn
 tests/painting/overflow/auto-on-marker	refused	left out: a marker element
 tests/painting/overflow/inherit-on-marker	refused	left out: a marker element
@@ -992,7 +992,7 @@ tests/painting/stroke-opacity/half-opacity	drawn
 tests/painting/stroke-opacity/nested	drawn
 tests/painting/stroke-opacity/on-parent	drawn
 tests/painting/stroke-opacity/on-text	refused	left out: a text element
-tests/painting/stroke-opacity/with-linearGradient	refused	left out: a linearGradient element
+tests/painting/stroke-opacity/with-linearGradient	differs	blending	failing 8046/7924, worst 27/27	The translucent gradient overlaps a solid. The engine composites in linear light and the reference in encoded sRGB.
 tests/painting/stroke-opacity/with-opacity	drawn
 tests/painting/stroke-opacity/with-pattern	refused	left out: a pattern element
 tests/painting/stroke-width/bold	drawn
@@ -1003,15 +1003,15 @@ tests/painting/stroke-width/zero	drawn
 tests/painting/stroke/control-points-clamping-1	differs	reference	failing 62/60, worst 255/255	resvg treats each curve's last control point, 0.1 from its end, as at the end; SVG 2 takes the end's direction from it, so each stroke turns at the corner and its bevel join meets a swept turn, as ours draws.
 tests/painting/stroke/control-points-clamping-2	drawn
 tests/painting/stroke/currentColor-without-a-parent	drawn
-tests/painting/stroke/funcIRI-to-unsupported-element	refused	left out: a stroke that is no plain colour
-tests/painting/stroke/gradient-with-objectBoundingBox-and-fallback-on-lines	refused	left out: a linearGradient element
-tests/painting/stroke/gradient-with-objectBoundingBox-on-path-without-a-bbox-1	refused	left out: a linearGradient element
-tests/painting/stroke/gradient-with-objectBoundingBox-on-path-without-a-bbox-2	refused	left out: a linearGradient element
-tests/painting/stroke/gradient-with-objectBoundingBox-on-shape-without-a-bbox	refused	left out: a linearGradient element
+tests/painting/stroke/funcIRI-to-unsupported-element	drawn
+tests/painting/stroke/gradient-with-objectBoundingBox-and-fallback-on-lines	refused	left out: a radialGradient element
+tests/painting/stroke/gradient-with-objectBoundingBox-on-path-without-a-bbox-1	refused	left out: a radialGradient element
+tests/painting/stroke/gradient-with-objectBoundingBox-on-path-without-a-bbox-2	refused	left out: a radialGradient element
+tests/painting/stroke/gradient-with-objectBoundingBox-on-shape-without-a-bbox	refused	left out: a radialGradient element
 tests/painting/stroke/line-as-curve-1	differs	reference	failing 154/137, worst 255/255	resvg strokes the curve as the line it nearly is; SVG 2 takes a segment's direction at each end from its first control point not at the end, here 0.0001 off and level, so the stroke turns there and sweeps a wedge, as ours does (decision 0027: a curve stands still only below 1e-9 of its hull).
 tests/painting/stroke/line-as-curve-2	differs	reference	failing 165/146, worst 255/255	resvg strokes the curve as the line it nearly is; SVG 2 takes a segment's direction at each end from its first control point not at the end, here 0.0001 off, so the stroke turns there and sweeps a wedge, as ours does (decision 0027).
-tests/painting/stroke/linear-gradient	refused	left out: a linearGradient element
-tests/painting/stroke/linear-gradient-on-text	refused	left out: a linearGradient element
+tests/painting/stroke/linear-gradient	drawn
+tests/painting/stroke/linear-gradient-on-text	refused	left out: a text element
 tests/painting/stroke/named-color	drawn
 tests/painting/stroke/none	drawn
 tests/painting/stroke/pattern	refused	left out: a pattern element
@@ -1166,14 +1166,14 @@ tests/structure/a/on-shape	drawn
 tests/structure/a/on-text	refused	left out: a text element
 tests/structure/a/on-tspan	refused	left out: a text element
 tests/structure/defs/ignore-shapes-inside-defs	drawn
-tests/structure/defs/multiple-defs	refused	left out: a linearGradient element
-tests/structure/defs/nested-defs	refused	left out: a linearGradient element
-tests/structure/defs/out-of-order	refused	left out: a linearGradient element
-tests/structure/defs/simple-case	refused	left out: a linearGradient element
+tests/structure/defs/multiple-defs	drawn
+tests/structure/defs/nested-defs	drawn
+tests/structure/defs/out-of-order	drawn
+tests/structure/defs/simple-case	drawn
 tests/structure/defs/style-inheritance	drawn
 tests/structure/defs/style-inheritance-on-text	refused	left out: a text element
 tests/structure/g/deeply-nested-groups	drawn
-tests/structure/g/recursive-inheritance	refused	left out: a fill that is no plain colour
+tests/structure/g/recursive-inheritance	drawn
 tests/structure/image/embedded-16bit-png	refused	left out: a image element
 tests/structure/image/embedded-gif	refused	left out: a image element
 tests/structure/image/embedded-jpeg-as-image-jpeg	refused	left out: a image element
@@ -1264,9 +1264,9 @@ tests/structure/svg/elements-via-ENTITY-reference-1	refused	The file was not rea
 tests/structure/svg/elements-via-ENTITY-reference-2	refused	The file was not read: in SVG, its document type declares entities or elements of its own, which are never read.
 tests/structure/svg/elements-via-ENTITY-reference-3	refused	The file was not read: in SVG, its document type declares entities or elements of its own, which are never read.
 tests/structure/svg/explicit-svg-namespace	drawn
-tests/structure/svg/funcIRI-parsing	refused	left out: a linearGradient element
-tests/structure/svg/funcIRI-with-invalid-characters	refused	left out: a linearGradient element
-tests/structure/svg/funcIRI-with-quotes	refused	left out: a linearGradient element
+tests/structure/svg/funcIRI-parsing	drawn
+tests/structure/svg/funcIRI-with-invalid-characters	drawn
+tests/structure/svg/funcIRI-with-quotes	drawn
 tests/structure/svg/invalid-id-attribute-1	drawn
 tests/structure/svg/invalid-id-attribute-2	drawn
 tests/structure/svg/mixed-namespaces	refused	left out: a text element
@@ -1342,8 +1342,8 @@ tests/structure/systemLanguage/en	refused	left out: the attribute systemLanguage
 tests/structure/systemLanguage/en-GB	refused	left out: the attribute systemLanguage
 tests/structure/systemLanguage/en-US	refused	left out: the attribute systemLanguage
 tests/structure/systemLanguage/on-clipPath	refused	left out: a clipPath element
-tests/structure/systemLanguage/on-defs	refused	left out: a linearGradient element
-tests/structure/systemLanguage/on-linearGradient	refused	left out: a linearGradient element
+tests/structure/systemLanguage/on-defs	refused	left out: the attribute systemLanguage
+tests/structure/systemLanguage/on-linearGradient	refused	left out: the attribute systemLanguage
 tests/structure/systemLanguage/on-svg	refused	left out: the attribute systemLanguage
 tests/structure/systemLanguage/on-tspan	refused	left out: a text element
 tests/structure/systemLanguage/ru-Ru	refused	left out: the attribute systemLanguage
@@ -1391,7 +1391,7 @@ tests/structure/transform/translate	drawn
 tests/structure/transform/translate-without-Y	drawn
 tests/structure/transform/zeroed-matrix	drawn
 tests/structure/use/cSS-rules	drawn
-tests/structure/use/complex-style-resolving-order	refused	left out: a linearGradient element
+tests/structure/use/complex-style-resolving-order	drawn
 tests/structure/use/display-inheritance	drawn
 tests/structure/use/duplicated-IDs	drawn
 tests/structure/use/fill-opacity-inheritance	drawn
@@ -1423,9 +1423,9 @@ tests/structure/use/with-size	drawn
 tests/structure/use/xlink-to-a-child-of-a-non-SVG-element	refused	left out: a random element
 tests/structure/use/xlink-to-a-child-of-an-invalid-element	refused	left out: a clipPath element
 tests/structure/use/xlink-to-an-external-file	refused	left out: a use of something in another file
-tests/structure/use/xlink-to-an-invalid-element-1	refused	left out: a linearGradient element
+tests/structure/use/xlink-to-an-invalid-element-1	drawn
 tests/structure/use/xlink-to-an-invalid-element-2	refused	left out: a random element
-tests/structure/use/xlink-to-an-invalid-element-3	refused	left out: a linearGradient element
+tests/structure/use/xlink-to-an-invalid-element-3	drawn
 tests/structure/use/xlink-to-svg-element	refused	left out: an svg element within another
 tests/structure/use/xlink-to-svg-element-with-rect	refused	left out: an svg element within another
 tests/structure/use/xlink-to-svg-element-with-rect-only-width	refused	left out: an svg element within another
@@ -1470,7 +1470,7 @@ tests/text/baseline-shift/nested-length	refused	left out: a text element
 tests/text/baseline-shift/nested-super	refused	left out: a text element
 tests/text/baseline-shift/nested-with-baseline-1	refused	left out: a text element
 tests/text/baseline-shift/nested-with-baseline-2	refused	left out: a text element
-tests/text/baseline-shift/object-bounding-box	refused	left out: a linearGradient element
+tests/text/baseline-shift/object-bounding-box	refused	left out: a text element
 tests/text/baseline-shift/sub	refused	left out: a text element
 tests/text/baseline-shift/sub-without-OS2-table	refused	left out: a text element
 tests/text/baseline-shift/super	refused	left out: a text element
@@ -1654,10 +1654,10 @@ tests/text/text-decoration/style-resolving-4	refused	left out: a text element
 tests/text/text-decoration/tspan-decoration	refused	left out: a text element
 tests/text/text-decoration/underline	refused	left out: a text element
 tests/text/text-decoration/underline-with-dy-list-1	refused	left out: a text element
-tests/text/text-decoration/underline-with-dy-list-2	refused	left out: a linearGradient element
+tests/text/text-decoration/underline-with-dy-list-2	refused	left out: a text element
 tests/text/text-decoration/underline-with-dy-on-arabic	refused	left out: a text element
 tests/text/text-decoration/underline-with-rotate-list-3	refused	left out: a text element
-tests/text/text-decoration/underline-with-rotate-list-4	refused	left out: a linearGradient element
+tests/text/text-decoration/underline-with-rotate-list-4	refused	left out: a text element
 tests/text/text-decoration/underline-with-y-list	refused	left out: a text element
 tests/text/text-decoration/with-paint-order	refused	left out: a text element
 tests/text/text-decoration/with-paint-order-on-tspan	refused	left out: a text element
@@ -1690,7 +1690,7 @@ tests/text/text/nested	refused	left out: a text element
 tests/text/text/no-coordinates	refused	left out: a text element
 tests/text/text/percent-value-on-dx-and-dy	refused	left out: a text element
 tests/text/text/percent-value-on-x-and-y	refused	left out: a text element
-tests/text/text/real-text-height	refused	left out: a linearGradient element
+tests/text/text/real-text-height	refused	left out: a text element
 tests/text/text/rotate	refused	left out: a text element
 tests/text/text/rotate-on-Arabic	refused	left out: a text element
 tests/text/text/rotate-with-an-invalid-angle	refused	left out: a text element
@@ -1785,7 +1785,7 @@ tests/text/tref/with-a-title-child	refused	left out: a text element
 tests/text/tref/with-text	refused	left out: a text element
 tests/text/tref/xml-space	refused	left out: a text element
 tests/text/tspan/arabic-with-dy	refused	left out: a text element
-tests/text/tspan/bidi-reordering	refused	left out: a linearGradient element
+tests/text/tspan/bidi-reordering	refused	left out: a text element
 tests/text/tspan/mixed	refused	left out: a text element
 tests/text/tspan/mixed-font-size	refused	left out: a text element
 tests/text/tspan/mixed-xml-space-1	refused	left out: a text element
@@ -1805,8 +1805,8 @@ tests/text/tspan/style-override	refused	left out: a text element
 tests/text/tspan/text-shaping-across-multiple-tspan-1	refused	left out: a text element
 tests/text/tspan/text-shaping-across-multiple-tspan-2	refused	left out: a text element
 tests/text/tspan/transform	refused	left out: a text element
-tests/text/tspan/tspan-bbox-1	refused	left out: a linearGradient element
-tests/text/tspan/tspan-bbox-2	refused	left out: a linearGradient element
+tests/text/tspan/tspan-bbox-1	refused	left out: a text element
+tests/text/tspan/tspan-bbox-2	refused	left out: a text element
 tests/text/tspan/with-clip-path	refused	left out: a clipPath element
 tests/text/tspan/with-dy	refused	left out: a text element
 tests/text/tspan/with-filter	refused	left out: a filter element

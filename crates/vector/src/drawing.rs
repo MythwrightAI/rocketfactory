@@ -8,8 +8,11 @@
 //! an outline holds on the way) is counted against the stack's bytes before it is held: a file of a few lines can ask for
 //! much. An alpha past 1 is all of a colour, before an opacity takes its share.
 
+use crate::{LinearGradient, gradient::Sampler};
+use rocketfactory_colour::WorkingSpace;
 use rocketfactory_core::{Rect, Refusal, Rgba};
 use rocketfactory_raster::{LayerId, Stack};
+use std::sync::Arc;
 
 use crate::fill::{Laid, Layered, lay};
 use crate::stroke::{MOST_SEGMENTS, Unmade, working};
@@ -32,6 +35,16 @@ pub struct Drawing {
 pub enum Item {
     /// A path, filled, stroked or both.
     Shape(Shape),
+    /// Linear paint replaces the corresponding solid RGB. The solid alpha
+    /// controls paint opacity. An empty object box uses the solid fallback.
+    Gradient {
+        /// Geometry, fill rule, pen and opacity.
+        shape: Shape,
+        /// Replacement for the solid fill, where present.
+        fill: Option<Arc<LinearGradient>>,
+        /// Replacement for the solid stroke, where present.
+        stroke: Option<Arc<LinearGradient>>,
+    },
     /// Items drawn together.
     Group(Group),
 }
@@ -95,16 +108,25 @@ impl Drawing {
         canvas: Rect,
         transform: &Affine,
     ) -> Result<Rect, FillError> {
-        let mut flat = Flat { made: Vec::new(), groups: Vec::new(), held: 0, limit: stack.limits().decompressed_bytes };
+        let mut flat = Flat {
+            space: stack.working_space(),
+            made: Vec::new(),
+            groups: Vec::new(),
+            held: 0,
+            limit: stack.limits().decompressed_bytes,
+        };
         flat.items(&self.items, transform, 0, 0)?;
         let Flat { made, groups, held, .. } = flat;
-        let laid = |made: &Made| Laid { rule: made.rule, colour: made.colour, group: made.group };
+        fn laid<'a>(made: &Made<'a>) -> Laid<'a> {
+            Laid { rule: made.rule, colour: made.colour, group: made.group, gradient: made.gradient }
+        }
         lay(stack, layer, canvas, (&made, |made: &Made| &made.path, laid), &groups, held)
     }
 }
 
 /// A path made of a shape, in canvas pixels, and the innermost group whose opacity holds for it.
-struct Made {
+struct Made<'a> {
+    gradient: Option<Sampler<'a>>,
     path: Path,
     rule: FillRule,
     colour: Rgba,
@@ -112,15 +134,16 @@ struct Made {
 }
 
 /// A drawing with its groups opened.
-struct Flat {
-    made: Vec<Made>,
+struct Flat<'a> {
+    space: WorkingSpace,
+    made: Vec<Made<'a>>,
     groups: Vec<Layered>,
     /// The bytes all that takes, counted before each is made, and the most it may.
     held: u64,
     limit: u64,
 }
 
-impl Flat {
+impl<'a> Flat<'a> {
     /// Takes `bytes` more, or refuses before they are held.
     fn take(&mut self, bytes: u64) -> Result<(), FillError> {
         self.held = self.held.saturating_add(bytes);
@@ -135,14 +158,17 @@ impl Flat {
     }
 
     /// Adds `items`, within group `group` (0 for none), `depth` groups down.
-    fn items(&mut self, items: &[Item], to: &Affine, group: u32, depth: u64) -> Result<(), FillError> {
+    fn items(&mut self, items: &'a [Item], to: &Affine, group: u32, depth: u64) -> Result<(), FillError> {
         if depth > MOST_DEPTH {
             let what = "levels of groups";
             return Err(FillError::PastLimit(Refusal::PastLimit { what, asked: Some(depth), limit: MOST_DEPTH }));
         }
         for item in items {
             match item {
-                Item::Shape(shape) => self.shape(shape, &shape.transform.then(*to), group)?,
+                Item::Shape(shape) => self.shape(shape, &shape.transform.then(*to), group, [None, None])?,
+                Item::Gradient { shape, fill, stroke } => {
+                    self.shape(shape, &shape.transform.then(*to), group, [fill.as_deref(), stroke.as_deref()])?
+                }
                 Item::Group(inner) => {
                     let Some(within) = self.within(inner.opacity, group)? else { continue };
                     self.items(&inner.items, &inner.transform.then(*to), within, depth + 1)?;
@@ -171,7 +197,13 @@ impl Flat {
         Ok(Some(self.groups.len() as u32))
     }
 
-    fn shape(&mut self, shape: &Shape, to: &Affine, group: u32) -> Result<(), FillError> {
+    fn shape(
+        &mut self,
+        shape: &Shape,
+        to: &Affine,
+        group: u32,
+        gradients: [Option<&'a LinearGradient>; 2],
+    ) -> Result<(), FillError> {
         let numbers = [to.xx, to.xy, to.yx, to.yy, to.x0, to.y0];
         if numbers.iter().any(|v| !v.is_finite()) {
             return Err(FillError::Path(PathError::NotFinite { what: "a number of the transform" }));
@@ -188,15 +220,32 @@ impl Flat {
         if !alone.is_finite() || !colours.into_iter().all(finite) {
             return Err(FillError::Colour);
         }
-        let made = |path: Path, rule: FillRule, colour: Rgba| {
+        let [fill_gradient, stroke_gradient] = gradients;
+        if fill_gradient.is_some() && shape.fill.is_none() || stroke_gradient.is_some() && shape.stroke.is_none() {
+            return Err(FillError::Path(PathError::Shape { why: "a gradient has no corresponding paint" }));
+        }
+        let scale = to.xx.abs().max(to.xy.abs()).max(to.yx.abs()).max(to.yy.abs());
+        if gradients.iter().any(Option::is_some) && (scale == 0. || (to.xx / scale) * to.yy == (to.xy / scale) * to.yx)
+        {
+            for g in gradients.into_iter().flatten() {
+                g.check().map_err(FillError::Path)?;
+            }
+            return Ok(());
+        }
+        let bounds = if gradients.iter().flatten().any(|g| g.boxed) { shape.path.bounds() } else { None };
+        let prepare = |g: Option<&'a LinearGradient>| {
+            g.map(|g| g.prepare(bounds, *to, self.space)).transpose().map(Option::flatten).map_err(FillError::Path)
+        };
+        let (fill_gradient, stroke_gradient) = (prepare(fill_gradient)?, prepare(stroke_gradient)?);
+        let made = |path: Path, rule: FillRule, colour: Rgba, gradient| {
             // An alpha past 1 is all of it, before the opacity takes its share: as it is where a group lays it.
             let colour = Rgba { a: colour.a.clamp(0.0, 1.0) * alone.clamp(0.0, 1.0), ..colour };
-            Made { path, rule, colour, group: within }
+            Made { path, rule, colour, gradient, group: within }
         };
         if let Some(paint) = shape.fill {
             self.take(bytes(&shape.path))?;
             let path = shape.path.transformed(to).map_err(FillError::Path)?;
-            self.made.push(made(path, paint.rule, paint.colour));
+            self.made.push(made(path, paint.rule, paint.colour, fill_gradient));
         }
         if let Some((stroke, colour)) = &shape.stroke {
             // What the stroke strays by is stretched with it; a transform that flattens the plane leaves it nothing to
@@ -223,7 +272,7 @@ impl Flat {
                 };
                 self.take(bytes(&outline))?;
                 let path = outline.transformed(to).map_err(FillError::Path)?;
-                self.made.push(made(path, FillRule::NonZero, *colour));
+                self.made.push(made(path, FillRule::NonZero, *colour, stroke_gradient));
             }
         }
         Ok(())

@@ -12,6 +12,7 @@
 //! over each other in linear light, and SVG's readers lay them in sRGB unless told otherwise. So what is seen through,
 //! an opacity or a soft edge, looks other there: black half opaque on white is near 188 of 255 here, and 128 there.
 
+use rocketfactory_vector::LinearGradient;
 use std::fmt::Write as _;
 use std::io::Write;
 
@@ -37,7 +38,11 @@ pub fn svg<W: Write>(drawing: &Drawing, space: WorkingSpace, to: &mut W) -> Resu
         return Err(WriteError::Drawing("its width or height is not above 0"));
     }
     check(&drawing.items, 0)?;
-    let mut writer = Writer { out: Out::new(to, 0), colours: space.conversion_to(WorkingSpace::LinearSrgb) };
+    let mut writer = Writer {
+        ids: Default::default(),
+        out: Out::new(to, 0),
+        colours: space.conversion_to(WorkingSpace::LinearSrgb),
+    };
     let (w, h) = (number(width), number(height));
     writer.put(&format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\">\n"
@@ -61,7 +66,20 @@ fn check(items: &[Item], depth: u64) -> Result<(), WriteError> {
                 check(&group.items, depth + 1)?;
                 placed(&group.transform, group.opacity)
             }
-            Item::Shape(shape) => {
+            Item::Shape(shape) | Item::Gradient { shape, .. } => {
+                if let Item::Gradient { fill, stroke, .. } = item {
+                    if fill.is_some() && shape.fill.is_none() || stroke.is_some() && shape.stroke.is_none() {
+                        return Err(WriteError::Drawing("a gradient has no corresponding paint"));
+                    }
+                    for gradient in [fill, stroke].into_iter().flatten() {
+                        if let Err(why) = gradient.check() {
+                            return Err(WriteError::Drawing(match why {
+                                PathError::Shape { why } => why,
+                                _ => "a gradient coordinate is invalid",
+                            }));
+                        }
+                    }
+                }
                 let colour = |c: &Rgba| [c.r, c.g, c.b, c.a].iter().all(|v| v.is_finite());
                 if let Some((stroke, _)) = &shape.stroke {
                     // What a reader would take as another stroke, or none (a width of 0, a miter limit below 1, a
@@ -84,6 +102,7 @@ fn check(items: &[Item], depth: u64) -> Result<(), WriteError> {
 }
 
 struct Writer<'a, W> {
+    ids: std::collections::BTreeMap<*const LinearGradient, usize>,
     out: Out<'a, W>,
     colours: Conversion,
 }
@@ -96,7 +115,8 @@ impl<W: Write> Writer<'_, W> {
     fn items(&mut self, items: &[Item]) -> Result<(), WriteError> {
         for item in items {
             match item {
-                Item::Shape(shape) => self.shape(shape)?,
+                Item::Shape(shape) => self.shape(shape, [None, None])?,
+                Item::Gradient { shape, fill, stroke } => self.shape(shape, [fill.as_deref(), stroke.as_deref()])?,
                 Item::Group(group) => {
                     self.put(&format!("<g{}>\n", placed(&group.transform, group.opacity)))?;
                     self.items(&group.items)?;
@@ -107,20 +127,28 @@ impl<W: Write> Writer<'_, W> {
         Ok(())
     }
 
-    fn shape(&mut self, shape: &Shape) -> Result<(), WriteError> {
+    fn shape(
+        &mut self,
+        shape: &Shape,
+        [fill_gradient, stroke_gradient]: [Option<&LinearGradient>; 2],
+    ) -> Result<(), WriteError> {
+        let empty = [fill_gradient, stroke_gradient].into_iter().flatten().any(|g| g.boxed)
+            && shape.path.bounds().is_none_or(|b| b.width() == 0. || b.height() == 0.);
+        let fill_gradient = fill_gradient.filter(|g| !g.boxed || !empty);
+        let stroke_gradient = stroke_gradient.filter(|g| !g.boxed || !empty);
         let mut text = String::from("<path");
         text += &placed(&shape.transform, shape.opacity);
         match &shape.fill {
             None => text += " fill=\"none\"",
             Some(fill) => {
-                self.paint(&mut text, "fill", &fill.colour);
+                self.paint(&mut text, "fill", &fill.colour, fill_gradient)?;
                 if fill.rule == FillRule::EvenOdd {
                     text += " fill-rule=\"evenodd\"";
                 }
             }
         }
         if let Some((stroke, colour)) = &shape.stroke {
-            self.paint(&mut text, "stroke", colour);
+            self.paint(&mut text, "stroke", colour, stroke_gradient)?;
             attribute(&mut text, "stroke-width", &number(stroke.width));
             match stroke.join {
                 Join::Miter { limit: 4.0 } => {}
@@ -148,14 +176,52 @@ impl<W: Write> Writer<'_, W> {
     }
 
     /// The attributes of `colour` as what `name` ("fill" or "stroke") is painted with.
-    fn paint(&self, text: &mut String, name: &str, colour: &Rgba) {
-        let Rgba { r, g, b, .. } = self.colours.apply(*colour);
-        let [r, g, b] = [r, g, b].map(|v| Depth::Eight.quantise(TransferFunction::Srgb.from_linear(v)));
-        let _ = write!(text, " {name}=\"#{r:02x}{g:02x}{b:02x}\"");
+    fn paint(
+        &mut self,
+        text: &mut String,
+        name: &str,
+        colour: &Rgba,
+        gradient: Option<&LinearGradient>,
+    ) -> Result<(), WriteError> {
+        if let Some(g) = gradient {
+            let key = std::ptr::from_ref(g);
+            let id = if let Some(id) = self.ids.get(&key) {
+                *id
+            } else {
+                let id = self.ids.len();
+                self.ids.insert(key, id);
+                let units = if g.boxed { "objectBoundingBox" } else { "userSpaceOnUse" };
+                let mut def = format!(r#"<defs><linearGradient id="g{id}" gradientUnits="{units}""#);
+                for (key, v) in [("x1", g.start.x), ("y1", g.start.y), ("x2", g.end.x), ("y2", g.end.y)] {
+                    attribute(&mut def, key, &number(v));
+                }
+                def += &placed(&g.transform, 1.).replace("transform=", "gradientTransform=");
+                def.push('>');
+                for stop in g.stops.iter() {
+                    let Rgba { r, g, b, a } = stop.colour;
+                    let [r, g, b] = [r, g, b].map(|v| Depth::Eight.quantise(v));
+                    let _ = write!(
+                        def,
+                        r##"<stop offset="{}" stop-color="#{r:02x}{g:02x}{b:02x}" stop-opacity="{}"/>"##,
+                        number(stop.offset),
+                        single(a)
+                    );
+                }
+                def += "</linearGradient></defs>\n";
+                self.put(&def)?;
+                id
+            };
+            attribute(text, name, &format!("url(#g{id})"));
+        } else {
+            let Rgba { r, g, b, .. } = self.colours.apply(*colour);
+            let [r, g, b] = [r, g, b].map(|v| Depth::Eight.quantise(TransferFunction::Srgb.from_linear(v)));
+            let _ = write!(text, " {name}=\"#{r:02x}{g:02x}{b:02x}\"");
+        }
         let alpha = colour.a.clamp(0.0, 1.0);
         if alpha < 1.0 {
             attribute(text, &format!("{name}-opacity"), &single(alpha));
         }
+        Ok(())
     }
 }
 

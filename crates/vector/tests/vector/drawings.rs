@@ -375,3 +375,156 @@ fn a_colour_that_is_no_number_is_refused_wherever_it_is() {
         }
     }
 }
+
+fn ramp(stops: &[(f64, Rgba)]) -> rocketfactory_vector::LinearGradient {
+    rocketfactory_vector::LinearGradient {
+        start: Point::new(0.5, 0.5),
+        end: Point::new(64.5, 0.5),
+        boxed: false,
+        transform: Affine::IDENTITY,
+        stops: stops.iter().map(|&(offset, colour)| rocketfactory_vector::Stop { offset, colour }).collect(),
+    }
+}
+fn shaded(gradient: rocketfactory_vector::LinearGradient) -> Item {
+    Item::Gradient {
+        shape: Shape::filled(Path::rectangle(0., 0., 120., 90.).expect("rect"), Rgba::WHITE),
+        fill: Some(gradient.into()),
+        stroke: None,
+    }
+}
+
+#[test]
+fn gradient_centres_cross_tiles_and_ties() {
+    let grey = rendered(vec![shaded(ramp(&[(0., Rgba::BLACK), (1., Rgba::WHITE)]))]);
+    let mid = at(&grey, 32, 10).r;
+    assert!((mid - 0.21398926).abs() <= 0.00012208);
+    assert!(at(&grey, 31, 10).r < mid && mid < at(&grey, 33, 10).r);
+    assert_eq!(at(&grey, 90, 10), Rgba::WHITE);
+    for offset in [0.25, 0.5, 0.75] {
+        let mut g = ramp(&[(offset, RED), (offset, BLUE)]);
+        let x = (offset * 64.) as usize;
+        let pixels = rendered(vec![shaded(g.clone())]);
+        assert_eq!(at(&pixels, x - 1, 0), RED);
+        assert_eq!(at(&pixels, x, 0), BLUE);
+        std::mem::swap(&mut g.start, &mut g.end);
+        let pixels = rendered(vec![shaded(g)]);
+        assert_eq!(at(&pixels, 64 - x, 0), BLUE);
+        assert_eq!(at(&pixels, 65 - x, 0), RED);
+    }
+}
+
+#[test]
+fn gradient_alpha_coverage_and_group_each_apply_once() {
+    let mut item = shaded(ramp(&[(0., Rgba { a: 0., ..RED }), (1., BLUE)]));
+    if let Item::Gradient { shape, .. } = &mut item {
+        shape.path = Path::rectangle(32.5, 0., 20., 30.).expect("block");
+    }
+    let pixels = rendered(vec![group(0.5, vec![item])]);
+    let c = at(&pixels, 32, 10);
+    assert_eq!(c.a, 0.125);
+    assert_eq!(c.r, c.b);
+    assert!((c.r - 0.214).abs() < 0.0002);
+}
+
+#[test]
+fn gradient_validity_and_small_axes() {
+    let good = ramp(&[(0., RED), (1., BLUE)]);
+    let mut singular = good.clone();
+    singular.transform.xx = 0.;
+    for g in [
+        singular,
+        ramp(&[]),
+        ramp(&[(0., RED)]),
+        ramp(&[(0., RED); 257]),
+        ramp(&[(0.9, RED), (0.7, BLUE)]),
+        ramp(&[(f64::NAN, RED), (1., BLUE)]),
+        ramp(&[(0., RED), (1., Rgba { b: 1.1, ..BLUE })]),
+        rocketfactory_vector::LinearGradient { end: good.start, ..good.clone() },
+    ] {
+        assert!(g.check().is_err());
+    }
+    let tiny =
+        rocketfactory_vector::LinearGradient { start: Point::new(0., 0.), end: Point::new(1e-190, 0.), ..good.clone() };
+    assert_eq!(at(&rendered(vec![shaded(tiny)]), 0, 0), BLUE);
+    let mut thin = good;
+    thin.transform.xx = 1e-180;
+    assert_eq!(at(&rendered(vec![shaded(thin)]), 0, 0), BLUE);
+}
+
+#[test]
+fn gradient_preflight_counts_both_paints_and_leaves_the_layer_untouched() {
+    let mut stack = Stack::new(Format::F16, TileSize::new(256).expect("tiles"), WorkingSpace::LinearSrgb);
+    let layer = stack.insert(0, "kept").expect("layer");
+    stack.fill_region(layer, CANVAS, RED).expect("red");
+    let shape = Shape {
+        stroke: Some((Stroke::new(2.), Rgba::WHITE)),
+        ..Shape::filled(Path::rectangle(0., 0., 8192., 8192.).expect("square"), Rgba::WHITE)
+    };
+    let g = std::sync::Arc::new(ramp(&[(0., RED), (1., BLUE)]));
+    let item = Item::Gradient { shape, fill: Some(g.clone()), stroke: Some(g) };
+    let drawing = Drawing { size: (8192., 8192.), items: vec![item; 3] };
+    let why =
+        drawing.render(&mut stack, layer, Rect::new(0, 0, 8192, 8192), &Affine::IDENTITY).expect_err("six full paints");
+    assert!(why.to_string().contains("gradient pixels"), "{why}");
+    assert!(stack.read(layer, CANVAS).expect("pixels").iter().all(|&p| p == RED));
+}
+
+#[test]
+fn gradient_coordinates_undo_box_shear_and_groups() {
+    let mut g = ramp(&[(0., Rgba::BLACK), (1., Rgba::WHITE)]);
+    g.boxed = true;
+    g.start = Point::new(0., 0.);
+    g.end = Point::new(1., 1.);
+    g.transform.xy = 0.5;
+    for (width, height) in [(40., 20.), (20., 40.)] {
+        let mut item = shaded(g.clone());
+        if let Item::Gradient { shape, .. } = &mut item {
+            shape.path = Path::rectangle(0., 0., width, height).expect("rect");
+            shape.stroke = Some((Stroke::new(4.), RED));
+        }
+        let nested = Item::Group(Group {
+            transform: Affine { xx: -1., x0: 80.5, y0: 0.5, ..Affine::IDENTITY },
+            opacity: 1.,
+            items: vec![group(1., vec![item])],
+        });
+        let pixels = rendered(vec![nested]);
+        // Local (1/4,1/2) maps to (1/2,1/2) of the box, and projects to 3/8.
+        let c = at(&pixels, 80 - width as usize / 2, height as usize / 2);
+        assert!((c.r - 0.116016).abs() < 0.00007, "{c:?}");
+    }
+}
+
+#[test]
+fn gradient_constant_matches_solid_in_every_space_through_a_hole() {
+    let path = Path::build()
+        .move_to(0., 0.)
+        .line_to(80., 0.)
+        .line_to(80., 70.)
+        .line_to(0., 70.)
+        .close()
+        .move_to(10., 10.)
+        .line_to(30., 10.)
+        .line_to(30., 20.)
+        .line_to(10., 20.)
+        .close()
+        .finish()
+        .expect("hole");
+    for space in WorkingSpace::ALL {
+        let red = WorkingSpace::LinearSrgb.conversion_to(space).apply(RED);
+        let shape =
+            Shape { fill: Some(Paint { rule: FillRule::EvenOdd, colour: red }), ..Shape::filled(path.clone(), red) };
+        let draw = |item| {
+            let mut stack = Stack::new(Format::F16, TileSize::new(32).expect("tiles"), space);
+            let layer = stack.insert(0, "layer").expect("layer");
+            Drawing { size: (120., 90.), items: vec![item] }
+                .render(&mut stack, layer, CANVAS, &Affine::IDENTITY)
+                .expect("render");
+            stack.read(layer, CANVAS).expect("pixels")
+        };
+        let gradient =
+            Item::Gradient { shape: shape.clone(), fill: Some(ramp(&[(0., RED), (1., RED)]).into()), stroke: None };
+        let pixels = draw(gradient);
+        assert_eq!(at(&pixels, 15, 15), CLEAR);
+        assert!(pixels == draw(Item::Shape(shape)), "{space:?}");
+    }
+}

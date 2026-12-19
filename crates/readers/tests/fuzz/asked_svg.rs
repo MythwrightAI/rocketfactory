@@ -76,7 +76,7 @@ fn depth(items: &[Item]) -> u64 {
 fn open<'a>(items: &'a [Item], out: &mut Vec<&'a Shape>) {
     for item in items {
         match item {
-            Item::Shape(shape) => out.push(shape),
+            Item::Shape(shape) | Item::Gradient { shape, .. } => out.push(shape),
             Item::Group(group) => open(&group.items, out),
         }
     }
@@ -116,7 +116,15 @@ fn again(svg: &Svg, limits: &SvgLimits) -> Option<String> {
     if let Some(at) = rest.windows(names.len()).position(|w| w == names) {
         rest.drain(at..at + names.len());
     }
-    let own = [&b"script"[..], b"href", b"onload", b"url(", b"http"];
+    // Only generated decimal fragment references are allowed.
+    for url in rest.windows(4).enumerate().filter(|(_, w)| *w == b"url(").map(|(i, _)| &rest[i + 4..]) {
+        let Some(id) = url.strip_prefix(b"#g") else { return Some("an external paint".into()) };
+        let digits = id.iter().take_while(|b| b.is_ascii_digit()).count();
+        if digits == 0 || id.get(digits) != Some(&b')') {
+            return Some("an invalid paint reference".into());
+        }
+    }
+    let own = [&b"script"[..], b"href", b"onload", b"http"];
     if let Some(word) = own.iter().find(|word| rest.windows(word.len()).any(|w| w == **word)) {
         return Some(format!("the drawing carries {:?}", String::from_utf8_lossy(word)));
     }

@@ -7,7 +7,9 @@
 //!
 //! **How ours is drawn** (`pictures`): read, every colour encoded to sRGB, then [`svg::picture_of`] at the reference's
 //! size, so the picture is laid as SVG lays it and held to everything [`svg::picture`] is held to; and read back times
-//! 255 with no transfer. The reference is read by the readers' own PNG reader and brought back to 8-bit sRGB.
+//! 255 with no transfer. For drawings with gradients, use the engine's linear composite and encode it once on readback.
+//! A difference due to this composite is pinned as blending, with the same pixel comparison and figures.
+//! The reference is read by the readers' own PNG reader and brought back to 8-bit sRGB.
 //!
 //! **How they are compared** (`rule`): premultiplied RGBA, both ways, each pixel within a tolerance of the segment
 //! between two colours of the other picture's 3 x 3 neighbourhood; 8 where either neighbourhood is flat, 40 only where

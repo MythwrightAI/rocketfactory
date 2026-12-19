@@ -29,7 +29,7 @@ fn shapes(svg: &Svg) -> Vec<(Shape, f32)> {
     fn open(items: &[Item], to: Affine, opacity: f32, out: &mut Vec<(Shape, f32)>) {
         for item in items {
             match item {
-                Item::Shape(shape) => {
+                Item::Shape(shape) | Item::Gradient { shape, .. } => {
                     out.push((Shape { transform: shape.transform.then(to), ..shape.clone() }, opacity * shape.opacity));
                 }
                 Item::Group(group) => open(&group.items, group.transform.then(to), opacity * group.opacity, out),

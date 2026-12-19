@@ -45,13 +45,14 @@ pub struct Fill<'a> {
 /// there, not a pixel layer or locked, and [`FillError::PastLimit`] where the region, the tiles or what is held at once
 /// would pass the stack's limits.
 pub fn fill(stack: &mut Stack, layer: LayerId, canvas: Rect, fills: &[Fill<'_>]) -> Result<Rect, FillError> {
-    let laid = |fill: &Fill<'_>| Laid { rule: fill.rule, colour: fill.colour, group: 0 };
+    let laid = |fill: &Fill<'_>| Laid { rule: fill.rule, colour: fill.colour, group: 0, gradient: None };
     lay(stack, layer, canvas, (fills, |fill| fill.path, laid), &[], 0)
 }
 
 /// How a path is laid, and the group it is in: 0 for none, and otherwise one more than the group's place.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Laid {
+pub(crate) struct Laid<'a> {
+    pub(crate) gradient: Option<crate::gradient::Sampler<'a>>,
     pub(crate) rule: FillRule,
     pub(crate) colour: Rgba,
     pub(crate) group: u32,
@@ -70,11 +71,11 @@ pub(crate) struct Layered {
 /// Lays `shapes`, each the path `path` gives as `laid` says, into layer `layer` of `stack`, the first lowest, each in its
 /// group of `groups`, a group's paths one after another and each group after the one it is in. What is held beside is
 /// `held` bytes already.
-pub(crate) fn lay<T: Sync>(
+pub(crate) fn lay<'a, T: Sync>(
     stack: &mut Stack,
     layer: LayerId,
     canvas: Rect,
-    (shapes, path, laid): (&[T], impl Fn(&T) -> &Path + Sync, impl Fn(&T) -> Laid + Sync),
+    (shapes, path, laid): (&[T], impl Fn(&T) -> &Path + Sync, impl Fn(&T) -> Laid<'a> + Sync),
     groups: &[Layered],
     held: u64,
 ) -> Result<Rect, FillError> {
@@ -93,6 +94,10 @@ pub(crate) fn lay<T: Sync>(
     budget.take(held)?;
     let outlines = outlines(shapes, path, canvas, stack.limits(), &mut budget)?;
     let page = Page::new(&outlines, stack.tile_size(), &mut budget)?;
+    // Count each indexed paint once before any tile, independently of retries.
+    if shapes.iter().any(|shape| laid(shape).gradient.is_some()) {
+        page.precharge(&mut budget, |i| laid(&shapes[i as usize]).gradient.is_some())?;
+    }
     // What each group reaches: its own paths, and then the groups in it, which all come after it.
     let mut reach = reaches(groups, &mut budget)?;
     for (shape, outline) in shapes.iter().zip(&outlines) {
@@ -114,10 +119,10 @@ pub(crate) fn lay<T: Sync>(
         let mut room = Room::default();
         for &i in over {
             if let (Some(outline), Some(shape)) = (&outlines[i as usize], shapes.get(i as usize)) {
-                let Laid { rule, colour, group } = laid(shape);
+                let Laid { rule, colour, group, gradient } = laid(shape);
                 open.enter(group);
                 let (rect, top) = &mut open.top;
-                top.lay(*rect, colour, |each| outline.cover(rule, *rect, bytes, &mut room, each))?;
+                top.lay(*rect, colour, gradient, |each| outline.cover(rule, *rect, bytes, &mut room, each))?;
             }
         }
         open.enter(0);
@@ -349,9 +354,24 @@ impl Tile {
         &mut self,
         rect: Rect,
         colour: Rgba,
+        gradient: Option<crate::gradient::Sampler<'_>>,
         cover: impl FnOnce(&mut dyn FnMut(i32, i32, i32, f64)) -> Result<(), E>,
     ) -> Result<(), E> {
         let (width, height) = (rect.width() as usize, rect.height() as usize);
+        if let Some(sampler) = gradient {
+            return cover(&mut |y, x0, x1, coverage| {
+                if let Self::Whole { is, .. } = self {
+                    *self = Self::Pixels(vec![*is; width * height]);
+                }
+                if let Self::Pixels(pixels) = self {
+                    let row = y.abs_diff(rect.y0) as usize * width;
+                    for x in x0..x1 {
+                        let p = &mut pixels[row + x.abs_diff(rect.x0) as usize];
+                        *p = BlendMode::Normal.over(*p, sampler.at(x, y, colour.a), coverage as f32);
+                    }
+                }
+            });
+        }
         let over = |pixels: &mut [Premultiplied], cover: f32| {
             pixels.iter_mut().for_each(|pixel| *pixel = BlendMode::Normal.over(*pixel, colour, cover));
         };
@@ -506,6 +526,23 @@ impl Page {
         (whole.intersect(self.region), &self.shapes[self.starts[i]..self.starts[i + 1]])
     }
 
+    fn precharge(&self, budget: &mut Budget, gradient: impl Fn(u32) -> bool) -> Result<u64, FillError> {
+        let mut work = 0u64;
+        for i in 0..self.starts.len() - 1 {
+            let (rect, indices) = self.tile(i);
+            if !indices.is_empty() {
+                // A staged F16 tile can become dense even for a fully covered rectangle.
+                budget.take(self.size.pixels() as u64 * 8)?;
+            }
+            for &index in indices {
+                if gradient(index) {
+                    work = charge(work, rect.area())?;
+                }
+            }
+        }
+        Ok(work)
+    }
+
     /// Has `make` make every tile a shape reaches, on every thread, and gives each to `put` in order. A tile takes
     /// `pixel` bytes a pixel while it is made and until it is put, and its cells the bytes `make` is given; what is held
     /// together is within `budget`. One that takes more is made again alone, with all there is, and refused only then.
@@ -580,4 +617,58 @@ mod tests {
             assert_eq!(short.taken, 0);
         }
     }
+}
+
+fn charge(work: u64, area: u64) -> Result<u64, FillError> {
+    let limit = 1 << 28;
+    let asked = work.checked_add(area);
+    asked.filter(|n| *n <= limit).ok_or(FillError::PastLimit(Refusal::PastLimit {
+        what: "gradient pixels across tiles",
+        asked,
+        limit,
+    }))
+}
+
+#[test]
+fn gradient_budget_includes_the_last_pixel() {
+    let full = 8192 * 8192;
+    assert_eq!(charge(3 * full, full), Ok(1 << 28));
+    assert!(charge(4 * full, 1).is_err());
+    assert!(charge(u64::MAX, 1).is_err());
+}
+
+#[test]
+fn gradient_tile_retry_uses_the_same_reservation() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let page = Page {
+        region: Rect::new(0, 0, 33, 32),
+        size: TileSize::new(32).expect("tiles"),
+        first: (0, 0),
+        columns: 2,
+        starts: vec![0, 3, 4],
+        shapes: vec![0, 1, 2, 2],
+    };
+    let mut budget = Budget::new(Limits::DEFAULT);
+    // A solid, two gradient paints and one clipped column of the latter.
+    assert_eq!(page.precharge(&mut budget, |i| i != 0), Ok(2080));
+    assert_eq!(budget.taken, 2 * 32 * 32 * 8);
+    let tried = AtomicUsize::new(0);
+    let mut put = 0;
+    page.make(
+        &budget,
+        32,
+        |rect, _, _| {
+            if rect.x0 == 0 && tried.fetch_add(1, Ordering::Relaxed) == 0 {
+                return Err(Short::Row(1));
+            }
+            Ok(())
+        },
+        |_, ()| {
+            put += 1;
+            Ok(())
+        },
+    )
+    .expect("retry");
+    assert_eq!(tried.load(Ordering::Relaxed), 2);
+    assert_eq!(put, 2);
 }

@@ -213,6 +213,8 @@ enum Kind {
     Polyline,
     Polygon,
     Style,
+    Linear,
+    Stop,
 }
 
 /// The kinds by their names.
@@ -231,10 +233,16 @@ const KINDS: &[(&str, Kind)] = &[
     ("polyline", Kind::Polyline),
     ("polygon", Kind::Polygon),
     ("style", Kind::Style),
+    ("linearGradient", Kind::Linear),
+    ("stop", Kind::Stop),
 ];
 
 /// The attributes read beside the [`PROPERTIES`].
 const ATTRIBUTES: &[&str] = &[
+    "gradientUnits",
+    "gradientTransform",
+    "spreadMethod",
+    "offset",
     "class",
     "cx",
     "cy",
@@ -632,6 +640,7 @@ impl File {
         let viewport = view.map_or(size, |v| (v[2], v[3]));
         let mut draw = Draw::new(space, viewport, self.text, limits);
         let (style, own) = draw.styled(self, 0, &Style::INITIAL)?;
+        draw.gradients(self, &style)?;
         // The box's own transform and opacity are a group's, where they say anything, and what it holds is a level down.
         let grouped = place != Affine::IDENTITY || own.opacity < 1.0;
         let depth = if grouped { draw.deeper(0)? } else { 0 };

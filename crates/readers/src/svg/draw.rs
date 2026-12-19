@@ -3,6 +3,7 @@
 //! is counted for depth where it is made, so a drawing read is one a renderer takes; and what telling a rule is for an
 //! element, or a symbol is within its box, goes over is counted, and held to what was charged for it.
 
+mod gradient;
 use rocketfactory_colour::{Conversion, TransferFunction, WorkingSpace};
 use rocketfactory_core::Rgba;
 use rocketfactory_vector::{
@@ -34,6 +35,7 @@ type Boxed = Option<[Point; 2]>;
 
 /// Draws elements as items, counting what it draws.
 pub(super) struct Draw<'a> {
+    gradients: Vec<gradient::Definition>,
     colours: Conversion,
     /// What a percentage is of.
     viewport: (f64, f64),
@@ -54,6 +56,7 @@ pub(super) struct Draw<'a> {
 impl<'a> Draw<'a> {
     pub(super) fn new(space: WorkingSpace, viewport: (f64, f64), text: u64, limits: &'a SvgLimits) -> Self {
         Self {
+            gradients: Vec::new(),
             colours: WorkingSpace::LinearSrgb.conversion_to(space),
             viewport,
             elements: limits.elements,
@@ -78,7 +81,7 @@ impl<'a> Draw<'a> {
     /// How element `at` is painted, within one painted as `parent`: its attributes, under the file's rules, under its
     /// own style.
     pub(super) fn styled(&mut self, file: &mut File, at: u32, parent: &Style) -> Result<(Style, Own), ReadError> {
-        let File { elements, rules, book, .. } = file;
+        let File { elements, rules, book, ids, .. } = file;
         let element = &elements[at as usize];
         book.kept.blocks::<f64>(parent.dashes.len())?;
         let mut style = parent.clone();
@@ -118,8 +121,14 @@ impl<'a> Draw<'a> {
             }
             None => None,
         };
+        let lookup = |id: &str| {
+            let i = ids.partition_point(|(known, _)| known.as_str() < id);
+            ids.get(i).filter(|(known, _)| known == id).map(|&(_, at)| at)
+        };
         let mut set = |name: &str, value: &str| -> Result<(), ReadError> {
-            if let Some(said) = style::set((&mut style, &mut own), parent, (name, value), across, &mut book.kept)? {
+            if let Some(said) =
+                style::set((&mut style, &mut own), parent, (name, value), across, lookup, &mut book.kept)?
+            {
                 book.leave_out(said, true)?;
             }
             Ok(())
@@ -171,7 +180,7 @@ impl<'a> Draw<'a> {
             None => return Err(ReadError::past("elements drawn", self.limits.elements)),
         };
         let kind = file.elements[at as usize].kind;
-        if matches!(kind, Kind::Svg | Kind::Defs | Kind::Symbol | Kind::Style) {
+        if matches!(kind, Kind::Svg | Kind::Defs | Kind::Symbol | Kind::Style | Kind::Linear | Kind::Stop) {
             return Ok(None);
         }
         let (style, own) = self.styled(file, at, parent)?;
@@ -213,14 +222,13 @@ impl<'a> Draw<'a> {
                     .checked_sub(style.dashes.len() as u64)
                     .ok_or(ReadError::past("segments", self.limits.segments))?;
                 let measured = file.elements[at as usize].get("pathLength").is_some();
-                if measured && !style.dashes.is_empty() && style.stroke != Colour::None {
+                if measured && !style.dashes.is_empty() && (style.stroke != Colour::None || style.servers[1].is_some())
+                {
                     file.book.leave_out(Said::plain("a pathLength, by which dashes are measured"), true)?;
                 }
                 let Some(path) = self.shape(file, at)? else { return Ok(None) };
-                let visible = |colour: Option<Rgba>| colour.filter(|_| style.visible);
-                let fill = visible(self.colour(style.fill, style.fill_opacity, &style));
-                let stroke =
-                    visible(self.colour(style.stroke, style.stroke_opacity, &style).filter(|_| style.width > 0.0));
+                let (fill, fill_gradient) = self.paint(file, &path, &style, 0)?;
+                let (stroke, stroke_gradient) = self.paint(file, &path, &style, 1)?;
                 let join =
                     if let Join::Miter { .. } = style.join { Join::Miter { limit: style.miter } } else { style.join };
                 let stroke = match stroke {
@@ -240,7 +248,12 @@ impl<'a> Draw<'a> {
                     self.boxes.push(boxed);
                 }
                 let fill = fill.map(|colour| Paint { rule: style.rule, colour });
-                Ok(Some(Item::Shape(Shape { path, transform, opacity, fill, stroke })))
+                let shape = Shape { path, transform, opacity, fill, stroke };
+                Ok(Some(if fill_gradient.is_some() || stroke_gradient.is_some() {
+                    Item::Gradient { shape, fill: fill_gradient, stroke: stroke_gradient }
+                } else {
+                    Item::Shape(shape)
+                }))
             }
         }
     }
@@ -549,7 +562,7 @@ fn within(
         looked.work.looked += 1;
         let inside = match item {
             Item::Group(group) => within(&group.items, &group.transform.then(*to), boxes, (least, most), looked)?,
-            Item::Shape(shape) => {
+            Item::Shape(shape) | Item::Gradient { shape, .. } => {
                 let to = shape.transform.then(*to);
                 // Every path drawn within a symbol has its box; one missing is taken as reaching past.
                 let Some(boxed) = boxes.next() else { return Ok(false) };

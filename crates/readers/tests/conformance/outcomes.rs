@@ -2,7 +2,7 @@
 //!
 //! A line is tab-separated: the file's name, then `drawn`; or `refused` and what the reader said; or `differs`, its kind,
 //! its figures and a sentence. The kinds: `sampling` (a right drawing the rule still fails, held to `rule::sampling`),
-//! `blending` (only through `picture`, which lays in linear light), `reference` (resvg is not what SVG says),
+//! `blending` (through `picture` or a gradient drawing, laid in linear light), `reference` (resvg is not what SVG says),
 //! `no-reference` (a file resvg's harness does not draw) and `known` (ours is wrong; the sentence names the card).
 
 use rocketfactory_readers::ReadError;
@@ -134,7 +134,7 @@ pub(crate) fn pinned() -> Vec<Pinned> {
 }
 
 /// Whether `outcome` is what `pin` says, and the line to write where it is not.
-pub(crate) fn holds(pin: &Pinned, outcome: &Outcome, has_reference: bool, through_picture: bool) -> Result<(), String> {
+pub(crate) fn holds(pin: &Pinned, outcome: &Outcome, has_reference: bool, linear: bool) -> Result<(), String> {
     let said = outcome.said();
     if pin.said() != said {
         let kind = pin.third.filter(|_| pin.differs()).unwrap_or("<kind>");
@@ -148,8 +148,8 @@ pub(crate) fn holds(pin: &Pinned, outcome: &Outcome, has_reference: bool, throug
         (Some("sampling"), Outcome::Differs { sampling: Err(why), .. }) if pin.differs() => {
             Err(format!("{} is listed as sampling, but {why}", pin.name))
         }
-        (Some("blending"), _) if pin.differs() && !through_picture => {
-            Err(format!("{} is listed as blending, which only a file drawn through picture may be", pin.name))
+        (Some("blending"), _) if pin.differs() && !linear => {
+            Err(format!("{} is listed as blending, which requires a linear composite", pin.name))
         }
         (Some("no-reference"), _) if pin.differs() && has_reference => {
             Err(format!("{} is listed as having no reference, but it has one", pin.name))

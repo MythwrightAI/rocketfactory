@@ -46,6 +46,7 @@ pub(crate) fn encode(items: &mut [Item]) {
                     encoded(colour);
                 }
             }
+            Item::Gradient { .. } => unreachable!("gradient drawings are encoded after compositing"),
             Item::Group(Group { transform: _, opacity: _, items }) => encode(items),
         }
     }
@@ -65,10 +66,22 @@ pub(crate) fn resvg_size(size: (f64, f64), own: bool) -> (u32, u32) {
     (300, (300.0 * h / w).ceil() as u32)
 }
 
+// Gradient stops are already encoded. Use the actual linear compositor for these
+// pictures and encode the composite once, just as in the picture entry point.
+pub(crate) fn gradients(items: &[Item]) -> bool {
+    items.iter().any(|item| match item {
+        Item::Group(group) => gradients(&group.items),
+        Item::Gradient { .. } => true,
+        Item::Shape(_) => false,
+    })
+}
+
 /// The file read, its colours encoded, as [`svg::picture_of`] takes it.
 pub(crate) fn read(bytes: &[u8]) -> Result<Svg, ReadError> {
     let mut svg = svg::read(bytes, WorkingSpace::LinearSrgb, &options().svg)?;
-    encode(&mut svg.drawing.items);
+    if !gradients(&svg.drawing.items) {
+        encode(&mut svg.drawing.items);
+    }
     Ok(svg)
 }
 
@@ -78,6 +91,9 @@ pub(crate) fn ours(svg: &Svg, width: u32, height: u32, shift: f64) -> Result<Pic
     let (w, h) = svg.drawing.size;
     let to = Affine { xx: f64::from(width) / w, yy: f64::from(height) / h, x0: shift, y0: shift, ..Affine::IDENTITY };
     let stack = svg::picture_of(svg, &options(), width, height, &to)?;
+    if gradients(&svg.drawing.items) {
+        return Ok(linear(&stack, width, height));
+    }
     Ok(out(&stack, width, height, |p| [p.r, p.g, p.b, p.a].map(byte)))
 }
 

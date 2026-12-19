@@ -234,6 +234,28 @@ the owner's word (decision 0004), and the path type does not stand in its way.
 **SVG.** The writer is in formats and the reader in readers, behind the gate's fuzzer (decision 0022). How a text
 format joins an allowlist of magic bytes is the reader's card to decide.
 
+### Linear paint in a drawing
+
+An item may replace either or both solid colours with linear gradients. The paint alpha remains a multiplier.
+Each axis has two distinct finite ends in the coordinate range. Undo the combined map at each covered pixel centre,
+even on a fully covered tile. In forward order this is the gradient affine, the optional local path box before
+stroking, then the shape, groups and canvas maps. An empty box uses the solid fallback. A collapsed shape draws
+nothing. Refuse singular gradient maps and projections whose intermediate values cannot be bounded. Normalize
+the axis by its largest absolute component before taking the squared length.
+
+Keep 2 to 256 nondecreasing offsets and straight encoded sRGB channels including alpha, all finite in [0,1].
+Strictly outside take the nearest endpoint colour. At a tie take the last stop there. Otherwise interpolate
+each channel separately between adjacent stops, decode RGB and convert to the stack's linear primaries.
+Coverage, stroke over fill, shape opacity and group opacity follow the existing compositor. For the black to
+white midpoint allow one binary16 step about 0x32d9, which can encode as 127 or 128.
+
+Before rendering a drawing with gradients, charge eight bytes per whole pixel of each reached tile for staged
+output, in addition to paths, prepared paints, index, outlines and scratch. A prepared paint occupies room in
+the flat shape list even for a solid, so a drawing near its byte limit can be refused sooner. Sum each indexed
+gradient paint's tile area clipped to the page region, including overdraw, fill and stroke separately. Refuse
+above 2²⁸ with no publication. A retry uses the same reservation. Solids add zero gradient work. Four full
+8192 by 8192 paints reach the limit. This bounds evaluations and leaves the time limit to the host.
+
 ## Alternatives that lost
 
 - **Kurbo 0.13.1** (Apache-2.0 or MIT, in the cargo cache). It would bring 2 packages the lock lacks, itself and

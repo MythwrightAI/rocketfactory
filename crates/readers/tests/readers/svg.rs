@@ -29,7 +29,9 @@ fn shapes(body: &str) -> Vec<Shape> {
     fn open(items: Vec<Item>, to: Affine, out: &mut Vec<Shape>) {
         for item in items {
             match item {
-                Item::Shape(shape) => out.push(Shape { transform: shape.transform.then(to), ..shape }),
+                Item::Shape(shape) | Item::Gradient { shape, .. } => {
+                    out.push(Shape { transform: shape.transform.then(to), ..shape })
+                }
                 Item::Group(group) => open(group.items, group.transform.then(to), out),
             }
         }
@@ -309,7 +311,7 @@ fn transforms_and_boxes_put_things_in_place() {
         let svg = read_drawing(text.as_bytes(), LINEAR, &SvgLimits::DEFAULT).expect("a drawing");
         let to = match &svg.drawing.items[0] {
             Item::Group(group) => group.transform,
-            Item::Shape(_) => Affine::IDENTITY,
+            Item::Shape(_) | Item::Gradient { .. } => Affine::IDENTITY,
         };
         (svg.drawing.size, to)
     };
@@ -346,10 +348,10 @@ fn nothing_active_reaches_the_drawing_and_what_is_left_out_is_named() {
         ("<image href='file:///etc/passwd' width='9' height='9'/>", "a image element"),
         ("<text>words</text>", "a text element"),
         ("<foreignObject><body xmlns='http://www.w3.org/1999/xhtml'/></foreignObject>", "a foreignObject element"),
-        ("<linearGradient id='g'/>", "a linearGradient element"),
+        ("<linearGradient id='g' href='#g'/>", "gradient inheritance by href"),
         ("<rect width='1' height='1' filter='url(#f)'/>", "the property filter"),
         ("<rect width='1' height='1' style='mask:url(https://example.invalid/m.svg#m)'/>", "the property mask"),
-        ("<rect width='1' height='1' fill='url(#g) red'/>", "a fill that is no plain colour"),
+        ("<rect width='1' height='1' fill='url(other.svg#g) red'/>", "a fill that is no plain colour"),
         ("<use href='other.svg#thing'/>", "a use of something in another file"),
         ("<use href='#missing'/>", "a use of something that is not in the file"),
         ("<svg><rect width='1' height='1'/></svg>", "an svg element within another"),
@@ -636,4 +638,96 @@ fn an_svg_whose_side_comes_to_nothing_by_its_boxs_shape_is_refused_in_a_sentence
         let picture = read(file.as_bytes(), &ReadOptions::default()).expect_err(side);
         assert_eq!(picture.to_string(), said, "{side}: as a picture");
     }
+}
+
+const RAMP: &str = "<stop stop-color='red'/><stop offset='1' stop-color='blue'/>";
+fn gradient_body(attrs: &str, stops: &str) -> String {
+    format!(
+        "<linearGradient id='g' {attrs}>{stops}</linearGradient><rect width='20' height='40' fill='url(#g)' stroke='url(#g)'/>"
+    )
+}
+
+#[test]
+fn gradient_round_trip_preserves_stops_transform_and_both_paints() {
+    let body = gradient_body(
+        "gradientTransform='matrix(-1 0.1 0.25 1 1 0)' color-interpolation='sRGB'",
+        "<stop offset='-2' stop-color='red'/><stop offset='33.25%' class='t'/><stop offset='0' stop-color='blue'/><stop offset='2'/>",
+    );
+    let picture = svg(&format!("<style>.t {{stop-color:currentColor; color:white; stop-opacity:.375}}</style>{body}"));
+    assert_eq!(picture.left_out, []);
+    let Item::Gradient { fill: Some(g), stroke: Some(s), .. } = &picture.drawing.items[0] else {
+        panic!("both paints")
+    };
+    assert!(std::sync::Arc::ptr_eq(g, s));
+    assert!(g.boxed);
+    assert_eq!(g.end, Point::new(1., 0.));
+    assert_eq!(g.stops.iter().map(|s| s.offset).collect::<Vec<_>>(), [0., 0.3325, 0.3325, 1.]);
+    assert_eq!(g.stops[1].colour, Rgba::new(1., 1., 1., 0.375));
+    let mut bytes = vec![];
+    write(&picture.drawing, LINEAR, &mut bytes).expect("written");
+    assert_eq!(String::from_utf8_lossy(&bytes).matches("<linearGradient").count(), 1);
+    let back = read_drawing(&bytes, LINEAR, &SvgLimits::DEFAULT).expect("read");
+    assert_eq!(back.left_out, []);
+    assert_eq!(picture.drawing, back.drawing);
+    let picture = svg(&gradient_body("gradientUnits='userSpaceOnUse' y2='50%'", RAMP));
+    let Item::Gradient { fill: Some(g), .. } = &picture.drawing.items[0] else { panic!("a gradient") };
+    assert_eq!(g.end, Point::new(200., 50.));
+}
+
+#[test]
+fn gradient_degenerate_paint_and_fallback_are_distinct() {
+    assert!(one(&gradient_body("", "")).fill.is_none());
+    let blue = Rgba::new(0., 0., 1., 1.);
+    assert_eq!(filled(&gradient_body("", "<stop stop-color='blue'/>")), blue);
+    assert_eq!(filled(&gradient_body("x2='0'", RAMP)), blue);
+    for id in ["g", "missing", "wrong"] {
+        for fallback in ["", " blue"] {
+            let shape = one(&format!(
+                "<defs><rect id='wrong'/><linearGradient id='g'>{RAMP}</linearGradient></defs><path d='M1 3H90' stroke='url(#{id}){fallback}'/>"
+            ));
+            assert_eq!(shape.stroke.map(|(_, c)| c), (!fallback.is_empty()).then_some(blue));
+        }
+    }
+}
+
+#[test]
+fn gradient_links_and_unsupported_paint_always_name_the_loss() {
+    for attrs in [
+        "href='#g'",
+        "xlink:href='#g'",
+        "spreadMethod='repeat'",
+        "color-interpolation='linearRGB'",
+        "gradientTransform='scale(0)'",
+    ] {
+        let body = gradient_body(attrs, RAMP).replace("url(#g)", "url(#g) red");
+        assert!(svg(&body).left_out.iter().any(|l| l.drawn), "{attrs}");
+        assert!(read(file(&body).as_bytes(), &ReadOptions::default()).is_err(), "{attrs}");
+    }
+    let chain = (0..500).map(|i| format!("<linearGradient id='g{i}' href='#g{}'/>", (i + 1) % 500)).collect::<String>();
+    assert!(svg(&chain).left_out.iter().any(|l| l.count == 500 && l.what.contains("href")));
+}
+
+#[test]
+fn gradient_stops_and_offscreen_uses_are_bounded() {
+    let many = "<stop/>".repeat(256);
+    let over = file(&gradient_body("", &format!("{many}<stop/>")));
+    assert!(read_drawing(over.as_bytes(), LINEAR, &SvgLimits::DEFAULT).expect_err("257").to_string().contains("256"));
+    let text = file(&format!(
+        "<linearGradient id='g'>{many}</linearGradient>{}",
+        "<rect x='500' width='1' height='1' fill='url(#g)'/>".repeat(100)
+    ));
+    let open = |kept| read_drawing(text.as_bytes(), LINEAR, &SvgLimits { kept, ..SvgLimits::DEFAULT });
+    let (mut lo, mut hi) = (0, SvgLimits::DEFAULT.kept);
+    while hi - lo > 1 {
+        let mid = (hi + lo) / 2;
+        if open(mid).is_ok() { hi = mid } else { lo = mid }
+    }
+    assert!(open(lo).is_err());
+    let drawing = open(hi).expect("exactly enough").drawing;
+    assert_eq!(drawing.items.len(), 100);
+    let [Item::Gradient { fill: Some(a), .. }, .., Item::Gradient { fill: Some(b), .. }] = drawing.items.as_slice()
+    else {
+        panic!("gradient uses")
+    };
+    assert!(std::sync::Arc::ptr_eq(a, b));
 }
