@@ -15,7 +15,7 @@
 
 use rocketfactory_colour::Premultiplied;
 use rocketfactory_core::{Limits, Rect, Refusal, Rgba, parallel};
-use rocketfactory_raster::{BlendMode, Format, LayerId, Stack, StackError, Stored, TileSize};
+use rocketfactory_raster::{BlendMode, Format, LayerId, PreparedWrite, Stack, StackError, Stored, TileSize};
 
 use crate::coverage::{Outline, Room};
 use crate::{FillError, FillRule, Path};
@@ -126,16 +126,17 @@ pub(crate) fn lay<'a, T: Sync>(
             }
         }
         open.enter(0);
-        Ok(open.top.1.changed())
+        open.top.1.changed(before, rect).map_err(Short::Refused)
     };
     // Each group open at once holds a tile of its own, or the part of one it reaches.
     let deep = groups.iter().map(|group| group.depth as usize).max().unwrap_or(0);
+    // The read buffer also covers the smaller prepared words, made after the read buffer is gone.
     let pixel = size_of::<Rgba>() + (1 + deep) * size_of::<Premultiplied>();
     page.make(&budget, pixel, make, |rect, changed| {
         match changed {
             Changed::No => {}
             Changed::Whole(pixel) => drop(drawn.fill_region(layer, rect, pixel)?),
-            Changed::Pixels(pixels) => drop(drawn.write(layer, rect, &pixels)?),
+            Changed::Pixels(pixels) => drop(drawn.write_prepared(layer, pixels)?),
         }
         Ok(())
     })?;
@@ -331,7 +332,7 @@ enum Tile {
 enum Changed {
     No,
     Whole(Rgba),
-    Pixels(Vec<Rgba>),
+    Pixels(PreparedWrite),
 }
 
 impl Tile {
@@ -445,12 +446,12 @@ impl Tile {
 
     /// What is to be written. A pixel nothing was laid on comes back to its own words: a half float times a half float is
     /// exact in 32 bits, so a colour taken through its alpha and back is the colour it was.
-    fn changed(self) -> Changed {
-        match self {
+    fn changed(self, stack: &Stack, rect: Rect) -> Result<Changed, StackError> {
+        Ok(match self {
             Self::Whole { was, is } if is == was.into() => Changed::No,
             Self::Whole { is, .. } => Changed::Whole(is.unpremultiply()),
-            Self::Pixels(is) => Changed::Pixels(is.into_iter().map(Premultiplied::unpremultiply).collect()),
-        }
+            Self::Pixels(is) => Changed::Pixels(stack.prepare_write(rect, &is, |p| p.unpremultiply())?),
+        })
     }
 }
 

@@ -77,6 +77,6 @@ pub use selection::{
 #[cfg(not(target_arch = "wasm32"))]
 pub use spill::FileDisk;
 pub use spill::{Disk, MemoryDisk, Spill, SpillCounts};
-pub use stack::Stack;
+pub use stack::{PreparedWrite, Stack};
 pub use stored::{Held, Shared, Stored, StoredMask, Values};
 pub use tile::TileSize;

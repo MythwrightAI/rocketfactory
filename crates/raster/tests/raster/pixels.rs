@@ -144,3 +144,45 @@ fn a_tile_held_keeps_its_place_until_written_and_a_write_moves_it_to_a_new_one()
     assert!(!held[0].alive() && held[1].alive());
     assert_eq!(held[0].place(), before[0].1.expect("a place"));
 }
+
+#[test]
+fn prepared_regions_match_writes_including_shared_edges_solid_and_absent_tiles() {
+    let (mut direct, id) = one_layer(Format::F16, 32);
+    let whole = Rect::new(-32, 0, 0, 32);
+    let mut next = noise(31);
+    let mut prepared = direct.clone();
+    for (rect, solid) in [
+        (whole, None),
+        (Rect::new(-10, -4, 4, 5), None),
+        (Rect::new(i32::MAX - 31, 0, i32::MAX, 32), None),
+        (whole, Some(rgba(1.0, 0.0, 0.0, 1.0))),
+        (whole, Some(rgba(0.0, 0.0, 0.0, 0.0))),
+    ] {
+        let pixels: Vec<_> =
+            (0..rect.area()).map(|_| solid.unwrap_or_else(|| rgba(next(), -next(), 2.0 * next(), next()))).collect();
+        let snapshot = prepared.clone();
+        let region = snapshot.prepare_write(rect, &pixels, |p| *p).expect("prepare");
+        assert_eq!(prepared.write_prepared(id, region), Ok(rect));
+        assert_eq!(snapshot, direct);
+        direct.write(id, rect, &pixels).expect("write");
+        assert_eq!(prepared, direct);
+    }
+}
+
+#[test]
+fn prepared_writes_check_both_stacks_before_allocating_or_replacing_tiles() {
+    use rocketfactory_core::Limits;
+    use rocketfactory_raster::StackError;
+    let (source, id) = one_layer(Format::F16, 32);
+    let rect = Rect::new(0, 0, 32, 32);
+    let pixels = vec![rgba(1.0, 0.0, 0.0, 1.0); 1024];
+    let prepare = || source.prepare_write(rect, &pixels, |p| *p).expect("prepare");
+    assert!(matches!(source.prepare_write(rect, &pixels[..1], |p| *p), Err(StackError::WrongLength { .. })));
+    let mut short = source.clone().with_limits(Limits { decompressed_bytes: 8191, ..Limits::DEFAULT });
+    assert!(matches!(short.prepare_write(rect, &pixels, |_| panic!("over budget")), Err(StackError::PastLimit(_))));
+    let before = short.clone();
+    assert!(matches!(short.write_prepared(id, prepare()), Err(StackError::PastLimit(_))));
+    assert_eq!(short, before);
+    let (mut integer, layer) = one_layer(Format::U16, 32);
+    assert_eq!(integer.write_prepared(layer, prepare()), Err(StackError::EncodedWords));
+}

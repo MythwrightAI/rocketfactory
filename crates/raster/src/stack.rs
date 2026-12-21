@@ -35,6 +35,14 @@ pub struct Stack {
     spill: SpillTo,
 }
 
+/// A region converted to half floats on the producer's thread. Only the destination stack owns the tile map
+/// and registers the words for spilling, in write order.
+#[derive(Debug)]
+pub struct PreparedWrite {
+    rect: Rect,
+    words: Vec<[u16; 4]>,
+}
+
 impl Stack {
     /// An empty stack, held to [`Limits::DEFAULT`]: at most 1,000 entries, groups nested 32 deep, 2²⁸ pixels (a 16k
     /// square) in one change, 2²⁰ tiles in one layer or mask, and 1 GiB of buffers read or composited at once (an
@@ -496,6 +504,48 @@ impl Stack {
             return Err(StackError::WrongLength { expected: rect.area(), given: pixels.len() });
         }
         self.pixels_within_limits(id, rect, Change::Write)?.write(rect, pixels);
+        Ok(rect)
+    }
+
+    /// Converts a row-major slice to half floats, applying `straight` to each pixel without an intermediate
+    /// RGBA buffer. Workers can prepare regions concurrently and pass them to [`Stack::write_prepared`].
+    ///
+    /// # Errors
+    ///
+    /// [`StackError::EncodedWords`] for an integer stack, [`StackError::WrongLength`] for a mismatched slice,
+    /// or [`StackError::PastLimit`] if the region exceeds the pixel or buffer limits.
+    pub fn prepare_write<T>(
+        &self,
+        rect: Rect,
+        pixels: &[T],
+        mut straight: impl FnMut(&T) -> Rgba,
+    ) -> Result<PreparedWrite, StackError> {
+        if self.format != Format::F16 {
+            return Err(StackError::EncodedWords);
+        }
+        if pixels.len() as u64 != rect.area() {
+            return Err(StackError::WrongLength { expected: rect.area(), given: pixels.len() });
+        }
+        self.limits.pixels(u64::from(rect.width()), u64::from(rect.height())).map_err(StackError::PastLimit)?;
+        // Even a zero-sized input element must leave room for eight bytes in the output vector.
+        let limit = self.limits.decompressed_bytes.min(isize::MAX as u64);
+        within_bytes(rect.area().saturating_mul(8), Limits { decompressed_bytes: limit, ..self.limits })?;
+        let words = pixels.iter().map(|p| Format::F16.store(straight(p))).collect();
+        Ok(PreparedWrite { rect, words })
+    }
+
+    /// Writes a prepared region. For an atomic page, write successive bounded batches to a clone and
+    /// replace the original only after the last successful write.
+    ///
+    /// # Errors
+    ///
+    /// As [`Stack::write`] for the destination layer and limits, and [`StackError::EncodedWords`] for an integer stack.
+    pub fn write_prepared(&mut self, id: LayerId, prepared: PreparedWrite) -> Result<Rect, StackError> {
+        if self.format != Format::F16 {
+            return Err(StackError::EncodedWords);
+        }
+        let PreparedWrite { rect, words } = prepared;
+        self.pixels_within_limits(id, rect, Change::Write)?.write_words(rect, words);
         Ok(rect)
     }
 

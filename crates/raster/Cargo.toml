@@ -45,3 +45,7 @@ test = true
 [[example]]
 name = "history"
 test = true
+
+[[example]]
+name = "storage"
+test = true

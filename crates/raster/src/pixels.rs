@@ -162,6 +162,21 @@ impl Pixels {
         self.edit(rect, None, |x, y| format.store(pixels[(y - rect.y0) as usize * width + (x - rect.x0) as usize]));
     }
 
+    /// Adopt a whole aligned tile directly. Edges and regions crossing tiles use the usual copy-on-write edit.
+    pub(crate) fn write_words(&mut self, rect: Rect, words: Vec<[u16; 4]>) {
+        if rect.area() == self.size.pixels() as u64 && self.size.whole(rect) == 1 {
+            let key = (self.size.index(rect.y0), self.size.index(rect.x0));
+            let map = Arc::make_mut(&mut self.tiles);
+            map.remove(&key);
+            if let Some(tile) = Tile::from_words(words.into_flattened(), self.spill.0.as_ref()) {
+                map.insert(key, tile);
+            }
+        } else {
+            let width = rect.width() as usize;
+            self.edit(rect, None, |x, y| words[(y - rect.y0) as usize * width + (x - rect.x0) as usize]);
+        }
+    }
+
     /// Sets every pixel of `rect` to `pixel`.
     pub(crate) fn fill(&mut self, rect: Rect, pixel: Rgba) {
         let words = self.format.store(pixel);
