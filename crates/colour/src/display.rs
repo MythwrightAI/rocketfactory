@@ -28,9 +28,7 @@
 //! [`Transform::out_of_gamut`]'s at each node: inside the working cube Little CMS's, read from its table of the
 //! gamut check, and beyond the cube, where that table ends, Little CMS's flag of the cube's nearest edge or the check
 //! of the node's own colour, so a colour the print cannot reach may be flagged though the print reaches that edge.
-//! Not every such colour is: the check weighs its first miss against a second, and clears a large one where the print
-//! misses on its second trip too (a small region of saturated oranges on the synthetic press, at
-//! [`Transform::out_of_gamut`]; rocketfactory-38).
+//! That extra check flags a first round trip missing by at least ΔE76 5.5.
 //!
 //! The layout is a 3D texture's: red along x (fastest), then green along y, then blue along z, four channels a
 //! texel, as `rgba16float` (filterable in every WebGPU implementation) or `rgba32float`. [`DisplayLut::sample`] is
@@ -175,10 +173,7 @@ fn rocketfactory_display_lut(
     /// [`Transform::out_of_gamut`] at its own colour. Inside the cube the flag is Little CMS's, whose table flags a
     /// little beyond the gamut's edge; beyond it, Little CMS's flag of the nearest edge or the colour's own check, so
     /// no flag ends at the cube's faces, and a colour only the P3 canvas can show may be flagged though the press
-    /// prints the working cube's nearest edge to it. It is not always flagged where the press cannot print it: the
-    /// own check is Little CMS's rule, which clears a large first miss where the print misses on its second trip too,
-    /// and a small region of saturated oranges the press cannot print is left clear (at
-    /// [`Transform::out_of_gamut`]; rocketfactory-38).
+    /// prints the working cube's nearest edge to it. The extra check uses only the first round trip.
     ///
     /// # Errors
     ///

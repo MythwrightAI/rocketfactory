@@ -14,9 +14,7 @@
 //! process (Little CMS keeps one alarm for everything, which is why Argo's was global). And a colour outside the
 //! input's cube 0 to 1, where Little CMS's table of the check ends, is checked against the proof's gamut itself as
 //! well as at the cube's nearest edge ([`Transform::out_of_gamut`]); inside the cube the flags are Little CMS's. The
-//! check at the colour itself is Little CMS's rule, which clears a large first miss where the print misses on its
-//! second trip too, so beyond the cube a small region of colours the press cannot print is still left clear
-//! (rocketfactory-38).
+//! extra check uses only the first round trip so that a second miss cannot hide the first.
 
 use std::sync::{Arc, OnceLock};
 
@@ -195,25 +193,14 @@ impl Transform {
     ///
     /// Little CMS holds a colour outside the cube to it first, so a colour only a wider display shows (in linear
     /// sRGB, a channel below 0 or above 1) is checked as the cube's nearest edge, which is less saturated and which
-    /// the press may print. Here such a colour is flagged where Little CMS flags it, and also where its own check
-    /// misses, as a node of the table placed at it would: no flag Little CMS raises is cleared, so none ends at the
-    /// cube's faces. A channel that is not a number is held to 0, and a colour too far to have a Lab (an infinite
-    /// one) is out of gamut.
+    /// the press may print. Keep that edge flag and also flag a colour whose own first round trip through
+    /// 16-bit ink misses by at least ΔE76 5.5, the same rounded threshold as a single miss in the table.
+    /// This keeps flags across the cube's faces. A channel that is not a number is held to 0, and an infinite
+    /// miss is out of gamut.
     ///
-    /// What that was measured to catch, on the synthetic press, with each colour printed (8-bit ink) and measured
-    /// apart from the check. In one sample of 200,000 display-p3 canvas colours (the test's seed), 96,153 lie
-    /// beyond the cube: 5,365 were flagged held to the cube and 69,020 are, and each of the 49,440 that print more
-    /// than ΔE76 8 away is flagged. That is the sample's, not a rule. In a second sample of 400,000, 2 of the 98,440
-    /// beyond the cube that print more than 8 away are left clear, saturated oranges printing 10.2 and 15.8 away;
-    /// and of 335,464 such oranges sampled densely (display-p3 red 0.95 to 1, green 0.40 to 0.56, blue 0 to 0.40),
-    /// 737 are left clear, the worst 27.6 away. Inside the cube, in that sample, none printing more than 8 away is
-    /// left clear (the worst left clear prints 7.3 away).
-    ///
-    /// The cause is the ratio in Little CMS's rule, which the own check keeps: where the print misses on its second
-    /// trip too (by the threshold or more), the first miss counts only past 5.5 times the second, so a first miss up
-    /// to about 27 can be cleared. The oranges print to a corner of the press's gamut (ink 0, 148, 255, 1), whose
-    /// second trip misses by about the threshold. Flagging on the first miss alone beyond the cube is the follow-up
-    /// (rocketfactory-38).
+    /// Beyond the cube a second trip would hide some large misses (rocketfactory-38). Two saturated display-p3
+    /// oranges print as the same synthetic press ink (0, 148, 255, 1), ΔE76 15.8 and 10.2 from their originals.
+    /// The print itself moves about 5 on another trip, enough for the table's ratio rule to clear both.
     #[must_use]
     pub fn out_of_gamut(&self, rgb: [f32; 3]) -> bool {
         self.gamut.as_ref().is_some_and(|gamut| {
@@ -221,7 +208,7 @@ impl Transform {
             // Little CMS's flag, of the colour held to the cube (the table's reader holds it), on both sides.
             let mut miss = [0.0f32];
             gamut.table.eval_float(Interpolation::Tetrahedral, &[rgb[0], rgb[1], rgb[2], 0.0], &mut miss);
-            miss[0] > 0.0 || (rgb.iter().any(|c| *c < 0.0 || *c > 1.0) && gamut.check.miss(rgb) > 0)
+            miss[0] > 0.0 || (rgb.iter().any(|c| *c < 0.0 || *c > 1.0) && gamut.check.first_misses(rgb))
         })
     }
 
@@ -472,9 +459,7 @@ impl Pipeline {
     }
 }
 
-/// The gamut check of a soft proof at one colour (the sampler of Little CMS's `_cmsCreateGamutCheckPipeline`): the
-/// colour in Lab is taken to the proof's device and back twice, and the miss is how far past the threshold the first
-/// trip lands (or, where both miss, the ratio of the misses).
+/// One round trip for colours beyond the cube, two for Little CMS's gamut table.
 #[derive(Clone, Debug)]
 struct RoundTrip {
     to_lab: Pipeline,
@@ -499,12 +484,21 @@ impl RoundTrip {
         decode_lab(&self.reverse.eval(&ink))
     }
 
-    /// The miss at `rgb`, as a node of the gamut table holds it: a whole number, 0 inside the gamut. A colour too
-    /// far from any gamut to have a Lab (an infinite one) misses by the most a node holds.
-    fn miss(&self, rgb: [f32; 3]) -> u16 {
+    fn first_trip(&self, rgb: [f32; 3]) -> (Lab, f64) {
         let lab_in = decode_lab(&self.to_lab.eval(&rgb));
         let lab_out = self.trip(lab_in);
-        let first = delta_e_76(lab_in, lab_out);
+        (lab_out, delta_e_76(lab_in, lab_out))
+    }
+
+    fn first_misses(&self, rgb: [f32; 3]) -> bool {
+        let (_, first) = self.first_trip(rgb);
+        !first.is_finite() || first >= GAMUT_THRESHOLD + 0.5
+    }
+
+    /// Little CMS's table node rounds the excess over the threshold to a whole number.
+    /// Where both trips miss, it uses their ratio in place of the first distance.
+    fn miss(&self, rgb: [f32; 3]) -> u16 {
+        let (lab_out, first) = self.first_trip(rgb);
         if !first.is_finite() {
             return u16::MAX;
         }
