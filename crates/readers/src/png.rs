@@ -1,5 +1,6 @@
 //! PNG (the W3C's PNG specification, ISO/IEC 15948): one image, grey or colour, with or without alpha, 8 or 16 bits a
-//! sample, as one layer of a stack.
+//! sample, as one layer of a stack. Only the default image is read. Animation frames in a PNG and later pages
+//! in a TIFF are not read.
 //!
 //! Every chunk's length is held to the chunk limits and to what remains before its data is taken, and its CRC must
 //! match. IHDR must come first, and its numbers go through [`PngLimits::header`] before anything is allocated: what the
@@ -47,49 +48,55 @@ pub fn read_sized(bytes: &[u8], options: &ReadOptions) -> Result<Opened, ReadErr
     let decoder = Decoder::new(options.space, Encoding::Srgb, u32::from(image.header.bit_depth));
     let channels = image.channels;
     let (width, height) = (image.header.width, image.header.height);
-    let sample = image.sampler();
     let rect = Rect::new(0, 0, width as i32, height as i32);
-    place::pixels(&mut stack, &mut place::Room(options.stack_bytes), id, rect, |x, y| {
-        let at = y * image.row + 1 + x * channels * image.bytes;
-        let s = |i: usize| sample(at + i * image.bytes);
-        let most = if image.bytes == 1 { 255 } else { u16::MAX };
-        decoder.colour(match channels {
-            1 => [s(0), s(0), s(0), most],
-            2 => [s(0), s(0), s(0), s(1)],
-            3 => [s(0), s(1), s(2), most],
-            _ => [s(0), s(1), s(2), s(3)],
+    place::Room(options.stack_bytes).take(options.tile, rect, 8)?;
+    let mut previous = Vec::new();
+    let mut top = 0;
+    let band = place::band_rows(image.row) * image.row;
+    let stream = image.chunks.iter().flat_map(|chunk| chunk.iter().copied());
+    inflate::bands(stream, image.expected, band, PNG, |data| {
+        unfilter(data, image.row, channels * image.bytes, &previous)?;
+        let bottom = top + (data.len() / image.row) as i32;
+        if bottom < height as i32 {
+            previous.clear();
+            previous.try_reserve_exact(image.row - 1)?;
+            previous.extend_from_slice(&data[data.len() - image.row + 1..]);
+        }
+        let rect = Rect::new(0, top, width as i32, bottom);
+        top = bottom;
+        let sample = |at: usize| {
+            if image.bytes == 1 { u16::from(data[at]) } else { u16::from_be_bytes([data[at], data[at + 1]]) }
+        };
+        place::pixels(&mut stack, id, rect, |x, y| {
+            let at = y * image.row + 1 + x * channels * image.bytes;
+            let s = |i: usize| sample(at + i * image.bytes);
+            let most = if image.bytes == 1 { 255 } else { u16::MAX };
+            decoder.colour(match channels {
+                1 => [s(0), s(0), s(0), most],
+                2 => [s(0), s(0), s(0), s(1)],
+                3 => [s(0), s(1), s(2), most],
+                _ => [s(0), s(1), s(2), s(3)],
+            })
         })
     })?;
     Ok(Opened { stack, width, height })
 }
 
-/// A PNG's header and its rows, unfiltered, each still led by its filter byte.
-struct Image {
+/// A checked header and borrowed IDAT payloads in file order.
+struct Image<'a> {
     header: PngHeader,
     channels: usize,
     bytes: usize,
     row: usize,
-    data: Vec<u8>,
+    chunks: Vec<&'a [u8]>,
+    expected: usize,
 }
 
-impl Image {
-    /// The sample at byte `at`, as many bits as the image has.
-    fn sampler(&self) -> impl Fn(usize) -> u16 + '_ {
-        move |at| {
-            if self.bytes == 1 {
-                u16::from(self.data[at])
-            } else {
-                u16::from_be_bytes([self.data[at], self.data[at + 1]])
-            }
-        }
-    }
-}
-
-/// The chunks of `bytes`, read and checked, and the image data inflated and unfiltered.
-fn image(bytes: &[u8], limits: &PngLimits) -> Result<Image, ReadError> {
+fn image<'a>(bytes: &'a [u8], limits: &PngLimits) -> Result<Image<'a>, ReadError> {
     let mut cursor = Cursor::new(bytes, PNG, Order::Big);
     cursor.skip(8, "signature")?;
-    let (mut header, mut expected, mut data) = (None, 0u64, Vec::new());
+    let (mut header, mut expected, mut chunks) = (None, 0u64, Vec::new());
+    let mut compressed = 0u64;
     // Where the image data stands: not begun, under way, or done, so its chunks are one after another.
     let (mut ancillary, mut index, mut stage) = (0u64, 0u64, 0u8);
     loop {
@@ -97,6 +104,13 @@ fn image(bytes: &[u8], limits: &PngLimits) -> Result<Image, ReadError> {
         let kind = cursor.tag("chunk's type")?;
         let is_ancillary = kind[0] & 0x20 != 0;
         limits.chunk(index, length, is_ancillary, ancillary)?;
+        if &kind == b"IDAT" {
+            compressed = crate::error::within(
+                "bytes of PNG image data",
+                compressed.checked_add(u64::from(length)),
+                limits.compressed,
+            )?;
+        }
         if is_ancillary {
             ancillary += u64::from(length);
         }
@@ -134,12 +148,10 @@ fn image(bytes: &[u8], limits: &PngLimits) -> Result<Image, ReadError> {
                 if stage == 2 {
                     return corrupt(PNG, "image data comes in chunks that are not one after another");
                 }
-                // Reserved once, at the first: this chunk and every byte after it, which holds every chunk still to
-                // come and is never more than the file. So the joined data is never regrown, its old and new both held.
-                if stage == 0 {
-                    data.reserve_exact(body.len() + cursor.remaining());
+                if !body.is_empty() {
+                    chunks.try_reserve(1)?;
+                    chunks.push(body);
                 }
-                data.extend_from_slice(body);
                 stage = 1;
             }
             b"IEND" => break,
@@ -173,12 +185,12 @@ fn image(bytes: &[u8], limits: &PngLimits) -> Result<Image, ReadError> {
         }
     }
     let Some(header) = header else { return corrupt(PNG, "the file has no IHDR") };
-    if data.is_empty() {
+    if chunks.is_empty() {
         return corrupt(PNG, "the file has no image data");
     }
     let expected = usize::try_from(expected)
         .map_err(|_| ReadError::Corrupt { format: PNG, what: "the image is past what this machine holds" })?;
-    let mut rows = inflate::zlib(&data, expected, PNG)?.bytes;
+
     let channels = match header.colour_type {
         0 => 1,
         4 => 2,
@@ -187,15 +199,15 @@ fn image(bytes: &[u8], limits: &PngLimits) -> Result<Image, ReadError> {
     };
     let bytes = usize::from(header.bit_depth / 8);
     let row = 1 + header.width as usize * channels * bytes;
-    unfilter(&mut rows, row, channels * bytes)?;
-    Ok(Image { header, channels, bytes, row, data: rows })
+
+    Ok(Image { header, channels, bytes, row, chunks, expected })
 }
 
 /// Each row's filter undone in place, its filter byte left where it is.
-fn unfilter(data: &mut [u8], row: usize, bpp: usize) -> Result<(), ReadError> {
+fn unfilter(data: &mut [u8], row: usize, bpp: usize, previous: &[u8]) -> Result<(), ReadError> {
     for y in 0..data.len() / row {
         let (done, rest) = data.split_at_mut(y * row);
-        let up: &[u8] = if y == 0 { &[] } else { &done[(y - 1) * row + 1..] };
+        let up: &[u8] = if y == 0 { previous } else { &done[(y - 1) * row + 1..] };
         let (filter, line) = rest[..row].split_first_mut().expect("a row holds its filter byte");
         let above = |i: usize| up.get(i).copied().unwrap_or(0);
         match *filter {

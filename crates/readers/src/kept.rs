@@ -119,7 +119,7 @@ impl Kept {
         if need > list.capacity() {
             let room = grown(list.capacity(), need);
             self.blocks::<T>(room)?;
-            list.reserve_exact(room - list.len());
+            list.try_reserve_exact(room - list.len())?;
         }
         Ok(())
     }
@@ -130,7 +130,7 @@ impl Kept {
         if need > text.capacity() {
             let room = (2 * text.capacity()).max(need).max(8);
             self.block(room)?;
-            text.reserve_exact(room - text.len());
+            text.try_reserve_exact(room - text.len())?;
         }
         Ok(())
     }

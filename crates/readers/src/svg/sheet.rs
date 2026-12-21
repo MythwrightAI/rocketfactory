@@ -94,7 +94,7 @@ impl Rules {
         let total = runs.iter().map(|run| run.len()).sum::<usize>()
             + classes.iter().map(|class| self.found(By::Class, class).len()).sum::<usize>();
         kept.blocks::<u32>(total)?;
-        let mut near = Vec::with_capacity(total);
+        let mut near = crate::error::buffer(total)?;
         let runs = runs.into_iter().chain(classes.iter().map(|class| self.found(By::Class, class)));
         runs.for_each(|run| near.extend(run.iter().map(|&(_, at)| at)));
         near.sort_unstable();
@@ -228,7 +228,7 @@ impl Rules {
     pub(super) fn finish(&mut self, kept: &mut Kept) -> Result<(), ReadError> {
         self.all.sort_unstable_by_key(|rule| (rule.closeness, rule.written));
         kept.blocks::<(By, u32)>(self.all.len())?;
-        let mut index = Vec::with_capacity(self.all.len());
+        let mut index = crate::error::buffer(self.all.len())?;
         for (at, rule) in (0u32..).zip(&self.all) {
             let by = match (rule.id, rule.classes.1, rule.name) {
                 (Some(_), ..) => By::Id,
@@ -248,7 +248,7 @@ impl Rules {
 pub(super) fn classes<'c>(class: Option<&'c str>, kept: &mut Kept) -> Result<Vec<&'c str>, ReadError> {
     let count = class.map_or(0, |class| class.split_ascii_whitespace().count());
     kept.blocks::<&str>(count)?;
-    let mut classes: Vec<&str> = Vec::with_capacity(count);
+    let mut classes: Vec<&str> = crate::error::buffer(count)?;
     classes.extend(class.unwrap_or("").split_ascii_whitespace());
     classes.sort_unstable();
     classes.dedup();
@@ -259,7 +259,7 @@ pub(super) fn classes<'c>(class: Option<&'c str>, kept: &mut Kept) -> Result<Vec
 /// no longer than. Says too whether it was whole, and how many declarations it parts into.
 pub(super) fn uncommented(text: &str, kept: &mut Kept) -> Result<(String, bool, u32, bool), ReadError> {
     kept.block(text.len())?;
-    let mut plain = String::with_capacity(text.len());
+    let mut plain = crate::error::text(text.len())?;
     let (whole, parts, block) = css::uncomment(text, &mut plain);
     Ok((plain, whole, parts, block))
 }

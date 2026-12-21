@@ -136,3 +136,38 @@ fn a_tiff_or_layered_document_that_breaks_a_rule_is_refused_for_its_own_reason()
     far[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
     assert!(matches!(refused(&far), ReadError::Truncated { .. }));
 }
+
+#[test]
+fn png_counts_split_image_data_and_keeps_the_previous_row_across_bands() {
+    let mut file = b"\x89PNG\r\n\x1a\n".to_vec();
+    let mut chunk = |kind: &[u8; 4], data: &[u8]| {
+        file.extend((data.len() as u32).to_be_bytes());
+        file.extend(kind);
+        file.extend(data);
+        file.extend(Crc32::new().update(kind).update(data).value().to_be_bytes());
+    };
+    chunk(b"IHDR", &[0, 0, 0, 1, 0, 0, 1, 1, 8, 0, 0, 0, 0]);
+    let mut rows = vec![0, 255];
+    for _ in 0..256 {
+        rows.extend([2, 0]);
+    }
+    let len = rows.len() as u16;
+    let mut z = vec![0x78, 1, 1];
+    z.extend(len.to_le_bytes());
+    z.extend((!len).to_le_bytes());
+    z.extend(&rows);
+    z.extend(rocketfactory_formats::Adler32::new().update(&rows).value().to_be_bytes());
+    for byte in &z {
+        chunk(b"IDAT", &[*byte]);
+    }
+    chunk(b"IEND", &[]);
+    let mut opts = ReadOptions::default();
+    opts.png.compressed = z.len() as u64;
+    let stack = read(&file, &opts).expect("including header and checksum split across chunks");
+    let last = stack.read(stack.layers()[0].id(), Rect::new(0, 256, 1, 257)).unwrap();
+    assert_eq!(last[0].r, 1.0);
+    opts.png.compressed -= 1;
+    let err = read(&file, &opts).unwrap_err();
+    assert!(matches!(err, ReadError::Refused(Refused::Limit(_))), "{err}");
+    sentence(&err);
+}

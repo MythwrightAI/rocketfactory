@@ -11,6 +11,8 @@ use rocketfactory_vector::FillError;
 /// Why a file was not read. Its [`Display`](fmt::Display) is one sentence, for a person.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ReadError {
+    /// The allocator refused a buffer.
+    Memory,
     /// The file begins with no signature on the allowlist.
     NotAllowed(Refusal),
     /// A value its format does not allow, one nothing here reads yet, or a limit passed.
@@ -91,6 +93,7 @@ pub enum ReadError {
 impl fmt::Display for ReadError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Memory => f.write_str("There is not enough memory to read this file."),
             Self::NotAllowed(refusal) => write!(f, "{refusal}"),
             Self::Refused(refused) => write!(f, "{refused}"),
             Self::Budget { asked, left } => {
@@ -153,7 +156,7 @@ impl From<Refused> for ReadError {
 
 impl From<StackError> for ReadError {
     fn from(error: StackError) -> Self {
-        Self::Stack(error)
+        if error == StackError::Memory { Self::Memory } else { Self::Stack(error) }
     }
 }
 
@@ -182,5 +185,46 @@ pub(crate) fn within(what: &'static str, asked: Option<u64>, limit: u64) -> Resu
     match asked {
         Some(asked) if asked <= limit => Ok(asked),
         asked => Err(ReadError::Refused(Refused::Limit(Refusal::PastLimit { what, asked, limit }))),
+    }
+}
+
+impl From<std::collections::TryReserveError> for ReadError {
+    fn from(_: std::collections::TryReserveError) -> Self {
+        Self::Memory
+    }
+}
+
+/// Reserve only after the caller has checked the format's limits.
+pub(crate) fn buffer<T>(len: usize) -> Result<Vec<T>, ReadError> {
+    let mut out = Vec::new();
+    out.try_reserve_exact(len)?;
+    Ok(out)
+}
+
+pub(crate) fn text(len: usize) -> Result<String, ReadError> {
+    let mut out = String::new();
+    out.try_reserve_exact(len)?;
+    Ok(out)
+}
+
+pub(crate) fn copy(bytes: &[u8]) -> Result<Vec<u8>, ReadError> {
+    let mut out = buffer(bytes.len())?;
+    out.extend_from_slice(bytes);
+    Ok(out)
+}
+
+pub(crate) fn copied(value: &str) -> Result<String, ReadError> {
+    let mut out = text(value.len())?;
+    out.push_str(value);
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_buffer_larger_than_addressable_memory_is_refused_in_a_sentence() {
+        let error = super::buffer::<u16>(usize::MAX).unwrap_err();
+        assert_eq!(error, super::ReadError::Memory);
+        assert_eq!(error.to_string(), "There is not enough memory to read this file.");
     }
 }

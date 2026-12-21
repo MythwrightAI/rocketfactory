@@ -106,10 +106,10 @@ pub(super) fn thing(json: &mut Json<'_>, depth: usize) -> Result<Thing, ReadErro
                     if it.references.len() == it.references.capacity() {
                         let room = (2 * it.references.capacity()).max(4);
                         json.block(room * size_of::<(String, Thing)>())?;
-                        it.references.reserve_exact(room - it.references.len());
+                        it.references.try_reserve_exact(room - it.references.len())?;
                     }
                     let reference = thing(json, deeper)?;
-                    it.references.push((key.to_owned(), reference));
+                    it.references.push((crate::error::copied(key)?, reference));
                     Ok(())
                 });
             }

@@ -173,7 +173,7 @@ pub fn picture_of(svg: &Svg, options: &ReadOptions, width: u32, height: u32, to:
 /// it, the canvas is held to the stack's limits, and the drawing is laid through `to`.
 fn laid(svg: &Svg, options: &ReadOptions, (width, height): (f64, f64), to: &Affine) -> Result<Stack, ReadError> {
     if let Some(first) = svg.left_out.iter().find(|one| one.drawn) {
-        return Err(ReadError::LeftOut { format: SVG, what: first.what.clone() });
+        return Err(ReadError::LeftOut { format: SVG, what: crate::error::copied(&first.what)? });
     }
     // A cast of an f64 to u64 saturates.
     options.limits.pixels(width as u64, height as u64)?;
@@ -351,7 +351,7 @@ fn shown(name: &str) -> impl Iterator<Item = char> + '_ {
 fn shown_kept(name: &str, kept: &mut Kept) -> Result<String, ReadError> {
     let len = shown(name).count();
     kept.block(len)?;
-    let mut text = String::with_capacity(len);
+    let mut text = crate::error::text(len)?;
     text.extend(shown(name));
     Ok(text)
 }
@@ -390,7 +390,7 @@ impl Book {
             return Ok(());
         }
         self.kept.block(len)?;
-        let mut what = String::with_capacity(len);
+        let mut what = crate::error::text(len)?;
         what.push_str(said);
         self.kept.room(&mut self.left_out, 1)?;
         self.kept.room(&mut self.order, 1)?;
@@ -459,7 +459,7 @@ impl File {
                         };
                         file.book.kept.room(&mut names, 1)?;
                         file.book.kept.block(attribute.value.len())?;
-                        names.push((level, prefix, attribute.value.clone()));
+                        names.push((level, prefix, crate::error::copied(&attribute.value)?));
                     }
                     // Each name is looked for among them, so they are few.
                     if names.len() > MOST_PREFIXES {
@@ -575,7 +575,7 @@ impl File {
                 }
                 self.book.kept.room(&mut attributes, 1)?;
                 self.book.kept.block(attribute.value.len())?;
-                attributes.push((*known, attribute.value.clone()));
+                attributes.push((*known, crate::error::copied(&attribute.value)?));
             } else if local.len() > 2 && local.get(..2).is_some_and(|on| on.eq_ignore_ascii_case("on")) {
                 self.book.leave_out(Said::plain("a handler of events"), false)?;
             } else if !(SAY_NOTHING.contains(&local)
@@ -599,7 +599,7 @@ impl File {
         if let Some(id) = element.get("id") {
             self.book.kept.room(&mut self.ids, 1)?;
             self.book.kept.block(id.len())?;
-            self.ids.push((id.to_owned(), at));
+            self.ids.push((crate::error::copied(id)?, at));
         }
         if local == "a" && element.get("href").is_some() {
             self.book.leave_out(Said::plain("the address of a link"), false)?;

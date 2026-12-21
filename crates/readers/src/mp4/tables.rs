@@ -136,14 +136,14 @@ fn sizes(stsz: &[u8], limits: &Mp4Limits, core: &Limits, kept: &mut Kept) -> Res
         return Err(ReadError::Truncated { format: FORMAT, what: "table of sample sizes" });
     }
     kept.list::<u32>(count)?;
-    let mut sizes = Vec::with_capacity(count as usize);
+    let mut sizes = crate::error::buffer(count as usize)?;
     for _ in 0..count {
         kept.step(1);
         sizes.push(fields.u32()?);
     }
     let marks = count.div_ceil(SUMS);
     kept.list::<u64>(marks)?;
-    let mut sums = Vec::with_capacity(marks as usize);
+    let mut sums = crate::error::buffer(marks as usize)?;
     let mut sum = 0u64;
     kept.step(count);
     for (n, &size) in sizes.iter().enumerate() {
@@ -161,7 +161,7 @@ fn chunks((body, wide): (&[u8], bool), kept: &mut Kept) -> Result<Vec<u64>, Read
     let each = if wide { 8 } else { 4 };
     let count = fields.count(each)?;
     kept.list::<u64>(u64::from(count))?;
-    let mut chunks = Vec::with_capacity(count as usize);
+    let mut chunks = crate::error::buffer(count as usize)?;
     for _ in 0..count {
         kept.step(1);
         chunks.push(if wide { fields.u64()? } else { u64::from(fields.u32()?) });
@@ -174,7 +174,7 @@ fn runs(stsc: &[u8], count: u64, chunks: u64, descriptions: u32, kept: &mut Kept
     table_version(&mut fields, b"stsc")?;
     let entries = fields.count(12)?;
     kept.list::<Run>(u64::from(entries))?;
-    let mut runs: Vec<Run> = Vec::with_capacity(entries as usize);
+    let mut runs: Vec<Run> = crate::error::buffer(entries as usize)?;
     for _ in 0..entries {
         kept.step(2);
         let (chunk, per, description) = (fields.u32()?, fields.u32()?, fields.u32()?);
@@ -220,7 +220,7 @@ fn times(stts: &[u8], count: u64, kept: &mut Kept) -> Result<(Vec<Time>, u64), R
     table_version(&mut fields, b"stts")?;
     let entries = fields.count(8)?;
     kept.list::<Time>(u64::from(entries))?;
-    let mut times = Vec::with_capacity(entries as usize);
+    let mut times = crate::error::buffer(entries as usize)?;
     let (mut first, mut time) = (0u64, 0u128);
     for n in 0..entries {
         kept.step(1);
@@ -253,7 +253,7 @@ fn offsets(ctts: &[u8], count: u64, kept: &mut Kept) -> Result<Vec<Offset>, Read
     let signed = table_version(&mut fields, b"ctts")? == 1;
     let entries = fields.count(8)?;
     kept.list::<Offset>(u64::from(entries))?;
-    let mut offsets = Vec::with_capacity(entries as usize);
+    let mut offsets = crate::error::buffer(entries as usize)?;
     let mut first = 0u64;
     for _ in 0..entries {
         kept.step(1);
@@ -284,7 +284,7 @@ fn sync(stss: &[u8], count: u64, kept: &mut Kept) -> Result<Vec<u32>, ReadError>
     table_version(&mut fields, b"stss")?;
     let entries = fields.count(4)?;
     kept.list::<u32>(u64::from(entries))?;
-    let mut sync: Vec<u32> = Vec::with_capacity(entries as usize);
+    let mut sync: Vec<u32> = crate::error::buffer(entries as usize)?;
     for _ in 0..entries {
         kept.step(1);
         let sample = fields.u32()?;

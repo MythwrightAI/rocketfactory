@@ -155,7 +155,7 @@ impl<'a> Json<'a> {
             if all.len() == all.capacity() {
                 let room = (2 * all.capacity()).max(4).min(most);
                 self.block(room.saturating_mul(size_of::<T>()))?;
-                all.reserve_exact(room - all.len());
+                all.try_reserve_exact(room - all.len())?;
             }
             all.push(each(self)?);
         }
@@ -180,6 +180,7 @@ impl<'a> Json<'a> {
             if out.len() + plain > self.most.text {
                 return self.wrong("a text is too long");
             }
+            out.try_reserve(plain)?;
             out.push_str(&rest[..plain]);
             self.at += plain;
             match self.text.as_bytes().get(self.at) {
@@ -187,7 +188,11 @@ impl<'a> Json<'a> {
                     self.at += 1;
                     return Ok(out);
                 }
-                Some(b'\\') => out.push(self.escaped()?),
+                Some(b'\\') => {
+                    let ch = self.escaped()?;
+                    out.try_reserve(ch.len_utf8())?;
+                    out.push(ch);
+                }
                 _ => return self.wrong("a text has a character that must be escaped"),
             }
         }
@@ -311,6 +316,7 @@ impl<'a> Json<'a> {
             match byte {
                 b'{' | b'[' if !ended => {
                     self.keeps::<u8>(0)?;
+                    open.try_reserve(1)?;
                     open.push(if byte == b'{' { b'}' } else { b']' });
                     self.at += 1;
                     continue;

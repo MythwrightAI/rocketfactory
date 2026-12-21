@@ -177,9 +177,12 @@ impl Stack {
     /// limit of entries.
     pub fn insert_layer(&mut self, parent: Option<LayerId>, place: usize, name: &str) -> Result<LayerId, StackError> {
         let id = LayerId(self.next);
+        let mut owned = String::new();
+        owned.try_reserve_exact(name.len()).map_err(|_| StackError::Memory)?;
+        owned.push_str(name);
         let layer = Layer {
             id,
-            name: name.to_owned(),
+            name: owned,
             opacity: 1.0,
             fill: 1.0,
             blend: BlendMode::Normal,
@@ -478,7 +481,7 @@ impl Stack {
         if values.len() as u64 != rect.area() {
             return Err(StackError::WrongLength { expected: rect.area(), given: values.len() });
         }
-        self.mask_within_limits(id, rect, None)?.write(rect, values);
+        self.mask_within_limits(id, rect, None)?.write(rect, values)?;
         Ok(rect)
     }
 
@@ -503,7 +506,7 @@ impl Stack {
         if pixels.len() as u64 != rect.area() {
             return Err(StackError::WrongLength { expected: rect.area(), given: pixels.len() });
         }
-        self.pixels_within_limits(id, rect, Change::Write)?.write(rect, pixels);
+        self.pixels_within_limits(id, rect, Change::Write)?.write(rect, pixels)?;
         Ok(rect)
     }
 
@@ -733,6 +736,7 @@ impl Stack {
         };
         self.held(&to)?;
         self.check_room(parent, &entry, true)?;
+        self.children_mut(&to).try_reserve(1).map_err(|_| StackError::Memory)?;
         self.next += 1;
         self.children_mut(&to).insert(place, entry);
         Ok(())

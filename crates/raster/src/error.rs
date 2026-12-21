@@ -9,6 +9,8 @@ use crate::{AdjustmentError, LayerId};
 /// Why a change to a [`Stack`](crate::Stack) was refused. Its [`Display`](fmt::Display) is one sentence, for a person.
 #[derive(Clone, Debug, PartialEq)]
 pub enum StackError {
+    /// A buffer could not be reserved before writing.
+    Memory,
     /// No entry of the stack has this id: it was removed, or it is another stack's.
     NoSuchLayer(LayerId),
     /// This entry is locked, the one changed or a group it is in or, for a removal, one in it.
@@ -61,6 +63,7 @@ pub enum StackError {
 impl fmt::Display for StackError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Memory => f.write_str("There is not enough memory to store this layer."),
             Self::NoSuchLayer(id) => write!(f, "Layer {} is not in this stack: it was removed, or is another's.", id.0),
             Self::Locked(id) => write!(
                 f,

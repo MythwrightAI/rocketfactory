@@ -36,7 +36,7 @@ pub(super) fn grow<T>(list: &mut Vec<T>, kept: &mut Kept) -> Result<(), ReadErro
     if list.len() == list.capacity() {
         let room = (2 * list.capacity()).max(4);
         kept.list::<T>(room as u64)?;
-        list.reserve_exact(room - list.len());
+        list.try_reserve_exact(room - list.len())?;
     }
     Ok(())
 }
@@ -84,7 +84,7 @@ pub(super) fn movie(
         return invalid(FORMAT, "movie timescale", timescale);
     }
     kept.list::<Track>(traks.len() as u64)?;
-    let mut tracks: Vec<Track> = Vec::with_capacity(traks.len());
+    let mut tracks: Vec<Track> = crate::error::buffer(traks.len())?;
     let mut bytes = 0u128;
     for trak in traks {
         let (track, held) = track(trak, walk, scanned, limits, core, kept)?;
@@ -252,7 +252,7 @@ fn references(dref: &[u8], walk: &Walk, passed: &mut Vec<Passed>, kept: &mut Kep
     fields.version()?;
     let count = fields.count(12)?;
     kept.list::<bool>(u64::from(count))?;
-    let mut references = Vec::with_capacity(count as usize);
+    let mut references = crate::error::buffer(count as usize)?;
     let mut entries = walk.children(fields.rest(), 6)?;
     for _ in 0..count {
         kept.step(1);
@@ -279,7 +279,7 @@ fn descriptions(
     let count = u64::from(fields.count(8)?);
     within("sample descriptions of a track", Some(count), limits.descriptions)?;
     kept.list::<Description>(count)?;
-    let mut descriptions = Vec::with_capacity(count as usize);
+    let mut descriptions = crate::error::buffer(count as usize)?;
     let mut entries = walk.children(fields.rest(), 6)?;
     for _ in 0..count {
         kept.step(1);
@@ -320,7 +320,7 @@ fn descriptions(
                 let rest = fields.rest();
                 within("bytes of a box of a sample entry", Some(rest.len() as u64), limits.child)?;
                 kept.block(rest.len())?;
-                Shape::Other(rest.to_vec())
+                Shape::Other(crate::error::copy(rest)?)
             }
         };
         let mut boxes = Vec::new();
@@ -331,7 +331,7 @@ fn descriptions(
                 within("bytes of a box of a sample entry", Some(bytes.len() as u64), limits.child)?;
                 grow(&mut boxes, kept)?;
                 kept.block(bytes.len())?;
-                boxes.push(Child { name, bytes: bytes.to_vec() });
+                boxes.push(Child { name, bytes: crate::error::copy(bytes)? });
             }
         }
         descriptions.push(Description { code, shape, boxes });
@@ -349,7 +349,7 @@ fn edits(elst: Option<&[u8]>, end: i64, limits: &Mp4Limits, kept: &mut Kept) -> 
     let count = u64::from(fields.count(if wide { 20 } else { 12 })?);
     within("edits of a track", Some(count), limits.edits)?;
     kept.list::<Edit>(count)?;
-    let mut edits = Vec::with_capacity(count as usize);
+    let mut edits = crate::error::buffer(count as usize)?;
     let mut sum = 0u128;
     for _ in 0..count {
         kept.step(1);

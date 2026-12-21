@@ -206,15 +206,26 @@ impl Mask {
     }
 
     /// Writes `values` (0 to 1, row by row) over `rect`; the stack has checked their number.
-    pub(crate) fn write(&mut self, rect: Rect, values: &[f32]) {
+    pub(crate) fn write(&mut self, rect: Rect, values: &[f32]) -> Result<(), crate::StackError> {
         let (depth, width) = (self.depth, rect.width() as usize);
-        self.edit(rect, None, |x, y| depth.encode(values[(y - rect.y0) as usize * width + (x - rect.x0) as usize]));
+        let mut words = Vec::new();
+        let mut bytes = Vec::new();
+        if self.size.reached(rect) == 1 {
+            words.try_reserve_exact(self.size.pixels()).map_err(|_| crate::StackError::Memory)?;
+            if depth == MaskDepth::U8 {
+                bytes.try_reserve_exact(self.size.pixels()).map_err(|_| crate::StackError::Memory)?;
+            }
+        }
+        self.edit(rect, None, (words, bytes), |x, y| {
+            depth.encode(values[(y - rect.y0) as usize * width + (x - rect.x0) as usize])
+        });
+        Ok(())
     }
 
     /// Sets every pixel of `rect` to `value`.
     pub(crate) fn fill(&mut self, rect: Rect, value: f32) {
         let word = self.depth.encode(value);
-        self.edit(rect, Some(word), |_, _| word);
+        self.edit(rect, Some(word), Default::default(), |_, _| word);
     }
 
     /// The map of tiles, for counting what a history holds.
@@ -222,7 +233,13 @@ impl Mask {
         &self.tiles
     }
 
-    fn edit(&mut self, rect: Rect, same: Option<u16>, mut at: impl FnMut(i32, i32) -> u16) {
+    fn edit(
+        &mut self,
+        rect: Rect,
+        same: Option<u16>,
+        mut reserved: (Vec<u16>, Vec<u8>),
+        mut at: impl FnMut(i32, i32) -> u16,
+    ) {
         if rect.is_empty() {
             return;
         }
@@ -242,7 +259,8 @@ impl Mask {
                     (Some(word), None) if word == empty => continue,
                     (_, stored) => {
                         let start = stored.unwrap_or(MaskTile::Solid(empty));
-                        let mut words: Vec<u16> = (0..size.pixels()).map(|i| start.word(i)).collect();
+                        let mut words = std::mem::take(&mut reserved.0);
+                        words.extend((0..size.pixels()).map(|i| start.word(i)));
                         for y in part.y0..part.y1 {
                             for x in part.x0..part.x1 {
                                 words[size.offset(tx, ty, x, y)] = at(x, y);
@@ -252,7 +270,9 @@ impl Mask {
                         if words.iter().all(|w| *w == first) {
                             MaskTile::Solid(first)
                         } else if depth == MaskDepth::U8 {
-                            MaskTile::Bytes(Arc::new(words.iter().map(|w| *w as u8).collect()))
+                            let mut bytes = std::mem::take(&mut reserved.1);
+                            bytes.extend(words.iter().map(|w| *w as u8));
+                            MaskTile::Bytes(Arc::new(bytes))
                         } else {
                             MaskTile::Words(Arc::new(words))
                         }

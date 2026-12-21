@@ -227,3 +227,35 @@ fn coded_rows_declared_past_what_the_file_holds_are_refused_as_a_coded_row_cut_s
 const fn flat_coded_bytes() -> usize {
     3 * (6 + 6 + 2)
 }
+
+#[test]
+fn spare_bytes_between_raw_rgb_rows_are_refused_even_without_final_padding() {
+    let image = |data: &[u8]| {
+        built_tiff(
+            data,
+            vec![
+                longs(256, &[3]),
+                longs(257, &[4]),
+                longs(258, &[8, 8, 8]),
+                short(262, 2),
+                longs(273, &[8]),
+                short(277, 3),
+                longs(278, &[4]),
+                longs(279, &[data.len() as u32]),
+            ],
+        )
+    };
+    let mut data = Vec::new();
+    for row in 0..4 {
+        data.extend([row; 9]);
+        data.extend([255; 3]);
+    }
+    for len in [48, 45, 39] {
+        let err = read(&image(&data[..len]), &Default::default()).unwrap_err();
+        assert!(matches!(err, ReadError::Corrupt { format: "TIFF", .. }), "{err}");
+        assert!(err.to_string().contains("padding between rows"));
+    }
+    for len in [36, 38] {
+        read(&image(&[1; 38][..len]), &Default::default()).expect("no room to pad each gap");
+    }
+}

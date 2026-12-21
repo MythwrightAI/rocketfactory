@@ -225,7 +225,7 @@ fn layer_info(
 ) -> Result<(bool, bool), ReadError> {
     let given = cursor.i16("layer count")?;
     let count = limits.layers(given)?;
-    let mut records = Vec::with_capacity(count as usize);
+    let mut records = crate::error::buffer(count as usize)?;
     for _ in 0..count {
         records.push(record(&mut cursor, header, limits)?);
     }
@@ -248,7 +248,7 @@ fn record(cursor: &mut Cursor<'_>, header: PsdHeader, limits: &PsdLimits) -> Res
     let count = cursor.u16("layer's channel count")?;
     limits.layer(edges, count, header.depth)?;
     let [top, left, bottom, right] = edges;
-    let mut channels = Vec::with_capacity(usize::from(count));
+    let mut channels = crate::error::buffer(usize::from(count))?;
     for _ in 0..count {
         channels.push((cursor.i16("channel's id")?, cursor.u32("channel's length")?));
     }
@@ -316,7 +316,8 @@ fn record(cursor: &mut Cursor<'_>, header: PsdHeader, limits: &PsdLimits) -> Res
         return not_yet(PSD, "blending ranges (a layer shown only over some greys), of bytes", ranges.len() as u64);
     }
     let length = extra.u8("name's length")?;
-    let pascal: String = extra.take(u64::from(length), "name")?.iter().map(|b| char::from(*b)).collect();
+    let mut pascal = crate::error::text(usize::from(length) * 2)?;
+    pascal.extend(extra.take(u64::from(length), "name")?.iter().copied().map(char::from));
     extra.skip(u64::from((4 - (1 + u32::from(length)) % 4) % 4).min(extra.remaining() as u64), "name's padding")?;
     let (mut name, mut fill) = (None, None);
     let mut keys = Vec::new();
@@ -329,6 +330,7 @@ fn record(cursor: &mut Cursor<'_>, header: PsdHeader, limits: &PsdLimits) -> Res
         if keys.contains(&key) {
             return corrupt(PSD, "a layer has two tagged blocks of one key, and which of them it means is not said");
         }
+        keys.try_reserve(1)?;
         keys.push(key);
         let length = extra.u32("tagged block's length")?;
         let mut data = Cursor::new(extra.take(u64::from(length), "tagged block")?, PSD, Order::Big);
@@ -336,11 +338,15 @@ fn record(cursor: &mut Cursor<'_>, header: PsdHeader, limits: &PsdLimits) -> Res
         match &key {
             b"luni" => {
                 let units = data.u32("Unicode name's length")?;
-                let mut words = Vec::new();
-                for _ in 0..units {
-                    words.push(data.u16("Unicode name")?);
+                let raw = data.take(u64::from(units) * 2, "Unicode name")?;
+                let words = raw.as_chunks::<2>().0.iter().copied().map(u16::from_be_bytes);
+                let mut decoded = String::new();
+                for ch in char::decode_utf16(words) {
+                    let ch = ch.unwrap_or(char::REPLACEMENT_CHARACTER);
+                    decoded.try_reserve(ch.len_utf8())?;
+                    decoded.push(ch);
                 }
-                name = Some(String::from_utf16_lossy(&words));
+                name = Some(decoded);
             }
             b"iOpa" => fill = Some(data.u8("fill")?),
             // A divider of type 0 divides nothing; the others begin and end a group.
@@ -452,14 +458,9 @@ fn layer(
         return corrupt(PSD, "a layer has a mask and no mask's channel");
     }
     let id: LayerId = stack.insert(place, &record.name)?;
-    let most = if bytes == 1 { 255 } else { u16::MAX };
-    let width = record.rect.width() as usize;
     if !record.rect.is_empty() {
-        place::pixels(stack, &mut budget.room, id, record.rect, |x, y| {
-            let at = y * width + x;
-            let s = |plane: &[u8]| sample(plane, at, bytes);
-            decoder.colour([s(&r), s(&g), s(&b), alpha.as_deref().map_or(most, s)])
-        })?;
+        budget.room.take(stack.tile_size(), record.rect, 8)?;
+        colours(stack, id, record.rect, decoder, bytes, [r, g, b], alpha)?;
     }
     stack.set_blend(id, record.blend)?;
     stack.set_opacity(id, f32::from(record.opacity) / 255.0)?;
@@ -473,47 +474,93 @@ fn layer(
     if let Some((rect, reveals)) = record.mask {
         let depth = if bytes == 1 { MaskDepth::U8 } else { MaskDepth::U16 };
         stack.add_mask(id, depth, reveals)?;
-        if let Some(values) = mask.filter(|_| !rect.is_empty()) {
+        if let Some(mut values) = mask.filter(|_| !rect.is_empty()) {
+            budget.room.take(stack.tile_size(), rect, 2)?;
             let width = rect.width() as usize;
-            place::mask(stack, &mut budget.room, id, rect, |x, y| {
-                decoder.fraction(sample(&values, y * width + x, bytes))
-            })?;
+            for band in bands(rect, width * bytes) {
+                let data = values.read(width * bytes, band.height() as usize)?;
+                place::mask(stack, id, band, |x, y| decoder.fraction(sample(data, y * width + x, bytes)))?;
+            }
         }
     }
     Ok(())
 }
 
-/// One channel's samples over `rect`, row by row, from its compression word and its data: its bytes as the file has
-/// them, one or two a sample, widened as each is read ([`sample`]). They are kept as bytes so that an 8-bit channel
-/// takes what the budget charges it, not twice that.
-fn channel(data: &[u8], rect: Rect, bytes: usize) -> Result<Vec<u8>, ReadError> {
+fn bands(rect: Rect, line: usize) -> impl Iterator<Item = Rect> {
+    let rows = place::band_rows(line);
+    (rect.y0..rect.y1)
+        .step_by(rows)
+        .map(move |y| Rect::new(rect.x0, y, rect.x1, y.saturating_add(rows as i32).min(rect.y1)))
+}
+
+fn colours(
+    stack: &mut Stack,
+    id: LayerId,
+    rect: Rect,
+    decoder: &Decoder,
+    bytes: usize,
+    [mut red, mut green, mut blue]: [Plane<'_>; 3],
+    mut alpha: Option<Plane<'_>>,
+) -> Result<(), ReadError> {
+    let most = if bytes == 1 { 255 } else { u16::MAX };
+    let width = rect.width() as usize;
+    let line = width * bytes;
+    for band in bands(rect, line) {
+        let rows = band.height() as usize;
+        let r = red.read(line, rows)?;
+        let g = green.read(line, rows)?;
+        let b = blue.read(line, rows)?;
+        let a = alpha.as_mut().map(|plane| plane.read(line, rows)).transpose()?;
+        place::pixels(stack, id, band, |x, y| {
+            let s = |plane: &[u8]| sample(plane, y * width + x, bytes);
+            decoder.colour([s(r), s(g), s(b), a.map_or(most, s)])
+        })?;
+    }
+    Ok(())
+}
+
+/// Both row lengths and samples stay in the file. Only PackBits needs scratch.
+struct Plane<'a> {
+    counts: Option<Cursor<'a>>,
+    data: Cursor<'a>,
+    scratch: Vec<u8>,
+}
+
+impl Plane<'_> {
+    fn read(&mut self, line: usize, rows: usize) -> Result<&[u8], ReadError> {
+        let Some(counts) = &mut self.counts else {
+            return self.data.take((line * rows) as u64, "channel's data");
+        };
+        self.scratch.clear();
+        for _ in 0..rows {
+            let count = u64::from(counts.u16("coded row's length")?);
+            PsdLimits::DEFAULT.packed_row(count, line as u64)?;
+            let coded = self.data.take(count, "coded row")?;
+            self.scratch.try_reserve(line.min(coded.len().saturating_mul(64)))?;
+            unpack(coded, line, &mut self.scratch)?;
+        }
+        Ok(&self.scratch)
+    }
+}
+
+fn channel(data: &[u8], rect: Rect, bytes: usize) -> Result<Plane<'_>, ReadError> {
     let mut cursor = Cursor::new(data, PSD, Order::Big);
     let compression = cursor.u16("channel's compression")?;
-    // A rect with no pixels has no rows to read, however tall it says it is.
-    if rect.is_empty() {
-        return Ok(Vec::new());
-    }
-    let (width, height) = (rect.width() as usize, rect.height() as usize);
-    let line = width * bytes;
-    match compression {
-        0 => Ok(cursor.take((line * height) as u64, "channel's data")?.to_vec()),
-        1 => {
-            let mut counts = Vec::new();
-            for _ in 0..height {
-                counts.push(cursor.u16("coded row's length")?);
+    let counts = if rect.is_empty() {
+        None
+    } else {
+        match compression {
+            0 => {
+                let size = rect.area() * bytes as u64;
+                cursor = Cursor::new(cursor.take(size, "channel's data")?, PSD, Order::Big);
+                None
             }
-            // Read here, once the count table is taken, what is left is coded rows alone (held by reading).
-            let mut raw = Vec::new();
-            raw.reserve_exact(unpacked_at_most(line * height, &counts, cursor.remaining()));
-            for count in counts {
-                PsdLimits::DEFAULT.packed_row(u64::from(count), line as u64)?;
-                unpack(cursor.take(u64::from(count), "coded row")?, line, &mut raw)?;
-            }
-            Ok(raw)
+            1 => Some(Cursor::new(cursor.take(u64::from(rect.height()) * 2, "coded row's length")?, PSD, Order::Big)),
+            2 | 3 => return not_yet(PSD, "channel compression (zip)", compression),
+            other => return invalid(PSD, "channel compression", other),
         }
-        2 | 3 => not_yet(PSD, "channel compression (zip)", compression),
-        other => invalid(PSD, "channel compression", other),
-    }
+    };
+    Ok(Plane { data: cursor, counts, scratch: Vec::new() })
 }
 
 /// The sample at `at` of a plane of `bytes` a sample, big-endian as the format keeps them, widened to 16 bits.
@@ -521,11 +568,7 @@ fn sample(plane: &[u8], at: usize, bytes: usize) -> u16 {
     if bytes == 1 { u16::from(plane[at]) } else { u16::from_be_bytes([plane[at * 2], plane[at * 2 + 1]]) }
 }
 
-/// What PackBits-coded rows of `counts` bytes are reserved before they are unpacked, `left` bytes of the file after
-/// their count table: the plane's `size`, but no more than they can make. The counts are only declared, so they are
-/// taken as no more than the bytes `left`, which are what the file holds; then PackBits makes at most 64 bytes a byte
-/// (two bytes, a header and a value, repeat it 128 times). Rows declared past what is left are refused as they are
-/// taken, as before, never here.
+/// Upper bound on available decoded bytes. A band reserves at most this much row by row.
 #[must_use]
 pub fn unpacked_at_most(size: usize, counts: &[u16], left: usize) -> usize {
     let declared = counts.iter().fold(0usize, |sum, count| sum.saturating_add(usize::from(*count)));
@@ -603,49 +646,30 @@ fn composite(
     let rect = Rect::new(0, 0, header.width as i32, header.height as i32);
     let channels = usize::from(header.channels);
     let line = width * bytes;
-    budget.spend((line * height * channels) as u64)?;
+    budget.spend(line as u64 * height as u64 * channels as u64)?;
     let compression = file.u16("composite's compression")?;
-    let mut planes = Vec::with_capacity(channels);
-    match compression {
-        0 => {
-            for _ in 0..channels {
-                planes.push(file.take((line * height) as u64, "composite")?.to_vec());
-            }
-        }
-        1 => {
-            let mut counts = Vec::new();
-            for _ in 0..height * channels {
-                counts.push(file.u16("coded row's length")?);
-            }
-            for c in 0..channels {
-                let mut plane = Vec::new();
-                // Every plane's counts are taken before the first plane's rows, so what is left is coded rows alone,
-                // this plane's and those after it (held by reading): loose for all but the last, and never too little.
-                plane.reserve_exact(unpacked_at_most(
-                    line * height,
-                    &counts[c * height..(c + 1) * height],
-                    file.remaining(),
-                ));
-                for count in &counts[c * height..(c + 1) * height] {
-                    PsdLimits::DEFAULT.packed_row(u64::from(*count), line as u64)?;
-                    unpack(file.take(u64::from(*count), "coded row")?, line, &mut plane)?;
-                }
-                planes.push(plane);
-            }
-        }
+    let mut lengths = match compression {
+        0 => None,
+        1 => Some(Cursor::new(file.take((height * channels * 2) as u64, "coded row's length")?, PSD, Order::Big)),
         2 | 3 => return not_yet(PSD, "composite compression (zip)", compression),
         other => return invalid(PSD, "composite compression", other),
-    }
+    };
+    // The composite lists all row lengths before any rows. Walk the borrowed table
+    // once to locate each plane, then consume the three planes in step.
+    let mut plane = || -> Result<Plane<'_>, ReadError> {
+        let (counts, size) = if let Some(table) = &mut lengths {
+            let raw = table.take((height * 2) as u64, "coded row's length")?;
+            let size = raw.as_chunks::<2>().0.iter().map(|v| u64::from(u16::from_be_bytes(*v))).sum();
+            (Some(Cursor::new(raw, PSD, Order::Big)), size)
+        } else {
+            (None, line as u64 * height as u64)
+        };
+        let data =
+            Cursor::new(file.take(size, if counts.is_some() { "coded row" } else { "composite" })?, PSD, Order::Big);
+        Ok(Plane { data, counts, scratch: Vec::new() })
+    };
+    let planes = [plane()?, plane()?, plane()?];
     let id = stack.insert(0, "Image")?;
-    let most = if bytes == 1 { 255 } else { u16::MAX };
-    place::pixels(stack, &mut budget.room, id, rect, |x, y| {
-        let at = y * width + x;
-        decoder.colour([
-            sample(&planes[0], at, bytes),
-            sample(&planes[1], at, bytes),
-            sample(&planes[2], at, bytes),
-            most,
-        ])
-    })?;
-    Ok(())
+    budget.room.take(stack.tile_size(), rect, 8)?;
+    colours(stack, id, rect, decoder, bytes, planes, None)
 }

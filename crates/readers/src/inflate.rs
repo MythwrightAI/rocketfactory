@@ -62,34 +62,48 @@ pub fn zlib_into(
     format: &'static str,
 ) -> Result<(usize, u64), ReadError> {
     let begin = out.len();
-    let made = inflate_onto(data, out, begin, expected, format);
+    let capacity = expected.min(data.len().saturating_mul(1032));
+    out.try_reserve_exact(capacity)?;
+    let made = bands(data.iter().copied(), expected, 32768, format, |part| {
+        out.try_reserve_exact(part.len())?;
+        out.extend_from_slice(part);
+        Ok(())
+    });
     if made.is_err() {
         out.truncate(begin);
     }
     made
 }
 
-fn inflate_onto(
-    data: &[u8],
-    out: &mut Vec<u8>,
-    begin: usize,
+/// Deliver up to one band at a time. The caller discards all bands on any failure,
+/// including a bad checksum. History and checksums always use the original filtered bytes.
+pub(crate) fn bands(
+    mut data: impl Iterator<Item = u8>,
     expected: usize,
+    band: usize,
     format: &'static str,
+    mut emit: impl FnMut(&mut [u8]) -> Result<(), ReadError>,
 ) -> Result<(usize, u64), ReadError> {
-    let [cmf, flg] = match data {
-        [cmf, flg, ..] => [*cmf, *flg],
-        _ => return Err(ReadError::Truncated { format, what: "compressed data's header" }),
-    };
+    let mut bits = Bits { data: &mut data, at: 0, held: 0, count: 0, format };
+    let [cmf, flg] = bits.bytes("compressed data's header")?;
     if cmf & 0x0f != 8 || cmf >> 4 > 7 || (u16::from(cmf) << 8 | u16::from(flg)) % 31 != 0 {
         return corrupt(format, "compressed data has a header deflate's wrapper does not allow");
     }
     if flg & 0x20 != 0 {
         return invalid(format, "compressed data's preset dictionary", 1u8);
     }
-    // Room for what is expected, but no more than the stream could make: deflate makes at most 1,032 bytes a byte.
-    out.reserve(expected.min(data.len().saturating_mul(1032)));
-    let mut state =
-        State { bits: Bits { data, at: 2, held: 0, count: 0, format }, out, begin, laid: 0, expected, format };
+    let mut state = State {
+        bits,
+        made: 0,
+        laid: 0,
+        expected,
+        format,
+        history: crate::error::buffer(expected.min(32768))?,
+        out: Vec::new(),
+        band,
+        emit: &mut emit,
+        sum: Adler32::new(),
+    };
     loop {
         let last = state.bits.take(1)?;
         match state.bits.take(2)? {
@@ -105,21 +119,22 @@ fn inflate_onto(
             break;
         }
     }
-    if state.made() != expected {
+    if state.made != expected {
         return corrupt(format, "compressed data inflates to fewer bytes than its header says it holds");
     }
     // The checksum begins on the next whole byte.
-    let at = state.bits.at;
-    let sum = data.get(at..at + 4).ok_or(ReadError::Truncated { format, what: "compressed data's checksum" })?;
-    if u32::from_be_bytes([sum[0], sum[1], sum[2], sum[3]]) != Adler32::new().update(&state.out[begin..]).value() {
+    state.bits.align();
+    let sum = state.bits.bytes("compressed data's checksum")?;
+    state.flush()?;
+    if u32::from_be_bytes(sum) != state.sum.value() {
         return corrupt(format, "compressed data's checksum does not match what it inflates to");
     }
-    Ok((at + 4, state.laid))
+    Ok((state.bits.at, state.laid))
 }
 
 /// Bits taken from bytes, the lowest first. The bytes it holds are counted back when it is aligned.
 struct Bits<'a> {
-    data: &'a [u8],
+    data: &'a mut dyn Iterator<Item = u8>,
     at: usize,
     held: u32,
     count: u32,
@@ -127,11 +142,23 @@ struct Bits<'a> {
 }
 
 impl Bits<'_> {
+    fn byte(&mut self, what: &'static str) -> Result<u8, ReadError> {
+        let byte = self.data.next().ok_or(ReadError::Truncated { format: self.format, what })?;
+        self.at += 1;
+        Ok(byte)
+    }
+
+    fn bytes<const N: usize>(&mut self, what: &'static str) -> Result<[u8; N], ReadError> {
+        let mut bytes = [0; N];
+        for byte in &mut bytes {
+            *byte = self.byte(what)?;
+        }
+        Ok(bytes)
+    }
+
     fn take(&mut self, n: u32) -> Result<u32, ReadError> {
         while self.count < n {
-            let byte =
-                *self.data.get(self.at).ok_or(ReadError::Truncated { format: self.format, what: "compressed data" })?;
-            self.at += 1;
+            let byte = self.byte("compressed data")?;
             self.held |= u32::from(byte) << self.count;
             self.count += 8;
         }
@@ -151,7 +178,7 @@ impl Bits<'_> {
 /// A canonical code: how many codes there are of each length, and the symbols in order of their codes.
 struct Code {
     counts: [u16; MOST_BITS + 1],
-    symbols: Vec<u16>,
+    symbols: [u16; 288],
 }
 
 impl Code {
@@ -176,7 +203,7 @@ impl Code {
         for length in 1..=MOST_BITS {
             offsets[length + 1] = offsets[length] + counts[length];
         }
-        let mut symbols = vec![0; lengths.len()];
+        let mut symbols = [0; 288];
         for (symbol, &length) in lengths.iter().enumerate() {
             if length != 0 {
                 symbols[usize::from(offsets[usize::from(length)])] = symbol as u16;
@@ -280,18 +307,42 @@ static FIXED: LazyLock<(Code, Code)> = LazyLock::new(|| {
 
 struct State<'a, 'o> {
     bits: Bits<'a>,
-    /// Where the stream is put, from `begin`: what is before it is another stream's, and never read.
-    out: &'o mut Vec<u8>,
-    begin: usize,
+    history: Vec<u8>,
+    out: Vec<u8>,
+    band: usize,
+    made: usize,
+    sum: Adler32,
+    emit: &'o mut dyn FnMut(&mut [u8]) -> Result<(), ReadError>,
     laid: u64,
     expected: usize,
     format: &'static str,
 }
 
 impl State<'_, '_> {
-    /// What this stream has made so far.
-    fn made(&self) -> usize {
-        self.out.len() - self.begin
+    fn push(&mut self, byte: u8) -> Result<(), ReadError> {
+        if self.history.len() < 32768 {
+            self.history.push(byte);
+        } else {
+            self.history[self.made % 32768] = byte;
+        }
+        self.made += 1;
+        if self.out.len() == self.out.capacity() {
+            self.out.try_reserve(1)?;
+        }
+        self.out.push(byte);
+        if self.out.len() == self.band {
+            self.flush()?;
+        }
+        Ok(())
+    }
+
+    fn flush(&mut self) -> Result<(), ReadError> {
+        if !self.out.is_empty() {
+            self.sum = self.sum.update(&self.out);
+            (self.emit)(&mut self.out)?;
+            self.out.clear();
+        }
+        Ok(())
     }
 
     /// The code of `lengths`, counted.
@@ -302,7 +353,7 @@ impl State<'_, '_> {
 
     /// That `n` more bytes stay within what is expected.
     fn room(&self, n: usize) -> Result<(), ReadError> {
-        if self.made() + n > self.expected {
+        if n > self.expected - self.made {
             return corrupt(self.format, "compressed data inflates to more bytes than its header says it holds");
         }
         Ok(())
@@ -311,19 +362,17 @@ impl State<'_, '_> {
     fn stored(&mut self) -> Result<(), ReadError> {
         self.bits.align();
         let format = self.format;
-        let data = self.bits.data;
-        let at = self.bits.at;
-        let header = data.get(at..at + 4).ok_or(ReadError::Truncated { format, what: "compressed data" })?;
+        let header: [u8; 4] = self.bits.bytes("compressed data")?;
         let length = u16::from_le_bytes([header[0], header[1]]);
         if length != !u16::from_le_bytes([header[2], header[3]]) {
             return corrupt(format, "compressed data has a stored block whose length and its complement disagree");
         }
         let length = usize::from(length);
-        let bytes =
-            data.get(at + 4..at + 4 + length).ok_or(ReadError::Truncated { format, what: "compressed data" })?;
         self.room(length)?;
-        self.out.extend_from_slice(bytes);
-        self.bits.at = at + 4 + length;
+        for _ in 0..length {
+            let byte = self.bits.byte("compressed data")?;
+            self.push(byte)?;
+        }
         Ok(())
     }
 
@@ -341,7 +390,7 @@ impl State<'_, '_> {
             lengths[symbol] = self.bits.take(3)? as u8;
         }
         let code = self.code(&lengths)?;
-        let mut all = Vec::with_capacity(literals + distances);
+        let mut all = crate::error::buffer(literals + distances)?;
         while all.len() < literals + distances {
             let symbol = code.decode(&mut self.bits)?;
             let (value, times) = match symbol {
@@ -371,7 +420,7 @@ impl State<'_, '_> {
             match symbol {
                 0..=255 => {
                     self.room(1)?;
-                    self.out.push(symbol as u8);
+                    self.push(symbol as u8)?;
                 }
                 256 => return Ok(()),
                 _ => {
@@ -386,14 +435,12 @@ impl State<'_, '_> {
                         what: "compressed data has a distance symbol deflate does not have",
                     })?;
                     let distance = usize::from(base) + self.bits.take(extra)? as usize;
-                    if distance > self.made() {
+                    if distance > self.made {
                         return corrupt(format, "compressed data reaches back past its start");
                     }
                     self.room(length)?;
-                    let from = self.out.len() - distance;
-                    for i in 0..length {
-                        let byte = self.out[from + i];
-                        self.out.push(byte);
+                    for _ in 0..length {
+                        self.push(self.history[(self.made - distance) % 32768])?;
                     }
                 }
             }

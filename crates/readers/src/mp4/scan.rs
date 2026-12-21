@@ -36,7 +36,8 @@ impl<'s, S: ByteSource + ?Sized> Reads<'s, S> {
         let (at, len) = scanned.moov;
         let len = usize::try_from(len).map_err(|_| ReadError::Truncated { format: FORMAT, what: "moov" })?;
         kept.block(len)?;
-        let mut body = vec![0; len];
+        let mut body = crate::error::buffer(len)?;
+        body.resize(len, 0);
         self.read(at, &mut body)?;
         Ok(body)
     }
@@ -80,7 +81,8 @@ pub(super) fn scan<S: ByteSource + ?Sized>(
     let mut payloads: Vec<(u64, u64)> = Vec::new();
     if len < 8 {
         // Too short for any signature: what there is, refused by the allowlist.
-        let mut head = vec![0; len as usize];
+        let mut head = crate::error::buffer(len as usize)?;
+        head.resize(len as usize, 0);
         from.read(0, &mut head)?;
         identify(&head).map_err(ReadError::NotAllowed)?;
     }
@@ -129,7 +131,7 @@ pub(super) fn scan<S: ByteSource + ?Sized>(
                 if payloads.len() == payloads.capacity() {
                     let room = (2 * payloads.capacity()).max(4);
                     kept.list::<(u64, u64)>(room as u64)?;
-                    payloads.reserve_exact(room - payloads.len());
+                    payloads.try_reserve_exact(room - payloads.len())?;
                 }
                 payloads.push((body.0, body.0 + body.1));
             }
@@ -154,7 +156,8 @@ fn brand<S: ByteSource + ?Sized>(
     // Under 64 KiB, as the allowlist knows it, and charged as any block kept is, though it is let go at once.
     let len = within("bytes of ftyp", Some(len), u64::from(u16::MAX))?;
     kept.block(len as usize)?;
-    let mut body = vec![0; len as usize];
+    let mut body = crate::error::buffer(len as usize)?;
+    body.resize(len as usize, 0);
     from.read(at, &mut body)?;
     if body.len() < 8 || !body.len().is_multiple_of(4) {
         return invalid(FORMAT, "length of ftyp", len);

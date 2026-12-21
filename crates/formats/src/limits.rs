@@ -70,6 +70,8 @@ fn not_yet<T>(format: &'static str, what: &'static str, value: impl Into<u64>) -
 /// What a PNG reader is held to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PngLimits {
+    /// Combined payload bytes of all IDAT chunks, including any after the zlib stream.
+    pub compressed: u64,
     /// Pixels in the image.
     pub pixels: u64,
     /// Bytes the image data may inflate to: exactly what its header says it holds, and at most this.
@@ -103,7 +105,13 @@ impl PngLimits {
     /// PNG's limits on core's allowlist; at most 65,536 chunks, and 16 MiB of ancillary chunks.
     pub const DEFAULT: Self = {
         let base = Format::Png.limits();
-        Self { pixels: base.pixels, inflated: base.decompressed_bytes, chunks: 1 << 16, ancillary: 16 << 20 }
+        Self {
+            compressed: base.decompressed_bytes,
+            pixels: base.pixels,
+            inflated: base.decompressed_bytes,
+            chunks: 1 << 16,
+            ancillary: 16 << 20,
+        }
     };
 
     /// The bytes `header`'s image data must inflate to, every row with its filter byte, Adam7's seven passes each

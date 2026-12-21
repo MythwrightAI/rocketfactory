@@ -70,7 +70,7 @@ pub fn read_sized(bytes: &[u8], options: &ReadOptions) -> Result<Opened, ReadErr
     let mut directory = head.at(u64::from(first), "first directory")?;
     let count = directory.u16("directory's entry count")?;
     limits.directory(0, count)?;
-    let mut entries = Vec::with_capacity(usize::from(count));
+    let mut entries = crate::error::buffer(usize::from(count))?;
     for _ in 0..count {
         let entry = Entry {
             tag: directory.u16("directory entry")?,
@@ -96,20 +96,25 @@ pub fn read_sized(bytes: &[u8], options: &ReadOptions) -> Result<Opened, ReadErr
     if samples > 4 {
         return not_yet(TIFF, "number of samples", samples);
     }
-    let bits = fields.numbers(258)?.unwrap_or_else(|| vec![1; samples as usize]);
-    let image = TiffImage {
+    let mut bits = crate::error::buffer(samples as usize)?;
+    if let Some(values) = fields.numbers(258)? {
+        if values.len() as u32 != samples {
+            return invalid(TIFF, "number of bits a sample given beside its samples", values.len() as u64);
+        }
+        bits.extend(values.into_iter().map(narrow));
+    } else {
+        bits.resize(samples as usize, 1);
+    }
+    let mut image = TiffImage {
         width: one(256, None)?,
         height: one(257, None)?,
-        bits: bits.iter().map(|b| u16::try_from(*b).unwrap_or(u16::MAX)).collect(),
+        bits,
         photometric: narrow(one(262, None)?),
         compression: narrow(one(259, Some(1))?),
         predictor: narrow(one(317, Some(1))?),
         planar: narrow(one(284, Some(1))?),
         rows_per_strip: one(278, Some(u32::MAX))?,
     };
-    if bits.len() as u32 != samples {
-        return invalid(TIFF, "number of bits a sample given beside its samples", bits.len() as u64);
-    }
     for (tag, what) in [(322, "tile width (tiles, not strips)"), (330, "sub-image directories")] {
         if fields.find(tag).is_some() {
             return not_yet(TIFF, what, u64::from(tag));
@@ -136,7 +141,8 @@ pub fn read_sized(bytes: &[u8], options: &ReadOptions) -> Result<Opened, ReadErr
         return not_yet(TIFF, "sample format (only unsigned whole numbers are read)", formats[0]);
     }
     let rows_per_strip = image.rows_per_strip.min(image.height);
-    let (_, strips) = limits.image(&TiffImage { rows_per_strip, ..image.clone() })?;
+    image.rows_per_strip = rows_per_strip;
+    let (_, strips) = limits.image(&image)?;
     let extra = fields.numbers(338)?.unwrap_or_default();
     let colours = if image.photometric == 1 { 1 } else { 3 };
     match (samples - colours, extra.as_slice()) {
@@ -158,57 +164,67 @@ pub fn read_sized(bytes: &[u8], options: &ReadOptions) -> Result<Opened, ReadErr
     within("bytes of strips, their lengths added up, beside the file's own", Some(together), bytes.len() as u64)?;
     let bytes_a_sample = usize::from(image.bits[0] / 8);
     let line = image.width as usize * samples as usize * bytes_a_sample;
-    // Reserved once, to what the strips' stored bytes can make and no more than the image (`reserved`), so a small
-    // file that declares a large image takes no more than its strips could fill. Each strip is inflated straight onto
-    // the end, so none is held twice.
-    let declared = u64::from(image.height) * line as u64;
-    let deflated = image.compression != 1;
-    let mut data = Vec::new();
-    data.reserve_exact(usize::try_from(reserved(declared, &counts, deflated)).unwrap_or(usize::MAX));
-    let file = Cursor::new(bytes, TIFF, order);
-    for (i, (offset, count)) in offsets.iter().zip(&counts).enumerate() {
-        let rows = (image.height - i as u32 * rows_per_strip).min(rows_per_strip) as usize;
-        let expected = rows * line;
-        let stored = file.at(u64::from(*offset), "strip")?.take(u64::from(*count), "strip")?;
-        if deflated {
-            inflate::zlib_into(stored, &mut data, expected, TIFF)?;
-        } else {
-            let raw = stored.get(..expected).ok_or(ReadError::Truncated { format: TIFF, what: "strip" })?;
-            data.extend_from_slice(raw);
-        }
-    }
-    if image.predictor == 2 {
-        undifference(&mut data, line, samples as usize, bytes_a_sample, order);
-    }
     let mut stack = Stack::new(Words::F16, options.tile, options.space).with_limits(options.limits);
     let id = stack.insert(0, "Image")?;
     let (width, height) = (image.width as i32, image.height as i32);
     let most = if bytes_a_sample == 1 { 255 } else { u16::MAX };
     let samples = samples as usize;
-    place::pixels(&mut stack, &mut place::Room(options.stack_bytes), id, Rect::new(0, 0, width, height), |x, y| {
-        let at = y * line + x * samples * bytes_a_sample;
-        let s = |i: usize| {
-            let at = at + i * bytes_a_sample;
-            match (bytes_a_sample, order) {
-                (1, _) => u16::from(data[at]),
-                (_, Order::Little) => u16::from_le_bytes([data[at], data[at + 1]]),
-                (_, Order::Big) => u16::from_be_bytes([data[at], data[at + 1]]),
-            }
-        };
-        decoder.colour(match samples {
-            1 => [s(0), s(0), s(0), most],
-            2 => [s(0), s(0), s(0), s(1)],
-            3 => [s(0), s(1), s(2), most],
-            _ => [s(0), s(1), s(2), s(3)],
+    place::Room(options.stack_bytes).take(options.tile, Rect::new(0, 0, width, height), 8)?;
+    let file = Cursor::new(bytes, TIFF, order);
+    let band = line * place::band_rows(line);
+    let mut top = 0;
+    let mut write = |data: &mut [u8]| {
+        if image.predictor == 2 {
+            undifference(data, line, samples, bytes_a_sample, order);
+        }
+        let bottom = top + (data.len() / line) as i32;
+        let rect = Rect::new(0, top, width, bottom);
+        top = bottom;
+        place::pixels(&mut stack, id, rect, |x, y| {
+            let at = y * line + x * samples * bytes_a_sample;
+            let s = |i: usize| {
+                let at = at + i * bytes_a_sample;
+                match (bytes_a_sample, order) {
+                    (1, _) => u16::from(data[at]),
+                    (_, Order::Little) => u16::from_le_bytes([data[at], data[at + 1]]),
+                    (_, Order::Big) => u16::from_be_bytes([data[at], data[at + 1]]),
+                }
+            };
+            decoder.colour(match samples {
+                1 => [s(0), s(0), s(0), most],
+                2 => [s(0), s(0), s(0), s(1)],
+                3 => [s(0), s(1), s(2), most],
+                _ => [s(0), s(1), s(2), s(3)],
+            })
         })
-    })?;
+    };
+    let mut raw = Vec::new();
+    for (i, (offset, count)) in offsets.iter().zip(&counts).enumerate() {
+        let rows = (image.height - i as u32 * rows_per_strip).min(rows_per_strip) as usize;
+        let expected = rows.checked_mul(line).ok_or(ReadError::Memory)?;
+        let stored = file.at(u64::from(*offset), "strip")?.take(u64::from(*count), "strip")?;
+        if image.compression != 1 {
+            inflate::bands(stored.iter().copied(), expected, band, TIFF, &mut write)?;
+        } else {
+            let body = stored.get(..expected).ok_or(ReadError::Truncated { format: TIFF, what: "strip" })?;
+            // One spare byte between each pair of rows is enough to shift the picture,
+            // even if the writer left the final row unpadded.
+            if rows > 1 && stored.len() - expected >= rows - 1 {
+                return corrupt(TIFF, "a raw strip has spare bytes that could be padding between rows");
+            }
+            for part in body.chunks(band) {
+                raw.clear();
+                raw.try_reserve_exact(part.len())?;
+                raw.extend_from_slice(part);
+                write(&mut raw)?;
+            }
+        }
+    }
+
     Ok(Opened { stack, width: image.width, height: image.height })
 }
 
-/// The bytes a TIFF's samples are reserved before its strips are read: the image's `declared` bytes, but no more than
-/// its strips' stored bytes (`counts`) can make, each byte at most 1,032 when `deflated` (deflate's most) and one when
-/// raw. A file that declares a large image and holds little is reserved little; one whose strips can fill its image is
-/// reserved it whole, once, so its buffer is never regrown.
+/// Upper bound on decoded bytes available across strips. Actual scratch holds only a band.
 #[must_use]
 pub fn reserved(declared: u64, counts: &[u32], deflated: bool) -> u64 {
     let each = if deflated { 1032 } else { 1 };
@@ -301,7 +317,7 @@ impl<'a> Fields<'a> {
         };
         let raw = self.raw(entry, size)?;
         let mut cursor = Cursor::new(raw, TIFF, self.order);
-        let mut out = Vec::with_capacity(entry.count as usize);
+        let mut out = crate::error::buffer(entry.count as usize)?;
         for _ in 0..entry.count {
             out.push(match size {
                 1 => u32::from(cursor.u8("entry's values")?),
@@ -323,7 +339,7 @@ impl<'a> Fields<'a> {
             return invalid(TIFF, "number of fractions of a field", entry.count);
         }
         let mut cursor = Cursor::new(self.raw(entry, 8)?, TIFF, self.order);
-        let mut out = Vec::new();
+        let mut out = crate::error::buffer(entry.count as usize)?;
         for _ in 0..entry.count {
             let (over, under) = (cursor.u32("entry's values")?, cursor.u32("entry's values")?);
             out.push(f64::from(over) / f64::from(under));

@@ -94,7 +94,7 @@ impl<'a> Reader<'a> {
                 }
                 self.rest = rest;
                 kept.block(text.len())?;
-                return Ok(Event::Text(text.to_owned()));
+                return Ok(Event::Text(crate::error::copied(text)?));
             } else if let Some(rest) = markup.strip_prefix('?') {
                 let (instruction, rest) = past(rest, "?>", "an instruction")?;
                 let target = instruction.split(SPACE).next().unwrap_or("");
@@ -230,7 +230,7 @@ fn doctype(markup: &str, begun: bool) -> Result<&str, ReadError> {
 /// `text`, so its block is charged at that.
 fn read(text: &str, one_line: bool, kept: &mut Kept) -> Result<String, ReadError> {
     kept.block(text.len())?;
-    let mut out = String::with_capacity(text.len());
+    let mut out = crate::error::text(text.len())?;
     let mut rest = text;
     while let Some(at) = rest.find(['&', '\t', '\r', '\n']) {
         out.push_str(&rest[..at]);

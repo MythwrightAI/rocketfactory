@@ -100,7 +100,7 @@ impl<'a> Build<'a> {
         if !top.meta.rates.is_empty() {
             self.json.block(top.meta.rates.len() * size_of::<FrameRate>())?;
         }
-        self.rates = Vec::with_capacity(top.meta.rates.len());
+        self.rates = crate::error::buffer(top.meta.rates.len())?;
         self.rates.extend(top.meta.rates.iter().filter_map(|it| fraction(it)));
         // In place, so it holds nothing more; two of one value as floats are put in the order of their fractions.
         self.rates
@@ -110,13 +110,13 @@ impl<'a> Build<'a> {
             self.say(Unread::Metadata)?;
         }
         if stack.source_range.is_some() {
-            self.say(Unread::Own { what: "range", of: stack.name.clone() })?;
+            self.say(Unread::Own { what: "range", of: crate::error::copied(&stack.name)? })?;
         }
         if !stack.effects.is_empty() {
-            self.say(Unread::Own { what: "effects", of: stack.name.clone() })?;
+            self.say(Unread::Own { what: "effects", of: crate::error::copied(&stack.name)? })?;
         }
         if stack.enabled == Some(false) {
-            self.say(Unread::StackOff(stack.name.clone()))?;
+            self.say(Unread::StackOff(crate::error::copied(&stack.name)?))?;
         }
         self.media(stack, None)?;
         let rate = match (top.meta.rate.as_deref().and_then(fraction), &top.global_start_time) {
@@ -140,6 +140,7 @@ impl<'a> Build<'a> {
         for n in 0..self.found.len() {
             self.step(1);
             let media = self.made_media(n)?;
+            self.parts.media.try_reserve(1)?;
             self.parts.media.push((self.found[n].id, media));
         }
         self.parts.next = self.next;
@@ -209,6 +210,7 @@ impl<'a> Build<'a> {
         if own > 0 {
             self.json.block(own)?;
         }
+        self.unread.try_reserve(1)?;
         self.unread.push(unread);
         Ok(())
     }
@@ -342,7 +344,7 @@ impl<'a> Build<'a> {
 
     /// The number a target and name are known by, made where it is new.
     fn key(&mut self, reference: &Thing) -> Result<usize, ReadError> {
-        let key = (reference.target.clone(), reference.name.clone());
+        let key = (crate::error::copied(&reference.target)?, crate::error::copied(&reference.name)?);
         if let Some(&known) = self.keys.get(&key) {
             return Ok(known);
         }
@@ -358,8 +360,9 @@ impl<'a> Build<'a> {
         let n = self.keys.len();
         self.json.node::<(String, String), usize>(n)?;
         self.json.charge(2 * size_of::<Key>())?;
-        let (target, name) = key.clone();
+        let (target, name) = (crate::error::copied(&key.0)?, crate::error::copied(&key.1)?);
         self.keys.insert(key, n);
+        self.names.try_reserve(1)?;
         self.names.push(Key { target, name, first: None, last: None, free: [None; 2] });
         Ok(n)
     }
@@ -397,6 +400,7 @@ impl<'a> Build<'a> {
                 self.json.charge(2 * size_of::<(MediaId, Media)>() + 2 * size_of::<Found>())?;
                 self.json.node::<MediaId, Media>(n)?;
                 let id = MediaId(self.id()?);
+                self.found.try_reserve(1)?;
                 self.found.push(Found { id, key, kinds: [None; 2], next: None });
                 match self.names[key].last {
                     Some(last) => self.found[last].next = Some(n),
@@ -430,7 +434,7 @@ impl<'a> Build<'a> {
     /// The media a reference says, and where its range is counted from; nothing for sound counted in frames.
     fn media_of(&self, reference: &Thing, kind: Kind, clip: &Thing) -> Result<Option<(MediaId, Q)>, ReadError> {
         let Some(said) = self.said(reference, kind, clip)? else { return Ok(None) };
-        let key = (reference.target.clone(), reference.name.clone());
+        let key = (crate::error::copied(&reference.target)?, crate::error::copied(&reference.name)?);
         let Some(&key) = self.keys.get(&key) else { return Ok(None) };
         let side = usize::from(kind == Kind::Sound);
         let n = self.said.get(&(key, side, said)).or_else(|| self.by_rate.get(&(key, side, said.rate)));
@@ -443,7 +447,7 @@ impl<'a> Build<'a> {
     /// The media found as `n`, its pictures and sound as they were said, numbered from its first.
     fn made_media(&mut self, n: usize) -> Result<Media, ReadError> {
         let key = &self.names[self.found[n].key];
-        let (target, name) = (key.target.clone(), key.name.clone());
+        let (target, name) = (crate::error::copied(&key.target)?, crate::error::copied(&key.name)?);
         let [pictures, sound] = self.found[n].kinds;
         let picture = |it: Said| Pictures { rate: FrameRate::new(it.rate.0, it.rate.1), count: it.count };
         let audio = |it: Said| Sound { rate: it.rate.0, count: it.count };
@@ -482,7 +486,7 @@ impl<'a> Build<'a> {
         for child in &stack.children {
             self.step(1);
             if !child.schema.starts_with("Track.") {
-                self.say(Unread::Schema(child.schema.clone()))?;
+                self.say(Unread::Schema(crate::error::copied(&child.schema)?))?;
                 continue;
             }
             let kind = match child.kind.as_str() {
@@ -497,19 +501,21 @@ impl<'a> Build<'a> {
             if tracks.len() == tracks.capacity() {
                 let room = (2 * tracks.capacity()).max(4);
                 self.json.block(room * size_of::<Arc<Track>>())?;
-                tracks.reserve_exact(room - tracks.len());
+                tracks.try_reserve_exact(room - tracks.len())?;
             }
             tracks.push(self.track(child, clock, kind, depth)?);
         }
         let mut markers = Vec::new();
         for marker in &stack.markers {
             self.step(1);
+            markers.try_reserve(1)?;
             markers.push(self.marker(marker, clock, Q::ZERO)?);
         }
         // Its markers, kept in a shared list of their own, an empty one too.
         self.json.block(SHARED)?;
         let markers = sorted(markers);
         let timecode = Timecode::of(clock.rate());
+        self.parts.sequences.try_reserve(1)?;
         self.parts.sequences.push(Sequence { id, name: name.into(), clock, timecode, first: 0, markers, tracks });
         Ok(id)
     }
@@ -521,7 +527,7 @@ impl<'a> Build<'a> {
             (!track.markers.is_empty(), "markers"),
         ] {
             if said {
-                self.say(Unread::Own { what, of: track.name.clone() })?;
+                self.say(Unread::Own { what, of: crate::error::copied(&track.name)? })?;
             }
         }
         let id = TrackId(self.id()?);
@@ -544,7 +550,7 @@ impl<'a> Build<'a> {
                     _ if next => opens = Some((turn, n + 1)),
                     // Only the transition right after a clip can close it, so it closes nothing yet.
                     Some(Item::Clip(clip)) if after => Arc::make_mut(clip).closes = Some(turn),
-                    _ => self.say(Unread::Unattached(child.name.clone()))?,
+                    _ => self.say(Unread::Unattached(crate::error::copied(&child.name)?))?,
                 }
                 continue;
             }
@@ -556,11 +562,11 @@ impl<'a> Build<'a> {
                     for (said, what) in [(!child.effects.is_empty(), "effects"), (!child.markers.is_empty(), "markers")]
                     {
                         if said {
-                            self.say(Unread::Own { what, of: child.name.clone() })?;
+                            self.say(Unread::Own { what, of: crate::error::copied(&child.name)? })?;
                         }
                     }
                 } else {
-                    self.say(Unread::Schema(child.schema.clone()))?;
+                    self.say(Unread::Schema(crate::error::copied(&child.schema)?))?;
                 }
                 match child.source_range {
                     Some(range) => {
@@ -575,14 +581,16 @@ impl<'a> Build<'a> {
             match made {
                 Ok(mut clip) => {
                     clip.opens = turn;
+                    items.try_reserve(1)?;
                     items.push(clip.into());
                     last_clip = Some(n);
                 }
                 Err(gap) => {
                     if turn.is_some() {
-                        self.say(Unread::Transition(child.name.clone()))?;
+                        self.say(Unread::Transition(crate::error::copied(&child.name)?))?;
                     }
                     if let Some(length) = gap.filter(|it| *it > 0) {
+                        items.try_reserve(1)?;
                         items.push(Item::Gap(length));
                     }
                 }
@@ -615,7 +623,7 @@ impl<'a> Build<'a> {
         let handle = match (it.name.as_str(), it.transition_type.as_str()) {
             (name, "SMPTE_Dissolve") => {
                 if !name.is_empty() && name != DISSOLVE {
-                    self.say(Unread::DissolveName(name.to_owned()))?;
+                    self.say(Unread::DissolveName(crate::error::copied(name)?))?;
                 }
                 DISSOLVE
             }
@@ -636,7 +644,7 @@ impl<'a> Build<'a> {
             match effect.schema.as_str() {
                 schema if schema.starts_with("LinearTimeWarp.") || schema.starts_with("FreezeFrame.") => {
                     if effect.enabled == Some(false) {
-                        self.say(Unread::WarpOff(it.name.clone()))?;
+                        self.say(Unread::WarpOff(crate::error::copied(&it.name)?))?;
                         continue;
                     }
                     let scalar = effect.time_scalar.unwrap_or(if schema.starts_with("Freeze") { 0.0 } else { 1.0 });
@@ -651,9 +659,10 @@ impl<'a> Build<'a> {
                     let id = EffectId(self.id()?);
                     let made =
                         Effect { id, enabled: effect.enabled.unwrap_or(true), ..Effect::new(&effect.effect_name) };
+                    effects.try_reserve(1)?;
                     effects.push(made);
                 }
-                schema => self.say(Unread::Schema(schema.to_owned()))?,
+                schema => self.say(Unread::Schema(crate::error::copied(schema)?))?,
             }
         }
         let (num, den) = (i64::try_from(speed.num).map_err(|_| slow())?, i64::try_from(speed.den).map_err(|_| slow())?);
@@ -674,7 +683,7 @@ impl<'a> Build<'a> {
             None => None,
         };
         let not_read = |me: &mut Self| -> Result<Made, ReadError> {
-            me.say(Unread::NoSource { clip: it.name.clone(), gap: said.is_some() })?;
+            me.say(Unread::NoSource { clip: crate::error::copied(&it.name)?, gap: said.is_some() })?;
             Ok(Err(said.map(|(_, length)| length)))
         };
         let (source, first, at, length) = if it.schema.starts_with("Stack.") {
@@ -686,8 +695,8 @@ impl<'a> Build<'a> {
                 }
             };
             let inner = self.clock(rate, it.meta.samples.or(Some(clock.samples())))?;
-            let name = it.meta.sequence.clone().unwrap_or_else(|| it.name.clone());
-            let id = self.sequence(&name, it, inner, depth + 1)?;
+            let name = it.meta.sequence.as_deref().unwrap_or(&it.name);
+            let id = self.sequence(name, it, inner, depth + 1)?;
             self.label(id, rate, &it.meta, it.meta.first.unwrap_or(0))?;
             let (at, length) = match said {
                 Some(said) => said,
@@ -709,17 +718,23 @@ impl<'a> Build<'a> {
         } else {
             // One reference is shown; the others a clip has, and an active key it does not have, are said.
             if it.references.len() > 1 {
-                self.say(Unread::References { clip: it.name.clone(), more: it.references.len() as u64 - 1 })?;
+                self.say(Unread::References {
+                    clip: crate::error::copied(&it.name)?,
+                    more: it.references.len() as u64 - 1,
+                })?;
             }
             if !it.active.is_empty()
                 && !it.references.is_empty()
                 && !it.references.iter().any(|(key, _)| *key == it.active)
             {
-                self.say(Unread::Active { clip: it.name.clone(), key: it.active.clone() })?;
+                self.say(Unread::Active {
+                    clip: crate::error::copied(&it.name)?,
+                    key: crate::error::copied(&it.active)?,
+                })?;
             }
             let Some(reference) = reference(it) else { return not_read(self) };
             if kind == Kind::Sound && self.in_frames(reference, it)? {
-                self.say(Unread::Frames(it.name.clone()))?;
+                self.say(Unread::Frames(crate::error::copied(&it.name)?))?;
                 return Ok(Err(said.map(|(_, length)| length)));
             }
             let Some((id, first)) = self.media_of(reference, kind, it)? else { return not_read(self) };
@@ -749,10 +764,11 @@ impl<'a> Build<'a> {
                 let from = zero.plus(first).ok_or_else(|| self.past())?;
                 for marker in &it.markers {
                     self.step(1);
+                    markers.try_reserve(1)?;
                     markers.push(self.marker(marker, clock, from)?);
                 }
             } else {
-                self.say(Unread::ClipMarkers(it.name.clone()))?;
+                self.say(Unread::ClipMarkers(crate::error::copied(&it.name)?))?;
             }
         }
         let id = ClipId(self.id()?);

@@ -40,14 +40,12 @@ pub(crate) fn tile_bytes(tile: TileSize, rect: Rect, bytes: u64) -> Option<u64> 
 /// Writes `rect` of layer `id` from `colour(x, y)`, `x` and `y` counted from `rect`'s corner.
 pub(crate) fn pixels(
     stack: &mut Stack,
-    room: &mut Room,
     id: LayerId,
     rect: Rect,
     mut colour: impl FnMut(usize, usize) -> Rgba,
 ) -> Result<(), ReadError> {
-    room.take(stack.tile_size(), rect, 8)?;
-    pieces(rect, |piece| {
-        let mut out = Vec::with_capacity(piece.area() as usize);
+    pieces(stack.tile_size(), rect, |piece| {
+        let mut out = crate::error::buffer(piece.area() as usize)?;
         for y in piece.y0..piece.y1 {
             for x in piece.x0..piece.x1 {
                 out.push(colour((x - rect.x0) as usize, (y - rect.y0) as usize));
@@ -61,14 +59,12 @@ pub(crate) fn pixels(
 /// Writes `rect` of layer `id`'s mask from `value(x, y)`.
 pub(crate) fn mask(
     stack: &mut Stack,
-    room: &mut Room,
     id: LayerId,
     rect: Rect,
     mut value: impl FnMut(usize, usize) -> f32,
 ) -> Result<(), ReadError> {
-    room.take(stack.tile_size(), rect, 2)?;
-    pieces(rect, |piece| {
-        let mut out = Vec::with_capacity(piece.area() as usize);
+    pieces(stack.tile_size(), rect, |piece| {
+        let mut out = crate::error::buffer(piece.area() as usize)?;
         for y in piece.y0..piece.y1 {
             for x in piece.x0..piece.x1 {
                 out.push(value((x - rect.x0) as usize, (y - rect.y0) as usize));
@@ -79,17 +75,25 @@ pub(crate) fn mask(
     })
 }
 
-fn pieces(rect: Rect, mut each: impl FnMut(Rect) -> Result<(), ReadError>) -> Result<(), ReadError> {
+fn pieces(tile: TileSize, rect: Rect, mut each: impl FnMut(Rect) -> Result<(), ReadError>) -> Result<(), ReadError> {
+    // A single-tile write lets the stack reserve the tile before changing it.
+    let side = PIECE.min(tile.side() as i32);
+    let next = |v: i32| v.saturating_add(side - v.rem_euclid(side));
     let mut y = rect.y0;
     while y < rect.y1 {
-        let y1 = y.saturating_add(PIECE).min(rect.y1);
+        let y1 = next(y).min(rect.y1);
         let mut x = rect.x0;
         while x < rect.x1 {
-            let x1 = x.saturating_add(PIECE).min(rect.x1);
+            let x1 = next(x).min(rect.x1);
             each(Rect::new(x, y, x1, y1))?;
             x = x1;
         }
         y = y1;
     }
     Ok(())
+}
+
+/// At most a tile's height or 4 MiB, always at least one whole row.
+pub(crate) fn band_rows(line: usize) -> usize {
+    ((4 << 20) / line).clamp(1, PIECE as usize)
 }

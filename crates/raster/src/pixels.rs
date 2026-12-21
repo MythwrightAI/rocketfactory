@@ -157,9 +157,20 @@ impl Pixels {
     }
 
     /// Writes `pixels`, row by row, over `rect`; the stack has checked that there are as many as `rect` holds.
-    pub(crate) fn write(&mut self, rect: Rect, pixels: &[Rgba]) {
+    pub(crate) fn write(&mut self, rect: Rect, pixels: &[Rgba]) -> Result<(), crate::StackError> {
         let (format, width) = (self.format, rect.width() as usize);
-        self.edit(rect, None, |x, y| format.store(pixels[(y - rect.y0) as usize * width + (x - rect.x0) as usize]));
+        // Readers write within a single tile. Reserve before removing anything from the map.
+        let mut reserved = Vec::new();
+        if self.size.reached(rect) == 1 {
+            let key = (self.size.index(rect.y0), self.size.index(rect.x0));
+            if !matches!(self.tiles.get(&key), Some(Tile::Pixels(_))) {
+                reserved.try_reserve_exact(self.size.pixels() * 4).map_err(|_| crate::StackError::Memory)?;
+            }
+        }
+        self.edit(rect, None, reserved, |x, y| {
+            format.store(pixels[(y - rect.y0) as usize * width + (x - rect.x0) as usize])
+        });
+        Ok(())
     }
 
     /// Adopt a whole aligned tile directly. Edges and regions crossing tiles use the usual copy-on-write edit.
@@ -180,7 +191,7 @@ impl Pixels {
     /// Sets every pixel of `rect` to `pixel`.
     pub(crate) fn fill(&mut self, rect: Rect, pixel: Rgba) {
         let words = self.format.store(pixel);
-        self.edit(rect, Some(words), |_, _| words);
+        self.edit(rect, Some(words), Vec::new(), |_, _| words);
     }
 
     /// The map of tiles, for counting what a history holds.
@@ -191,7 +202,13 @@ impl Pixels {
     /// Writes the words `at` gives each pixel of `rect`. Where every pixel is given the same words (`same`), a tile
     /// `rect` covers whole is set without being written pixel by pixel. A tile left all one pixel's words is kept as
     /// those words, and one left transparent is let go.
-    fn edit(&mut self, rect: Rect, same: Option<[u16; 4]>, mut at: impl FnMut(i32, i32) -> [u16; 4]) {
+    fn edit(
+        &mut self,
+        rect: Rect,
+        same: Option<[u16; 4]>,
+        mut reserved: Vec<u16>,
+        mut at: impl FnMut(i32, i32) -> [u16; 4],
+    ) {
         if rect.is_empty() {
             return;
         }
@@ -210,7 +227,16 @@ impl Pixels {
                     (_, stored) => {
                         // A tile written whole is not read first: a spilled one is not read back to be overwritten.
                         let start = if part == whole && !cut(size, whole) { None } else { stored };
-                        let mut words = start.unwrap_or(Tile::Solid([0; 4])).into_words(size.pixels());
+                        let mut words = match start.unwrap_or(Tile::Solid([0; 4])) {
+                            Tile::Solid(pixel) if reserved.capacity() != 0 => {
+                                let mut words = std::mem::take(&mut reserved);
+                                for _ in 0..size.pixels() {
+                                    words.extend_from_slice(&pixel);
+                                }
+                                words
+                            }
+                            tile => tile.into_words(size.pixels()),
+                        };
                         for y in part.y0..part.y1 {
                             for x in part.x0..part.x1 {
                                 let i = size.offset(tx, ty, x, y) * 4;
