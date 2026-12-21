@@ -21,4 +21,5 @@ pub mod mp4;
 
 pub use budget::{Budget, BudgetError};
 
+pub mod decode;
 pub mod opus;

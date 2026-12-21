@@ -1,4 +1,4 @@
-//! A movie in the ISO base media file format (MP4), its container read and nothing decoded (card rocketfactory-76).
+//! A movie in the ISO base media file format (MP4), its container read by tables (card 76) and its pictures sought through [`seek`] (card 77).
 //!
 //! What is read is the movie's tracks and the tables that find each sample: where it is, how long, when it is decoded
 //! and shown, which description it is of and whether a decoder may start at it. A track's codec configuration is handed
@@ -37,6 +37,7 @@
 
 mod boxes;
 mod scan;
+pub mod seek;
 mod tables;
 #[cfg(test)]
 mod tests;

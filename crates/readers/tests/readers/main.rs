@@ -29,6 +29,7 @@ mod oracle;
 mod otio;
 mod refused;
 mod round;
+mod seek;
 mod sheets;
 mod spaces;
 mod svg;
