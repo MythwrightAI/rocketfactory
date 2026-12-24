@@ -1,4 +1,4 @@
-# next: Read raster samples in bands and refuse a failed reservation
+# 0037: Read raster samples in bands and refuse a failed reservation
 
 ## Status
 

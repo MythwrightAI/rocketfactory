@@ -184,7 +184,7 @@ impl Pixels {
             }
         } else {
             let width = rect.width() as usize;
-            self.edit(rect, None, |x, y| words[(y - rect.y0) as usize * width + (x - rect.x0) as usize]);
+            self.edit(rect, None, Vec::new(), |x, y| words[(y - rect.y0) as usize * width + (x - rect.x0) as usize]);
         }
     }
 
